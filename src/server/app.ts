@@ -8,12 +8,20 @@ import type {
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   HealthResponse,
+  InspectVideoRequest,
+  InspectVideoResponse,
   PickFolderResponse,
   SettingsUpdateInput,
 } from '../shared/types.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
 import { SettingsStore } from './settingsStore.js';
+import {
+  buildCookieArgs,
+  formatYtDlpInspectError,
+  normalizeYouTubeUrl,
+  parseYtDlpMetadata,
+} from './videoInspector.js';
 
 export interface CreateAppOptions {
   dataDir?: string;
@@ -139,6 +147,45 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
       const result = await testDeepSeekConnection({ apiKey, baseUrl, model });
       res.json(result);
+    },
+  );
+
+  expressApp.post(
+    '/api/videos/inspect',
+    async (req: Request, res: Response<InspectVideoResponse | ApiErrorResponse>) => {
+      const body = (req.body ?? {}) as Partial<InspectVideoRequest>;
+      const rawUrl = typeof body.url === 'string' ? body.url : '';
+
+      let normalized;
+      try {
+        normalized = normalizeYouTubeUrl(rawUrl);
+      } catch (err) {
+        const inspectErr = formatYtDlpInspectError(err);
+        res.status(inspectErr.statusCode).json({
+          error: inspectErr.message,
+          code: inspectErr.code,
+        });
+        return;
+      }
+
+      const config = await settingsStore.getConfig();
+      const cookieArgs = buildCookieArgs(config.cookieSource, settingsStore.getCookiesFilePath());
+
+      try {
+        const rawStdout = await hostAdapter.inspectVideo({
+          url: normalized.canonicalUrl,
+          ytDlpPath: config.binaries.ytDlpPath || undefined,
+          cookieArgs,
+        });
+        const video = parseYtDlpMetadata(rawStdout, normalized);
+        res.json(video);
+      } catch (err) {
+        const inspectErr = formatYtDlpInspectError(err);
+        res.status(inspectErr.statusCode).json({
+          error: inspectErr.message,
+          code: inspectErr.code,
+        });
+      }
     },
   );
 

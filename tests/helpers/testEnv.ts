@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
-import type { HostAdapter } from '../../src/server/hostAdapter.js';
+import type { HostAdapter, YtDlpInspectOptions } from '../../src/server/hostAdapter.js';
 
 export interface RecordedHostCalls {
   checkYtDlpPaths: Array<string | undefined>;
@@ -12,6 +12,7 @@ export interface RecordedHostCalls {
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
+  inspectVideoCalls: YtDlpInspectOptions[];
 }
 
 export interface FakeHostAdapterBundle {
@@ -28,6 +29,7 @@ export function createFakeHostAdapter(
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
+    inspectVideoCalls: [],
   };
 
   const adapter: HostAdapter = {
@@ -73,6 +75,7 @@ export function createFakeHostAdapter(
       }
     },
     async inspectVideo(options) {
+      calls.inspectVideoCalls.push(options);
       if (overrides.inspectVideo) {
         return overrides.inspectVideo(options);
       }

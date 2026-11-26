@@ -102,3 +102,43 @@ export interface ApiErrorResponse {
   error: string;
   code?: string;
 }
+
+export type SubtitleOrigin = 'manual' | 'auto';
+
+export interface VideoQuality {
+  height: number;
+  label: string;
+  fps: number | null;
+  estimatedSizeBytes: number | null;
+  estimatedSizeText: string | null;
+}
+
+export interface SubtitleTrack {
+  id: string;
+  languageCode: string;
+  languageName: string;
+  origin: SubtitleOrigin;
+  isChinese: boolean;
+}
+
+export interface SourceVideo {
+  videoId: string;
+  canonicalUrl: string;
+  originalUrl: string;
+  strippedPlaylist: boolean;
+  title: string;
+  channel: string | null;
+  thumbnailUrl: string | null;
+  durationSeconds: number | null;
+  durationText: string;
+  qualities: VideoQuality[];
+  defaultQualityHeight: number | null;
+  subtitleTracks: SubtitleTrack[];
+  defaultSubtitleTrackId: string | null;
+}
+
+export interface InspectVideoRequest {
+  url: string;
+}
+
+export type InspectVideoResponse = SourceVideo;

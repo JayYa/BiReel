@@ -3,6 +3,7 @@ import type {
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   HealthResponse,
+  InspectVideoResponse,
   PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
@@ -14,6 +15,7 @@ export interface BiReelApiClient {
   updateSettings(patch: SettingsUpdateInput): Promise<PublicSettings>;
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
   testDeepSeek(payload: DeepSeekTestRequest): Promise<DeepSeekTestResponse>;
+  inspectVideo(url: string): Promise<InspectVideoResponse>;
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
@@ -68,6 +70,15 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         body: JSON.stringify(payload),
       });
       return parseJsonResponse<DeepSeekTestResponse>(res);
+    },
+
+    async inspectVideo(url) {
+      const res = await fetch(`${prefix}/api/videos/inspect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      return parseJsonResponse<InspectVideoResponse>(res);
     },
   };
 }

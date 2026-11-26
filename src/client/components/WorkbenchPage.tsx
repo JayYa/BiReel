@@ -1,16 +1,141 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, Film, FolderOpen, KeyRound, Subtitles } from 'lucide-react';
-import type { HealthResponse, PublicSettings } from '../../shared/types.js';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Download,
+  Film,
+  FolderOpen,
+  Info,
+  KeyRound,
+  Languages,
+  Loader2,
+  Search,
+  Sparkles,
+  Subtitles,
+} from 'lucide-react';
+import { type FormEvent, useMemo, useState } from 'react';
+import {
+  DEFAULT_DEEPSEEK_MODEL,
+  type HealthResponse,
+  type PublicSettings,
+  type SourceVideo,
+  type SubtitleTrack,
+  type VideoQuality,
+} from '../../shared/types.js';
+import type { BiReelApiClient } from '../api.js';
 
-interface WorkbenchPageProps {
+export interface StartDownloadSelection {
+  video: SourceVideo;
+  qualityHeight: number;
+  subtitleTrack: SubtitleTrack | null;
+}
+
+export interface WorkbenchPageProps {
+  api: BiReelApiClient;
   health: HealthResponse | null;
   settings: PublicSettings | null;
   onNavigateSettings: () => void;
+  onStartDownload?: (selection: StartDownloadSelection) => void | Promise<void>;
+  startingDownload?: boolean;
 }
 
-export function WorkbenchPage({ health, settings, onNavigateSettings }: WorkbenchPageProps) {
+const NO_SUBTITLE_VALUE = 'none';
+
+function formatQualityOptionLabel(quality: VideoQuality): string {
+  const parts = [quality.label];
+  if (quality.fps) {
+    parts.push(`${quality.fps}fps`);
+  }
+  if (quality.estimatedSizeText) {
+    parts.push(quality.estimatedSizeText);
+  }
+  return parts.join(' · ');
+}
+
+function formatSubtitleOptionLabel(track: SubtitleTrack): string {
+  const originTag = track.origin === 'manual' ? '[人工]' : '[自动生成]';
+  const chineseSuffix = track.isChinese ? ' · 中文字幕' : '';
+  return `${originTag} ${track.languageName}${chineseSuffix}`;
+}
+
+export function WorkbenchPage({
+  api,
+  health,
+  settings,
+  onNavigateSettings,
+  onStartDownload,
+  startingDownload = false,
+}: WorkbenchPageProps) {
+  const [urlInput, setUrlInput] = useState('');
+  const [inspecting, setInspecting] = useState(false);
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [video, setVideo] = useState<SourceVideo | null>(null);
+  const [selectedQualityHeight, setSelectedQualityHeight] = useState<string>('');
+  const [selectedSubtitleId, setSelectedSubtitleId] = useState<string>(NO_SUBTITLE_VALUE);
+
   const missingTools: string[] = [];
   if (health && !health.ytDlp.available) missingTools.push('yt-dlp');
   if (health && !health.ffmpeg.available) missingTools.push('ffmpeg');
+
+  const manualTracks = useMemo(
+    () => (video ? video.subtitleTracks.filter((track) => track.origin === 'manual') : []),
+    [video],
+  );
+  const autoTracks = useMemo(
+    () => (video ? video.subtitleTracks.filter((track) => track.origin === 'auto') : []),
+    [video],
+  );
+
+  const selectedTrack = useMemo<SubtitleTrack | null>(() => {
+    if (!video || selectedSubtitleId === NO_SUBTITLE_VALUE) {
+      return null;
+    }
+    return video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null;
+  }, [video, selectedSubtitleId]);
+
+  const handleInspect = async (event: FormEvent) => {
+    event.preventDefault();
+    setInspectError(null);
+
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      setInspectError('请输入 YouTube 视频链接');
+      return;
+    }
+
+    setInspecting(true);
+    try {
+      const inspected = await api.inspectVideo(trimmed);
+      setVideo(inspected);
+      setSelectedQualityHeight(
+        inspected.defaultQualityHeight !== null ? String(inspected.defaultQualityHeight) : '',
+      );
+      setSelectedSubtitleId(inspected.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
+    } catch (err) {
+      setInspectError(err instanceof Error ? err.message : '解析视频信息失败，请稍后重试');
+    } finally {
+      setInspecting(false);
+    }
+  };
+
+  const handleStartDownload = async () => {
+    if (!video || !onStartDownload || !selectedQualityHeight) {
+      return;
+    }
+    const qualityHeight = Number(selectedQualityHeight);
+    if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
+      return;
+    }
+    await onStartDownload({
+      video,
+      qualityHeight,
+      subtitleTrack: selectedTrack,
+    });
+  };
+
+  const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
+  const needsApiKey = Boolean(selectedTrack && !selectedTrack.isChinese && settings && !settings.deepseek.hasApiKey);
 
   return (
     <div className="page-stack">
@@ -19,9 +144,7 @@ export function WorkbenchPage({ health, settings, onNavigateSettings }: Workbenc
           <div className="alert-banner-content">
             <AlertTriangle size={18} className="alert-icon" />
             <div>
-              <div className="alert-title">
-                本机缺少必要依赖：{missingTools.join('、')}
-              </div>
+              <div className="alert-title">本机缺少必要依赖：{missingTools.join('、')}</div>
               <div className="alert-desc">
                 下载与无损封装依赖本机 yt-dlp 与 ffmpeg，请先查看安装指引或配置自定义路径。
               </div>
@@ -38,44 +161,246 @@ export function WorkbenchPage({ health, settings, onNavigateSettings }: Workbenc
         <div className="hero-header">
           <div>
             <span className="pill pill-accent">单视频工作台</span>
-            <h1 className="hero-title">粘贴 YouTube 链接，一站生成双语字幕视频</h1>
+            <h1 className="hero-title">粘贴 YouTube 链接，解析清晰度与双语字幕</h1>
             <p className="hero-subtitle">
-              自动解析清晰度与字幕轨，串行下载无损封装，并由 DeepSeek 生成与视频同名的中英双语
-              <code>.ass</code> 字幕。
+              支持标准播放页、<code>youtu.be</code> 短链与 Shorts 链接；若携带{' '}
+              <code>list=</code> 参数，将仅解析当前单个视频。
             </p>
           </div>
         </div>
 
-        <div className="workflow-steps">
-          <div className="workflow-step">
-            <div className="step-icon">
-              <Film size={18} />
-            </div>
-            <div>
-              <div className="step-title">1. 解析视频信息</div>
-              <div className="step-desc">支持标准播放页、youtu.be 短链与 Shorts，默认推荐 1080p</div>
+        <form className="inspect-form" onSubmit={(e) => void handleInspect(e)}>
+          <div className="field">
+            <label htmlFor="video-url-input">YouTube 视频链接</label>
+            <div className="input-with-action">
+              <input
+                id="video-url-input"
+                type="text"
+                className="input"
+                placeholder="粘贴单个 YouTube 链接，例如 https://www.youtube.com/watch?v=..."
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                disabled={inspecting}
+                autoComplete="off"
+              />
+              <button type="submit" className="btn btn-primary" disabled={inspecting}>
+                {inspecting ? (
+                  <>
+                    <Loader2 size={15} className="spin" />
+                    解析中…
+                  </>
+                ) : (
+                  <>
+                    <Search size={15} />
+                    解析
+                  </>
+                )}
+              </button>
             </div>
           </div>
-          <div className="workflow-step">
-            <div className="step-icon">
-              <Subtitles size={18} />
-            </div>
-            <div>
-              <div className="step-title">2. 选择清晰度与字幕</div>
-              <div className="step-desc">优先推荐人工字幕，外语自动翻译双语，中文字幕直下不翻译</div>
-            </div>
+        </form>
+
+        {inspectError && (
+          <div className="inline-feedback inline-feedback-error inspect-feedback" role="alert">
+            <AlertTriangle size={16} />
+            <span>{inspectError}</span>
           </div>
-          <div className="workflow-step">
-            <div className="step-icon">
-              <FolderOpen size={18} />
-            </div>
-            <div>
-              <div className="step-title">3. 归档至独立文件夹</div>
-              <div className="step-desc">每个视频独立目录存放，本地播放器打开即自动加载双语字幕</div>
-            </div>
-          </div>
-        </div>
+        )}
       </section>
+
+      {video && (
+        <section className="card preview-card" aria-label="视频解析预览">
+          {video.strippedPlaylist && (
+            <div className="inline-feedback inline-feedback-info playlist-notice" role="status">
+              <Info size={16} />
+              <span>已自动忽略链接中的播放列表参数，仅解析当前单个视频。</span>
+            </div>
+          )}
+
+          <div className="preview-top">
+            <div className="preview-thumbnail-wrap">
+              {video.thumbnailUrl ? (
+                <img
+                  src={video.thumbnailUrl}
+                  alt={video.title}
+                  className="preview-thumbnail"
+                />
+              ) : (
+                <div className="preview-thumbnail-placeholder" aria-label="暂无封面">
+                  <Film size={28} />
+                </div>
+              )}
+              <span className="duration-badge">{video.durationText}</span>
+            </div>
+
+            <div className="preview-meta">
+              <div className="preview-badges">
+                <span className="pill pill-neutral mono">{video.videoId}</span>
+                <span className="preview-meta-item">
+                  <Clock size={14} />
+                  {video.durationText}
+                </span>
+                {video.channel && <span className="preview-meta-item">{video.channel}</span>}
+              </div>
+              <h2 className="preview-title">{video.title}</h2>
+              <div className="preview-summary">
+                <span>
+                  <Film size={14} />
+                  可用清晰度：{video.qualities.length} 档
+                </span>
+                <span>
+                  <Subtitles size={14} />
+                  可用字幕：{video.subtitleTracks.length} 条（人工 {manualTracks.length} / 自动{' '}
+                  {autoTracks.length}）
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="preview-controls field-grid two-cols">
+            <div className="field">
+              <label htmlFor="video-quality-select">视频清晰度</label>
+              <select
+                id="video-quality-select"
+                className="input select-input"
+                value={selectedQualityHeight}
+                onChange={(e) => setSelectedQualityHeight(e.target.value)}
+                disabled={video.qualities.length === 0}
+              >
+                {video.qualities.length === 0 ? (
+                  <option value="">未检测到可用视频清晰度</option>
+                ) : (
+                  video.qualities.map((quality) => (
+                    <option key={quality.height} value={String(quality.height)}>
+                      {formatQualityOptionLabel(quality)}
+                    </option>
+                  ))
+                )}
+              </select>
+              <span className="field-hint">
+                已按分辨率高度去重，默认优先选中 1080p（下载时自动搭配最佳音频无损封装）。
+              </span>
+            </div>
+
+            <div className="field">
+              <label htmlFor="subtitle-track-select">字幕轨道</label>
+              <select
+                id="subtitle-track-select"
+                className="input select-input"
+                value={selectedSubtitleId}
+                onChange={(e) => setSelectedSubtitleId(e.target.value)}
+              >
+                {manualTracks.length > 0 && (
+                  <optgroup label="人工字幕（优先推荐）">
+                    {manualTracks.map((track) => (
+                      <option key={track.id} value={track.id}>
+                        {formatSubtitleOptionLabel(track)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {autoTracks.length > 0 && (
+                  <optgroup label="自动生成字幕">
+                    {autoTracks.map((track) => (
+                      <option key={track.id} value={track.id}>
+                        {formatSubtitleOptionLabel(track)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <option value={NO_SUBTITLE_VALUE}>不下载字幕（仅下载视频）</option>
+              </select>
+              <span className="field-hint">
+                {video.subtitleTracks.length === 0
+                  ? '该视频暂无可用字幕，已自动选择「不下载字幕」。'
+                  : '同时展示人工与自动生成字幕，默认优先推荐人工字幕。'}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className={`translation-hint ${
+              !selectedTrack
+                ? 'translation-hint-neutral'
+                : selectedTrack.isChinese
+                  ? 'translation-hint-success'
+                  : 'translation-hint-accent'
+            }`}
+            role="status"
+            aria-label="字幕处理模式提示"
+          >
+            <div className="translation-hint-main">
+              {!selectedTrack ? (
+                <>
+                  <Film size={16} className="translation-hint-icon" />
+                  <span>仅下载视频：不下载字幕，也不会调用 DeepSeek 翻译。</span>
+                </>
+              ) : selectedTrack.isChinese ? (
+                <>
+                  <CheckCircle2 size={16} className="translation-hint-icon" />
+                  <span>
+                    检测到中文字幕（简体/繁体）：将直接下载原始 <code>.srt</code>{' '}
+                    字幕并跳过 DeepSeek 翻译。
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} className="translation-hint-icon" />
+                  <span>
+                    非中文字幕：将保留原文 <code>.srt</code> 并调用 DeepSeek（{deepseekModel}
+                    ）翻译生成与视频同名的双语 <code>.ass</code> 字幕。
+                  </span>
+                </>
+              )}
+            </div>
+
+            {needsApiKey && (
+              <div className="translation-key-warning">
+                <div className="translation-key-warning-text">
+                  <AlertTriangle size={15} />
+                  <span>尚未配置 DeepSeek API Key，提交非中文字幕翻译前请先完成配置。</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={onNavigateSettings}
+                >
+                  前往设置
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="preview-footer">
+            <div className="preview-footer-meta">
+              <Languages size={15} />
+              <span>
+                输出目录：<span className="mono">{settings?.defaultDownloadDir ?? '默认下载目录'}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleStartDownload()}
+              disabled={!onStartDownload || !selectedQualityHeight || startingDownload}
+              title={!onStartDownload ? '下载队列将在后续步骤接入' : undefined}
+            >
+              {startingDownload ? (
+                <>
+                  <Loader2 size={15} className="spin" />
+                  提交中…
+                </>
+              ) : (
+                <>
+                  <Download size={15} />
+                  开始下载
+                </>
+              )}
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="card">
         <div className="card-header">

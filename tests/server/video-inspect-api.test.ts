@@ -1,0 +1,178 @@
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ApiErrorResponse, SourceVideo } from '../../src/shared/types.js';
+import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+
+const SAMPLE_YTDLP_JSON = JSON.stringify({
+  id: 'dQw4w9WgXcQ',
+  title: 'Understanding Distributed Systems',
+  channel: 'Systems Lab',
+  thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+  duration: 754,
+  language: 'en',
+  formats: [
+    { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 15_000_000 },
+    { format_id: '137', ext: 'mp4', vcodec: 'avc1.640028', acodec: 'none', height: 1080, fps: 30, filesize: 100_000_000 },
+    { format_id: '299', ext: 'mp4', vcodec: 'avc1.64002a', acodec: 'none', height: 1080, fps: 60, filesize: 140_000_000 },
+    { format_id: '298', ext: 'mp4', vcodec: 'avc1.4d4020', acodec: 'none', height: 720, fps: 60, filesize: 60_000_000 },
+  ],
+  subtitles: {
+    en: [{ ext: 'vtt', name: 'English' }],
+    'zh-Hans': [{ ext: 'vtt', name: 'Chinese (Simplified)' }],
+  },
+  automatic_captions: {
+    'en-orig': [{ ext: 'vtt', name: 'English (Original)' }],
+    ja: [{ ext: 'vtt', name: 'Japanese' }],
+  },
+});
+
+describe('POST /api/videos/inspect', () => {
+  const harnesses: TestAppHarness[] = [];
+
+  afterEach(async () => {
+    while (harnesses.length > 0) {
+      await harnesses.pop()!.cleanup();
+    }
+  });
+
+  it('normalizes URL, strips list= playlist semantics, and returns deduplicated VideoQuality and SubtitleTrack list', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async inspectVideo() {
+          return SAMPLE_YTDLP_JSON;
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123&index=4',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const video = (await res.json()) as SourceVideo;
+
+    expect(app.hostCalls.inspectVideoCalls).toHaveLength(1);
+    expect(app.hostCalls.inspectVideoCalls[0]!.url).toBe(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    );
+    expect(app.hostCalls.inspectVideoCalls[0]!.cookieArgs).toEqual([]);
+
+    expect(video.videoId).toBe('dQw4w9WgXcQ');
+    expect(video.strippedPlaylist).toBe(true);
+    expect(video.title).toBe('Understanding Distributed Systems');
+    expect(video.durationText).toBe('12:34');
+    expect(video.qualities.map((q) => q.height)).toEqual([1080, 720]);
+    expect(video.defaultQualityHeight).toBe(1080);
+    expect(video.defaultSubtitleTrackId).toBe('manual:en');
+    expect(video.subtitleTracks.find((t) => t.id === 'manual:zh-Hans')?.isChinese).toBe(true);
+    expect(video.subtitleTracks.find((t) => t.id === 'auto:ja')?.origin).toBe('auto');
+  });
+
+  it('passes active CookieSource (browser or file) and custom ytDlpPath from settingsStore to hostAdapter.inspectVideo', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async inspectVideo() {
+          return SAMPLE_YTDLP_JSON;
+        },
+      },
+    });
+    harnesses.push(app);
+
+    // 1. Configure custom ytDlpPath + browser cookie source
+    await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        binaries: { ytDlpPath: 'C:\\Tools\\yt-dlp.exe' },
+        cookieSource: { mode: 'browser', browser: 'edge' },
+      }),
+    });
+
+    const browserRes = await fetch(`${app.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
+    });
+    expect(browserRes.status).toBe(200);
+    expect(app.hostCalls.inspectVideoCalls.at(-1)).toMatchObject({
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      ytDlpPath: 'C:\\Tools\\yt-dlp.exe',
+      cookieArgs: ['--cookies-from-browser', 'edge'],
+    });
+
+    // 2. Switch to file cookie source
+    await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cookieSource: {
+          mode: 'file',
+          fileName: 'youtube-cookies.txt',
+          uploadedAt: '2026-11-26T10:00:00.000Z',
+        },
+      }),
+    });
+
+    const fileRes = await fetch(`${app.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://www.youtube.com/shorts/dQw4w9WgXcQ' }),
+    });
+    expect(fileRes.status).toBe(200);
+    expect(app.hostCalls.inspectVideoCalls.at(-1)).toMatchObject({
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      ytDlpPath: 'C:\\Tools\\yt-dlp.exe',
+      cookieArgs: ['--cookies', path.join(app.dataDir, 'cookies.txt')],
+    });
+  });
+
+  it('returns 400 with Chinese error for invalid or non-YouTube URLs without invoking yt-dlp', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async inspectVideo() {
+          return SAMPLE_YTDLP_JSON;
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://vimeo.com/123456789' }),
+    });
+
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as ApiErrorResponse;
+    expect(body.error).toMatch(/仅支持 YouTube/);
+    expect(app.hostCalls.inspectVideoCalls).toHaveLength(0);
+  });
+
+  it('returns 502 with clear Chinese guidance when yt-dlp fails due to YouTube cookies/bot check', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async inspectVideo() {
+          throw new Error(
+            "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.",
+          );
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
+    });
+
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as ApiErrorResponse;
+    expect(body.error).toContain('Cookie Source');
+  });
+});

@@ -127,6 +127,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
         {activeTab === 'workbench' ? (
           <WorkbenchPage
+            api={api}
             health={health}
             settings={settings}
             onNavigateSettings={() => setActiveTab('settings')}

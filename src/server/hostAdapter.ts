@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { parseYtDlpProgressLine } from './mediaFiles.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -366,9 +367,10 @@ export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions
             stdout += text;
           }
           if (options.onProgress) {
-            for (const line of text.split(/\r?\n/)) {
+            for (const line of text.split(/[\r\n]+/)) {
               if (line.trim()) {
-                options.onProgress({ rawLine: line });
+                const parsed = parseYtDlpProgressLine(line);
+                options.onProgress(parsed ?? { rawLine: line });
               }
             }
           }

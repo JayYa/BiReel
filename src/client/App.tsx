@@ -1,9 +1,10 @@
 import { AlertTriangle, CheckCircle2, Clapperboard, LayoutDashboard, Settings } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { HealthResponse, PublicSettings } from '../shared/types.js';
+import type { HealthResponse, Job, JobSseEvent, PublicSettings } from '../shared/types.js';
 import { createApiClient } from './api.js';
 import { SettingsPage } from './components/SettingsPage.js';
-import { WorkbenchPage } from './components/WorkbenchPage.js';
+import { type StartDownloadSelection, WorkbenchPage } from './components/WorkbenchPage.js';
+import { subscribeToJobEvents } from './sse.js';
 
 export type NavTab = 'workbench' | 'settings';
 
@@ -12,11 +13,29 @@ export interface AppProps {
   initialTab?: NavTab;
 }
 
+function applyJobEvent(current: Job[], event: JobSseEvent): Job[] {
+  if (event.type === 'snapshot') {
+    return event.jobs;
+  }
+  if (event.type === 'job_deleted') {
+    return current.filter((job) => job.id !== event.jobId);
+  }
+  const index = current.findIndex((job) => job.id === event.job.id);
+  if (index === -1) {
+    return [event.job, ...current];
+  }
+  const next = [...current];
+  next[index] = event.job;
+  return next;
+}
+
 export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const api = useMemo(() => createApiClient(apiBaseUrl), [apiBaseUrl]);
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [startingDownload, setStartingDownload] = useState(false);
   const [healthLoading, setHealthLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -36,12 +55,14 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     setLoadError(null);
     setHealthLoading(true);
     try {
-      const [nextSettings, nextHealth] = await Promise.all([
+      const [nextSettings, nextHealth, nextJobs] = await Promise.all([
         api.fetchSettings(),
         api.fetchHealth(),
+        api.fetchJobs(),
       ]);
       setSettings(nextSettings);
       setHealth(nextHealth);
+      setJobs(nextJobs.jobs);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : '加载配置失败');
     } finally {
@@ -52,6 +73,36 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   useEffect(() => {
     void loadInitialData();
   }, [loadInitialData]);
+
+  useEffect(() => {
+    return subscribeToJobEvents(api.getEventsUrl(), (event) => {
+      setJobs((prev) => applyJobEvent(prev, event));
+    });
+  }, [api]);
+
+  const handleStartDownload = useCallback(
+    async (selection: StartDownloadSelection) => {
+      setStartingDownload(true);
+      try {
+        const created = await api.createJob({
+          video: selection.video,
+          qualityHeight: selection.qualityHeight,
+          subtitleTrack: selection.subtitleTrack,
+        });
+        setJobs((prev) => (prev.some((job) => job.id === created.id) ? prev : [created, ...prev]));
+      } finally {
+        setStartingDownload(false);
+      }
+    },
+    [api],
+  );
+
+  const handleOpenJobFolder = useCallback(
+    async (jobId: string) => {
+      await api.openJobFolder(jobId);
+    },
+    [api],
+  );
 
   return (
     <div className="app-shell">
@@ -130,6 +181,10 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             api={api}
             health={health}
             settings={settings}
+            jobs={jobs}
+            startingDownload={startingDownload}
+            onStartDownload={handleStartDownload}
+            onOpenJobFolder={handleOpenJobFolder}
             onNavigateSettings={() => setActiveTab('settings')}
           />
         ) : (

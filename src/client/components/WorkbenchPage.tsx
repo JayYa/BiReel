@@ -9,15 +9,19 @@ import {
   Info,
   KeyRound,
   Languages,
+  ListVideo,
   Loader2,
   Search,
   Sparkles,
   Subtitles,
+  XCircle,
 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
 import {
   DEFAULT_DEEPSEEK_MODEL,
   type HealthResponse,
+  type Job,
+  type JobStatus,
   type PublicSettings,
   type SourceVideo,
   type SubtitleTrack,
@@ -35,12 +39,49 @@ export interface WorkbenchPageProps {
   api: BiReelApiClient;
   health: HealthResponse | null;
   settings: PublicSettings | null;
+  jobs?: Job[];
   onNavigateSettings: () => void;
   onStartDownload?: (selection: StartDownloadSelection) => void | Promise<void>;
+  onOpenJobFolder?: (jobId: string) => void | Promise<void>;
   startingDownload?: boolean;
 }
 
 const NO_SUBTITLE_VALUE = 'none';
+
+const JOB_STATUS_META: Record<JobStatus, { label: string; pillClass: string }> = {
+  queued_download: { label: '排队下载中', pillClass: 'pill-neutral' },
+  downloading: { label: '下载中', pillClass: 'pill-accent' },
+  queued_translation: { label: '等待翻译', pillClass: 'pill-accent' },
+  translating: { label: '翻译中', pillClass: 'pill-accent' },
+  completed: { label: '已完成', pillClass: 'pill-success' },
+  download_failed: { label: '下载失败', pillClass: 'pill-danger' },
+  translation_failed: { label: '翻译失败', pillClass: 'pill-danger' },
+  cancelled: { label: '已取消', pillClass: 'pill-warning' },
+};
+
+function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
+  if (!track) {
+    return '不下载字幕';
+  }
+  const originTag = track.origin === 'manual' ? '人工' : '自动';
+  if (track.isChinese) {
+    return `中文字幕（${originTag} · ${track.languageCode}）`;
+  }
+  return `双语翻译（${originTag} · ${track.languageCode}）`;
+}
+
+function canOpenJobFolder(job: Job): boolean {
+  if (!job.output.videoFolder) {
+    return false;
+  }
+  return (
+    job.status === 'completed' ||
+    job.status === 'queued_translation' ||
+    job.status === 'translating' ||
+    job.status === 'translation_failed' ||
+    job.output.videoFilePath !== null
+  );
+}
 
 function formatQualityOptionLabel(quality: VideoQuality): string {
   const parts = [quality.label];
@@ -63,13 +104,17 @@ export function WorkbenchPage({
   api,
   health,
   settings,
+  jobs = [],
   onNavigateSettings,
   onStartDownload,
+  onOpenJobFolder,
   startingDownload = false,
 }: WorkbenchPageProps) {
   const [urlInput, setUrlInput] = useState('');
   const [inspecting, setInspecting] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [folderErrors, setFolderErrors] = useState<Record<string, string>>({});
   const [video, setVideo] = useState<SourceVideo | null>(null);
   const [selectedQualityHeight, setSelectedQualityHeight] = useState<string>('');
   const [selectedSubtitleId, setSelectedSubtitleId] = useState<string>(NO_SUBTITLE_VALUE);
@@ -97,6 +142,7 @@ export function WorkbenchPage({
   const handleInspect = async (event: FormEvent) => {
     event.preventDefault();
     setInspectError(null);
+    setSubmitError(null);
 
     const trimmed = urlInput.trim();
     if (!trimmed) {
@@ -127,11 +173,34 @@ export function WorkbenchPage({
     if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
       return;
     }
-    await onStartDownload({
-      video,
-      qualityHeight,
-      subtitleTrack: selectedTrack,
+    setSubmitError(null);
+    try {
+      await onStartDownload({
+        video,
+        qualityHeight,
+        subtitleTrack: selectedTrack,
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : '创建下载任务失败，请稍后重试');
+    }
+  };
+
+  const handleOpenFolder = async (jobId: string) => {
+    if (!onOpenJobFolder) {
+      return;
+    }
+    setFolderErrors((prev) => {
+      if (!(jobId in prev)) return prev;
+      const next = { ...prev };
+      delete next[jobId];
+      return next;
     });
+    try {
+      await onOpenJobFolder(jobId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '打开所在文件夹失败';
+      setFolderErrors((prev) => ({ ...prev, [jobId]: message }));
+    }
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
@@ -399,8 +468,163 @@ export function WorkbenchPage({
               )}
             </button>
           </div>
+
+          {submitError && (
+            <div className="inline-feedback inline-feedback-error submit-error-feedback" role="alert">
+              <div className="submit-error-text">
+                <AlertTriangle size={16} />
+                <span>{submitError}</span>
+              </div>
+              {submitError.includes('设置') && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={onNavigateSettings}
+                >
+                  前往设置
+                  <ArrowRight size={13} />
+                </button>
+              )}
+            </div>
+          )}
         </section>
       )}
+
+      <section className="card" aria-label="任务列表">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">
+              <ListVideo size={17} />
+              任务列表
+            </h2>
+            <p className="card-subtitle">
+              下载队列严格串行执行（同一时刻下载 1 个视频），进度与状态通过实时推送同步
+            </p>
+          </div>
+          <span className="pill pill-neutral">共 {jobs.length} 条</span>
+        </div>
+
+        {jobs.length === 0 ? (
+          <div className="job-empty-state">
+            暂无下载任务。请在上方粘贴 YouTube 链接解析后点击「开始下载」。
+          </div>
+        ) : (
+          <div className="job-list">
+            {jobs.map((job) => {
+              const statusMeta = JOB_STATUS_META[job.status];
+              const percent = job.downloadProgress.percent;
+              const showProgressBar = job.status === 'downloading';
+              const folderError = folderErrors[job.id];
+
+              return (
+                <article key={job.id} className="job-item" aria-label={`任务 ${job.title}`}>
+                  <div className="job-item-header">
+                    <div className="job-item-info">
+                      <div className="job-item-title-row">
+                        <h3 className="job-item-title">{job.title}</h3>
+                        <span className={`pill ${statusMeta.pillClass}`}>
+                          {(job.status === 'downloading' || job.status === 'translating') && (
+                            <Loader2 size={12} className="spin" />
+                          )}
+                          {job.status === 'completed' && <CheckCircle2 size={12} />}
+                          {(job.status === 'download_failed' || job.status === 'translation_failed') && (
+                            <XCircle size={12} />
+                          )}
+                          {statusMeta.label}
+                        </span>
+                      </div>
+                      <div className="job-item-meta">
+                        <span className="mono">{job.videoId}</span>
+                        <span>{job.qualityLabel}</span>
+                        <span>{formatJobSubtitleSummary(job.subtitleTrack)}</span>
+                        {job.durationText && <span>{job.durationText}</span>}
+                      </div>
+                    </div>
+
+                    <div className="job-item-actions">
+                      {canOpenJobFolder(job) && onOpenJobFolder && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() => void handleOpenFolder(job.id)}
+                        >
+                          <FolderOpen size={13} />
+                          打开所在文件夹
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {showProgressBar && (
+                    <div className="job-progress-block">
+                      <div className="job-progress-stats">
+                        <span>
+                          下载进度：{percent !== null ? `${percent.toFixed(1)}%` : '准备中…'}
+                        </span>
+                        <span className="job-progress-metrics">
+                          {job.downloadProgress.speedText && (
+                            <span className="mono">{job.downloadProgress.speedText}</span>
+                          )}
+                          {job.downloadProgress.totalSizeText && (
+                            <span className="mono">{job.downloadProgress.totalSizeText}</span>
+                          )}
+                          {job.downloadProgress.etaText && (
+                            <span className="mono">剩余 {job.downloadProgress.etaText}</span>
+                          )}
+                        </span>
+                      </div>
+                      <div
+                        className="progress-track"
+                        role="progressbar"
+                        aria-label="下载进度"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={percent !== null ? Math.round(percent) : 0}
+                      >
+                        <div
+                          className="progress-fill"
+                          style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {job.status === 'queued_download' && (
+                    <div className="job-stage-note">排队等待中，前序视频下载完成后自动开始…</div>
+                  )}
+
+                  {job.status === 'queued_translation' && (
+                    <div className="job-stage-note">
+                      视频与原文字幕已落盘，等待进入双语字幕翻译队列…
+                    </div>
+                  )}
+
+                  {job.translationProgress && (
+                    <div className="job-stage-note">
+                      翻译进度：{job.translationProgress.completedCues} /{' '}
+                      {job.translationProgress.totalCues} 条
+                    </div>
+                  )}
+
+                  {job.errorMessage && (
+                    <div className="job-error-box" role="alert">
+                      <AlertTriangle size={14} className="job-error-icon" />
+                      <span>{job.errorMessage}</span>
+                    </div>
+                  )}
+
+                  {folderError && (
+                    <div className="job-error-box" role="alert">
+                      <AlertTriangle size={14} className="job-error-icon" />
+                      <span>{folderError}</span>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <section className="card">
         <div className="card-header">

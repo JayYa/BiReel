@@ -3,10 +3,14 @@ import type {
   CookiesTestRequest,
   CookiesTestResponse,
   CookieUploadRequest,
+  CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   HealthResponse,
   InspectVideoResponse,
+  Job,
+  JobsListResponse,
+  OpenJobFolderResponse,
   PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
@@ -22,6 +26,10 @@ export interface BiReelApiClient {
   uploadCookies(payload: CookieUploadRequest): Promise<PublicSettings>;
   clearCookies(): Promise<PublicSettings>;
   testCookies(payload: CookiesTestRequest): Promise<CookiesTestResponse>;
+  fetchJobs(): Promise<JobsListResponse>;
+  createJob(payload: CreateJobRequest): Promise<Job>;
+  openJobFolder(jobId: string): Promise<OpenJobFolderResponse>;
+  getEventsUrl(): string;
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
@@ -110,6 +118,31 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         body: JSON.stringify(payload),
       });
       return parseJsonResponse<CookiesTestResponse>(res);
+    },
+
+    async fetchJobs() {
+      const res = await fetch(`${prefix}/api/jobs`);
+      return parseJsonResponse<JobsListResponse>(res);
+    },
+
+    async createJob(payload) {
+      const res = await fetch(`${prefix}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseJsonResponse<Job>(res);
+    },
+
+    async openJobFolder(jobId) {
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/open-folder`, {
+        method: 'POST',
+      });
+      return parseJsonResponse<OpenJobFolderResponse>(res);
+    },
+
+    getEventsUrl() {
+      return `${prefix}/api/events`;
     },
   };
 }

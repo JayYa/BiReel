@@ -8,11 +8,15 @@ import type {
   CookiesTestRequest,
   CookiesTestResponse,
   CookieUploadRequest,
+  CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   HealthResponse,
   InspectVideoRequest,
   InspectVideoResponse,
+  Job,
+  JobsListResponse,
+  OpenJobFolderResponse,
   PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
@@ -25,6 +29,12 @@ import {
 } from './cookies.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
+import {
+  JobOrchestrator,
+  JobValidationError,
+  type JobQueuedForTranslationHandler,
+} from './jobOrchestrator.js';
+import { JobStore } from './jobStore.js';
 import { SettingsStore, validateCookieSourceInput } from './settingsStore.js';
 import {
   formatYtDlpInspectError,
@@ -37,6 +47,7 @@ export interface CreateAppOptions {
   defaultDownloadDir?: string;
   hostAdapter?: HostAdapter;
   staticDir?: string;
+  onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
 }
 
 export interface BiReelApp {
@@ -44,6 +55,8 @@ export interface BiReelApp {
   server: http.Server;
   dataDir: string;
   settingsStore: SettingsStore;
+  jobStore: JobStore;
+  jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
@@ -74,6 +87,13 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       resolveCookieArgs: resolveActiveCookieArgs,
     });
   const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
+  const jobStore = new JobStore(settingsStore.dataDir);
+  const jobOrchestrator = new JobOrchestrator({
+    jobStore,
+    settingsStore,
+    hostAdapter,
+    onJobQueuedForTranslation: options.onJobQueuedForTranslation,
+  });
 
   const expressApp = express();
   expressApp.use(express.json({ limit: '2mb' }));
@@ -307,6 +327,52 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       });
     },
   );
+
+  expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
+    const jobs = await jobOrchestrator.listJobs();
+    res.json({ jobs });
+  });
+
+  expressApp.post(
+    '/api/jobs',
+    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+      const body = (req.body ?? {}) as Partial<CreateJobRequest>;
+      try {
+        const job = await jobOrchestrator.createJob(body);
+        res.status(201).json(job);
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          res.status(err.statusCode).json({ error: err.message, code: err.code });
+          return;
+        }
+        const message = err instanceof Error ? err.message : '创建下载任务失败';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  expressApp.post(
+    '/api/jobs/:id/open-folder',
+    async (req: Request, res: Response<OpenJobFolderResponse | ApiErrorResponse>) => {
+      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+      try {
+        const folderPath = await jobOrchestrator.openJobFolder(jobId);
+        res.json({ ok: true, folderPath });
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          res.status(err.statusCode).json({ error: err.message, code: err.code });
+          return;
+        }
+        const message = err instanceof Error ? err.message : '打开所在文件夹失败';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  expressApp.get('/api/events', async (_req: Request, res: Response) => {
+    await jobOrchestrator.attachSseClient(res);
+  });
+
   if (options.staticDir && fs.existsSync(options.staticDir)) {
     const resolvedStaticDir = path.resolve(options.staticDir);
     const indexHtmlPath = path.join(resolvedStaticDir, 'index.html');
@@ -335,6 +401,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const start = async (port = 3179, host = '127.0.0.1'): Promise<{ url: string; port: number }> => {
     await settingsStore.ensureLoaded();
+    await jobStore.ensureLoaded();
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {
         server.off('listening', onListening);
@@ -356,6 +423,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   };
 
   const stop = async (): Promise<void> => {
+    await jobOrchestrator.shutdown();
     if (!server.listening) {
       return;
     }
@@ -371,6 +439,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     server,
     dataDir: settingsStore.dataDir,
     settingsStore,
+    jobStore,
+    jobOrchestrator,
     hostAdapter,
     start,
     stop,

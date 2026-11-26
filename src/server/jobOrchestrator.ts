@@ -1,0 +1,886 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { Response } from 'express';
+import type {
+  CreateJobRequest,
+  Job,
+  JobDownloadProgress,
+  JobSseEvent,
+  SubtitleTrack,
+} from '../shared/types.js';
+import type { HostAdapter, YtDlpDownloadProgress } from './hostAdapter.js';
+import type { JobStore } from './jobStore.js';
+import {
+  normalizeSubtitleToSrt,
+  parseYtDlpProgressLine,
+  resolveVideoFolderLayout,
+} from './mediaFiles.js';
+import type { SettingsStore } from './settingsStore.js';
+
+export type JobQueuedForTranslationHandler = (job: Job) => void | Promise<void>;
+
+export class JobValidationError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+
+  constructor(message: string, statusCode = 400, code = 'JOB_VALIDATION_ERROR') {
+    super(message);
+    this.name = 'JobValidationError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+export interface JobOrchestratorOptions {
+  jobStore: JobStore;
+  settingsStore: SettingsStore;
+  hostAdapter: HostAdapter;
+  onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
+}
+
+const VIDEO_CONTAINER_EXTS = ['.mp4', '.mkv', '.webm', '.mov'] as const;
+const SUBTITLE_EXTS = ['.vtt', '.srt'] as const;
+
+const MP4_INCOMPATIBLE_PATTERNS: readonly RegExp[] = [
+  /could not write header/i,
+  /codec not currently supported in container/i,
+  /not supported in mp4/i,
+  /tag .* incompatible with output codec/i,
+  /muxer does not support/i,
+];
+
+function emptyDownloadProgress(): JobDownloadProgress {
+  return {
+    percent: null,
+    speedText: null,
+    totalSizeText: null,
+    downloadedText: null,
+    etaText: null,
+  };
+}
+
+function formatYtDlpDownloadError(stderr: string, stdout: string, fallback?: string): string {
+  const raw = stderr.trim() || stdout.trim() || fallback || '未知错误';
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('enoent') || lower.includes('未找到可执行文件')) {
+    return '未检测到 yt-dlp 或 ffmpeg，请前往「设置」页检查环境体检或配置自定义路径。';
+  }
+  if (
+    lower.includes('sign in to confirm') ||
+    lower.includes('not a bot') ||
+    lower.includes('cookies-from-browser') ||
+    lower.includes('could not copy')
+  ) {
+    return 'YouTube 触发登录/人机校验（或浏览器 Cookies 被占用），请前往「设置」页配置或上传 cookies.txt 后重试。';
+  }
+  if (lower.includes('ffmpeg is not installed') || lower.includes('ffmpeg not found')) {
+    return '未检测到 ffmpeg，无法完成无损封装。请前往「设置」页按指引安装 ffmpeg 或填写自定义路径。';
+  }
+
+  const errorLines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const highlighted =
+    errorLines.find((line) => /^error:/i.test(line)) ?? errorLines[errorLines.length - 1] ?? raw;
+
+  return `下载失败：${highlighted.slice(0, 400)}`;
+}
+
+async function validateDefaultDownloadDir(rawDir: string): Promise<string> {
+  const trimmed = typeof rawDir === 'string' ? rawDir.trim() : '';
+  if (!trimmed) {
+    throw new JobValidationError(
+      '尚未配置默认下载路径，请先前往「设置」页选择有效的默认下载目录。',
+      400,
+      'INVALID_DOWNLOAD_DIR',
+    );
+  }
+  if (!path.isAbsolute(trimmed)) {
+    throw new JobValidationError(
+      '默认下载路径不是有效的绝对路径，请前往「设置」页重新选择默认下载目录。',
+      400,
+      'INVALID_DOWNLOAD_DIR',
+    );
+  }
+
+  try {
+    const stat = await fs.stat(trimmed);
+    if (!stat.isDirectory()) {
+      throw new JobValidationError(
+        `默认下载路径指向的不是文件夹（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
+        400,
+        'INVALID_DOWNLOAD_DIR',
+      );
+    }
+    return trimmed;
+  } catch (err) {
+    if (err instanceof JobValidationError) {
+      throw err;
+    }
+    const code = (err as { code?: string } | null)?.code;
+    if (code !== 'ENOENT') {
+      throw new JobValidationError(
+        `无法访问默认下载路径（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
+        400,
+        'INVALID_DOWNLOAD_DIR',
+      );
+    }
+  }
+
+  try {
+    await fs.mkdir(trimmed, { recursive: true });
+    return trimmed;
+  } catch {
+    throw new JobValidationError(
+      `无法创建默认下载目录（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
+      400,
+      'INVALID_DOWNLOAD_DIR',
+    );
+  }
+}
+
+function validateCreateJobInput(input: Partial<CreateJobRequest>): CreateJobRequest {
+  if (!input || typeof input !== 'object' || !input.video || typeof input.video !== 'object') {
+    throw new JobValidationError('缺少视频信息，请先解析 YouTube 链接后再开始下载。');
+  }
+  const video = input.video;
+  if (typeof video.videoId !== 'string' || !video.videoId.trim()) {
+    throw new JobValidationError('视频 ID 缺失，请重新解析链接。');
+  }
+  if (typeof video.canonicalUrl !== 'string' || !video.canonicalUrl.trim()) {
+    throw new JobValidationError('视频链接缺失，请重新解析链接。');
+  }
+  if (typeof video.title !== 'string' || !video.title.trim()) {
+    throw new JobValidationError('视频标题缺失，请重新解析链接。');
+  }
+  const qualityHeight = Number(input.qualityHeight);
+  if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
+    throw new JobValidationError('请选择有效的视频清晰度。');
+  }
+
+  let subtitleTrack: SubtitleTrack | null = null;
+  if (input.subtitleTrack !== null && input.subtitleTrack !== undefined) {
+    const rawTrack = input.subtitleTrack;
+    if (
+      typeof rawTrack !== 'object' ||
+      typeof rawTrack.languageCode !== 'string' ||
+      !rawTrack.languageCode.trim() ||
+      (rawTrack.origin !== 'manual' && rawTrack.origin !== 'auto')
+    ) {
+      throw new JobValidationError('字幕轨道参数无效，请重新选择字幕轨道。');
+    }
+    subtitleTrack = {
+      id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : `${rawTrack.origin}:${rawTrack.languageCode}`,
+      languageCode: rawTrack.languageCode.trim(),
+      languageName:
+        typeof rawTrack.languageName === 'string' && rawTrack.languageName.trim()
+          ? rawTrack.languageName.trim()
+          : rawTrack.languageCode.trim(),
+      origin: rawTrack.origin,
+      isChinese: Boolean(rawTrack.isChinese),
+    };
+  }
+
+  return {
+    video,
+    qualityHeight: Math.round(qualityHeight),
+    subtitleTrack,
+  };
+}
+
+function buildDownloadArgs(params: {
+  canonicalUrl: string;
+  qualityHeight: number;
+  subtitleTrack: SubtitleTrack | null;
+  outputTemplate: string;
+  mergeOutputFormat: string;
+}): string[] {
+  const { canonicalUrl, qualityHeight, subtitleTrack, outputTemplate, mergeOutputFormat } = params;
+  const formatSelector = `bv*[height<=${qualityHeight}]+ba/b[height<=${qualityHeight}]/bv*+ba/b`;
+  const args: string[] = [
+    '--no-playlist',
+    '--newline',
+    '--force-overwrites',
+    '-f',
+    formatSelector,
+    '--merge-output-format',
+    mergeOutputFormat,
+    '-o',
+    outputTemplate,
+  ];
+
+  if (subtitleTrack) {
+    args.push(subtitleTrack.origin === 'manual' ? '--write-subs' : '--write-auto-subs');
+    args.push('--sub-langs', subtitleTrack.languageCode);
+    args.push('--sub-format', 'srt/vtt/best');
+  }
+
+  args.push(canonicalUrl);
+  return args;
+}
+
+async function listExistingVideoFiles(
+  videoFolder: string,
+  baseFileName: string,
+): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+  let entries: string[];
+  try {
+    entries = await fs.readdir(videoFolder);
+  } catch {
+    return result;
+  }
+  const baseLower = baseFileName.toLowerCase();
+  for (const name of entries) {
+    const ext = path.extname(name).toLowerCase();
+    const stem = name.slice(0, name.length - ext.length).toLowerCase();
+    if (stem === baseLower && (VIDEO_CONTAINER_EXTS as readonly string[]).includes(ext)) {
+      const fullPath = path.join(videoFolder, name);
+      try {
+        const stat = await fs.stat(fullPath);
+        result.set(fullPath, stat.mtimeMs);
+      } catch {
+        // Ignore vanished file
+      }
+    }
+  }
+  return result;
+}
+
+async function resolveProducedVideoFile(
+  videoFolder: string,
+  baseFileName: string,
+  beforeFiles: Map<string, number>,
+): Promise<string | null> {
+  const afterFiles = await listExistingVideoFiles(videoFolder, baseFileName);
+  if (afterFiles.size === 0) {
+    return null;
+  }
+
+  // Prefer newly created container file or file whose mtime increased
+  const newlyCreated: string[] = [];
+  const updated: string[] = [];
+  for (const [filePath, mtimeMs] of afterFiles.entries()) {
+    const prevMtime = beforeFiles.get(filePath);
+    if (prevMtime === undefined) {
+      newlyCreated.push(filePath);
+    } else if (mtimeMs > prevMtime) {
+      updated.push(filePath);
+    }
+  }
+
+  const pickBest = (candidates: string[]): string => {
+    const sorted = [...candidates].sort((a, b) => {
+      const extA = path.extname(a).toLowerCase();
+      const extB = path.extname(b).toLowerCase();
+      if (extA === '.mp4' && extB !== '.mp4') return -1;
+      if (extB === '.mp4' && extA !== '.mp4') return 1;
+      if (extA === '.mkv' && extB !== '.mkv') return -1;
+      if (extB === '.mkv' && extA !== '.mkv') return 1;
+      return (afterFiles.get(b) ?? 0) - (afterFiles.get(a) ?? 0);
+    });
+    return sorted[0]!;
+  };
+
+  const chosen =
+    newlyCreated.length > 0
+      ? pickBest(newlyCreated)
+      : updated.length > 0
+        ? pickBest(updated)
+        : pickBest(Array.from(afterFiles.keys()));
+
+  // Remove stale alternate container files from prior runs (e.g. old .mkv replaced by .mp4)
+  for (const existingPath of afterFiles.keys()) {
+    if (existingPath !== chosen) {
+      await fs.rm(existingPath, { force: true }).catch(() => {});
+    }
+  }
+
+  return chosen;
+}
+
+async function findDownloadedRawSubtitle(
+  videoFolder: string,
+  baseFileName: string,
+  languageCode: string,
+): Promise<string | null> {
+  const entries = await fs.readdir(videoFolder);
+  const prefix = `${baseFileName}.`.toLowerCase();
+  const langLower = languageCode.trim().toLowerCase();
+  const rootChineseSrt = `${baseFileName}.srt`.toLowerCase();
+
+  const candidates = entries.filter((name) => {
+    const lower = name.toLowerCase();
+    if (lower === rootChineseSrt) {
+      return false;
+    }
+    if (!lower.startsWith(prefix)) {
+      return false;
+    }
+    const ext = path.extname(lower);
+    return (SUBTITLE_EXTS as readonly string[]).includes(ext);
+  });
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  const exactMatches = candidates.filter((name) => {
+    const lower = name.toLowerCase();
+    const middle = lower.slice(prefix.length, lower.length - path.extname(lower).length);
+    return middle === langLower;
+  });
+
+  const prefixMatches = candidates.filter((name) => {
+    const lower = name.toLowerCase();
+    const middle = lower.slice(prefix.length, lower.length - path.extname(lower).length);
+    return middle.startsWith(langLower);
+  });
+
+  const pool =
+    exactMatches.length > 0 ? exactMatches : prefixMatches.length > 0 ? prefixMatches : candidates;
+
+  // Prefer .srt over .vtt if both exist
+  pool.sort((a, b) => {
+    const extA = path.extname(a).toLowerCase();
+    const extB = path.extname(b).toLowerCase();
+    if (extA === '.srt' && extB !== '.srt') return -1;
+    if (extB === '.srt' && extA !== '.srt') return 1;
+    return a.localeCompare(b);
+  });
+
+  return path.join(videoFolder, pool[0]!);
+}
+
+async function removeIntermediateSubtitleFiles(
+  videoFolder: string,
+  baseFileName: string,
+): Promise<void> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(videoFolder);
+  } catch {
+    return;
+  }
+  const prefix = `${baseFileName}.`.toLowerCase();
+  const rootChineseSrt = `${baseFileName}.srt`.toLowerCase();
+  for (const name of entries) {
+    const lower = name.toLowerCase();
+    if (lower === rootChineseSrt) continue;
+    const ext = path.extname(lower);
+    if (lower.startsWith(prefix) && (SUBTITLE_EXTS as readonly string[]).includes(ext)) {
+      await fs.rm(path.join(videoFolder, name), { force: true }).catch(() => {});
+    }
+  }
+}
+
+export class JobOrchestrator {
+  private readonly jobStore: JobStore;
+  private readonly settingsStore: SettingsStore;
+  private readonly hostAdapter: HostAdapter;
+  private translationHandler: JobQueuedForTranslationHandler | null;
+
+  private readonly downloadQueue: string[] = [];
+  private activeDownloadJobId: string | null = null;
+  private activeDownloadAbortController: AbortController | null = null;
+  private activeDownloadPromise: Promise<void> | null = null;
+  private shuttingDown = false;
+
+  private readonly sseClients = new Set<Response>();
+  private readonly heartbeatTimer: ReturnType<typeof setInterval>;
+
+  constructor(options: JobOrchestratorOptions) {
+    this.jobStore = options.jobStore;
+    this.settingsStore = options.settingsStore;
+    this.hostAdapter = options.hostAdapter;
+    this.translationHandler = options.onJobQueuedForTranslation ?? null;
+
+    this.heartbeatTimer = setInterval(() => {
+      for (const client of this.sseClients) {
+        if (!client.writableEnded) {
+          client.write(': keepalive\n\n');
+        }
+      }
+    }, 25_000);
+    this.heartbeatTimer.unref?.();
+  }
+
+  registerTranslationHandler(handler: JobQueuedForTranslationHandler | null): void {
+    this.translationHandler = handler;
+  }
+
+  async attachSseClient(res: Response): Promise<void> {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    this.sseClients.add(res);
+    res.on('close', () => {
+      this.sseClients.delete(res);
+    });
+
+    const jobs = await this.jobStore.list();
+    this.writeSseEvent(res, { type: 'snapshot', jobs });
+  }
+
+  broadcast(event: JobSseEvent): void {
+    for (const client of this.sseClients) {
+      if (client.writableEnded) {
+        this.sseClients.delete(client);
+        continue;
+      }
+      this.writeSseEvent(client, event);
+    }
+  }
+
+  private writeSseEvent(res: Response, event: JobSseEvent): void {
+    if (res.writableEnded) {
+      return;
+    }
+    res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  }
+
+  async listJobs(): Promise<Job[]> {
+    return this.jobStore.list();
+  }
+
+  async getJob(id: string): Promise<Job | null> {
+    return this.jobStore.getById(id);
+  }
+
+  async updateJob(jobId: string, updater: (current: Job) => Job): Promise<Job | null> {
+    const updated = await this.jobStore.update(jobId, (current) => ({
+      ...updater(current),
+      updatedAt: new Date().toISOString(),
+    }));
+    if (updated) {
+      this.broadcast({ type: 'job_updated', job: updated });
+    }
+    return updated;
+  }
+
+  async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
+    const input = validateCreateJobInput(rawInput);
+    const config = await this.settingsStore.getConfig();
+    const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
+    const layout = resolveVideoFolderLayout(
+      downloadDir,
+      input.video.title,
+      input.video.videoId,
+      input.subtitleTrack,
+    );
+
+    const now = new Date().toISOString();
+    const job: Job = {
+      id: crypto.randomUUID(),
+      videoId: input.video.videoId,
+      canonicalUrl: input.video.canonicalUrl,
+      title: input.video.title,
+      channel: input.video.channel ?? null,
+      thumbnailUrl: input.video.thumbnailUrl ?? null,
+      durationSeconds: input.video.durationSeconds ?? null,
+      durationText: input.video.durationText || '未知时长',
+      qualityHeight: input.qualityHeight,
+      qualityLabel: `${input.qualityHeight}p`,
+      subtitleTrack: input.subtitleTrack,
+      status: 'queued_download',
+      downloadProgress: emptyDownloadProgress(),
+      translationProgress: null,
+      output: {
+        videoFolder: layout.videoFolder,
+        baseFileName: layout.baseFileName,
+        videoFilePath: null,
+        chineseSubtitlePath: null,
+        sourceSubtitlePath: null,
+        bilingualSubtitlePath: null,
+      },
+      errorMessage: null,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    };
+
+    const persisted = await this.jobStore.add(job);
+    this.broadcast({ type: 'job_updated', job: persisted });
+    this.enqueueDownload(persisted.id);
+    return persisted;
+  }
+
+  enqueueDownload(jobId: string): void {
+    if (this.shuttingDown) {
+      return;
+    }
+    if (!this.downloadQueue.includes(jobId) && this.activeDownloadJobId !== jobId) {
+      this.downloadQueue.push(jobId);
+    }
+    void this.pumpDownloadQueue();
+  }
+
+  abortActiveDownload(jobId: string): boolean {
+    if (this.activeDownloadJobId === jobId && this.activeDownloadAbortController) {
+      this.activeDownloadAbortController.abort();
+      return true;
+    }
+    const queuedIdx = this.downloadQueue.indexOf(jobId);
+    if (queuedIdx !== -1) {
+      this.downloadQueue.splice(queuedIdx, 1);
+      return true;
+    }
+    return false;
+  }
+
+  async openJobFolder(jobId: string): Promise<string> {
+    const job = await this.jobStore.getById(jobId);
+    if (!job) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+    const folderPath = job.output.videoFolder;
+    if (!folderPath) {
+      throw new JobValidationError('该任务尚未生成本地文件夹。', 404, 'VIDEO_FOLDER_NOT_FOUND');
+    }
+    try {
+      const stat = await fs.stat(folderPath);
+      if (!stat.isDirectory()) {
+        throw new Error('Not a directory');
+      }
+    } catch {
+      throw new JobValidationError(
+        `对应的本地文件夹不存在或已被移除（${folderPath}）。`,
+        404,
+        'VIDEO_FOLDER_NOT_FOUND',
+      );
+    }
+
+    await this.hostAdapter.openFolder(folderPath);
+    return folderPath;
+  }
+
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    clearInterval(this.heartbeatTimer);
+    this.downloadQueue.length = 0;
+
+    if (this.activeDownloadAbortController) {
+      this.activeDownloadAbortController.abort();
+    }
+    if (this.activeDownloadPromise) {
+      await this.activeDownloadPromise.catch(() => {});
+    }
+
+    for (const client of this.sseClients) {
+      if (!client.writableEnded) {
+        client.end();
+      }
+    }
+    this.sseClients.clear();
+
+    await this.jobStore.flush();
+  }
+
+  private async pumpDownloadQueue(): Promise<void> {
+    if (this.shuttingDown || this.activeDownloadJobId !== null) {
+      return;
+    }
+
+    while (!this.shuttingDown && this.downloadQueue.length > 0) {
+      const nextJobId = this.downloadQueue.shift()!;
+      const job = await this.jobStore.getById(nextJobId);
+      if (!job || job.status !== 'queued_download') {
+        continue;
+      }
+
+      this.activeDownloadJobId = nextJobId;
+      const abortController = new AbortController();
+      this.activeDownloadAbortController = abortController;
+
+      const runPromise = this.runDownloadJob(job, abortController.signal).finally(() => {
+        this.activeDownloadJobId = null;
+        this.activeDownloadAbortController = null;
+        this.activeDownloadPromise = null;
+      });
+      this.activeDownloadPromise = runPromise;
+
+      await runPromise;
+    }
+  }
+
+  private async runDownloadJob(initialJob: Job, signal: AbortSignal): Promise<void> {
+    const downloadingJob = await this.updateJob(initialJob.id, (current) => ({
+      ...current,
+      status: 'downloading',
+      errorMessage: null,
+      downloadProgress: {
+        percent: 0,
+        speedText: null,
+        totalSizeText: null,
+        downloadedText: null,
+        etaText: null,
+      },
+    }));
+    if (!downloadingJob) {
+      return;
+    }
+
+    let lastBroadcastAt = 0;
+    let currentProgress: JobDownloadProgress = structuredClone(downloadingJob.downloadProgress);
+
+    const handleProgress = (rawProgress: YtDlpDownloadProgress) => {
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
+      const parsedFromLine = rawProgress.rawLine
+        ? parseYtDlpProgressLine(rawProgress.rawLine)
+        : null;
+      const percent = rawProgress.percent ?? parsedFromLine?.percent;
+      const speedText = rawProgress.speedText ?? parsedFromLine?.speedText;
+      const totalSizeText = rawProgress.totalSizeText ?? parsedFromLine?.totalSizeText;
+      const downloadedText = rawProgress.downloadedText ?? parsedFromLine?.downloadedText;
+      const etaText = rawProgress.etaText ?? parsedFromLine?.etaText;
+
+      if (
+        percent === undefined &&
+        speedText === undefined &&
+        totalSizeText === undefined &&
+        downloadedText === undefined &&
+        etaText === undefined
+      ) {
+        return;
+      }
+
+      currentProgress = {
+        percent: percent !== undefined ? Math.round(percent * 10) / 10 : currentProgress.percent,
+        speedText: speedText ?? currentProgress.speedText,
+        totalSizeText: totalSizeText ?? currentProgress.totalSizeText,
+        downloadedText: downloadedText ?? currentProgress.downloadedText,
+        etaText: etaText ?? currentProgress.etaText,
+      };
+
+      const now = Date.now();
+      const shouldPush =
+        now - lastBroadcastAt >= 80 ||
+        currentProgress.percent === 100 ||
+        lastBroadcastAt === 0;
+      if (shouldPush) {
+        lastBroadcastAt = now;
+        const snapshotProgress = structuredClone(currentProgress);
+        void this.updateJob(initialJob.id, (current) =>
+          current.status === 'downloading'
+            ? { ...current, downloadProgress: snapshotProgress }
+            : current,
+        );
+      }
+    };
+
+    try {
+      const config = await this.settingsStore.getConfig();
+      const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
+      const layout = resolveVideoFolderLayout(
+        downloadDir,
+        initialJob.title,
+        initialJob.videoId,
+        initialJob.subtitleTrack,
+      );
+
+      await fs.mkdir(layout.videoFolder, { recursive: true });
+      const beforeVideoFiles = await listExistingVideoFiles(layout.videoFolder, layout.baseFileName);
+      if (initialJob.subtitleTrack) {
+        await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+      }
+
+      const outputTemplate = path.join(layout.videoFolder, `${layout.baseFileName}.%(ext)s`);
+      const primaryArgs = buildDownloadArgs({
+        canonicalUrl: initialJob.canonicalUrl,
+        qualityHeight: initialJob.qualityHeight,
+        subtitleTrack: initialJob.subtitleTrack,
+        outputTemplate,
+        mergeOutputFormat: 'mp4/mkv',
+      });
+
+      let result = await this.hostAdapter.downloadWithYtDlp({
+        args: primaryArgs,
+        cwd: layout.videoFolder,
+        ytDlpPath: config.binaries.ytDlpPath || undefined,
+        ffmpegPath: config.binaries.ffmpegPath || undefined,
+        signal,
+        onProgress: handleProgress,
+      });
+
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
+
+      // Explicit fallback retry to .mkv if yt-dlp/ffmpeg reported an MP4 container codec incompatibility
+      if (
+        result.exitCode !== 0 &&
+        MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(`${result.stderr}\n${result.stdout}`))
+      ) {
+        const mkvFallbackArgs = buildDownloadArgs({
+          canonicalUrl: initialJob.canonicalUrl,
+          qualityHeight: initialJob.qualityHeight,
+          subtitleTrack: initialJob.subtitleTrack,
+          outputTemplate,
+          mergeOutputFormat: 'mkv',
+        });
+        result = await this.hostAdapter.downloadWithYtDlp({
+          args: mkvFallbackArgs,
+          cwd: layout.videoFolder,
+          ytDlpPath: config.binaries.ytDlpPath || undefined,
+          ffmpegPath: config.binaries.ffmpegPath || undefined,
+          signal,
+          onProgress: handleProgress,
+        });
+      }
+
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
+
+      if (result.exitCode !== 0) {
+        await this.updateJob(initialJob.id, (current) => ({
+          ...current,
+          status: 'download_failed',
+          errorMessage: formatYtDlpDownloadError(result.stderr, result.stdout),
+        }));
+        return;
+      }
+
+      const videoFilePath = await resolveProducedVideoFile(
+        layout.videoFolder,
+        layout.baseFileName,
+        beforeVideoFiles,
+      );
+      if (!videoFilePath) {
+        await this.updateJob(initialJob.id, (current) => ({
+          ...current,
+          status: 'download_failed',
+          errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
+        }));
+        return;
+      }
+
+      const finishedProgress: JobDownloadProgress = {
+        ...currentProgress,
+        percent: 100,
+      };
+
+      // Branch 1: No subtitle selected -> completed
+      if (!initialJob.subtitleTrack) {
+        const completedAt = new Date().toISOString();
+        await this.updateJob(initialJob.id, (current) => ({
+          ...current,
+          status: 'completed',
+          downloadProgress: finishedProgress,
+          output: {
+            ...current.output,
+            videoFolder: layout.videoFolder,
+            baseFileName: layout.baseFileName,
+            videoFilePath,
+          },
+          errorMessage: null,
+          completedAt,
+        }));
+        return;
+      }
+
+      // Locate raw subtitle downloaded by yt-dlp
+      const rawSubtitlePath = await findDownloadedRawSubtitle(
+        layout.videoFolder,
+        layout.baseFileName,
+        initialJob.subtitleTrack.languageCode,
+      );
+      if (!rawSubtitlePath) {
+        await this.updateJob(initialJob.id, (current) => ({
+          ...current,
+          status: 'download_failed',
+          output: {
+            ...current.output,
+            videoFolder: layout.videoFolder,
+            baseFileName: layout.baseFileName,
+            videoFilePath,
+          },
+          errorMessage: `未找到下载的字幕文件（${initialJob.subtitleTrack!.languageCode}），请重试或更换字幕轨道。`,
+        }));
+        return;
+      }
+
+      const rawSubtitleContent = await fs.readFile(rawSubtitlePath, 'utf8');
+      const normalizedSrt = normalizeSubtitleToSrt(rawSubtitleContent);
+
+      // Branch 2: Chinese Subtitle -> <Cleaned Title>.srt alongside video, skip translation -> completed
+      if (initialJob.subtitleTrack.isChinese) {
+        await fs.writeFile(layout.chineseSubtitlePath, normalizedSrt, 'utf8');
+        if (path.resolve(rawSubtitlePath) !== path.resolve(layout.chineseSubtitlePath)) {
+          await fs.rm(rawSubtitlePath, { force: true }).catch(() => {});
+        }
+        await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+
+        const completedAt = new Date().toISOString();
+        await this.updateJob(initialJob.id, (current) => ({
+          ...current,
+          status: 'completed',
+          downloadProgress: finishedProgress,
+          output: {
+            ...current.output,
+            videoFolder: layout.videoFolder,
+            baseFileName: layout.baseFileName,
+            videoFilePath,
+            chineseSubtitlePath: layout.chineseSubtitlePath,
+            sourceSubtitlePath: null,
+          },
+          errorMessage: null,
+          completedAt,
+        }));
+        return;
+      }
+
+      // Branch 3: Non-Chinese SubtitleTrack -> source/<Cleaned Title>.<lang>.srt -> queued_translation
+      const sourceSubtitlePath = layout.sourceSubtitlePath!;
+      await fs.mkdir(layout.sourceSubtitlesDir, { recursive: true });
+      await fs.writeFile(sourceSubtitlePath, normalizedSrt, 'utf8');
+      await fs.rm(rawSubtitlePath, { force: true }).catch(() => {});
+      await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+
+      const queuedForTranslationJob = await this.updateJob(initialJob.id, (current) => ({
+        ...current,
+        status: 'queued_translation',
+        downloadProgress: finishedProgress,
+        output: {
+          ...current.output,
+          videoFolder: layout.videoFolder,
+          baseFileName: layout.baseFileName,
+          videoFilePath,
+          chineseSubtitlePath: null,
+          sourceSubtitlePath,
+        },
+        errorMessage: null,
+      }));
+
+      // Fire translation hook asynchronously so serial download queue never blocks on translation
+      if (queuedForTranslationJob && this.translationHandler && !this.shuttingDown) {
+        const handler = this.translationHandler;
+        queueMicrotask(() => {
+          void Promise.resolve(handler(queuedForTranslationJob)).catch(() => {});
+        });
+      }
+    } catch (err) {
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
+      const message =
+        err instanceof JobValidationError
+          ? err.message
+          : formatYtDlpDownloadError('', '', err instanceof Error ? err.message : String(err));
+      await this.updateJob(initialJob.id, (current) => ({
+        ...current,
+        status: 'download_failed',
+        errorMessage: message,
+      }));
+    }
+  }
+}

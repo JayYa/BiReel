@@ -185,3 +185,77 @@ export interface InspectVideoRequest {
 }
 
 export type InspectVideoResponse = SourceVideo;
+
+export type JobStatus =
+  | 'queued_download'
+  | 'downloading'
+  | 'queued_translation'
+  | 'translating'
+  | 'completed'
+  | 'download_failed'
+  | 'translation_failed'
+  | 'cancelled';
+
+export interface JobDownloadProgress {
+  percent: number | null;
+  speedText: string | null;
+  totalSizeText: string | null;
+  downloadedText: string | null;
+  etaText: string | null;
+}
+
+export interface JobTranslationProgress {
+  completedCues: number;
+  totalCues: number;
+}
+
+export interface JobOutputFiles {
+  videoFolder: string;
+  baseFileName: string;
+  videoFilePath: string | null;
+  chineseSubtitlePath: string | null;
+  sourceSubtitlePath: string | null;
+  bilingualSubtitlePath: string | null;
+}
+
+export interface Job {
+  id: string;
+  videoId: string;
+  canonicalUrl: string;
+  title: string;
+  channel: string | null;
+  thumbnailUrl: string | null;
+  durationSeconds: number | null;
+  durationText: string;
+  qualityHeight: number;
+  qualityLabel: string;
+  subtitleTrack: SubtitleTrack | null;
+  status: JobStatus;
+  downloadProgress: JobDownloadProgress;
+  translationProgress: JobTranslationProgress | null;
+  output: JobOutputFiles;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface CreateJobRequest {
+  video: SourceVideo;
+  qualityHeight: number;
+  subtitleTrack: SubtitleTrack | null;
+}
+
+export interface JobsListResponse {
+  jobs: Job[];
+}
+
+export interface OpenJobFolderResponse {
+  ok: true;
+  folderPath: string;
+}
+
+export type JobSseEvent =
+  | { type: 'snapshot'; jobs: Job[] }
+  | { type: 'job_updated'; job: Job }
+  | { type: 'job_deleted'; jobId: string };

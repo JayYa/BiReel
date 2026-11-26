@@ -6,6 +6,7 @@ import type {
   CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
+  DeleteJobResponse,
   HealthResponse,
   InspectVideoResponse,
   Job,
@@ -28,6 +29,10 @@ export interface BiReelApiClient {
   testCookies(payload: CookiesTestRequest): Promise<CookiesTestResponse>;
   fetchJobs(): Promise<JobsListResponse>;
   createJob(payload: CreateJobRequest): Promise<Job>;
+  cancelJob(jobId: string): Promise<Job>;
+  retryJobDownload(jobId: string): Promise<Job>;
+  retryJobTranslation(jobId: string): Promise<Job>;
+  deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
   openJobFolder(jobId: string): Promise<OpenJobFolderResponse>;
   getEventsUrl(): string;
 }
@@ -132,6 +137,36 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         body: JSON.stringify(payload),
       });
       return parseJsonResponse<Job>(res);
+    },
+
+    async cancelJob(jobId) {
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/cancel`, {
+        method: 'POST',
+      });
+      return parseJsonResponse<Job>(res);
+    },
+
+    async retryJobDownload(jobId) {
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-download`, {
+        method: 'POST',
+      });
+      return parseJsonResponse<Job>(res);
+    },
+
+    async retryJobTranslation(jobId) {
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-translation`, {
+        method: 'POST',
+      });
+      return parseJsonResponse<Job>(res);
+    },
+
+    async deleteJob(jobId, options) {
+      const deleteFiles = Boolean(options?.deleteFiles);
+      const query = deleteFiles ? '?deleteFiles=true' : '?deleteFiles=false';
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}${query}`, {
+        method: 'DELETE',
+      });
+      return parseJsonResponse<DeleteJobResponse>(res);
     },
 
     async openJobFolder(jobId) {

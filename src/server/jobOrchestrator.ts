@@ -4,17 +4,21 @@ import path from 'node:path';
 import type { Response } from 'express';
 import type {
   CreateJobRequest,
+  DeleteJobResponse,
   Job,
   JobDownloadProgress,
   JobSseEvent,
+  JobStatus,
   SubtitleTrack,
 } from '../shared/types.js';
 import type { HostAdapter, YtDlpDownloadProgress } from './hostAdapter.js';
 import type { JobStore } from './jobStore.js';
 import {
+  cleanupPartFiles,
   normalizeSubtitleToSrt,
   parseYtDlpProgressLine,
   resolveVideoFolderLayout,
+  validateSafeVideoFolderForDeletion,
 } from './mediaFiles.js';
 import type { SettingsStore } from './settingsStore.js';
 import {
@@ -51,6 +55,27 @@ export interface JobOrchestratorOptions {
 
 const VIDEO_CONTAINER_EXTS = ['.mp4', '.mkv', '.webm', '.mov'] as const;
 const SUBTITLE_EXTS = ['.vtt', '.srt'] as const;
+
+const ACTIVE_JOB_STATUSES = new Set<JobStatus>([
+  'queued_download',
+  'downloading',
+  'queued_translation',
+  'translating',
+]);
+
+function waitBounded(promise: Promise<unknown> | null, timeoutMs: number): Promise<void> {
+  if (!promise) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    timer.unref?.();
+    promise.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 const MP4_INCOMPATIBLE_PATTERNS: readonly RegExp[] = [
   /could not write header/i,
@@ -590,6 +615,270 @@ export class JobOrchestrator {
     return false;
   }
 
+  async cancelJob(jobId: string): Promise<Job> {
+    const job = await this.jobStore.getById(jobId);
+    if (!job) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+    if (!ACTIVE_JOB_STATUSES.has(job.status)) {
+      throw new JobValidationError(
+        '当前任务已结束，无法取消。',
+        409,
+        'JOB_NOT_CANCELLABLE',
+      );
+    }
+
+    const wasActiveDownload = this.activeDownloadJobId === jobId;
+    const activeDownloadToAwait = wasActiveDownload ? this.activeDownloadPromise : null;
+    const wasActiveTranslation = this.activeTranslationJobId === jobId;
+    const activeTranslationToAwait = wasActiveTranslation ? this.activeTranslationPromise : null;
+
+    this.abortActiveDownload(jobId);
+    this.abortActiveTranslation(jobId);
+
+    const updated = await this.updateJob(jobId, (current) => ({
+      ...current,
+      status: 'cancelled',
+      errorMessage: null,
+    }));
+    if (!updated) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+
+    await Promise.all([
+      waitBounded(activeDownloadToAwait, 2000),
+      waitBounded(activeTranslationToAwait, 2000),
+    ]);
+
+    if (!wasActiveDownload && updated.output.videoFolder) {
+      await cleanupPartFiles(updated.output.videoFolder).catch(() => {});
+    }
+
+    return updated;
+  }
+
+  async retryDownloadJob(jobId: string): Promise<Job> {
+    const job = await this.jobStore.getById(jobId);
+    if (!job) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+    if (job.status !== 'download_failed' && job.status !== 'cancelled') {
+      throw new JobValidationError(
+        '仅支持对「下载失败」或「已取消」的任务重试下载。',
+        409,
+        'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
+      );
+    }
+
+    const config = await this.settingsStore.getConfig();
+    if (job.subtitleTrack && !job.subtitleTrack.isChinese && !config.deepseek.apiKey.trim()) {
+      throw new JobValidationError(
+        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
+        400,
+        'MISSING_DEEPSEEK_API_KEY',
+      );
+    }
+
+    const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
+    const layout = resolveVideoFolderLayout(
+      downloadDir,
+      job.title,
+      job.videoId,
+      job.subtitleTrack,
+    );
+
+    const updated = await this.updateJob(jobId, (current) => ({
+      ...current,
+      status: 'queued_download',
+      errorMessage: null,
+      completedAt: null,
+      downloadProgress: emptyDownloadProgress(),
+      translationProgress: null,
+      output: {
+        videoFolder: layout.videoFolder,
+        baseFileName: layout.baseFileName,
+        videoFilePath: null,
+        chineseSubtitlePath: null,
+        sourceSubtitlePath: null,
+        bilingualSubtitlePath: null,
+      },
+    }));
+    if (!updated) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+
+    this.enqueueDownload(updated.id);
+    return updated;
+  }
+
+  async retryTranslationJob(jobId: string): Promise<Job> {
+    const job = await this.jobStore.getById(jobId);
+    if (!job) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+    if (ACTIVE_JOB_STATUSES.has(job.status)) {
+      throw new JobValidationError(
+        '任务正在进行中，无法重试翻译。',
+        409,
+        'JOB_IS_ACTIVE',
+      );
+    }
+    if (!job.subtitleTrack || job.subtitleTrack.isChinese) {
+      throw new JobValidationError(
+        '该任务未选择非中文字幕，无需执行翻译。',
+        400,
+        'TRANSLATION_NOT_APPLICABLE',
+      );
+    }
+
+    const config = await this.settingsStore.getConfig();
+    if (!config.deepseek.apiKey.trim()) {
+      throw new JobValidationError(
+        '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。',
+        400,
+        'MISSING_DEEPSEEK_API_KEY',
+      );
+    }
+
+    const sourceSubtitlePath = job.output.sourceSubtitlePath;
+    if (!sourceSubtitlePath) {
+      throw new JobValidationError(
+        '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
+        400,
+        'SOURCE_SUBTITLE_MISSING',
+      );
+    }
+
+    try {
+      const stat = await fs.stat(sourceSubtitlePath);
+      if (!stat.isFile() || stat.size === 0) {
+        throw new Error('Invalid source subtitle file');
+      }
+    } catch {
+      throw new JobValidationError(
+        `本地原始字幕（Source Subtitle）文件缺失或为空（${sourceSubtitlePath}），请点击「重试下载」重新获取。`,
+        400,
+        'SOURCE_SUBTITLE_MISSING',
+      );
+    }
+
+    const updated = await this.updateJob(jobId, (current) => ({
+      ...current,
+      status: 'queued_translation',
+      errorMessage: null,
+      completedAt: null,
+      translationProgress: null,
+    }));
+    if (!updated) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+
+    if (!this.shuttingDown) {
+      if (this.translationHandler) {
+        const handler = this.translationHandler;
+        queueMicrotask(() => {
+          void Promise.resolve(handler(updated)).catch(() => {});
+        });
+      } else {
+        queueMicrotask(() => {
+          this.enqueueTranslation(updated.id);
+        });
+      }
+    }
+
+    return updated;
+  }
+
+  async deleteJob(
+    jobId: string,
+    options: { deleteFiles?: boolean } = {},
+  ): Promise<DeleteJobResponse> {
+    const job = await this.jobStore.getById(jobId);
+    if (!job) {
+      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+    if (ACTIVE_JOB_STATUSES.has(job.status)) {
+      throw new JobValidationError(
+        '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',
+        409,
+        'JOB_IS_ACTIVE',
+      );
+    }
+
+    let deletedFiles = false;
+    if (options.deleteFiles) {
+      const config = await this.settingsStore.getConfig();
+      const validation = validateSafeVideoFolderForDeletion(job.output.videoFolder, {
+        videoId: job.videoId,
+        defaultDownloadDir: config.defaultDownloadDir,
+        dataDir: this.jobStore.dataDir,
+      });
+      if (!validation.safe || !validation.resolvedPath) {
+        throw new JobValidationError(
+          validation.reason ?? '目标本地文件夹路径不安全，已阻止删除。',
+          400,
+          'UNSAFE_VIDEO_FOLDER_PATH',
+        );
+      }
+
+      const targetResolved = validation.resolvedPath;
+      const targetComparable =
+        process.platform === 'win32' ? targetResolved.toLowerCase() : targetResolved;
+      const allJobs = await this.jobStore.list();
+      const sharedWithActiveJob = allJobs.some((other) => {
+        if (other.id === jobId || !ACTIVE_JOB_STATUSES.has(other.status)) {
+          return false;
+        }
+        const otherFolder = other.output.videoFolder?.trim();
+        if (!otherFolder) return false;
+        const otherResolved = path.resolve(otherFolder);
+        const otherComparable =
+          process.platform === 'win32' ? otherResolved.toLowerCase() : otherResolved;
+        return otherComparable === targetComparable;
+      });
+      if (sharedWithActiveJob) {
+        throw new JobValidationError(
+          '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。',
+          409,
+          'VIDEO_FOLDER_IN_USE',
+        );
+      }
+
+      try {
+        const stat = await fs.lstat(targetResolved);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+          throw new JobValidationError(
+            '目标路径不是常规本地文件夹，已阻止删除磁盘目录。',
+            400,
+            'UNSAFE_VIDEO_FOLDER_PATH',
+          );
+        }
+        await fs.rm(targetResolved, { recursive: true, force: true });
+        deletedFiles = true;
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          throw err;
+        }
+        const code = (err as { code?: string } | null)?.code;
+        if (code !== 'ENOENT') {
+          throw new JobValidationError(
+            `删除本地文件夹失败：${err instanceof Error ? err.message : String(err)}`,
+            500,
+            'DELETE_FILES_FAILED',
+          );
+        }
+      }
+    }
+
+    await this.jobStore.remove(jobId);
+    this.broadcast({ type: 'job_deleted', jobId });
+    return {
+      ok: true,
+      jobId,
+      deletedFiles,
+    };
+  }
+
   async openJobFolder(jobId: string): Promise<string> {
     const job = await this.jobStore.getById(jobId);
     if (!job) {
@@ -737,6 +1026,8 @@ export class JobOrchestrator {
       }
     };
 
+    let activeVideoFolder = initialJob.output.videoFolder;
+
     try {
       const config = await this.settingsStore.getConfig();
       const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
@@ -746,6 +1037,7 @@ export class JobOrchestrator {
         initialJob.videoId,
         initialJob.subtitleTrack,
       );
+      activeVideoFolder = layout.videoFolder;
 
       await fs.mkdir(layout.videoFolder, { recursive: true });
       const beforeVideoFiles = await listExistingVideoFiles(layout.videoFolder, layout.baseFileName);
@@ -831,20 +1123,27 @@ export class JobOrchestrator {
 
       // Branch 1: No subtitle selected -> completed
       if (!initialJob.subtitleTrack) {
+        if (this.shuttingDown || signal.aborted) {
+          return;
+        }
         const completedAt = new Date().toISOString();
-        await this.updateJob(initialJob.id, (current) => ({
-          ...current,
-          status: 'completed',
-          downloadProgress: finishedProgress,
-          output: {
-            ...current.output,
-            videoFolder: layout.videoFolder,
-            baseFileName: layout.baseFileName,
-            videoFilePath,
-          },
-          errorMessage: null,
-          completedAt,
-        }));
+        await this.updateJob(initialJob.id, (current) =>
+          current.status === 'cancelled'
+            ? current
+            : {
+                ...current,
+                status: 'completed',
+                downloadProgress: finishedProgress,
+                output: {
+                  ...current.output,
+                  videoFolder: layout.videoFolder,
+                  baseFileName: layout.baseFileName,
+                  videoFilePath,
+                },
+                errorMessage: null,
+                completedAt,
+              },
+        );
         return;
       }
 
@@ -854,22 +1153,32 @@ export class JobOrchestrator {
         layout.baseFileName,
         initialJob.subtitleTrack.languageCode,
       );
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
       if (!rawSubtitlePath) {
-        await this.updateJob(initialJob.id, (current) => ({
-          ...current,
-          status: 'download_failed',
-          output: {
-            ...current.output,
-            videoFolder: layout.videoFolder,
-            baseFileName: layout.baseFileName,
-            videoFilePath,
-          },
-          errorMessage: `未找到下载的字幕文件（${initialJob.subtitleTrack!.languageCode}），请重试或更换字幕轨道。`,
-        }));
+        await this.updateJob(initialJob.id, (current) =>
+          current.status === 'cancelled'
+            ? current
+            : {
+                ...current,
+                status: 'download_failed',
+                output: {
+                  ...current.output,
+                  videoFolder: layout.videoFolder,
+                  baseFileName: layout.baseFileName,
+                  videoFilePath,
+                },
+                errorMessage: `未找到下载的字幕文件（${initialJob.subtitleTrack!.languageCode}），请重试或更换字幕轨道。`,
+              },
+        );
         return;
       }
 
       const rawSubtitleContent = await fs.readFile(rawSubtitlePath, 'utf8');
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
       const normalizedSrt = normalizeSubtitleToSrt(rawSubtitleContent);
 
       // Branch 2: Chinese Subtitle -> <Cleaned Title>.srt alongside video, skip translation -> completed
@@ -879,23 +1188,30 @@ export class JobOrchestrator {
           await fs.rm(rawSubtitlePath, { force: true }).catch(() => {});
         }
         await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+        if (this.shuttingDown || signal.aborted) {
+          return;
+        }
 
         const completedAt = new Date().toISOString();
-        await this.updateJob(initialJob.id, (current) => ({
-          ...current,
-          status: 'completed',
-          downloadProgress: finishedProgress,
-          output: {
-            ...current.output,
-            videoFolder: layout.videoFolder,
-            baseFileName: layout.baseFileName,
-            videoFilePath,
-            chineseSubtitlePath: layout.chineseSubtitlePath,
-            sourceSubtitlePath: null,
-          },
-          errorMessage: null,
-          completedAt,
-        }));
+        await this.updateJob(initialJob.id, (current) =>
+          current.status === 'cancelled'
+            ? current
+            : {
+                ...current,
+                status: 'completed',
+                downloadProgress: finishedProgress,
+                output: {
+                  ...current.output,
+                  videoFolder: layout.videoFolder,
+                  baseFileName: layout.baseFileName,
+                  videoFilePath,
+                  chineseSubtitlePath: layout.chineseSubtitlePath,
+                  sourceSubtitlePath: null,
+                },
+                errorMessage: null,
+                completedAt,
+              },
+        );
         return;
       }
 
@@ -905,24 +1221,35 @@ export class JobOrchestrator {
       await fs.writeFile(sourceSubtitlePath, normalizedSrt, 'utf8');
       await fs.rm(rawSubtitlePath, { force: true }).catch(() => {});
       await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
 
-      const queuedForTranslationJob = await this.updateJob(initialJob.id, (current) => ({
-        ...current,
-        status: 'queued_translation',
-        downloadProgress: finishedProgress,
-        output: {
-          ...current.output,
-          videoFolder: layout.videoFolder,
-          baseFileName: layout.baseFileName,
-          videoFilePath,
-          chineseSubtitlePath: null,
-          sourceSubtitlePath,
-        },
-        errorMessage: null,
-      }));
+      const queuedForTranslationJob = await this.updateJob(initialJob.id, (current) =>
+        current.status === 'cancelled'
+          ? current
+          : {
+              ...current,
+              status: 'queued_translation',
+              downloadProgress: finishedProgress,
+              output: {
+                ...current.output,
+                videoFolder: layout.videoFolder,
+                baseFileName: layout.baseFileName,
+                videoFilePath,
+                chineseSubtitlePath: null,
+                sourceSubtitlePath,
+              },
+              errorMessage: null,
+            },
+      );
 
       // Trigger translation asynchronously so the serial download queue never blocks on translation
-      if (queuedForTranslationJob && !this.shuttingDown) {
+      if (
+        queuedForTranslationJob &&
+        queuedForTranslationJob.status === 'queued_translation' &&
+        !this.shuttingDown
+      ) {
         if (this.translationHandler) {
           const handler = this.translationHandler;
           queueMicrotask(() => {
@@ -942,11 +1269,19 @@ export class JobOrchestrator {
         err instanceof JobValidationError
           ? err.message
           : formatYtDlpDownloadError('', '', err instanceof Error ? err.message : String(err));
-      await this.updateJob(initialJob.id, (current) => ({
-        ...current,
-        status: 'download_failed',
-        errorMessage: message,
-      }));
+      await this.updateJob(initialJob.id, (current) =>
+        current.status === 'cancelled'
+          ? current
+          : {
+              ...current,
+              status: 'download_failed',
+              errorMessage: message,
+            },
+      );
+    } finally {
+      if (signal.aborted && !this.shuttingDown && activeVideoFolder) {
+        await cleanupPartFiles(activeVideoFolder).catch(() => {});
+      }
     }
   }
 
@@ -1063,20 +1398,24 @@ export class JobOrchestrator {
       }
 
       const completedAt = new Date().toISOString();
-      await this.updateJob(initialJob.id, (current) => ({
-        ...current,
-        status: 'completed',
-        translationProgress: {
-          completedCues: preparedCues.length,
-          totalCues: preparedCues.length,
-        },
-        output: {
-          ...current.output,
-          bilingualSubtitlePath,
-        },
-        errorMessage: null,
-        completedAt,
-      }));
+      await this.updateJob(initialJob.id, (current) =>
+        current.status === 'cancelled'
+          ? current
+          : {
+              ...current,
+              status: 'completed',
+              translationProgress: {
+                completedCues: preparedCues.length,
+                totalCues: preparedCues.length,
+              },
+              output: {
+                ...current.output,
+                bilingualSubtitlePath,
+              },
+              errorMessage: null,
+              completedAt,
+            },
+      );
     } catch (err) {
       if (this.shuttingDown || signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
         return;
@@ -1085,11 +1424,15 @@ export class JobOrchestrator {
         err instanceof Error && err.message.trim()
           ? err.message.trim()
           : '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
-      await this.updateJob(initialJob.id, (current) => ({
-        ...current,
-        status: 'translation_failed',
-        errorMessage: message,
-      }));
+      await this.updateJob(initialJob.id, (current) =>
+        current.status === 'cancelled'
+          ? current
+          : {
+              ...current,
+              status: 'translation_failed',
+              errorMessage: message,
+            },
+      );
     }
   }
 }

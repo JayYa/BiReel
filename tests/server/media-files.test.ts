@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -5,6 +6,7 @@ import {
   parseYtDlpProgressLine,
   resolveVideoFolderLayout,
   sanitizeWindowsFileName,
+  validateSafeVideoFolderForDeletion,
 } from '../../src/server/mediaFiles.js';
 
 describe('Windows filename sanitization & VideoFolder layout', () => {
@@ -126,5 +128,62 @@ describe('yt-dlp progress line parser', () => {
     });
 
     expect(parseYtDlpProgressLine('[Merger] Merging formats into "video.mp4"')).toBeNull();
+  });
+});
+
+describe('Safe VideoFolder deletion path validation', () => {
+  it('accepts a valid BiReel VideoFolder and rejects roots, relative paths, parent/protected dirs, and mismatched folder names', () => {
+    const downloadDir = path.resolve(os.tmpdir(), 'bireel-safe-downloads');
+    const dataDir = path.resolve(os.tmpdir(), 'bireel-safe-appdata');
+    const validFolder = path.join(downloadDir, 'Demo Video [abc12345678]');
+
+    const ok = validateSafeVideoFolderForDeletion(validFolder, {
+      videoId: 'abc12345678',
+      defaultDownloadDir: downloadDir,
+      dataDir,
+    });
+    expect(ok.safe).toBe(true);
+    expect(ok.resolvedPath).toBe(path.resolve(validFolder));
+
+    const rootDir = path.parse(downloadDir).root;
+    expect(
+      validateSafeVideoFolderForDeletion(rootDir, {
+        videoId: 'abc12345678',
+        defaultDownloadDir: downloadDir,
+        dataDir,
+      }).safe,
+    ).toBe(false);
+
+    expect(
+      validateSafeVideoFolderForDeletion('relative/folder [abc12345678]', {
+        videoId: 'abc12345678',
+        defaultDownloadDir: downloadDir,
+        dataDir,
+      }).safe,
+    ).toBe(false);
+
+    expect(
+      validateSafeVideoFolderForDeletion(downloadDir, {
+        videoId: 'abc12345678',
+        defaultDownloadDir: downloadDir,
+        dataDir,
+      }).safe,
+    ).toBe(false);
+
+    expect(
+      validateSafeVideoFolderForDeletion(os.homedir(), {
+        videoId: 'abc12345678',
+        defaultDownloadDir: downloadDir,
+        dataDir,
+      }).safe,
+    ).toBe(false);
+
+    expect(
+      validateSafeVideoFolderForDeletion(path.join(downloadDir, 'Wrong Name [other999999]'), {
+        videoId: 'abc12345678',
+        defaultDownloadDir: downloadDir,
+        dataDir,
+      }).safe,
+    ).toBe(false);
   });
 });

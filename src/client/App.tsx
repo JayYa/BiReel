@@ -104,6 +104,38 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     [api],
   );
 
+  const handleCancelJob = useCallback(
+    async (jobId: string) => {
+      const updated = await api.cancelJob(jobId);
+      setJobs((prev) => applyJobEvent(prev, { type: 'job_updated', job: updated }));
+    },
+    [api],
+  );
+
+  const handleRetryDownload = useCallback(
+    async (jobId: string) => {
+      const updated = await api.retryJobDownload(jobId);
+      setJobs((prev) => applyJobEvent(prev, { type: 'job_updated', job: updated }));
+    },
+    [api],
+  );
+
+  const handleRetryTranslation = useCallback(
+    async (jobId: string) => {
+      const updated = await api.retryJobTranslation(jobId);
+      setJobs((prev) => applyJobEvent(prev, { type: 'job_updated', job: updated }));
+    },
+    [api],
+  );
+
+  const handleDeleteJob = useCallback(
+    async (jobId: string, options: { deleteFiles: boolean }) => {
+      await api.deleteJob(jobId, options);
+      setJobs((prev) => applyJobEvent(prev, { type: 'job_deleted', jobId }));
+    },
+    [api],
+  );
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -185,6 +217,10 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             startingDownload={startingDownload}
             onStartDownload={handleStartDownload}
             onOpenJobFolder={handleOpenJobFolder}
+            onCancelJob={handleCancelJob}
+            onRetryDownload={handleRetryDownload}
+            onRetryTranslation={handleRetryTranslation}
+            onDeleteJob={handleDeleteJob}
             onNavigateSettings={() => setActiveTab('settings')}
           />
         ) : (

@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Ban,
   CheckCircle2,
   Clock,
   Download,
@@ -11,12 +12,15 @@ import {
   Languages,
   ListVideo,
   Loader2,
+  RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Subtitles,
+  Trash2,
   XCircle,
 } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_DEEPSEEK_MODEL,
   type HealthResponse,
@@ -43,6 +47,10 @@ export interface WorkbenchPageProps {
   onNavigateSettings: () => void;
   onStartDownload?: (selection: StartDownloadSelection) => void | Promise<void>;
   onOpenJobFolder?: (jobId: string) => void | Promise<void>;
+  onCancelJob?: (jobId: string) => void | Promise<void>;
+  onRetryDownload?: (jobId: string) => void | Promise<void>;
+  onRetryTranslation?: (jobId: string) => void | Promise<void>;
+  onDeleteJob?: (jobId: string, options: { deleteFiles: boolean }) => void | Promise<void>;
   startingDownload?: boolean;
 }
 
@@ -68,6 +76,31 @@ function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
     return `中文字幕（${originTag} · ${track.languageCode}）`;
   }
   return `双语翻译（${originTag} · ${track.languageCode}）`;
+}
+
+function isActiveJob(job: Job): boolean {
+  return (
+    job.status === 'queued_download' ||
+    job.status === 'downloading' ||
+    job.status === 'queued_translation' ||
+    job.status === 'translating'
+  );
+}
+
+function canRetryDownload(job: Job): boolean {
+  return job.status === 'download_failed' || job.status === 'cancelled';
+}
+
+function canRetryTranslation(job: Job): boolean {
+  if (isActiveJob(job)) {
+    return false;
+  }
+  if (job.status === 'translation_failed') {
+    return true;
+  }
+  return Boolean(
+    job.subtitleTrack && !job.subtitleTrack.isChinese && job.output.sourceSubtitlePath,
+  );
 }
 
 function canOpenJobFolder(job: Job): boolean {
@@ -108,16 +141,39 @@ export function WorkbenchPage({
   onNavigateSettings,
   onStartDownload,
   onOpenJobFolder,
+  onCancelJob,
+  onRetryDownload,
+  onRetryTranslation,
+  onDeleteJob,
   startingDownload = false,
 }: WorkbenchPageProps) {
   const [urlInput, setUrlInput] = useState('');
   const [inspecting, setInspecting] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [folderErrors, setFolderErrors] = useState<Record<string, string>>({});
+  const [jobActionErrors, setJobActionErrors] = useState<Record<string, string>>({});
+  const [busyJobActions, setBusyJobActions] = useState<Record<string, string>>({});
+  const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
+  const [deleteWithFiles, setDeleteWithFiles] = useState(false);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [video, setVideo] = useState<SourceVideo | null>(null);
   const [selectedQualityHeight, setSelectedQualityHeight] = useState<string>('');
   const [selectedSubtitleId, setSelectedSubtitleId] = useState<string>(NO_SUBTITLE_VALUE);
+
+  useEffect(() => {
+    if (!deleteTargetJob) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deleteSubmitting) {
+        setDeleteTargetJob(null);
+        setDeleteError(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deleteTargetJob, deleteSubmitting]);
 
   const missingTools: string[] = [];
   if (health && !health.ytDlp.available) missingTools.push('yt-dlp');
@@ -191,21 +247,113 @@ export function WorkbenchPage({
     }
   };
 
-  const handleOpenFolder = async (jobId: string) => {
-    if (!onOpenJobFolder) {
-      return;
-    }
-    setFolderErrors((prev) => {
+  const clearJobActionError = (jobId: string) => {
+    setJobActionErrors((prev) => {
       if (!(jobId in prev)) return prev;
       const next = { ...prev };
       delete next[jobId];
       return next;
     });
+  };
+
+  const runJobAction = async (
+    jobId: string,
+    actionKey: string,
+    fallbackError: string,
+    action: () => void | Promise<void>,
+  ) => {
+    clearJobActionError(jobId);
+    setBusyJobActions((prev) => ({ ...prev, [jobId]: actionKey }));
     try {
-      await onOpenJobFolder(jobId);
+      await action();
     } catch (err) {
-      const message = err instanceof Error ? err.message : '打开所在文件夹失败';
-      setFolderErrors((prev) => ({ ...prev, [jobId]: message }));
+      const message = err instanceof Error ? err.message : fallbackError;
+      setJobActionErrors((prev) => ({ ...prev, [jobId]: message }));
+    } finally {
+      setBusyJobActions((prev) => {
+        if (!(jobId in prev)) return prev;
+        const next = { ...prev };
+        delete next[jobId];
+        return next;
+      });
+    }
+  };
+
+  const handleOpenFolder = async (jobId: string) => {
+    if (!onOpenJobFolder) {
+      return;
+    }
+    await runJobAction(jobId, 'open-folder', '打开所在文件夹失败', () => onOpenJobFolder(jobId));
+  };
+
+  const handleCancelJob = async (jobId: string) => {
+    if (!onCancelJob) {
+      return;
+    }
+    await runJobAction(jobId, 'cancel', '取消任务失败', () => onCancelJob(jobId));
+  };
+
+  const handleRetryDownload = async (job: Job) => {
+    if (!onRetryDownload) {
+      return;
+    }
+    if (job.subtitleTrack && !job.subtitleTrack.isChinese && settings && !settings.deepseek.hasApiKey) {
+      setJobActionErrors((prev) => ({
+        ...prev,
+        [job.id]:
+          '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
+      }));
+      return;
+    }
+    await runJobAction(job.id, 'retry-download', '重试下载失败', () => onRetryDownload(job.id));
+  };
+
+  const handleRetryTranslation = async (job: Job) => {
+    if (!onRetryTranslation) {
+      return;
+    }
+    if (settings && !settings.deepseek.hasApiKey) {
+      setJobActionErrors((prev) => ({
+        ...prev,
+        [job.id]:
+          '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。',
+      }));
+      return;
+    }
+    await runJobAction(job.id, 'retry-translation', '重试翻译失败', () =>
+      onRetryTranslation(job.id),
+    );
+  };
+
+  const openDeleteDialog = (job: Job) => {
+    clearJobActionError(job.id);
+    setDeleteTargetJob(job);
+    setDeleteWithFiles(false);
+    setDeleteError(null);
+  };
+
+  const closeDeleteDialog = () => {
+    if (deleteSubmitting) {
+      return;
+    }
+    setDeleteTargetJob(null);
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetJob || !onDeleteJob) {
+      return;
+    }
+    setDeleteSubmitting(true);
+    setDeleteError(null);
+    try {
+      await onDeleteJob(deleteTargetJob.id, { deleteFiles: deleteWithFiles });
+      setDeleteTargetJob(null);
+      setDeleteWithFiles(false);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : '删除任务记录失败');
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -526,7 +674,12 @@ export function WorkbenchPage({
               const statusMeta = JOB_STATUS_META[job.status];
               const percent = job.downloadProgress.percent;
               const showProgressBar = job.status === 'downloading';
-              const folderError = folderErrors[job.id];
+              const actionError = jobActionErrors[job.id];
+              const busyAction = busyJobActions[job.id];
+              const active = isActiveJob(job);
+              const showRetryDownload = canRetryDownload(job) && Boolean(onRetryDownload);
+              const showRetryTranslation = canRetryTranslation(job) && Boolean(onRetryTranslation);
+              const showDelete = !active && Boolean(onDeleteJob);
 
               return (
                 <article key={job.id} className="job-item" aria-label={`任务 ${job.title}`}>
@@ -554,14 +707,71 @@ export function WorkbenchPage({
                     </div>
 
                     <div className="job-item-actions">
+                      {active && onCancelJob && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          disabled={Boolean(busyAction)}
+                          onClick={() => void handleCancelJob(job.id)}
+                        >
+                          {busyAction === 'cancel' ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <Ban size={13} />
+                          )}
+                          取消
+                        </button>
+                      )}
+                      {showRetryDownload && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          disabled={Boolean(busyAction)}
+                          onClick={() => void handleRetryDownload(job)}
+                        >
+                          {busyAction === 'retry-download' ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <RotateCcw size={13} />
+                          )}
+                          重试下载
+                        </button>
+                      )}
+                      {showRetryTranslation && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          disabled={Boolean(busyAction)}
+                          onClick={() => void handleRetryTranslation(job)}
+                        >
+                          {busyAction === 'retry-translation' ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <RefreshCw size={13} />
+                          )}
+                          仅重试翻译
+                        </button>
+                      )}
                       {canOpenJobFolder(job) && onOpenJobFolder && (
                         <button
                           type="button"
                           className="btn btn-secondary btn-xs"
+                          disabled={Boolean(busyAction)}
                           onClick={() => void handleOpenFolder(job.id)}
                         >
                           <FolderOpen size={13} />
                           打开所在文件夹
+                        </button>
+                      )}
+                      {showDelete && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-danger-text btn-xs"
+                          disabled={Boolean(busyAction)}
+                          onClick={() => openDeleteDialog(job)}
+                        >
+                          <Trash2 size={13} />
+                          删除
                         </button>
                       )}
                     </div>
@@ -689,10 +899,22 @@ export function WorkbenchPage({
                     </div>
                   )}
 
-                  {folderError && (
-                    <div className="job-error-box" role="alert">
-                      <AlertTriangle size={14} className="job-error-icon" />
-                      <span>{folderError}</span>
+                  {actionError && (
+                    <div className="job-error-box job-error-box-with-action" role="alert">
+                      <div className="job-error-box-main">
+                        <AlertTriangle size={14} className="job-error-icon" />
+                        <span>{actionError}</span>
+                      </div>
+                      {actionError.includes('设置') && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={onNavigateSettings}
+                        >
+                          前往设置
+                          <ArrowRight size={13} />
+                        </button>
+                      )}
                     </div>
                   )}
                 </article>
@@ -744,6 +966,98 @@ export function WorkbenchPage({
           </div>
         </div>
       </section>
+
+      {deleteTargetJob && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              closeDeleteDialog();
+            }
+          }}
+        >
+          <div
+            className="modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-job-dialog-title"
+          >
+            <div className="modal-header">
+              <h2 id="delete-job-dialog-title" className="modal-title">
+                删除任务记录
+              </h2>
+            </div>
+
+            <div className="modal-body">
+              <p className="modal-desc">
+                确定要删除任务「<strong>{deleteTargetJob.title}</strong>」吗？
+                默认仅删除历史记录，保留本地磁盘上的视频与字幕文件。
+              </p>
+
+              <label className="modal-checkbox-row" htmlFor="delete-job-files-checkbox">
+                <input
+                  id="delete-job-files-checkbox"
+                  type="checkbox"
+                  checked={deleteWithFiles}
+                  onChange={(e) => setDeleteWithFiles(e.target.checked)}
+                  disabled={deleteSubmitting}
+                />
+                <span className="modal-checkbox-text">
+                  <span className="modal-checkbox-label">同时删除本地文件夹</span>
+                  {deleteTargetJob.output.videoFolder && (
+                    <span className="modal-checkbox-path mono">
+                      {deleteTargetJob.output.videoFolder}
+                    </span>
+                  )}
+                </span>
+              </label>
+
+              {deleteWithFiles && (
+                <div className="inline-feedback inline-feedback-error modal-warning" role="alert">
+                  <AlertTriangle size={15} />
+                  <span>勾选后将永久删除该文件夹内的视频与所有字幕文件，且无法恢复。</span>
+                </div>
+              )}
+
+              {deleteError && (
+                <div className="inline-feedback inline-feedback-error" role="alert">
+                  <AlertTriangle size={15} />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={closeDeleteDialog}
+                disabled={deleteSubmitting}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => void handleConfirmDelete()}
+                disabled={deleteSubmitting}
+              >
+                {deleteSubmitting ? (
+                  <>
+                    <Loader2 size={14} className="spin" />
+                    删除中…
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    确认删除
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

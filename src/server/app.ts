@@ -11,6 +11,7 @@ import type {
   CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
+  DeleteJobResponse,
   HealthResponse,
   InspectVideoRequest,
   InspectVideoResponse,
@@ -349,6 +350,85 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
           return;
         }
         const message = err instanceof Error ? err.message : '创建下载任务失败';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  expressApp.post(
+    '/api/jobs/:id/cancel',
+    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+      try {
+        const job = await jobOrchestrator.cancelJob(jobId);
+        res.json(job);
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          res.status(err.statusCode).json({ error: err.message, code: err.code });
+          return;
+        }
+        const message = err instanceof Error ? err.message : '取消任务失败';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  expressApp.post(
+    '/api/jobs/:id/retry-download',
+    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+      try {
+        const job = await jobOrchestrator.retryDownloadJob(jobId);
+        res.json(job);
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          res.status(err.statusCode).json({ error: err.message, code: err.code });
+          return;
+        }
+        const message = err instanceof Error ? err.message : '重试下载失败';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  expressApp.post(
+    '/api/jobs/:id/retry-translation',
+    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+      try {
+        const job = await jobOrchestrator.retryTranslationJob(jobId);
+        res.json(job);
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          res.status(err.statusCode).json({ error: err.message, code: err.code });
+          return;
+        }
+        const message = err instanceof Error ? err.message : '重试翻译失败';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  expressApp.delete(
+    '/api/jobs/:id',
+    async (req: Request, res: Response<DeleteJobResponse | ApiErrorResponse>) => {
+      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+      const rawQuery = req.query.deleteFiles;
+      const body = (req.body ?? {}) as { deleteFiles?: unknown };
+      const deleteFiles =
+        rawQuery === 'true' ||
+        rawQuery === '1' ||
+        body.deleteFiles === true;
+
+      try {
+        const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
+        res.json(result);
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          res.status(err.statusCode).json({ error: err.message, code: err.code });
+          return;
+        }
+        const message = err instanceof Error ? err.message : '删除任务记录失败';
         res.status(500).json({ error: message });
       }
     },

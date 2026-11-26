@@ -255,6 +255,12 @@ export interface OpenJobFolderResponse {
   folderPath: string;
 }
 
+export interface DeleteJobResponse {
+  ok: true;
+  jobId: string;
+  deletedFiles: boolean;
+}
+
 export type JobSseEvent =
   | { type: 'snapshot'; jobs: Job[] }
   | { type: 'job_updated'; job: Job }

@@ -92,7 +92,7 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
     },
 
     async inspectVideo(url) {
-      const res = await fetch(`${prefix}/api/videos/inspect`, {
+      const res = await fetch(`${prefix}/api/inspect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),

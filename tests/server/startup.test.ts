@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { startBiReelServer } from '../../src/server/bootstrap.js';
+import { formatStartupHealthLines, startBiReelServer } from '../../src/server/bootstrap.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
 
 describe('BiReel server startup and static hosting', () => {
@@ -14,7 +14,7 @@ describe('BiReel server startup and static hosting', () => {
     }
   });
 
-  it('serves built frontend static files and opens the default browser on startup', async () => {
+  it('serves built frontend static files, runs startup yt-dlp/ffmpeg health check, and opens the default browser on startup', async () => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
     const staticDir = path.join(tmpRoot, 'client');
     const dataDir = path.join(tmpRoot, 'appdata');
@@ -25,7 +25,16 @@ describe('BiReel server startup and static hosting', () => {
       'utf8',
     );
 
-    const { adapter, calls } = createFakeHostAdapter();
+    const { adapter, calls } = createFakeHostAdapter({
+      async checkFfmpeg() {
+        return {
+          available: false,
+          version: null,
+          resolvedPath: 'ffmpeg',
+          error: '未找到可执行文件（ENOENT）',
+        };
+      },
+    });
 
     const started = await startBiReelServer({
       dataDir,
@@ -42,6 +51,17 @@ describe('BiReel server startup and static hosting', () => {
     });
 
     expect(calls.openedBrowsers).toEqual([started.url]);
+    expect(calls.checkYtDlpPaths).toHaveLength(1);
+    expect(calls.checkFfmpegPaths).toHaveLength(1);
+    expect(started.health.status).toBe('missing_dependencies');
+    expect(started.health.ytDlp.available).toBe(true);
+    expect(started.health.ffmpeg.available).toBe(false);
+
+    const lines = formatStartupHealthLines(started.health);
+    expect(lines.join('\n')).toContain('yt-dlp');
+    expect(lines.join('\n')).toContain('2026.08.19');
+    expect(lines.join('\n')).toContain('ffmpeg');
+    expect(lines.join('\n')).toContain('winget install Gyan.FFmpeg');
 
     const htmlRes = await fetch(started.url);
     expect(htmlRes.status).toBe(200);

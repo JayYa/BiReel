@@ -53,6 +53,26 @@ export function postDeepSeekJson(options: {
       return;
     }
 
+    let settled = false;
+
+    const cleanup = () => {
+      options.signal?.removeEventListener('abort', onAbort);
+    };
+
+    const resolveOnce = (value: DeepSeekJsonResponse) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const rejectOnce = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
     const req = transport.request(
       parsedUrl,
       {
@@ -67,8 +87,19 @@ export function postDeepSeekJson(options: {
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('error', (err) => {
+          rejectOnce(err);
+        });
+        res.on('close', () => {
+          if (!settled && !res.complete) {
+            rejectOnce(new Error('DeepSeek 响应连接提前中断'));
+          }
+        });
         res.on('end', () => {
-          cleanup();
+          if (!res.complete) {
+            rejectOnce(new Error('DeepSeek 响应连接提前中断'));
+            return;
+          }
           const rawText = Buffer.concat(chunks).toString('utf8');
           let body: unknown = undefined;
           try {
@@ -76,7 +107,7 @@ export function postDeepSeekJson(options: {
           } catch {
             body = undefined;
           }
-          resolve({
+          resolveOnce({
             status: res.statusCode ?? 0,
             rawText,
             body,
@@ -89,10 +120,7 @@ export function postDeepSeekJson(options: {
       const abortErr = new Error('请求已取消');
       abortErr.name = 'AbortError';
       req.destroy(abortErr);
-    };
-
-    const cleanup = () => {
-      options.signal?.removeEventListener('abort', onAbort);
+      rejectOnce(abortErr);
     };
 
     options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -101,11 +129,11 @@ export function postDeepSeekJson(options: {
       const timeoutErr = new Error('连接超时');
       timeoutErr.name = 'TimeoutError';
       req.destroy(timeoutErr);
+      rejectOnce(timeoutErr);
     });
 
     req.on('error', (err) => {
-      cleanup();
-      reject(err);
+      rejectOnce(err);
     });
 
     req.write(serialized);
@@ -120,7 +148,7 @@ export interface DeepSeekTestParams {
   timeoutMs?: number;
 }
 
-function extractRemoteErrorMessage(body: unknown): string {
+export function extractDeepSeekErrorMessage(body: unknown): string {
   if (!body || typeof body !== 'object') {
     return '';
   }
@@ -135,6 +163,81 @@ function extractRemoteErrorMessage(body: unknown): string {
     return record.message.trim();
   }
   return '';
+}
+
+export interface ClassifiedDeepSeekHttpError {
+  message: string;
+  retryable: boolean;
+}
+
+export function classifyDeepSeekHttpError(
+  status: number,
+  body: unknown,
+  model: string,
+  context: 'test' | 'translation' = 'test',
+): ClassifiedDeepSeekHttpError {
+  const detail = extractDeepSeekErrorMessage(body);
+  const suffix = detail ? `（${detail}）` : '';
+
+  if (status === 401 || status === 403) {
+    return {
+      message:
+        context === 'translation'
+          ? `DeepSeek 认证失败（HTTP ${status}）：请前往「设置」页检查 DeepSeek API Key 是否正确${suffix}`
+          : `认证失败（HTTP ${status}）：请检查 DeepSeek API Key 是否正确${suffix}`,
+      retryable: false,
+    };
+  }
+  if (status === 402) {
+    return {
+      message:
+        context === 'translation'
+          ? `DeepSeek 账户余额不足（HTTP 402）：请充值后重试翻译${suffix}`
+          : `账户余额不足（HTTP 402）：请前往 DeepSeek 控制台充值后重试${suffix}`,
+      retryable: false,
+    };
+  }
+  if (status === 404) {
+    return {
+      message:
+        context === 'translation'
+          ? `DeepSeek 接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「${model}」${suffix}`
+          : `接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「${model}」${suffix}`,
+      retryable: false,
+    };
+  }
+  if (status === 400) {
+    return {
+      message: `DeepSeek 请求参数被拒绝（HTTP 400）${suffix}`,
+      retryable: false,
+    };
+  }
+  if (status === 429) {
+    return {
+      message:
+        context === 'translation'
+          ? `DeepSeek 接口触发限流（HTTP 429），已自动重试仍失败，请稍后重试翻译${suffix}`
+          : `触发接口限流（HTTP 429）：请稍后再试${suffix}`,
+      retryable: true,
+    };
+  }
+  if (status === 408 || status >= 500) {
+    return {
+      message:
+        context === 'translation'
+          ? `DeepSeek 服务暂时异常（HTTP ${status}），已自动重试仍失败${suffix}`
+          : `DeepSeek 接口返回错误（HTTP ${status}）${suffix}`,
+      retryable: true,
+    };
+  }
+
+  return {
+    message:
+      context === 'translation'
+        ? `DeepSeek 接口返回异常状态（HTTP ${status}）${suffix}`
+        : `DeepSeek 接口返回错误（HTTP ${status}）${suffix}`,
+    retryable: status === 0,
+  };
 }
 
 export async function testDeepSeekConnection(
@@ -185,25 +288,10 @@ export async function testDeepSeekConnection(
     const latencyMs = Date.now() - startedAt;
 
     if (response.status < 200 || response.status >= 300) {
-      const detail = extractRemoteErrorMessage(response.body);
-      let message: string;
-      if (response.status === 401 || response.status === 403) {
-        message = `认证失败（HTTP ${response.status}）：请检查 DeepSeek API Key 是否正确`;
-      } else if (response.status === 402) {
-        message = '账户余额不足（HTTP 402）：请前往 DeepSeek 控制台充值后重试';
-      } else if (response.status === 404) {
-        message = `接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「${model}」`;
-      } else if (response.status === 429) {
-        message = '触发接口限流（HTTP 429）：请稍后再试';
-      } else {
-        message = `DeepSeek 接口返回错误（HTTP ${response.status}）`;
-      }
-      if (detail) {
-        message += `（${detail}）`;
-      }
+      const classified = classifyDeepSeekHttpError(response.status, response.body, model, 'test');
       return {
         ok: false,
-        message,
+        message: classified.message,
         model,
         baseUrl,
         latencyMs,

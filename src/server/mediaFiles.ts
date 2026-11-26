@@ -1,8 +1,69 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { SubtitleTrack } from '../shared/types.js';
 import type { YtDlpDownloadProgress } from './hostAdapter.js';
+import { parseSubtitleCues } from './subtitlePipeline.js';
+
+const WINDOWS_LOCK_ERROR_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+function isTransientWindowsLockError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return typeof code === 'string' && WINDOWS_LOCK_ERROR_CODES.has(code);
+}
+
+export async function atomicWriteText(filePath: string, content: string): Promise<void> {
+  const dir = path.dirname(filePath);
+  await fs.mkdir(dir, { recursive: true });
+  const tempFile = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+
+  try {
+    await fs.writeFile(tempFile, content, 'utf8');
+  } catch (err) {
+    await fs.rm(tempFile, { force: true }).catch(() => {});
+    throw err;
+  }
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await fs.rename(tempFile, filePath);
+      return;
+    } catch (err) {
+      if (isTransientWindowsLockError(err)) {
+        lastError = err;
+        await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+        continue;
+      }
+      await fs.rm(tempFile, { force: true }).catch(() => {});
+      throw err;
+    }
+  }
+
+  await fs.rm(tempFile, { force: true }).catch(() => {});
+  throw lastError;
+}
+
+export async function atomicWriteJson(filePath: string, payload: unknown): Promise<void> {
+  await atomicWriteText(filePath, JSON.stringify(payload, null, 2));
+}
+
+async function removeFileWithRetry(targetPath: string, maxAttempts = 5): Promise<boolean> {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      await fs.rm(targetPath, { force: true });
+      return true;
+    } catch (err) {
+      if (isTransientWindowsLockError(err) && attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 30 * (attempt + 1)));
+        continue;
+      }
+      return false;
+    }
+  }
+  return false;
+}
 
 const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const ILLEGAL_FILENAME_CHARS_RE = /[\u0000-\u001f<>:"/\\|?*]+/g;
@@ -90,99 +151,27 @@ export function resolveVideoFolderLayout(
   };
 }
 
-function formatSrtTimestamp(rawTimestamp: string): string | null {
-  const trimmed = rawTimestamp.trim();
-  const match = trimmed.match(/^(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{1,3})$/);
-  if (!match) {
-    return null;
-  }
-  const hours = (match[1] ?? '00').padStart(2, '0');
-  const minutes = match[2]!;
-  const seconds = match[3]!;
-  const millis = match[4]!.padEnd(3, '0');
-  return `${hours}:${minutes}:${seconds},${millis}`;
-}
-
-function decodeSubtitleEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'");
-}
-
-function cleanCueTextLine(line: string): string {
-  const withoutTags = line
-    .replace(/<\d{1,2}:\d{2}:\d{2}[.,]\d{1,3}>/g, '')
-    .replace(/<\d{2}:\d{2}[.,]\d{1,3}>/g, '')
-    .replace(/<\/?(?:c|b|i|u|v|lang|ruby|rt)(?:\.[^>]*)?(?:\s[^>]*)?>/gi, '');
-  return decodeSubtitleEntities(withoutTags).trimEnd();
+function formatSrtTimestampFromMs(ms: number): string {
+  const clamped = Math.max(0, Math.round(ms));
+  const millis = clamped % 1000;
+  const totalSeconds = Math.floor(clamped / 1000);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(millis).padStart(3, '0')}`;
 }
 
 export function normalizeSubtitleToSrt(rawContent: string): string {
-  const normalizedInput = rawContent.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const blocks = normalizedInput.split(/\n{2,}/);
-  const cues: Array<{ start: string; end: string; lines: string[] }> = [];
-
-  for (const rawBlock of blocks) {
-    const lines = rawBlock
-      .split('\n')
-      .map((line) => line.trimEnd())
-      .filter((line, idx, arr) => !(idx === 0 && line.trim() === '') && !(idx === arr.length - 1 && line.trim() === ''));
-
-    if (lines.length === 0) {
-      continue;
-    }
-
-    const firstTrimmed = lines[0]!.trim();
-    if (
-      firstTrimmed.startsWith('WEBVTT') ||
-      firstTrimmed.startsWith('NOTE') ||
-      firstTrimmed.startsWith('STYLE') ||
-      firstTrimmed.startsWith('REGION')
-    ) {
-      continue;
-    }
-
-    const timingIndex = lines.findIndex((line) => line.includes('-->'));
-    if (timingIndex === -1) {
-      continue;
-    }
-
-    const timingLine = lines[timingIndex]!.trim();
-    const timingMatch = timingLine.match(
-      /^((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})\s+-->\s+((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})(?:\s.*)?$/,
-    );
-    if (!timingMatch) {
-      continue;
-    }
-
-    const start = formatSrtTimestamp(timingMatch[1]!);
-    const end = formatSrtTimestamp(timingMatch[2]!);
-    if (!start || !end) {
-      continue;
-    }
-
-    const textLines = lines
-      .slice(timingIndex + 1)
-      .map(cleanCueTextLine)
-      .filter((line) => line.trim().length > 0);
-
-    if (textLines.length === 0) {
-      continue;
-    }
-
-    cues.push({ start, end, lines: textLines });
-  }
-
-  if (cues.length === 0) {
-    throw new Error('字幕文件内容为空或格式无法解析，无法规范化为 .srt');
-  }
-
+  const cues = parseSubtitleCues(
+    rawContent,
+    '字幕文件内容为空或格式无法解析，无法规范化为 .srt',
+  );
   return `${cues
-    .map((cue, index) => `${index + 1}\n${cue.start} --> ${cue.end}\n${cue.lines.join('\n')}`)
+    .map(
+      (cue) =>
+        `${cue.index}\n${formatSrtTimestampFromMs(cue.startMs)} --> ${formatSrtTimestampFromMs(cue.endMs)}\n${cue.text}`,
+    )
     .join('\n\n')}\n`;
 }
 
@@ -233,8 +222,9 @@ async function removePartFilesInDir(dirPath: string): Promise<number> {
     try {
       const stat = await fs.lstat(targetPath);
       if (stat.isFile()) {
-        await fs.rm(targetPath, { force: true });
-        removedCount += 1;
+        if (await removeFileWithRetry(targetPath)) {
+          removedCount += 1;
+        }
       }
     } catch {
       // Ignore vanished or inaccessible entries

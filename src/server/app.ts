@@ -61,8 +61,35 @@ export interface BiReelApp {
   jobStore: JobStore;
   jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
+  checkHealth: () => Promise<HealthResponse>;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
+}
+
+function sendJobRouteError(
+  res: Response<ApiErrorResponse>,
+  err: unknown,
+  fallbackMessage: string,
+): void {
+  if (err instanceof JobValidationError) {
+    res.status(err.statusCode).json({ error: err.message, code: err.code });
+    return;
+  }
+  const message = err instanceof Error ? err.message : fallbackMessage;
+  res.status(500).json({ error: message });
+}
+
+function handleJobRoute<T>(
+  fallbackMessage: string,
+  handler: (req: Request, res: Response<T | ApiErrorResponse>) => Promise<void>,
+): (req: Request, res: Response<T | ApiErrorResponse>) => Promise<void> {
+  return async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      sendJobRouteError(res, err, fallbackMessage);
+    }
+  };
 }
 
 const YT_DLP_INSTALL_COMMAND = 'winget install yt-dlp.yt-dlp';
@@ -84,11 +111,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     return buildYtDlpCookieArgs(config.cookieSource, settingsStore.getCookiesFilePath());
   };
 
-  const rawHostAdapter =
-    options.hostAdapter ??
-    createSystemHostAdapter({
-      resolveCookieArgs: resolveActiveCookieArgs,
-    });
+  const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter();
   const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
   const jobStore = new JobStore(settingsStore.dataDir);
   const jobOrchestrator = new JobOrchestrator({
@@ -99,10 +122,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     translationOptions: options.translationOptions,
   });
 
-  const expressApp = express();
-  expressApp.use(express.json({ limit: '2mb' }));
-
-  expressApp.get('/api/health', async (_req: Request, res: Response<HealthResponse>) => {
+  const checkHealth = async (): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
     const [ytDlpCheck, ffmpegCheck] = await Promise.all([
       hostAdapter.checkYtDlp(config.binaries.ytDlpPath || undefined),
@@ -110,7 +130,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     ]);
 
     const ready = ytDlpCheck.available && ffmpegCheck.available;
-    res.json({
+    return {
       status: ready ? 'ready' : 'missing_dependencies',
       ytDlp: {
         available: ytDlpCheck.available,
@@ -130,7 +150,15 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         installHint: FFMPEG_INSTALL_HINT,
         ...(ffmpegCheck.error ? { error: ffmpegCheck.error } : {}),
       },
-    });
+    };
+  };
+
+  const expressApp = express();
+  expressApp.use(express.json({ limit: '2mb' }));
+
+  expressApp.get('/api/health', async (_req: Request, res: Response<HealthResponse>) => {
+    const health = await checkHealth();
+    res.json(health);
   });
 
   expressApp.get('/api/settings', async (_req: Request, res: Response) => {
@@ -194,42 +222,45 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     },
   );
 
-  expressApp.post(
-    '/api/videos/inspect',
-    async (req: Request, res: Response<InspectVideoResponse | ApiErrorResponse>) => {
-      const body = (req.body ?? {}) as Partial<InspectVideoRequest>;
-      const rawUrl = typeof body.url === 'string' ? body.url : '';
+  const handleInspectVideo = async (
+    req: Request,
+    res: Response<InspectVideoResponse | ApiErrorResponse>,
+  ) => {
+    const body = (req.body ?? {}) as Partial<InspectVideoRequest>;
+    const rawUrl = typeof body.url === 'string' ? body.url : '';
 
-      let normalized;
-      try {
-        normalized = normalizeYouTubeUrl(rawUrl);
-      } catch (err) {
-        const inspectErr = formatYtDlpInspectError(err);
-        res.status(inspectErr.statusCode).json({
-          error: inspectErr.message,
-          code: inspectErr.code,
-        });
-        return;
-      }
+    let normalized;
+    try {
+      normalized = normalizeYouTubeUrl(rawUrl);
+    } catch (err) {
+      const inspectErr = formatYtDlpInspectError(err);
+      res.status(inspectErr.statusCode).json({
+        error: inspectErr.message,
+        code: inspectErr.code,
+      });
+      return;
+    }
 
-      const config = await settingsStore.getConfig();
+    const config = await settingsStore.getConfig();
 
-      try {
-        const rawStdout = await hostAdapter.inspectVideo({
-          url: normalized.canonicalUrl,
-          ytDlpPath: config.binaries.ytDlpPath || undefined,
-        });
-        const video = parseYtDlpMetadata(rawStdout, normalized);
-        res.json(video);
-      } catch (err) {
-        const inspectErr = formatYtDlpInspectError(err);
-        res.status(inspectErr.statusCode).json({
-          error: inspectErr.message,
-          code: inspectErr.code,
-        });
-      }
-    },
-  );
+    try {
+      const rawStdout = await hostAdapter.inspectVideo({
+        url: normalized.canonicalUrl,
+        ytDlpPath: config.binaries.ytDlpPath || undefined,
+      });
+      const video = parseYtDlpMetadata(rawStdout, normalized);
+      res.json(video);
+    } catch (err) {
+      const inspectErr = formatYtDlpInspectError(err);
+      res.status(inspectErr.statusCode).json({
+        error: inspectErr.message,
+        code: inspectErr.code,
+      });
+    }
+  };
+
+  expressApp.post('/api/inspect', handleInspectVideo);
+  expressApp.post('/api/videos/inspect', handleInspectVideo);
 
   expressApp.post(
     '/api/settings/cookies/upload',
@@ -339,79 +370,43 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   expressApp.post(
     '/api/jobs',
-    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+    handleJobRoute<Job>('创建下载任务失败', async (req, res) => {
       const body = (req.body ?? {}) as Partial<CreateJobRequest>;
-      try {
-        const job = await jobOrchestrator.createJob(body);
-        res.status(201).json(job);
-      } catch (err) {
-        if (err instanceof JobValidationError) {
-          res.status(err.statusCode).json({ error: err.message, code: err.code });
-          return;
-        }
-        const message = err instanceof Error ? err.message : '创建下载任务失败';
-        res.status(500).json({ error: message });
-      }
-    },
+      const job = await jobOrchestrator.createJob(body);
+      res.status(201).json(job);
+    }),
   );
 
   expressApp.post(
     '/api/jobs/:id/cancel',
-    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+    handleJobRoute<Job>('取消任务失败', async (req, res) => {
       const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      try {
-        const job = await jobOrchestrator.cancelJob(jobId);
-        res.json(job);
-      } catch (err) {
-        if (err instanceof JobValidationError) {
-          res.status(err.statusCode).json({ error: err.message, code: err.code });
-          return;
-        }
-        const message = err instanceof Error ? err.message : '取消任务失败';
-        res.status(500).json({ error: message });
-      }
-    },
+      const job = await jobOrchestrator.cancelJob(jobId);
+      res.json(job);
+    }),
   );
 
   expressApp.post(
     '/api/jobs/:id/retry-download',
-    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+    handleJobRoute<Job>('重试下载失败', async (req, res) => {
       const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      try {
-        const job = await jobOrchestrator.retryDownloadJob(jobId);
-        res.json(job);
-      } catch (err) {
-        if (err instanceof JobValidationError) {
-          res.status(err.statusCode).json({ error: err.message, code: err.code });
-          return;
-        }
-        const message = err instanceof Error ? err.message : '重试下载失败';
-        res.status(500).json({ error: message });
-      }
-    },
+      const job = await jobOrchestrator.retryDownloadJob(jobId);
+      res.json(job);
+    }),
   );
 
   expressApp.post(
     '/api/jobs/:id/retry-translation',
-    async (req: Request, res: Response<Job | ApiErrorResponse>) => {
+    handleJobRoute<Job>('重试翻译失败', async (req, res) => {
       const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      try {
-        const job = await jobOrchestrator.retryTranslationJob(jobId);
-        res.json(job);
-      } catch (err) {
-        if (err instanceof JobValidationError) {
-          res.status(err.statusCode).json({ error: err.message, code: err.code });
-          return;
-        }
-        const message = err instanceof Error ? err.message : '重试翻译失败';
-        res.status(500).json({ error: message });
-      }
-    },
+      const job = await jobOrchestrator.retryTranslationJob(jobId);
+      res.json(job);
+    }),
   );
 
   expressApp.delete(
     '/api/jobs/:id',
-    async (req: Request, res: Response<DeleteJobResponse | ApiErrorResponse>) => {
+    handleJobRoute<DeleteJobResponse>('删除任务记录失败', async (req, res) => {
       const jobId = typeof req.params.id === 'string' ? req.params.id : '';
       const rawQuery = req.query.deleteFiles;
       const body = (req.body ?? {}) as { deleteFiles?: unknown };
@@ -419,37 +414,18 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         rawQuery === 'true' ||
         rawQuery === '1' ||
         body.deleteFiles === true;
-
-      try {
-        const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
-        res.json(result);
-      } catch (err) {
-        if (err instanceof JobValidationError) {
-          res.status(err.statusCode).json({ error: err.message, code: err.code });
-          return;
-        }
-        const message = err instanceof Error ? err.message : '删除任务记录失败';
-        res.status(500).json({ error: message });
-      }
-    },
+      const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
+      res.json(result);
+    }),
   );
 
   expressApp.post(
     '/api/jobs/:id/open-folder',
-    async (req: Request, res: Response<OpenJobFolderResponse | ApiErrorResponse>) => {
+    handleJobRoute<OpenJobFolderResponse>('打开所在文件夹失败', async (req, res) => {
       const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      try {
-        const folderPath = await jobOrchestrator.openJobFolder(jobId);
-        res.json({ ok: true, folderPath });
-      } catch (err) {
-        if (err instanceof JobValidationError) {
-          res.status(err.statusCode).json({ error: err.message, code: err.code });
-          return;
-        }
-        const message = err instanceof Error ? err.message : '打开所在文件夹失败';
-        res.status(500).json({ error: message });
-      }
-    },
+      const folderPath = await jobOrchestrator.openJobFolder(jobId);
+      res.json({ ok: true, folderPath });
+    }),
   );
 
   expressApp.get('/api/events', async (_req: Request, res: Response) => {
@@ -525,6 +501,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     jobStore,
     jobOrchestrator,
     hostAdapter,
+    checkHealth,
     start,
     stop,
   };

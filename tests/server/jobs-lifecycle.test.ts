@@ -422,6 +422,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
 
   it('retries download for download_failed and cancelled jobs, overwrites existing output, enforces API key guard, and rejects invalid states', async () => {
     let attemptsForFailVid = 0;
+    const cancelRet02Started = createDeferred<void>();
 
     const harness = await createTestApp({
       hostOverrides: {
@@ -441,6 +442,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
 
           if (url.includes('cancelRet02')) {
             if (!options.signal?.aborted && harness.hostCalls.downloadWithYtDlpCalls.filter((c) => c.args.some((a) => a.includes('cancelRet02'))).length === 1) {
+              cancelRet02Started.resolve();
               await new Promise<void>((resolve) => {
                 options.signal?.addEventListener('abort', () => resolve(), { once: true });
               });
@@ -557,11 +559,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       });
       const cancelJob = (await createCancelRes.json()) as Job;
 
-      await waitForCondition(async () => {
-        const res = await fetch(`${harness.baseUrl}/api/jobs`);
-        const data = (await res.json()) as JobsListResponse;
-        return data.jobs.find((j) => j.id === cancelJob.id)?.status === 'downloading';
-      });
+      await cancelRet02Started.promise;
 
       await fetch(`${harness.baseUrl}/api/jobs/${cancelJob.id}/cancel`, { method: 'POST' });
 

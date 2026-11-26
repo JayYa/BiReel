@@ -1,9 +1,11 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { StringDecoder } from 'node:string_decoder';
 import { promisify } from 'node:util';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
 
 const execFileAsync = promisify(execFile);
+const MAX_CAPTURED_LOG_CHARS = 256 * 1024;
 
 export interface BinaryVersionResult {
   available: boolean;
@@ -42,10 +44,6 @@ export interface YtDlpDownloadOptions {
   cookieArgs?: string[];
   signal?: AbortSignal;
   onProgress?: (progress: YtDlpDownloadProgress) => void;
-}
-
-export interface SystemHostAdapterOptions {
-  resolveCookieArgs?: () => Promise<string[]> | string[];
 }
 
 export interface YtDlpDownloadResult {
@@ -151,6 +149,7 @@ export function buildYtDlpInspectArgs(options: Pick<YtDlpInspectOptions, 'url' |
     '--dump-single-json',
     '--no-warnings',
     ...(options.cookieArgs ?? []),
+    '--',
     options.url,
   ];
 }
@@ -165,6 +164,7 @@ export function buildYtDlpCookiesTestArgs(
     '--print',
     'id',
     ...options.cookieArgs,
+    '--',
     YOUTUBE_COOKIE_TEST_URL,
   ];
 }
@@ -173,6 +173,13 @@ export function buildYtDlpDownloadArgs(
   options: Pick<YtDlpDownloadOptions, 'args' | 'ffmpegPath' | 'cookieArgs'>,
 ): string[] {
   const args = [...options.args];
+  if (
+    !args.includes('--') &&
+    args.length > 0 &&
+    /^https?:\/\//i.test(args[args.length - 1]!)
+  ) {
+    args.splice(args.length - 1, 0, '--');
+  }
   if (options.cookieArgs && options.cookieArgs.length > 0 && !hasExplicitCookieArg(args)) {
     args.unshift(...options.cookieArgs);
   }
@@ -182,7 +189,81 @@ export function buildYtDlpDownloadArgs(
   return args;
 }
 
-export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions = {}): HostAdapter {
+function appendBoundedLog(current: string, addition: string): string {
+  const combined = current + addition;
+  if (combined.length <= MAX_CAPTURED_LOG_CHARS) {
+    return combined;
+  }
+  return combined.slice(combined.length - MAX_CAPTURED_LOG_CHARS);
+}
+
+function spawnDetached(
+  command: string,
+  args: string[],
+  options: { windowsHide?: boolean } = {},
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const child = spawn(command, args, {
+      detached: true,
+      stdio: 'ignore',
+      ...options,
+    });
+    child.on('error', (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    child.once('spawn', () => {
+      if (!settled) {
+        settled = true;
+        child.unref();
+        resolve();
+      }
+    });
+  });
+}
+
+function terminateChildProcessTree(child: ChildProcess): void {
+  if (child.exitCode !== null || child.killed) {
+    return;
+  }
+  if (process.platform === 'win32' && typeof child.pid === 'number') {
+    try {
+      const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      killer.on('error', () => {
+        try {
+          child.kill();
+        } catch {
+          // Ignore already exited child
+        }
+      });
+      killer.on('close', (code) => {
+        if (code !== 0 && child.exitCode === null) {
+          try {
+            child.kill();
+          } catch {
+            // Ignore already exited child
+          }
+        }
+      });
+      return;
+    } catch {
+      // Fall through to direct kill
+    }
+  }
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    // Ignore already exited child
+  }
+}
+
+export function createSystemHostAdapter(): HostAdapter {
   return {
     async checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
       const target = customPath?.trim() || 'yt-dlp';
@@ -260,19 +341,11 @@ export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions
       const trimmed = folderPath.trim();
       await fs.access(trimmed);
       if (process.platform === 'win32') {
-        const child = spawn('explorer.exe', [trimmed], {
-          detached: true,
-          stdio: 'ignore',
-        });
-        child.unref();
+        await spawnDetached('explorer.exe', [trimmed]);
         return;
       }
       const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
-      const child = spawn(cmd, [trimmed], {
-        detached: true,
-        stdio: 'ignore',
-      });
-      child.unref();
+      await spawnDetached(cmd, [trimmed]);
     },
 
     async openBrowser(url: string): Promise<void> {
@@ -281,29 +354,20 @@ export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions
         throw new Error(`Unsupported browser URL protocol: ${parsed.protocol}`);
       }
       if (process.platform === 'win32') {
-        const child = spawn('cmd.exe', ['/c', 'start', '', parsed.toString()], {
-          detached: true,
-          stdio: 'ignore',
+        await spawnDetached('cmd.exe', ['/c', 'start', '', parsed.toString()], {
           windowsHide: true,
         });
-        child.unref();
         return;
       }
       const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
-      const child = spawn(cmd, [parsed.toString()], {
-        detached: true,
-        stdio: 'ignore',
-      });
-      child.unref();
+      await spawnDetached(cmd, [parsed.toString()]);
     },
 
     async inspectVideo(options: YtDlpInspectOptions): Promise<string> {
       const target = options.ytDlpPath?.trim() || 'yt-dlp';
-      const cookieArgs =
-        options.cookieArgs ?? (await adapterOptions.resolveCookieArgs?.()) ?? [];
       const args = buildYtDlpInspectArgs({
         url: options.url,
-        cookieArgs,
+        cookieArgs: options.cookieArgs ?? [],
       });
       const { stdout } = await execFileAsync(target, args, {
         signal: options.signal,
@@ -330,13 +394,15 @@ export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions
     },
 
     async downloadWithYtDlp(options: YtDlpDownloadOptions): Promise<YtDlpDownloadResult> {
+      if (options.signal?.aborted) {
+        return { exitCode: 1, stdout: '', stderr: 'Aborted' };
+      }
+
       const target = options.ytDlpPath?.trim() || 'yt-dlp';
-      const cookieArgs =
-        options.cookieArgs ?? (await adapterOptions.resolveCookieArgs?.()) ?? [];
       const args = buildYtDlpDownloadArgs({
         args: options.args,
         ffmpegPath: options.ffmpegPath,
-        cookieArgs,
+        cookieArgs: options.cookieArgs ?? [],
       });
 
       return new Promise<YtDlpDownloadResult>((resolve, reject) => {
@@ -347,9 +413,21 @@ export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions
 
         let stdout = '';
         let stderr = '';
+        const stdoutDecoder = new StringDecoder('utf8');
+        const stderrDecoder = new StringDecoder('utf8');
+        let stdoutRemainder = '';
+        let stderrRemainder = '';
+
+        const emitProgressLine = (line: string) => {
+          if (!options.onProgress || !line.trim()) {
+            return;
+          }
+          const parsed = parseYtDlpProgressLine(line);
+          options.onProgress(parsed ?? { rawLine: line });
+        };
 
         const onAbort = () => {
-          child.kill('SIGTERM');
+          terminateChildProcessTree(child);
         };
         if (options.signal) {
           if (options.signal.aborted) {
@@ -360,18 +438,23 @@ export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions
         }
 
         const handleChunk = (chunk: Buffer, isStderr: boolean) => {
-          const text = chunk.toString('utf8');
+          const text = isStderr ? stderrDecoder.write(chunk) : stdoutDecoder.write(chunk);
           if (isStderr) {
-            stderr += text;
+            stderr = appendBoundedLog(stderr, text);
           } else {
-            stdout += text;
+            stdout = appendBoundedLog(stdout, text);
           }
           if (options.onProgress) {
-            for (const line of text.split(/[\r\n]+/)) {
-              if (line.trim()) {
-                const parsed = parseYtDlpProgressLine(line);
-                options.onProgress(parsed ?? { rawLine: line });
-              }
+            const combined = (isStderr ? stderrRemainder : stdoutRemainder) + text;
+            const lines = combined.split(/\r\n|\n|\r/);
+            const trailing = lines.pop() ?? '';
+            if (isStderr) {
+              stderrRemainder = trailing;
+            } else {
+              stdoutRemainder = trailing;
+            }
+            for (const line of lines) {
+              emitProgressLine(line);
             }
           }
         };
@@ -386,6 +469,16 @@ export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions
 
         child.on('close', (code) => {
           options.signal?.removeEventListener('abort', onAbort);
+          const flushedStdout = stdoutDecoder.end();
+          const flushedStderr = stderrDecoder.end();
+          if (flushedStdout) {
+            stdout = appendBoundedLog(stdout, flushedStdout);
+          }
+          if (flushedStderr) {
+            stderr = appendBoundedLog(stderr, flushedStderr);
+          }
+          emitProgressLine(stdoutRemainder + flushedStdout);
+          emitProgressLine(stderrRemainder + flushedStderr);
           resolve({
             exitCode: code ?? 1,
             stdout,

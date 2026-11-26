@@ -47,6 +47,7 @@ describe('CookieSource pure helpers', () => {
       '--no-warnings',
       '--cookies-from-browser',
       'firefox',
+      '--',
       'https://www.youtube.com/watch?v=abc123',
     ]);
 
@@ -74,6 +75,7 @@ describe('CookieSource pure helpers', () => {
       'D:\\data\\cookies.txt',
       '-f',
       'bestvideo+bestaudio',
+      '--',
       'https://www.youtube.com/watch?v=abc123',
     ]);
 
@@ -83,7 +85,7 @@ describe('CookieSource pure helpers', () => {
         args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
         cookieArgs: [],
       }),
-    ).toEqual(['-f', 'best', 'https://www.youtube.com/watch?v=abc123']);
+    ).toEqual(['-f', 'best', '--', 'https://www.youtube.com/watch?v=abc123']);
   });
 
   it('validates Netscape cookies.txt format and rejects empty or invalid content', () => {

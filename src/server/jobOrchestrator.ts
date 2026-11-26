@@ -19,6 +19,7 @@ import {
   parseYtDlpProgressLine,
   resolveVideoFolderLayout,
   validateSafeVideoFolderForDeletion,
+  type VideoFolderLayout,
 } from './mediaFiles.js';
 import type { SettingsStore } from './settingsStore.js';
 import {
@@ -30,6 +31,11 @@ import {
   translateSubtitleCues,
   type TranslationPipelineOptions,
 } from './subtitleTranslator.js';
+import {
+  isChineseSubtitleLanguage,
+  normalizeYouTubeUrl,
+  VideoInspectError,
+} from './videoInspector.js';
 
 export type JobQueuedForTranslationHandler = (job: Job) => void | Promise<void>;
 
@@ -177,6 +183,8 @@ async function validateDefaultDownloadDir(rawDir: string): Promise<string> {
   }
 }
 
+const SUBTITLE_LANGUAGE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+
 function validateCreateJobInput(input: Partial<CreateJobRequest>): CreateJobRequest {
   if (!input || typeof input !== 'object' || !input.video || typeof input.video !== 'object') {
     throw new JobValidationError('缺少视频信息，请先解析 YouTube 链接后再开始下载。');
@@ -188,6 +196,18 @@ function validateCreateJobInput(input: Partial<CreateJobRequest>): CreateJobRequ
   if (typeof video.canonicalUrl !== 'string' || !video.canonicalUrl.trim()) {
     throw new JobValidationError('视频链接缺失，请重新解析链接。');
   }
+
+  let normalizedUrl;
+  try {
+    normalizedUrl = normalizeYouTubeUrl(video.canonicalUrl);
+  } catch (err) {
+    const message =
+      err instanceof VideoInspectError
+        ? err.message
+        : '视频链接无效，请重新解析有效的 YouTube 单个视频链接。';
+    throw new JobValidationError(message, 400, 'INVALID_VIDEO_URL');
+  }
+
   if (typeof video.title !== 'string' || !video.title.trim()) {
     throw new JobValidationError('视频标题缺失，请重新解析链接。');
   }
@@ -207,20 +227,32 @@ function validateCreateJobInput(input: Partial<CreateJobRequest>): CreateJobRequ
     ) {
       throw new JobValidationError('字幕轨道参数无效，请重新选择字幕轨道。');
     }
+    const languageCode = rawTrack.languageCode.trim();
+    if (!SUBTITLE_LANGUAGE_CODE_RE.test(languageCode)) {
+      throw new JobValidationError(
+        '字幕语言代码格式无效，请重新选择字幕轨道。',
+        400,
+        'INVALID_SUBTITLE_TRACK',
+      );
+    }
     subtitleTrack = {
-      id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : `${rawTrack.origin}:${rawTrack.languageCode}`,
-      languageCode: rawTrack.languageCode.trim(),
+      id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : `${rawTrack.origin}:${languageCode}`,
+      languageCode,
       languageName:
         typeof rawTrack.languageName === 'string' && rawTrack.languageName.trim()
           ? rawTrack.languageName.trim()
-          : rawTrack.languageCode.trim(),
+          : languageCode,
       origin: rawTrack.origin,
-      isChinese: Boolean(rawTrack.isChinese),
+      isChinese: isChineseSubtitleLanguage(languageCode),
     };
   }
 
   return {
-    video,
+    video: {
+      ...video,
+      videoId: normalizedUrl.videoId,
+      canonicalUrl: normalizedUrl.canonicalUrl,
+    },
     qualityHeight: Math.round(qualityHeight),
     subtitleTrack,
   };
@@ -253,7 +285,7 @@ function buildDownloadArgs(params: {
     args.push('--sub-format', 'srt/vtt/best');
   }
 
-  args.push(canonicalUrl);
+  args.push('--', canonicalUrl);
   return args;
 }
 
@@ -337,7 +369,7 @@ async function resolveProducedVideoFile(
   return chosen;
 }
 
-async function findDownloadedRawSubtitle(
+async function findDownloadedSourceSubtitle(
   videoFolder: string,
   baseFileName: string,
   languageCode: string,
@@ -412,6 +444,120 @@ async function removeIntermediateSubtitleFiles(
   }
 }
 
+async function removeConflictingRootSubtitles(
+  layout: VideoFolderLayout,
+  keep: 'none' | 'chinese' | 'bilingual',
+): Promise<void> {
+  if (keep !== 'chinese') {
+    await fs.rm(layout.chineseSubtitlePath, { force: true }).catch(() => {});
+  }
+  if (keep !== 'bilingual') {
+    await fs.rm(layout.bilingualSubtitlePath, { force: true }).catch(() => {});
+  }
+}
+
+class SerialJobQueue {
+  private readonly queue: string[] = [];
+  private pumping = false;
+  private activeJobId: string | null = null;
+  private activeAbortController: AbortController | null = null;
+  private activePromise: Promise<void> | null = null;
+
+  constructor(
+    private readonly options: {
+      isShuttingDown: () => boolean;
+      expectedStatus: JobStatus;
+      loadJob: (jobId: string) => Promise<Job | null>;
+      runJob: (job: Job, signal: AbortSignal) => Promise<void>;
+    },
+  ) {}
+
+  enqueue(jobId: string): void {
+    if (this.options.isShuttingDown()) {
+      return;
+    }
+    const isActivelyRunning =
+      this.activeJobId === jobId && !this.activeAbortController?.signal.aborted;
+    if (!this.queue.includes(jobId) && !isActivelyRunning) {
+      this.queue.push(jobId);
+    }
+    void this.pump();
+  }
+
+  isActive(jobId: string): boolean {
+    return this.activeJobId === jobId;
+  }
+
+  getActivePromise(jobId: string): Promise<void> | null {
+    return this.activeJobId === jobId ? this.activePromise : null;
+  }
+
+  abort(jobId: string): boolean {
+    if (this.activeJobId === jobId && this.activeAbortController) {
+      this.activeAbortController.abort();
+      return true;
+    }
+    const queuedIdx = this.queue.indexOf(jobId);
+    if (queuedIdx !== -1) {
+      this.queue.splice(queuedIdx, 1);
+      return true;
+    }
+    return false;
+  }
+
+  shutdown(): Promise<void> | null {
+    this.queue.length = 0;
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+    }
+    return this.activePromise;
+  }
+
+  private async pump(): Promise<void> {
+    if (this.options.isShuttingDown() || this.pumping) {
+      return;
+    }
+    this.pumping = true;
+    try {
+      while (!this.options.isShuttingDown() && this.queue.length > 0) {
+        const nextJobId = this.queue.shift()!;
+        const abortController = new AbortController();
+        this.activeJobId = nextJobId;
+        this.activeAbortController = abortController;
+
+        const runPromise = this.executeOne(nextJobId, abortController.signal).finally(() => {
+          if (this.activeAbortController === abortController) {
+            this.activeJobId = null;
+            this.activeAbortController = null;
+            this.activePromise = null;
+          }
+        });
+        this.activePromise = runPromise;
+
+        await runPromise;
+      }
+    } finally {
+      this.pumping = false;
+      if (!this.options.isShuttingDown() && this.queue.length > 0) {
+        void this.pump();
+      }
+    }
+  }
+
+  private async executeOne(jobId: string, signal: AbortSignal): Promise<void> {
+    const job = await this.options.loadJob(jobId);
+    if (
+      this.options.isShuttingDown() ||
+      signal.aborted ||
+      !job ||
+      job.status !== this.options.expectedStatus
+    ) {
+      return;
+    }
+    await this.options.runJob(job, signal);
+  }
+}
+
 export class JobOrchestrator {
   private readonly jobStore: JobStore;
   private readonly settingsStore: SettingsStore;
@@ -419,15 +565,9 @@ export class JobOrchestrator {
   private readonly translationOptions: TranslationPipelineOptions;
   private translationHandler: JobQueuedForTranslationHandler | null;
 
-  private readonly downloadQueue: string[] = [];
-  private activeDownloadJobId: string | null = null;
-  private activeDownloadAbortController: AbortController | null = null;
-  private activeDownloadPromise: Promise<void> | null = null;
-
-  private readonly translationQueue: string[] = [];
-  private activeTranslationJobId: string | null = null;
-  private activeTranslationAbortController: AbortController | null = null;
-  private activeTranslationPromise: Promise<void> | null = null;
+  private readonly downloadQueue: SerialJobQueue;
+  private readonly translationQueue: SerialJobQueue;
+  private readonly cancellingJobIds = new Set<string>();
 
   private shuttingDown = false;
 
@@ -440,6 +580,20 @@ export class JobOrchestrator {
     this.hostAdapter = options.hostAdapter;
     this.translationOptions = options.translationOptions ?? {};
     this.translationHandler = options.onJobQueuedForTranslation ?? null;
+
+    this.downloadQueue = new SerialJobQueue({
+      isShuttingDown: () => this.shuttingDown,
+      expectedStatus: 'queued_download',
+      loadJob: (jobId) => this.jobStore.getById(jobId),
+      runJob: (job, signal) => this.runDownloadJob(job, signal),
+    });
+
+    this.translationQueue = new SerialJobQueue({
+      isShuttingDown: () => this.shuttingDown,
+      expectedStatus: 'queued_translation',
+      loadJob: (jobId) => this.jobStore.getById(jobId),
+      runJob: (job, signal) => this.runTranslationJob(job, signal),
+    });
 
     this.heartbeatTimer = setInterval(() => {
       for (const client of this.sseClients) {
@@ -508,6 +662,32 @@ export class JobOrchestrator {
     return updated;
   }
 
+  private async updateJobIf(
+    jobId: string,
+    predicate: (current: Job) => boolean,
+    updater: (current: Job) => Job,
+    options: { broadcast?: boolean; allowDuringCancel?: boolean } = {},
+  ): Promise<{ job: Job | null; updated: boolean }> {
+    let didUpdate = false;
+    const job = await this.jobStore.update(jobId, (current) => {
+      if (!options.allowDuringCancel && this.cancellingJobIds.has(jobId)) {
+        return current;
+      }
+      if (!predicate(current)) {
+        return current;
+      }
+      didUpdate = true;
+      return {
+        ...updater(current),
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    if (job && didUpdate && options.broadcast !== false) {
+      this.broadcast({ type: 'job_updated', job });
+    }
+    return { job, updated: didUpdate };
+  }
+
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
     const config = await this.settingsStore.getConfig();
@@ -565,62 +745,27 @@ export class JobOrchestrator {
   }
 
   enqueueDownload(jobId: string): void {
-    if (this.shuttingDown) {
-      return;
-    }
-    const isActivelyRunning =
-      this.activeDownloadJobId === jobId && !this.activeDownloadAbortController?.signal.aborted;
-    if (!this.downloadQueue.includes(jobId) && !isActivelyRunning) {
-      this.downloadQueue.push(jobId);
-    }
-    void this.pumpDownloadQueue();
+    this.downloadQueue.enqueue(jobId);
   }
 
   abortActiveDownload(jobId: string): boolean {
-    if (this.activeDownloadJobId === jobId && this.activeDownloadAbortController) {
-      this.activeDownloadAbortController.abort();
-      return true;
-    }
-    const queuedIdx = this.downloadQueue.indexOf(jobId);
-    if (queuedIdx !== -1) {
-      this.downloadQueue.splice(queuedIdx, 1);
-      return true;
-    }
-    return false;
+    return this.downloadQueue.abort(jobId);
   }
 
   enqueueTranslation(jobId: string): void {
-    if (this.shuttingDown) {
-      return;
-    }
-    const isActivelyRunning =
-      this.activeTranslationJobId === jobId &&
-      !this.activeTranslationAbortController?.signal.aborted;
-    if (!this.translationQueue.includes(jobId) && !isActivelyRunning) {
-      this.translationQueue.push(jobId);
-    }
-    void this.pumpTranslationQueue();
+    this.translationQueue.enqueue(jobId);
   }
 
   abortActiveTranslation(jobId: string): boolean {
-    if (this.activeTranslationJobId === jobId && this.activeTranslationAbortController) {
-      this.activeTranslationAbortController.abort();
-      return true;
-    }
-    const queuedIdx = this.translationQueue.indexOf(jobId);
-    if (queuedIdx !== -1) {
-      this.translationQueue.splice(queuedIdx, 1);
-      return true;
-    }
-    return false;
+    return this.translationQueue.abort(jobId);
   }
 
   async cancelJob(jobId: string): Promise<Job> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
+    const existing = await this.jobStore.getById(jobId);
+    if (!existing) {
       throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
     }
-    if (!ACTIVE_JOB_STATUSES.has(job.status)) {
+    if (!ACTIVE_JOB_STATUSES.has(existing.status)) {
       throw new JobValidationError(
         '当前任务已结束，无法取消。',
         409,
@@ -628,33 +773,48 @@ export class JobOrchestrator {
       );
     }
 
-    const wasActiveDownload = this.activeDownloadJobId === jobId;
-    const activeDownloadToAwait = wasActiveDownload ? this.activeDownloadPromise : null;
-    const wasActiveTranslation = this.activeTranslationJobId === jobId;
-    const activeTranslationToAwait = wasActiveTranslation ? this.activeTranslationPromise : null;
+    this.cancellingJobIds.add(jobId);
+    try {
+      const activeDownloadToAwait = this.downloadQueue.getActivePromise(jobId);
+      const activeTranslationToAwait = this.translationQueue.getActivePromise(jobId);
 
-    this.abortActiveDownload(jobId);
-    this.abortActiveTranslation(jobId);
+      this.abortActiveDownload(jobId);
+      this.abortActiveTranslation(jobId);
 
-    const updated = await this.updateJob(jobId, (current) => ({
-      ...current,
-      status: 'cancelled',
-      errorMessage: null,
-    }));
-    if (!updated) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+      await Promise.all([
+        waitBounded(activeDownloadToAwait, 2000),
+        waitBounded(activeTranslationToAwait, 2000),
+      ]);
+
+      if (existing.output.videoFolder) {
+        await cleanupPartFiles(existing.output.videoFolder).catch(() => {});
+      }
+
+      const { job: updated, updated: transitioned } = await this.updateJobIf(
+        jobId,
+        (current) => ACTIVE_JOB_STATUSES.has(current.status),
+        (current) => ({
+          ...current,
+          status: 'cancelled',
+          errorMessage: null,
+        }),
+        { allowDuringCancel: true },
+      );
+      if (!updated) {
+        throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+      }
+      if (!transitioned) {
+        throw new JobValidationError(
+          '当前任务已结束，无法取消。',
+          409,
+          'JOB_NOT_CANCELLABLE',
+        );
+      }
+
+      return updated;
+    } finally {
+      this.cancellingJobIds.delete(jobId);
     }
-
-    await Promise.all([
-      waitBounded(activeDownloadToAwait, 2000),
-      waitBounded(activeTranslationToAwait, 2000),
-    ]);
-
-    if (!wasActiveDownload && updated.output.videoFolder) {
-      await cleanupPartFiles(updated.output.videoFolder).catch(() => {});
-    }
-
-    return updated;
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
@@ -687,24 +847,35 @@ export class JobOrchestrator {
       job.subtitleTrack,
     );
 
-    const updated = await this.updateJob(jobId, (current) => ({
-      ...current,
-      status: 'queued_download',
-      errorMessage: null,
-      completedAt: null,
-      downloadProgress: emptyDownloadProgress(),
-      translationProgress: null,
-      output: {
-        videoFolder: layout.videoFolder,
-        baseFileName: layout.baseFileName,
-        videoFilePath: null,
-        chineseSubtitlePath: null,
-        sourceSubtitlePath: null,
-        bilingualSubtitlePath: null,
-      },
-    }));
+    const { job: updated, updated: transitioned } = await this.updateJobIf(
+      jobId,
+      (current) => current.status === 'download_failed' || current.status === 'cancelled',
+      (current) => ({
+        ...current,
+        status: 'queued_download',
+        errorMessage: null,
+        completedAt: null,
+        downloadProgress: emptyDownloadProgress(),
+        translationProgress: null,
+        output: {
+          videoFolder: layout.videoFolder,
+          baseFileName: layout.baseFileName,
+          videoFilePath: null,
+          chineseSubtitlePath: null,
+          sourceSubtitlePath: null,
+          bilingualSubtitlePath: null,
+        },
+      }),
+    );
     if (!updated) {
       throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+    if (!transitioned) {
+      throw new JobValidationError(
+        '仅支持对「下载失败」或「已取消」的任务重试下载。',
+        409,
+        'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
+      );
     }
 
     this.enqueueDownload(updated.id);
@@ -762,15 +933,26 @@ export class JobOrchestrator {
       );
     }
 
-    const updated = await this.updateJob(jobId, (current) => ({
-      ...current,
-      status: 'queued_translation',
-      errorMessage: null,
-      completedAt: null,
-      translationProgress: null,
-    }));
+    const { job: updated, updated: transitioned } = await this.updateJobIf(
+      jobId,
+      (current) => !ACTIVE_JOB_STATUSES.has(current.status),
+      (current) => ({
+        ...current,
+        status: 'queued_translation',
+        errorMessage: null,
+        completedAt: null,
+        translationProgress: null,
+      }),
+    );
     if (!updated) {
       throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+    }
+    if (!transitioned) {
+      throw new JobValidationError(
+        '任务正在进行中，无法重试翻译。',
+        409,
+        'JOB_IS_ACTIVE',
+      );
     }
 
     if (!this.shuttingDown) {
@@ -908,18 +1090,12 @@ export class JobOrchestrator {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     clearInterval(this.heartbeatTimer);
-    this.downloadQueue.length = 0;
-    this.translationQueue.length = 0;
 
-    if (this.activeDownloadAbortController) {
-      this.activeDownloadAbortController.abort();
-    }
-    if (this.activeTranslationAbortController) {
-      this.activeTranslationAbortController.abort();
-    }
+    const activeDownload = this.downloadQueue.shutdown();
+    const activeTranslation = this.translationQueue.shutdown();
     await Promise.all([
-      this.activeDownloadPromise?.catch(() => {}),
-      this.activeTranslationPromise?.catch(() => {}),
+      activeDownload?.catch(() => {}),
+      activeTranslation?.catch(() => {}),
     ]);
 
     for (const client of this.sseClients) {
@@ -932,47 +1108,24 @@ export class JobOrchestrator {
     await this.jobStore.flush();
   }
 
-  private async pumpDownloadQueue(): Promise<void> {
-    if (this.shuttingDown || this.activeDownloadJobId !== null) {
-      return;
-    }
-
-    while (!this.shuttingDown && this.downloadQueue.length > 0) {
-      const nextJobId = this.downloadQueue.shift()!;
-      const job = await this.jobStore.getById(nextJobId);
-      if (!job || job.status !== 'queued_download') {
-        continue;
-      }
-
-      this.activeDownloadJobId = nextJobId;
-      const abortController = new AbortController();
-      this.activeDownloadAbortController = abortController;
-
-      const runPromise = this.runDownloadJob(job, abortController.signal).finally(() => {
-        this.activeDownloadJobId = null;
-        this.activeDownloadAbortController = null;
-        this.activeDownloadPromise = null;
-      });
-      this.activeDownloadPromise = runPromise;
-
-      await runPromise;
-    }
-  }
-
   private async runDownloadJob(initialJob: Job, signal: AbortSignal): Promise<void> {
-    const downloadingJob = await this.updateJob(initialJob.id, (current) => ({
-      ...current,
-      status: 'downloading',
-      errorMessage: null,
-      downloadProgress: {
-        percent: 0,
-        speedText: null,
-        totalSizeText: null,
-        downloadedText: null,
-        etaText: null,
-      },
-    }));
-    if (!downloadingJob) {
+    const { job: downloadingJob, updated: enteredDownloading } = await this.updateJobIf(
+      initialJob.id,
+      (current) => current.status === 'queued_download',
+      (current) => ({
+        ...current,
+        status: 'downloading',
+        errorMessage: null,
+        downloadProgress: {
+          percent: 0,
+          speedText: null,
+          totalSizeText: null,
+          downloadedText: null,
+          etaText: null,
+        },
+      }),
+    );
+    if (!downloadingJob || !enteredDownloading || this.shuttingDown || signal.aborted) {
       return;
     }
 
@@ -1018,10 +1171,10 @@ export class JobOrchestrator {
       if (shouldPush) {
         lastBroadcastAt = now;
         const snapshotProgress = structuredClone(currentProgress);
-        void this.updateJob(initialJob.id, (current) =>
-          current.status === 'downloading'
-            ? { ...current, downloadProgress: snapshotProgress }
-            : current,
+        void this.updateJobIf(
+          initialJob.id,
+          (current) => current.status === 'downloading',
+          (current) => ({ ...current, downloadProgress: snapshotProgress }),
         );
       }
     };
@@ -1053,6 +1206,10 @@ export class JobOrchestrator {
         outputTemplate,
         mergeOutputFormat: 'mp4/mkv',
       });
+
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
 
       let result = await this.hostAdapter.downloadWithYtDlp({
         args: primaryArgs,
@@ -1094,11 +1251,15 @@ export class JobOrchestrator {
       }
 
       if (result.exitCode !== 0) {
-        await this.updateJob(initialJob.id, (current) => ({
-          ...current,
-          status: 'download_failed',
-          errorMessage: formatYtDlpDownloadError(result.stderr, result.stdout),
-        }));
+        await this.updateJobIf(
+          initialJob.id,
+          (current) => current.status === 'downloading',
+          (current) => ({
+            ...current,
+            status: 'download_failed',
+            errorMessage: formatYtDlpDownloadError(result.stderr, result.stdout),
+          }),
+        );
         return;
       }
 
@@ -1108,11 +1269,15 @@ export class JobOrchestrator {
         beforeVideoFiles,
       );
       if (!videoFilePath) {
-        await this.updateJob(initialJob.id, (current) => ({
-          ...current,
-          status: 'download_failed',
-          errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
-        }));
+        await this.updateJobIf(
+          initialJob.id,
+          (current) => current.status === 'downloading',
+          (current) => ({
+            ...current,
+            status: 'download_failed',
+            errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
+          }),
+        );
         return;
       }
 
@@ -1121,34 +1286,39 @@ export class JobOrchestrator {
         percent: 100,
       };
 
-      // Branch 1: No subtitle selected -> completed
+      // Branch 1: No subtitle selected -> clean stale root subtitles & completed
       if (!initialJob.subtitleTrack) {
+        await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+        await removeConflictingRootSubtitles(layout, 'none');
         if (this.shuttingDown || signal.aborted) {
           return;
         }
         const completedAt = new Date().toISOString();
-        await this.updateJob(initialJob.id, (current) =>
-          current.status === 'cancelled'
-            ? current
-            : {
-                ...current,
-                status: 'completed',
-                downloadProgress: finishedProgress,
-                output: {
-                  ...current.output,
-                  videoFolder: layout.videoFolder,
-                  baseFileName: layout.baseFileName,
-                  videoFilePath,
-                },
-                errorMessage: null,
-                completedAt,
-              },
+        await this.updateJobIf(
+          initialJob.id,
+          (current) => current.status === 'downloading',
+          (current) => ({
+            ...current,
+            status: 'completed',
+            downloadProgress: finishedProgress,
+            output: {
+              ...current.output,
+              videoFolder: layout.videoFolder,
+              baseFileName: layout.baseFileName,
+              videoFilePath,
+              chineseSubtitlePath: null,
+              sourceSubtitlePath: null,
+              bilingualSubtitlePath: null,
+            },
+            errorMessage: null,
+            completedAt,
+          }),
         );
         return;
       }
 
-      // Locate raw subtitle downloaded by yt-dlp
-      const rawSubtitlePath = await findDownloadedRawSubtitle(
+      // Locate downloaded Source Subtitle written by yt-dlp
+      const downloadedSourceSubtitlePath = await findDownloadedSourceSubtitle(
         layout.videoFolder,
         layout.baseFileName,
         initialJob.subtitleTrack.languageCode,
@@ -1156,100 +1326,101 @@ export class JobOrchestrator {
       if (this.shuttingDown || signal.aborted) {
         return;
       }
-      if (!rawSubtitlePath) {
-        await this.updateJob(initialJob.id, (current) =>
-          current.status === 'cancelled'
-            ? current
-            : {
-                ...current,
-                status: 'download_failed',
-                output: {
-                  ...current.output,
-                  videoFolder: layout.videoFolder,
-                  baseFileName: layout.baseFileName,
-                  videoFilePath,
-                },
-                errorMessage: `未找到下载的字幕文件（${initialJob.subtitleTrack!.languageCode}），请重试或更换字幕轨道。`,
-              },
+      if (!downloadedSourceSubtitlePath) {
+        await this.updateJobIf(
+          initialJob.id,
+          (current) => current.status === 'downloading',
+          (current) => ({
+            ...current,
+            status: 'download_failed',
+            output: {
+              ...current.output,
+              videoFolder: layout.videoFolder,
+              baseFileName: layout.baseFileName,
+              videoFilePath,
+            },
+            errorMessage: `未找到下载的字幕文件（${initialJob.subtitleTrack!.languageCode}），请重试或更换字幕轨道。`,
+          }),
         );
         return;
       }
 
-      const rawSubtitleContent = await fs.readFile(rawSubtitlePath, 'utf8');
+      const sourceSubtitleContent = await fs.readFile(downloadedSourceSubtitlePath, 'utf8');
       if (this.shuttingDown || signal.aborted) {
         return;
       }
-      const normalizedSrt = normalizeSubtitleToSrt(rawSubtitleContent);
+      const normalizedSrt = normalizeSubtitleToSrt(sourceSubtitleContent);
 
-      // Branch 2: Chinese Subtitle -> <Cleaned Title>.srt alongside video, skip translation -> completed
+      // Branch 2: Chinese Subtitle -> <Cleaned Title>.srt alongside video, remove stale .ass, skip translation -> completed
       if (initialJob.subtitleTrack.isChinese) {
         await fs.writeFile(layout.chineseSubtitlePath, normalizedSrt, 'utf8');
-        if (path.resolve(rawSubtitlePath) !== path.resolve(layout.chineseSubtitlePath)) {
-          await fs.rm(rawSubtitlePath, { force: true }).catch(() => {});
+        if (path.resolve(downloadedSourceSubtitlePath) !== path.resolve(layout.chineseSubtitlePath)) {
+          await fs.rm(downloadedSourceSubtitlePath, { force: true }).catch(() => {});
         }
         await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+        await removeConflictingRootSubtitles(layout, 'chinese');
         if (this.shuttingDown || signal.aborted) {
           return;
         }
 
         const completedAt = new Date().toISOString();
-        await this.updateJob(initialJob.id, (current) =>
-          current.status === 'cancelled'
-            ? current
-            : {
-                ...current,
-                status: 'completed',
-                downloadProgress: finishedProgress,
-                output: {
-                  ...current.output,
-                  videoFolder: layout.videoFolder,
-                  baseFileName: layout.baseFileName,
-                  videoFilePath,
-                  chineseSubtitlePath: layout.chineseSubtitlePath,
-                  sourceSubtitlePath: null,
-                },
-                errorMessage: null,
-                completedAt,
-              },
+        await this.updateJobIf(
+          initialJob.id,
+          (current) => current.status === 'downloading',
+          (current) => ({
+            ...current,
+            status: 'completed',
+            downloadProgress: finishedProgress,
+            output: {
+              ...current.output,
+              videoFolder: layout.videoFolder,
+              baseFileName: layout.baseFileName,
+              videoFilePath,
+              chineseSubtitlePath: layout.chineseSubtitlePath,
+              sourceSubtitlePath: null,
+              bilingualSubtitlePath: null,
+            },
+            errorMessage: null,
+            completedAt,
+          }),
         );
         return;
       }
 
-      // Branch 3: Non-Chinese SubtitleTrack -> source/<Cleaned Title>.<lang>.srt -> queued_translation
+      // Branch 3: Non-Chinese SubtitleTrack -> source/<Cleaned Title>.<lang>.srt, remove stale root .srt/.ass -> queued_translation
       const sourceSubtitlePath = layout.sourceSubtitlePath!;
       await fs.mkdir(layout.sourceSubtitlesDir, { recursive: true });
       await fs.writeFile(sourceSubtitlePath, normalizedSrt, 'utf8');
-      await fs.rm(rawSubtitlePath, { force: true }).catch(() => {});
+      await fs.rm(downloadedSourceSubtitlePath, { force: true }).catch(() => {});
       await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
+      await removeConflictingRootSubtitles(layout, 'none');
       if (this.shuttingDown || signal.aborted) {
         return;
       }
 
-      const queuedForTranslationJob = await this.updateJob(initialJob.id, (current) =>
-        current.status === 'cancelled'
-          ? current
-          : {
-              ...current,
-              status: 'queued_translation',
-              downloadProgress: finishedProgress,
-              output: {
-                ...current.output,
-                videoFolder: layout.videoFolder,
-                baseFileName: layout.baseFileName,
-                videoFilePath,
-                chineseSubtitlePath: null,
-                sourceSubtitlePath,
-              },
-              errorMessage: null,
+      const { job: queuedForTranslationJob, updated: queuedForTranslation } =
+        await this.updateJobIf(
+          initialJob.id,
+          (current) => current.status === 'downloading',
+          (current) => ({
+            ...current,
+            status: 'queued_translation',
+            downloadProgress: finishedProgress,
+            output: {
+              ...current.output,
+              videoFolder: layout.videoFolder,
+              baseFileName: layout.baseFileName,
+              videoFilePath,
+              chineseSubtitlePath: null,
+              sourceSubtitlePath,
+              bilingualSubtitlePath: null,
             },
-      );
+            errorMessage: null,
+          }),
+        );
 
       // Trigger translation asynchronously so the serial download queue never blocks on translation
-      if (
-        queuedForTranslationJob &&
-        queuedForTranslationJob.status === 'queued_translation' &&
-        !this.shuttingDown
-      ) {
+      if (queuedForTranslationJob && queuedForTranslation && !this.shuttingDown) {
         if (this.translationHandler) {
           const handler = this.translationHandler;
           queueMicrotask(() => {
@@ -1269,46 +1440,19 @@ export class JobOrchestrator {
         err instanceof JobValidationError
           ? err.message
           : formatYtDlpDownloadError('', '', err instanceof Error ? err.message : String(err));
-      await this.updateJob(initialJob.id, (current) =>
-        current.status === 'cancelled'
-          ? current
-          : {
-              ...current,
-              status: 'download_failed',
-              errorMessage: message,
-            },
+      await this.updateJobIf(
+        initialJob.id,
+        (current) => current.status === 'downloading',
+        (current) => ({
+          ...current,
+          status: 'download_failed',
+          errorMessage: message,
+        }),
       );
     } finally {
       if (signal.aborted && !this.shuttingDown && activeVideoFolder) {
         await cleanupPartFiles(activeVideoFolder).catch(() => {});
       }
-    }
-  }
-
-  private async pumpTranslationQueue(): Promise<void> {
-    if (this.shuttingDown || this.activeTranslationJobId !== null) {
-      return;
-    }
-
-    while (!this.shuttingDown && this.translationQueue.length > 0) {
-      const nextJobId = this.translationQueue.shift()!;
-      const job = await this.jobStore.getById(nextJobId);
-      if (!job || job.status !== 'queued_translation') {
-        continue;
-      }
-
-      this.activeTranslationJobId = nextJobId;
-      const abortController = new AbortController();
-      this.activeTranslationAbortController = abortController;
-
-      const runPromise = this.runTranslationJob(job, abortController.signal).finally(() => {
-        this.activeTranslationJobId = null;
-        this.activeTranslationAbortController = null;
-        this.activeTranslationPromise = null;
-      });
-      this.activeTranslationPromise = runPromise;
-
-      await runPromise;
     }
   }
 
@@ -1321,36 +1465,45 @@ export class JobOrchestrator {
     }
 
     if (!sourceSubtitlePath) {
-      await this.updateJob(initialJob.id, (current) => ({
-        ...current,
-        status: 'translation_failed',
-        errorMessage: '未找到原始 Source Subtitle 文件，请重新下载后再试。',
-      }));
+      await this.updateJobIf(
+        initialJob.id,
+        (current) =>
+          current.status === 'queued_translation' || current.status === 'translating',
+        (current) => ({
+          ...current,
+          status: 'translation_failed',
+          errorMessage: '未找到原始 Source Subtitle 文件，请重新下载后再试。',
+        }),
+      );
       return;
     }
 
     try {
-      const rawSourceContent = await fs.readFile(sourceSubtitlePath, 'utf8');
+      const sourceSubtitleContent = await fs.readFile(sourceSubtitlePath, 'utf8');
       if (this.shuttingDown || signal.aborted) {
         return;
       }
 
-      const parsedCues = parseSubtitleCues(rawSourceContent);
+      const parsedCues = parseSubtitleCues(sourceSubtitleContent);
       const preparedCues = preprocessSubtitleCues(parsedCues, subtitleTrack.origin);
       if (preparedCues.length === 0) {
         throw new Error('预处理后的字幕内容为空，无法翻译。');
       }
 
-      const translatingJob = await this.updateJob(initialJob.id, (current) => ({
-        ...current,
-        status: 'translating',
-        errorMessage: null,
-        translationProgress: {
-          completedCues: 0,
-          totalCues: preparedCues.length,
-        },
-      }));
-      if (!translatingJob || this.shuttingDown || signal.aborted) {
+      const { job: translatingJob, updated: enteredTranslating } = await this.updateJobIf(
+        initialJob.id,
+        (current) => current.status === 'queued_translation',
+        (current) => ({
+          ...current,
+          status: 'translating',
+          errorMessage: null,
+          translationProgress: {
+            completedCues: 0,
+            totalCues: preparedCues.length,
+          },
+        }),
+      );
+      if (!translatingJob || !enteredTranslating || this.shuttingDown || signal.aborted) {
         return;
       }
 
@@ -1373,10 +1526,10 @@ export class JobOrchestrator {
             return;
           }
           const snapshot = { ...progress };
-          void this.updateJob(initialJob.id, (current) =>
-            current.status === 'translating'
-              ? { ...current, translationProgress: snapshot }
-              : current,
+          void this.updateJobIf(
+            initialJob.id,
+            (current) => current.status === 'translating',
+            (current) => ({ ...current, translationProgress: snapshot }),
           );
         },
       });
@@ -1392,29 +1545,35 @@ export class JobOrchestrator {
       );
       await fs.mkdir(initialJob.output.videoFolder, { recursive: true });
       await fs.writeFile(bilingualSubtitlePath, assContent, 'utf8');
+      await fs
+        .rm(path.join(initialJob.output.videoFolder, `${initialJob.output.baseFileName}.srt`), {
+          force: true,
+        })
+        .catch(() => {});
 
       if (this.shuttingDown || signal.aborted) {
         return;
       }
 
       const completedAt = new Date().toISOString();
-      await this.updateJob(initialJob.id, (current) =>
-        current.status === 'cancelled'
-          ? current
-          : {
-              ...current,
-              status: 'completed',
-              translationProgress: {
-                completedCues: preparedCues.length,
-                totalCues: preparedCues.length,
-              },
-              output: {
-                ...current.output,
-                bilingualSubtitlePath,
-              },
-              errorMessage: null,
-              completedAt,
-            },
+      await this.updateJobIf(
+        initialJob.id,
+        (current) => current.status === 'translating',
+        (current) => ({
+          ...current,
+          status: 'completed',
+          translationProgress: {
+            completedCues: preparedCues.length,
+            totalCues: preparedCues.length,
+          },
+          output: {
+            ...current.output,
+            chineseSubtitlePath: null,
+            bilingualSubtitlePath,
+          },
+          errorMessage: null,
+          completedAt,
+        }),
       );
     } catch (err) {
       if (this.shuttingDown || signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
@@ -1424,14 +1583,15 @@ export class JobOrchestrator {
         err instanceof Error && err.message.trim()
           ? err.message.trim()
           : '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
-      await this.updateJob(initialJob.id, (current) =>
-        current.status === 'cancelled'
-          ? current
-          : {
-              ...current,
-              status: 'translation_failed',
-              errorMessage: message,
-            },
+      await this.updateJobIf(
+        initialJob.id,
+        (current) =>
+          current.status === 'queued_translation' || current.status === 'translating',
+        (current) => ({
+          ...current,
+          status: 'translation_failed',
+          errorMessage: message,
+        }),
       );
     }
   }

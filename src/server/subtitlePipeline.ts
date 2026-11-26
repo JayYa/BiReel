@@ -55,7 +55,10 @@ function cleanCueTextLine(line: string): string {
   return decodeSubtitleEntities(withoutTags).trim();
 }
 
-export function parseSubtitleCues(rawContent: string): SubtitleCue[] {
+export function parseSubtitleCues(
+  rawContent: string,
+  emptyErrorMessage = '字幕文件内容为空或格式无法解析，无法进入翻译流程。',
+): SubtitleCue[] {
   const normalizedInput = rawContent.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const blocks = normalizedInput.split(/\n{2,}/);
   const cues: SubtitleCue[] = [];
@@ -117,7 +120,7 @@ export function parseSubtitleCues(rawContent: string): SubtitleCue[] {
   }
 
   if (cues.length === 0) {
-    throw new Error('字幕文件内容为空或格式无法解析，无法进入翻译流程。');
+    throw new Error(emptyErrorMessage);
   }
 
   return cues;

@@ -3,7 +3,11 @@ import {
   DEFAULT_DEEPSEEK_MODEL,
   type DeepSeekConfig,
 } from '../shared/types.js';
-import { normalizeDeepSeekCompletionsUrl, postDeepSeekJson } from './deepseek.js';
+import {
+  classifyDeepSeekHttpError,
+  normalizeDeepSeekCompletionsUrl,
+  postDeepSeekJson,
+} from './deepseek.js';
 import type { BilingualCue, SubtitleCue } from './subtitlePipeline.js';
 
 export interface TranslationPipelineOptions {
@@ -68,68 +72,9 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function extractRemoteErrorMessage(body: unknown): string {
-  if (!body || typeof body !== 'object') {
-    return '';
-  }
-  const record = body as Record<string, unknown>;
-  if (record.error && typeof record.error === 'object') {
-    const errObj = record.error as Record<string, unknown>;
-    if (typeof errObj.message === 'string') {
-      return errObj.message.trim();
-    }
-  }
-  if (typeof record.message === 'string') {
-    return record.message.trim();
-  }
-  return '';
-}
-
 function classifyHttpStatusError(status: number, body: unknown, model: string): DeepSeekTranslationError {
-  const detail = extractRemoteErrorMessage(body);
-  const suffix = detail ? `（${detail}）` : '';
-
-  if (status === 401 || status === 403) {
-    return new DeepSeekTranslationError(
-      `DeepSeek 认证失败（HTTP ${status}）：请前往「设置」页检查 DeepSeek API Key 是否正确${suffix}`,
-      false,
-    );
-  }
-  if (status === 402) {
-    return new DeepSeekTranslationError(
-      `DeepSeek 账户余额不足（HTTP 402）：请充值后重试翻译${suffix}`,
-      false,
-    );
-  }
-  if (status === 404) {
-    return new DeepSeekTranslationError(
-      `DeepSeek 接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「${model}」${suffix}`,
-      false,
-    );
-  }
-  if (status === 400) {
-    return new DeepSeekTranslationError(
-      `DeepSeek 请求参数被拒绝（HTTP 400）${suffix}`,
-      false,
-    );
-  }
-  if (status === 429) {
-    return new DeepSeekTranslationError(
-      `DeepSeek 接口触发限流（HTTP 429），已自动重试仍失败，请稍后重试翻译${suffix}`,
-      true,
-    );
-  }
-  if (status === 408 || status >= 500) {
-    return new DeepSeekTranslationError(
-      `DeepSeek 服务暂时异常（HTTP ${status}），已自动重试仍失败${suffix}`,
-      true,
-    );
-  }
-
-  return new DeepSeekTranslationError(
-    `DeepSeek 接口返回异常状态（HTTP ${status}）${suffix}`,
-    status === 0,
-  );
+  const classified = classifyDeepSeekHttpError(status, body, model, 'translation');
+  return new DeepSeekTranslationError(classified.message, classified.retryable);
 }
 
 function extractAssistantContent(body: unknown): string {

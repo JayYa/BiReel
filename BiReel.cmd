@@ -10,6 +10,16 @@ if errorlevel 1 (
   exit /b 1
 )
 
+where pnpm >nul 2>nul
+if errorlevel 1 (
+  echo [BiReel] 未检测到 pnpm，请先安装 pnpm（例如运行 corepack enable 或 npm install -g pnpm）后重试。
+  pause
+  exit /b 1
+)
+
+set "FORCE_REBUILD=0"
+if /i "%~1"=="--rebuild" set "FORCE_REBUILD=1"
+
 if not exist "node_modules" (
   echo [BiReel] 首次启动，正在安装依赖...
   call pnpm.cmd install
@@ -18,10 +28,15 @@ if not exist "node_modules" (
     pause
     exit /b 1
   )
+  set "FORCE_REBUILD=1"
 )
 
+if "%FORCE_REBUILD%"=="1" goto :build
 if not exist "dist\server\index.js" goto :build
 if not exist "dist\client\index.html" goto :build
+
+node -e "const fs=require('fs'),p=require('path');const distMtime=Math.min(fs.statSync('dist/server/index.js').mtimeMs,fs.statSync('dist/client/index.html').mtimeMs);const walk=(d)=>{let m=0;for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=p.join(d,e.name);m=Math.max(m,e.isDirectory()?walk(f):fs.statSync(f).mtimeMs);}return m;};const inputs=['src','index.html','package.json','vite.config.ts'].filter((x)=>fs.existsSync(x)).map((x)=>fs.statSync(x).isDirectory()?walk(x):fs.statSync(x).mtimeMs);process.exit(Math.max(0,...inputs)>distMtime?1:0);"
+if errorlevel 1 goto :build
 goto :start
 
 :build

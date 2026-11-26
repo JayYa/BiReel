@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Job, JobStatus } from '../shared/types.js';
+import { atomicWriteJson } from './mediaFiles.js';
 
 interface PersistedJobsFile {
   version: 1;
@@ -9,32 +10,6 @@ interface PersistedJobsFile {
 
 const IN_FLIGHT_DOWNLOAD_STATUSES = new Set<JobStatus>(['queued_download', 'downloading']);
 const IN_FLIGHT_TRANSLATION_STATUSES = new Set<JobStatus>(['queued_translation', 'translating']);
-
-async function atomicWriteJson(filePath: string, payload: unknown): Promise<void> {
-  const dir = path.dirname(filePath);
-  await fs.mkdir(dir, { recursive: true });
-  const tempFile = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
-  await fs.writeFile(tempFile, JSON.stringify(payload, null, 2), 'utf8');
-
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    try {
-      await fs.rename(tempFile, filePath);
-      return;
-    } catch (err) {
-      const code = (err as { code?: string } | null)?.code;
-      if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
-        lastError = err;
-        await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
-        continue;
-      }
-      await fs.rm(tempFile, { force: true }).catch(() => {});
-      throw err;
-    }
-  }
-  await fs.rm(tempFile, { force: true }).catch(() => {});
-  throw lastError;
-}
 
 export class JobStore {
   readonly dataDir: string;
@@ -135,10 +110,14 @@ export class JobStore {
     if (index === -1) {
       return null;
     }
-    const next = structuredClone(updater(structuredClone(this.jobs[index]!)));
-    this.jobs[index] = next;
+    const currentCopy = structuredClone(this.jobs[index]!);
+    const next = updater(currentCopy);
+    if (next === currentCopy) {
+      return structuredClone(this.jobs[index]!);
+    }
+    this.jobs[index] = structuredClone(next);
     await this.persist();
-    return structuredClone(next);
+    return structuredClone(this.jobs[index]!);
   }
 
   async remove(id: string): Promise<Job | null> {

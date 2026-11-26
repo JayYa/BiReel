@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { HealthResponse } from '../shared/types.js';
 import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
 
 export interface StartBiReelServerOptions extends CreateAppOptions {
@@ -13,6 +14,17 @@ export interface StartedBiReelServer {
   app: BiReelApp;
   url: string;
   port: number;
+  health: HealthResponse;
+}
+
+export function formatStartupHealthLines(health: HealthResponse): string[] {
+  const ytDlpLine = health.ytDlp.available
+    ? `  yt-dlp：已就绪（${health.ytDlp.version ?? '未知版本'}）`
+    : `  yt-dlp：未检测到（可执行 ${health.ytDlp.installCommand} 安装，或在设置页配置自定义路径）`;
+  const ffmpegLine = health.ffmpeg.available
+    ? `  ffmpeg：已就绪（${health.ffmpeg.version ?? '未知版本'}）`
+    : `  ffmpeg：未检测到（可执行 ${health.ffmpeg.installCommand} 安装，或在设置页配置自定义路径）`;
+  return [ytDlpLine, ffmpegLine];
 }
 
 export function resolveDefaultStaticDir(): string {
@@ -46,6 +58,8 @@ export async function startBiReelServer(
     }
   }
 
+  const health = await app.checkHealth();
+
   if (options.openBrowser) {
     try {
       await app.hostAdapter.openBrowser(bound.url);
@@ -59,5 +73,6 @@ export async function startBiReelServer(
     app,
     url: bound.url,
     port: bound.port,
+    health,
   };
 }

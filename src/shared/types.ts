@@ -10,6 +10,21 @@ export type SupportedBrowser =
   | 'opera'
   | 'vivaldi';
 
+export interface BrowserOption {
+  value: SupportedBrowser;
+  label: string;
+}
+
+export const SUPPORTED_BROWSER_OPTIONS: readonly BrowserOption[] = [
+  { value: 'edge', label: 'Microsoft Edge' },
+  { value: 'chrome', label: 'Google Chrome' },
+  { value: 'firefox', label: 'Mozilla Firefox' },
+  { value: 'brave', label: 'Brave' },
+  { value: 'chromium', label: 'Chromium' },
+  { value: 'opera', label: 'Opera' },
+  { value: 'vivaldi', label: 'Vivaldi' },
+] as const;
+
 export type CookieSource =
   | { mode: 'none' }
   | { mode: 'browser'; browser: SupportedBrowser }
@@ -95,6 +110,34 @@ export interface DeepSeekTestResponse {
   message: string;
   model: string;
   baseUrl: string;
+  latencyMs: number;
+}
+
+export interface CookieUploadRequest {
+  fileName?: string;
+  content: string;
+}
+
+export interface CookiesTestRequest {
+  cookieSource?: CookieSource;
+  ytDlpPath?: string;
+}
+
+export type CookieErrorKind =
+  | 'browser_locked_or_encrypted'
+  | 'browser_not_found'
+  | 'cookies_file_missing'
+  | 'cookies_invalid_or_expired'
+  | 'yt_dlp_missing'
+  | 'network_or_unknown';
+
+export interface CookiesTestResponse {
+  ok: boolean;
+  mode: CookieSource['mode'];
+  message: string;
+  hint?: string;
+  errorKind?: CookieErrorKind;
+  detail?: string;
   latencyMs: number;
 }
 

@@ -4,25 +4,64 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Cookie,
   Copy,
+  FileText,
   FolderOpen,
   KeyRound,
   RefreshCw,
   Save,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Trash2,
+  Upload,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
+  SUPPORTED_BROWSER_OPTIONS,
   type BinaryHealth,
+  type CookiesTestResponse,
+  type CookieSource,
   type DeepSeekTestResponse,
   type HealthResponse,
   type PublicSettings,
+  type SupportedBrowser,
 } from '../../shared/types.js';
 import type { BiReelApiClient } from '../api.js';
+
+async function readFileText(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('读取本地文件失败'));
+    reader.readAsText(file, 'utf-8');
+  });
+}
+
+function getBrowserLabel(browser: SupportedBrowser): string {
+  return SUPPORTED_BROWSER_OPTIONS.find((item) => item.value === browser)?.label ?? browser;
+}
+
+function formatUploadedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleString('zh-CN', { hour12: false });
+}
 
 interface SettingsPageProps {
   api: BiReelApiClient;
@@ -115,6 +154,20 @@ export function SettingsPage({
   const [ffmpegPath, setFfmpegPath] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
+  const [cookieMode, setCookieMode] = useState<CookieSource['mode']>('none');
+  const [cookieBrowser, setCookieBrowser] = useState<SupportedBrowser>('edge');
+  const [isDraggingCookies, setIsDraggingCookies] = useState(false);
+  const [uploadingCookies, setUploadingCookies] = useState(false);
+  const [clearingCookies, setClearingCookies] = useState(false);
+  const [testingCookies, setTestingCookies] = useState(false);
+  const [cookieUploadFeedback, setCookieUploadFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [cookieTestResult, setCookieTestResult] = useState<CookiesTestResponse | null>(null);
+  const cookiesFileInputRef = useRef<HTMLInputElement | null>(null);
+  const cookieModeTouchedRef = useRef(false);
+
   const [pickingFolder, setPickingFolder] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testingDeepSeek, setTestingDeepSeek] = useState(false);
@@ -129,9 +182,130 @@ export function SettingsPage({
     setModel(settings.deepseek.model || DEFAULT_DEEPSEEK_MODEL);
     setYtDlpPath(settings.binaries.ytDlpPath);
     setFfmpegPath(settings.binaries.ffmpegPath);
+    if (!cookieModeTouchedRef.current) {
+      setCookieMode(settings.cookieSource.mode);
+      if (settings.cookieSource.mode === 'browser') {
+        setCookieBrowser(settings.cookieSource.browser);
+      }
+    }
     setApiKeyInput('');
     setClearSavedApiKey(false);
   }, [settings]);
+
+  const buildSelectedCookieSource = (): CookieSource => {
+    if (cookieMode === 'browser') {
+      return { mode: 'browser', browser: cookieBrowser };
+    }
+    if (cookieMode === 'file') {
+      if (settings?.cookieSource.mode === 'file') {
+        return settings.cookieSource;
+      }
+      return { mode: 'file', fileName: 'cookies.txt', uploadedAt: '' };
+    }
+    return { mode: 'none' };
+  };
+
+  const handleUploadCookieFile = async (file: File) => {
+    setUploadingCookies(true);
+    setCookieUploadFeedback(null);
+    setCookieTestResult(null);
+    try {
+      const content = await readFileText(file);
+      const updated = await api.uploadCookies({
+        fileName: file.name || 'cookies.txt',
+        content,
+      });
+      cookieModeTouchedRef.current = false;
+      onSettingsSaved(updated);
+      setCookieMode('file');
+      const savedName =
+        updated.cookieSource.mode === 'file' ? updated.cookieSource.fileName : file.name;
+      setCookieUploadFeedback({
+        type: 'success',
+        text: `已托管保存 ${savedName} 并切换为文件模式，重启服务后将自动保留。`,
+      });
+    } catch (err) {
+      setCookieUploadFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '上传 cookies.txt 失败',
+      });
+    } finally {
+      setUploadingCookies(false);
+      if (cookiesFileInputRef.current) {
+        cookiesFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleCookieInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      void handleUploadCookieFile(file);
+    }
+  };
+
+  const handleCookieDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDraggingCookies(true);
+  };
+
+  const handleCookieDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDraggingCookies(false);
+  };
+
+  const handleCookieDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDraggingCookies(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) {
+      void handleUploadCookieFile(file);
+    }
+  };
+
+  const handleClearCookies = async () => {
+    setClearingCookies(true);
+    setCookieUploadFeedback(null);
+    setCookieTestResult(null);
+    try {
+      const updated = await api.clearCookies();
+      cookieModeTouchedRef.current = false;
+      onSettingsSaved(updated);
+      setCookieMode(updated.cookieSource.mode);
+      setCookieUploadFeedback({
+        type: 'success',
+        text: '已清除托管的 cookies.txt，并切回「不使用」模式。',
+      });
+    } catch (err) {
+      setCookieUploadFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '清除 cookies.txt 失败',
+      });
+    } finally {
+      setClearingCookies(false);
+    }
+  };
+
+  const handleTestCookies = async () => {
+    setTestingCookies(true);
+    setCookieTestResult(null);
+    try {
+      const result = await api.testCookies({
+        cookieSource: buildSelectedCookieSource(),
+        ...(ytDlpPath.trim() ? { ytDlpPath: ytDlpPath.trim() } : {}),
+      });
+      setCookieTestResult(result);
+    } catch (err) {
+      setCookieTestResult({
+        ok: false,
+        mode: cookieMode,
+        message: err instanceof Error ? err.message : 'Cookies 有效性检测失败',
+        latencyMs: 0,
+      });
+    } finally {
+      setTestingCookies(false);
+    }
+  };
 
   const handleCopyCommand = async (command: string) => {
     try {
@@ -186,8 +360,17 @@ export function SettingsPage({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    setSaving(true);
     setSaveFeedback(null);
+
+    if (cookieMode === 'file' && settings?.cookieSource.mode !== 'file') {
+      setSaveFeedback({
+        type: 'error',
+        text: '请先拖拽或选择上传 cookies.txt 文件，再保存设置。',
+      });
+      return;
+    }
+
+    setSaving(true);
     try {
       const deepseekPatch: { apiKey?: string; baseUrl?: string; model?: string } = {
         baseUrl: baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL,
@@ -206,7 +389,9 @@ export function SettingsPage({
           ytDlpPath: ytDlpPath.trim(),
           ffmpegPath: ffmpegPath.trim(),
         },
+        cookieSource: buildSelectedCookieSource(),
       });
+      cookieModeTouchedRef.current = false;
       onSettingsSaved(updated);
       setApiKeyInput('');
       setClearSavedApiKey(false);
@@ -455,6 +640,274 @@ export function SettingsPage({
             </div>
           )}
         </div>
+      </section>
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">
+              <Cookie size={17} />
+              YouTube Cookie Source
+            </h2>
+            <p className="card-subtitle">
+              用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径
+            </p>
+          </div>
+          <div className="cookie-header-actions">
+            {settings?.cookieSource.mode === 'browser' ? (
+              <span className="pill pill-success">
+                浏览器：{getBrowserLabel(settings.cookieSource.browser)}
+              </span>
+            ) : settings?.cookieSource.mode === 'file' ? (
+              <span className="pill pill-success">已上传 cookies.txt</span>
+            ) : (
+              <span className="pill pill-neutral">未使用</span>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void handleTestCookies()}
+              disabled={testingCookies || uploadingCookies || clearingCookies}
+            >
+              <ShieldCheck size={15} />
+              {testingCookies ? '检测中…' : '检测 Cookies'}
+            </button>
+          </div>
+        </div>
+
+        <div className="cookie-mode-grid" role="radiogroup" aria-label="YouTube Cookie Source 模式">
+          <label
+            className={`cookie-mode-option ${cookieMode === 'none' ? 'cookie-mode-option-active' : ''}`}
+          >
+            <input
+              type="radio"
+              name="cookie-source-mode"
+              value="none"
+              checked={cookieMode === 'none'}
+              onChange={() => {
+                cookieModeTouchedRef.current = true;
+                setCookieMode('none');
+                setCookieTestResult(null);
+              }}
+            />
+            <div>
+              <div className="cookie-mode-title">不使用</div>
+              <div className="cookie-mode-desc">默认匿名访问，不向 yt-dlp 传递额外 Cookies 参数</div>
+            </div>
+          </label>
+
+          <label
+            className={`cookie-mode-option ${cookieMode === 'browser' ? 'cookie-mode-option-active' : ''}`}
+          >
+            <input
+              type="radio"
+              name="cookie-source-mode"
+              value="browser"
+              checked={cookieMode === 'browser'}
+              onChange={() => {
+                cookieModeTouchedRef.current = true;
+                setCookieMode('browser');
+                setCookieTestResult(null);
+              }}
+            />
+            <div>
+              <div className="cookie-mode-title">从本机浏览器读取</div>
+              <div className="cookie-mode-desc">下拉选择已登录 YouTube 的浏览器自动读取登录态</div>
+            </div>
+          </label>
+
+          <label
+            className={`cookie-mode-option ${cookieMode === 'file' ? 'cookie-mode-option-active' : ''}`}
+          >
+            <input
+              type="radio"
+              name="cookie-source-mode"
+              value="file"
+              checked={cookieMode === 'file'}
+              onChange={() => {
+                cookieModeTouchedRef.current = true;
+                setCookieMode('file');
+                setCookieTestResult(null);
+              }}
+            />
+            <div>
+              <div className="cookie-mode-title">上传 cookies.txt</div>
+              <div className="cookie-mode-desc">拖拽或点击上传导出的 Netscape 格式文件，由本机安全托管</div>
+            </div>
+          </label>
+        </div>
+
+        {cookieMode === 'browser' && (
+          <div className="cookie-panel">
+            <div className="field">
+              <label htmlFor="cookie-browser-select">选择浏览器</label>
+              <select
+                id="cookie-browser-select"
+                className="input"
+                value={cookieBrowser}
+                onChange={(e) => {
+                  cookieModeTouchedRef.current = true;
+                  setCookieBrowser(e.target.value as SupportedBrowser);
+                  setCookieTestResult(null);
+                }}
+              >
+                {SUPPORTED_BROWSER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <div className="field-hint">
+                提示：Windows 下新版 Edge / Chrome 在运行中或启用 App-Bound Encryption 时可能拒绝读取，若检测失败可直接切换为「上传 cookies.txt」模式。
+              </div>
+            </div>
+          </div>
+        )}
+
+        {cookieMode === 'file' && (
+          <div className="cookie-panel">
+            <input
+              ref={cookiesFileInputRef}
+              id="cookies-file-input"
+              type="file"
+              accept=".txt,text/plain"
+              aria-label="上传 cookies.txt 文件"
+              className="sr-only"
+              onChange={handleCookieInputChange}
+            />
+
+            {settings?.cookieSource.mode === 'file' && (
+              <div className="cookie-file-summary">
+                <div className="cookie-file-meta">
+                  <FileText size={18} className="cookie-file-icon" />
+                  <div>
+                    <div className="cookie-file-name-row">
+                      <span className="pill pill-success">已上传</span>
+                      <span className="mono cookie-file-name">{settings.cookieSource.fileName}</span>
+                    </div>
+                    <div className="field-hint">
+                      上传时间：{formatUploadedAt(settings.cookieSource.uploadedAt)}（已保存在应用数据目录，重新上传将直接覆盖）
+                    </div>
+                  </div>
+                </div>
+                <div className="cookie-file-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    onClick={() => cookiesFileInputRef.current?.click()}
+                    disabled={uploadingCookies || clearingCookies}
+                  >
+                    <Upload size={13} />
+                    重新上传覆盖
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-xs btn-danger-text"
+                    onClick={() => void handleClearCookies()}
+                    disabled={uploadingCookies || clearingCookies}
+                  >
+                    <Trash2 size={13} />
+                    清除 Cookies 文件
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div
+              data-testid="cookies-dropzone"
+              className={`cookie-dropzone ${isDraggingCookies ? 'cookie-dropzone-active' : ''}`}
+              onDragOver={handleCookieDragOver}
+              onDragLeave={handleCookieDragLeave}
+              onDrop={handleCookieDrop}
+              onClick={() => cookiesFileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  cookiesFileInputRef.current?.click();
+                }
+              }}
+            >
+              <Upload size={22} className="cookie-dropzone-icon" />
+              <div className="cookie-dropzone-title">
+                {uploadingCookies
+                  ? '正在上传并校验 cookies.txt…'
+                  : settings?.cookieSource.mode === 'file'
+                    ? '拖拽新的 cookies.txt 到此处覆盖上传，或点击重新选择文件'
+                    : '拖拽 cookies.txt 到此处上传，或点击选择文件'}
+              </div>
+              <div className="cookie-dropzone-sub">
+                支持标准 Netscape 格式 cookies.txt（无需手填本地路径，上传后立即持久化生效）
+              </div>
+            </div>
+          </div>
+        )}
+
+        {cookieUploadFeedback && (
+          <div
+            className={`inline-feedback ${
+              cookieUploadFeedback.type === 'success'
+                ? 'inline-feedback-success'
+                : 'inline-feedback-error'
+            }`}
+            role="status"
+          >
+            {cookieUploadFeedback.type === 'success' ? (
+              <CheckCircle2 size={16} />
+            ) : (
+              <AlertCircle size={16} />
+            )}
+            <span>{cookieUploadFeedback.text}</span>
+          </div>
+        )}
+
+        {cookieTestResult && (
+          <div
+            className={`cookie-feedback-block ${
+              cookieTestResult.ok ? 'inline-feedback-success' : 'inline-feedback-error'
+            }`}
+            role="status"
+          >
+            <div className="cookie-feedback-main">
+              {cookieTestResult.ok ? (
+                <CheckCircle2 size={16} className="cookie-feedback-icon" />
+              ) : (
+                <AlertCircle size={16} className="cookie-feedback-icon" />
+              )}
+              <div className="cookie-feedback-body">
+                <div className="cookie-feedback-title">
+                  {cookieTestResult.message}
+                  {cookieTestResult.ok && `（耗时 ${cookieTestResult.latencyMs} ms）`}
+                </div>
+                {cookieTestResult.hint && (
+                  <div className="cookie-feedback-hint">{cookieTestResult.hint}</div>
+                )}
+                {!cookieTestResult.ok &&
+                  (cookieTestResult.errorKind === 'browser_locked_or_encrypted' ||
+                    cookieTestResult.errorKind === 'browser_not_found') && (
+                    <div className="cookie-feedback-action">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        onClick={() => {
+                          cookieModeTouchedRef.current = true;
+                          setCookieMode('file');
+                          setCookieTestResult(null);
+                        }}
+                      >
+                        <Upload size={13} />
+                        切换到上传 cookies.txt 模式
+                      </button>
+                    </div>
+                  )}
+                {cookieTestResult.detail && (
+                  <div className="cookie-feedback-detail mono">{cookieTestResult.detail}</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       <div className="save-bar">

@@ -1,5 +1,8 @@
 import type {
   ApiErrorResponse,
+  CookiesTestRequest,
+  CookiesTestResponse,
+  CookieUploadRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   HealthResponse,
@@ -14,6 +17,9 @@ export interface BiReelApiClient {
   updateSettings(patch: SettingsUpdateInput): Promise<PublicSettings>;
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
   testDeepSeek(payload: DeepSeekTestRequest): Promise<DeepSeekTestResponse>;
+  uploadCookies(payload: CookieUploadRequest): Promise<PublicSettings>;
+  clearCookies(): Promise<PublicSettings>;
+  testCookies(payload: CookiesTestRequest): Promise<CookiesTestResponse>;
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
@@ -68,6 +74,31 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         body: JSON.stringify(payload),
       });
       return parseJsonResponse<DeepSeekTestResponse>(res);
+    },
+
+    async uploadCookies(payload) {
+      const res = await fetch(`${prefix}/api/settings/cookies/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseJsonResponse<PublicSettings>(res);
+    },
+
+    async clearCookies() {
+      const res = await fetch(`${prefix}/api/settings/cookies`, {
+        method: 'DELETE',
+      });
+      return parseJsonResponse<PublicSettings>(res);
+    },
+
+    async testCookies(payload) {
+      const res = await fetch(`${prefix}/api/settings/cookies/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseJsonResponse<CookiesTestResponse>(res);
     },
   };
 }

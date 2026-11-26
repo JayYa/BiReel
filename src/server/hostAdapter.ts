@@ -38,8 +38,13 @@ export interface YtDlpDownloadOptions {
   cwd?: string;
   ytDlpPath?: string;
   ffmpegPath?: string;
+  cookieArgs?: string[];
   signal?: AbortSignal;
   onProgress?: (progress: YtDlpDownloadProgress) => void;
+}
+
+export interface SystemHostAdapterOptions {
+  resolveCookieArgs?: () => Promise<string[]> | string[];
 }
 
 export interface YtDlpDownloadResult {
@@ -127,7 +132,56 @@ const WINDOWS_FOLDER_PICKER_SCRIPT = [
   '}',
 ].join('; ');
 
-export function createSystemHostAdapter(): HostAdapter {
+export const YOUTUBE_COOKIE_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+
+function hasExplicitCookieArg(args: string[]): boolean {
+  return args.some(
+    (arg) =>
+      arg === '--cookies' ||
+      arg === '--cookies-from-browser' ||
+      arg.startsWith('--cookies=') ||
+      arg.startsWith('--cookies-from-browser='),
+  );
+}
+
+export function buildYtDlpInspectArgs(options: Pick<YtDlpInspectOptions, 'url' | 'cookieArgs'>): string[] {
+  return [
+    '--no-playlist',
+    '--dump-single-json',
+    '--no-warnings',
+    ...(options.cookieArgs ?? []),
+    options.url,
+  ];
+}
+
+export function buildYtDlpCookiesTestArgs(
+  options: Pick<YtDlpCookiesTestOptions, 'cookieArgs'>,
+): string[] {
+  return [
+    '--no-playlist',
+    '--skip-download',
+    '--no-warnings',
+    '--print',
+    'id',
+    ...options.cookieArgs,
+    YOUTUBE_COOKIE_TEST_URL,
+  ];
+}
+
+export function buildYtDlpDownloadArgs(
+  options: Pick<YtDlpDownloadOptions, 'args' | 'ffmpegPath' | 'cookieArgs'>,
+): string[] {
+  const args = [...options.args];
+  if (options.cookieArgs && options.cookieArgs.length > 0 && !hasExplicitCookieArg(args)) {
+    args.unshift(...options.cookieArgs);
+  }
+  if (options.ffmpegPath?.trim()) {
+    args.unshift('--ffmpeg-location', options.ffmpegPath.trim());
+  }
+  return args;
+}
+
+export function createSystemHostAdapter(adapterOptions: SystemHostAdapterOptions = {}): HostAdapter {
   return {
     async checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
       const target = customPath?.trim() || 'yt-dlp';
@@ -244,13 +298,12 @@ export function createSystemHostAdapter(): HostAdapter {
 
     async inspectVideo(options: YtDlpInspectOptions): Promise<string> {
       const target = options.ytDlpPath?.trim() || 'yt-dlp';
-      const args = [
-        '--no-playlist',
-        '--dump-single-json',
-        '--no-warnings',
-        ...(options.cookieArgs ?? []),
-        options.url,
-      ];
+      const cookieArgs =
+        options.cookieArgs ?? (await adapterOptions.resolveCookieArgs?.()) ?? [];
+      const args = buildYtDlpInspectArgs({
+        url: options.url,
+        cookieArgs,
+      });
       const { stdout } = await execFileAsync(target, args, {
         signal: options.signal,
         timeout: 60_000,
@@ -262,15 +315,7 @@ export function createSystemHostAdapter(): HostAdapter {
 
     async testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }> {
       const target = options.ytDlpPath?.trim() || 'yt-dlp';
-      const args = [
-        '--no-playlist',
-        '--skip-download',
-        '--no-warnings',
-        '--print',
-        'id',
-        ...options.cookieArgs,
-        'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      ];
+      const args = buildYtDlpCookiesTestArgs({ cookieArgs: options.cookieArgs });
       try {
         await execFileAsync(target, args, {
           signal: options.signal,
@@ -285,10 +330,13 @@ export function createSystemHostAdapter(): HostAdapter {
 
     async downloadWithYtDlp(options: YtDlpDownloadOptions): Promise<YtDlpDownloadResult> {
       const target = options.ytDlpPath?.trim() || 'yt-dlp';
-      const args = [...options.args];
-      if (options.ffmpegPath?.trim()) {
-        args.unshift('--ffmpeg-location', options.ffmpegPath.trim());
-      }
+      const cookieArgs =
+        options.cookieArgs ?? (await adapterOptions.resolveCookieArgs?.()) ?? [];
+      const args = buildYtDlpDownloadArgs({
+        args: options.args,
+        ffmpegPath: options.ffmpegPath,
+        cookieArgs,
+      });
 
       return new Promise<YtDlpDownloadResult>((resolve, reject) => {
         const child = spawn(target, args, {

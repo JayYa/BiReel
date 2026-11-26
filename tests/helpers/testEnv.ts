@@ -4,7 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
-import type { HostAdapter } from '../../src/server/hostAdapter.js';
+import type {
+  HostAdapter,
+  YtDlpCookiesTestOptions,
+  YtDlpDownloadOptions,
+  YtDlpInspectOptions,
+} from '../../src/server/hostAdapter.js';
 
 export interface RecordedHostCalls {
   checkYtDlpPaths: Array<string | undefined>;
@@ -12,6 +17,9 @@ export interface RecordedHostCalls {
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
+  inspectVideoCalls: YtDlpInspectOptions[];
+  testCookiesCalls: YtDlpCookiesTestOptions[];
+  downloadWithYtDlpCalls: YtDlpDownloadOptions[];
 }
 
 export interface FakeHostAdapterBundle {
@@ -28,6 +36,9 @@ export function createFakeHostAdapter(
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
+    inspectVideoCalls: [],
+    testCookiesCalls: [],
+    downloadWithYtDlpCalls: [],
   };
 
   const adapter: HostAdapter = {
@@ -73,18 +84,21 @@ export function createFakeHostAdapter(
       }
     },
     async inspectVideo(options) {
+      calls.inspectVideoCalls.push(options);
       if (overrides.inspectVideo) {
         return overrides.inspectVideo(options);
       }
       throw new Error('inspectVideo stub not configured');
     },
     async testCookies(options) {
+      calls.testCookiesCalls.push(options);
       if (overrides.testCookies) {
         return overrides.testCookies(options);
       }
       return { ok: true };
     },
     async downloadWithYtDlp(options) {
+      calls.downloadWithYtDlpCalls.push(options);
       if (overrides.downloadWithYtDlp) {
         return overrides.downloadWithYtDlp(options);
       }

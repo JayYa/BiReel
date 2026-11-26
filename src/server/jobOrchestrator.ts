@@ -17,6 +17,15 @@ import {
   resolveVideoFolderLayout,
 } from './mediaFiles.js';
 import type { SettingsStore } from './settingsStore.js';
+import {
+  parseSubtitleCues,
+  preprocessSubtitleCues,
+  renderBilingualAss,
+} from './subtitlePipeline.js';
+import {
+  translateSubtitleCues,
+  type TranslationPipelineOptions,
+} from './subtitleTranslator.js';
 
 export type JobQueuedForTranslationHandler = (job: Job) => void | Promise<void>;
 
@@ -37,6 +46,7 @@ export interface JobOrchestratorOptions {
   settingsStore: SettingsStore;
   hostAdapter: HostAdapter;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
+  translationOptions?: TranslationPipelineOptions;
 }
 
 const VIDEO_CONTAINER_EXTS = ['.mp4', '.mkv', '.webm', '.mov'] as const;
@@ -381,12 +391,19 @@ export class JobOrchestrator {
   private readonly jobStore: JobStore;
   private readonly settingsStore: SettingsStore;
   private readonly hostAdapter: HostAdapter;
+  private readonly translationOptions: TranslationPipelineOptions;
   private translationHandler: JobQueuedForTranslationHandler | null;
 
   private readonly downloadQueue: string[] = [];
   private activeDownloadJobId: string | null = null;
   private activeDownloadAbortController: AbortController | null = null;
   private activeDownloadPromise: Promise<void> | null = null;
+
+  private readonly translationQueue: string[] = [];
+  private activeTranslationJobId: string | null = null;
+  private activeTranslationAbortController: AbortController | null = null;
+  private activeTranslationPromise: Promise<void> | null = null;
+
   private shuttingDown = false;
 
   private readonly sseClients = new Set<Response>();
@@ -396,6 +413,7 @@ export class JobOrchestrator {
     this.jobStore = options.jobStore;
     this.settingsStore = options.settingsStore;
     this.hostAdapter = options.hostAdapter;
+    this.translationOptions = options.translationOptions ?? {};
     this.translationHandler = options.onJobQueuedForTranslation ?? null;
 
     this.heartbeatTimer = setInterval(() => {
@@ -468,6 +486,15 @@ export class JobOrchestrator {
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
     const config = await this.settingsStore.getConfig();
+
+    if (input.subtitleTrack && !input.subtitleTrack.isChinese && !config.deepseek.apiKey.trim()) {
+      throw new JobValidationError(
+        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
+        400,
+        'MISSING_DEEPSEEK_API_KEY',
+      );
+    }
+
     const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
     const layout = resolveVideoFolderLayout(
       downloadDir,
@@ -516,7 +543,9 @@ export class JobOrchestrator {
     if (this.shuttingDown) {
       return;
     }
-    if (!this.downloadQueue.includes(jobId) && this.activeDownloadJobId !== jobId) {
+    const isActivelyRunning =
+      this.activeDownloadJobId === jobId && !this.activeDownloadAbortController?.signal.aborted;
+    if (!this.downloadQueue.includes(jobId) && !isActivelyRunning) {
       this.downloadQueue.push(jobId);
     }
     void this.pumpDownloadQueue();
@@ -530,6 +559,32 @@ export class JobOrchestrator {
     const queuedIdx = this.downloadQueue.indexOf(jobId);
     if (queuedIdx !== -1) {
       this.downloadQueue.splice(queuedIdx, 1);
+      return true;
+    }
+    return false;
+  }
+
+  enqueueTranslation(jobId: string): void {
+    if (this.shuttingDown) {
+      return;
+    }
+    const isActivelyRunning =
+      this.activeTranslationJobId === jobId &&
+      !this.activeTranslationAbortController?.signal.aborted;
+    if (!this.translationQueue.includes(jobId) && !isActivelyRunning) {
+      this.translationQueue.push(jobId);
+    }
+    void this.pumpTranslationQueue();
+  }
+
+  abortActiveTranslation(jobId: string): boolean {
+    if (this.activeTranslationJobId === jobId && this.activeTranslationAbortController) {
+      this.activeTranslationAbortController.abort();
+      return true;
+    }
+    const queuedIdx = this.translationQueue.indexOf(jobId);
+    if (queuedIdx !== -1) {
+      this.translationQueue.splice(queuedIdx, 1);
       return true;
     }
     return false;
@@ -565,13 +620,18 @@ export class JobOrchestrator {
     this.shuttingDown = true;
     clearInterval(this.heartbeatTimer);
     this.downloadQueue.length = 0;
+    this.translationQueue.length = 0;
 
     if (this.activeDownloadAbortController) {
       this.activeDownloadAbortController.abort();
     }
-    if (this.activeDownloadPromise) {
-      await this.activeDownloadPromise.catch(() => {});
+    if (this.activeTranslationAbortController) {
+      this.activeTranslationAbortController.abort();
     }
+    await Promise.all([
+      this.activeDownloadPromise?.catch(() => {}),
+      this.activeTranslationPromise?.catch(() => {}),
+    ]);
 
     for (const client of this.sseClients) {
       if (!client.writableEnded) {
@@ -861,12 +921,18 @@ export class JobOrchestrator {
         errorMessage: null,
       }));
 
-      // Fire translation hook asynchronously so serial download queue never blocks on translation
-      if (queuedForTranslationJob && this.translationHandler && !this.shuttingDown) {
-        const handler = this.translationHandler;
-        queueMicrotask(() => {
-          void Promise.resolve(handler(queuedForTranslationJob)).catch(() => {});
-        });
+      // Trigger translation asynchronously so the serial download queue never blocks on translation
+      if (queuedForTranslationJob && !this.shuttingDown) {
+        if (this.translationHandler) {
+          const handler = this.translationHandler;
+          queueMicrotask(() => {
+            void Promise.resolve(handler(queuedForTranslationJob)).catch(() => {});
+          });
+        } else {
+          queueMicrotask(() => {
+            this.enqueueTranslation(queuedForTranslationJob.id);
+          });
+        }
       }
     } catch (err) {
       if (this.shuttingDown || signal.aborted) {
@@ -879,6 +945,149 @@ export class JobOrchestrator {
       await this.updateJob(initialJob.id, (current) => ({
         ...current,
         status: 'download_failed',
+        errorMessage: message,
+      }));
+    }
+  }
+
+  private async pumpTranslationQueue(): Promise<void> {
+    if (this.shuttingDown || this.activeTranslationJobId !== null) {
+      return;
+    }
+
+    while (!this.shuttingDown && this.translationQueue.length > 0) {
+      const nextJobId = this.translationQueue.shift()!;
+      const job = await this.jobStore.getById(nextJobId);
+      if (!job || job.status !== 'queued_translation') {
+        continue;
+      }
+
+      this.activeTranslationJobId = nextJobId;
+      const abortController = new AbortController();
+      this.activeTranslationAbortController = abortController;
+
+      const runPromise = this.runTranslationJob(job, abortController.signal).finally(() => {
+        this.activeTranslationJobId = null;
+        this.activeTranslationAbortController = null;
+        this.activeTranslationPromise = null;
+      });
+      this.activeTranslationPromise = runPromise;
+
+      await runPromise;
+    }
+  }
+
+  private async runTranslationJob(initialJob: Job, signal: AbortSignal): Promise<void> {
+    const subtitleTrack = initialJob.subtitleTrack;
+    const sourceSubtitlePath = initialJob.output.sourceSubtitlePath;
+
+    if (!subtitleTrack || subtitleTrack.isChinese) {
+      return;
+    }
+
+    if (!sourceSubtitlePath) {
+      await this.updateJob(initialJob.id, (current) => ({
+        ...current,
+        status: 'translation_failed',
+        errorMessage: '未找到原始 Source Subtitle 文件，请重新下载后再试。',
+      }));
+      return;
+    }
+
+    try {
+      const rawSourceContent = await fs.readFile(sourceSubtitlePath, 'utf8');
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
+
+      const parsedCues = parseSubtitleCues(rawSourceContent);
+      const preparedCues = preprocessSubtitleCues(parsedCues, subtitleTrack.origin);
+      if (preparedCues.length === 0) {
+        throw new Error('预处理后的字幕内容为空，无法翻译。');
+      }
+
+      const translatingJob = await this.updateJob(initialJob.id, (current) => ({
+        ...current,
+        status: 'translating',
+        errorMessage: null,
+        translationProgress: {
+          completedCues: 0,
+          totalCues: preparedCues.length,
+        },
+      }));
+      if (!translatingJob || this.shuttingDown || signal.aborted) {
+        return;
+      }
+
+      const config = await this.settingsStore.getConfig();
+      if (!config.deepseek.apiKey.trim()) {
+        throw new Error(
+          '尚未配置 DeepSeek API Key，请前往「设置」页填写并保存后点击「仅重试翻译」。',
+        );
+      }
+
+      const bilingualCues = await translateSubtitleCues({
+        cues: preparedCues,
+        sourceLanguage: `${subtitleTrack.languageName} (${subtitleTrack.languageCode})`,
+        videoTitle: initialJob.title,
+        config: config.deepseek,
+        signal,
+        ...this.translationOptions,
+        onProgress: (progress) => {
+          if (this.shuttingDown || signal.aborted) {
+            return;
+          }
+          const snapshot = { ...progress };
+          void this.updateJob(initialJob.id, (current) =>
+            current.status === 'translating'
+              ? { ...current, translationProgress: snapshot }
+              : current,
+          );
+        },
+      });
+
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
+
+      const assContent = renderBilingualAss(bilingualCues, { title: initialJob.title });
+      const bilingualSubtitlePath = path.join(
+        initialJob.output.videoFolder,
+        `${initialJob.output.baseFileName}.ass`,
+      );
+      await fs.mkdir(initialJob.output.videoFolder, { recursive: true });
+      await fs.writeFile(bilingualSubtitlePath, assContent, 'utf8');
+
+      if (this.shuttingDown || signal.aborted) {
+        return;
+      }
+
+      const completedAt = new Date().toISOString();
+      await this.updateJob(initialJob.id, (current) => ({
+        ...current,
+        status: 'completed',
+        translationProgress: {
+          completedCues: preparedCues.length,
+          totalCues: preparedCues.length,
+        },
+        output: {
+          ...current.output,
+          bilingualSubtitlePath,
+        },
+        errorMessage: null,
+        completedAt,
+      }));
+    } catch (err) {
+      if (this.shuttingDown || signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return;
+      }
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
+      await this.updateJob(initialJob.id, (current) => ({
+        ...current,
+        status: 'translation_failed',
         errorMessage: message,
       }));
     }

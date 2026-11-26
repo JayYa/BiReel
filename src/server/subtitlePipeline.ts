@@ -1,0 +1,426 @@
+import type { SubtitleOrigin } from '../shared/types.js';
+
+export interface SubtitleCue {
+  index: number;
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export interface BilingualCue extends SubtitleCue {
+  translation: string;
+}
+
+export interface RenderBilingualAssOptions {
+  title?: string;
+}
+
+const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+const SENTENCE_END_RE = /[.!?。！？…]$/;
+const MAX_ROLLING_GAP_MS = 1500;
+const MAX_MERGE_GAP_MS = 600;
+const MAX_MERGED_DURATION_MS = 7000;
+const MAX_MERGED_CHARS_LATIN = 100;
+const MAX_MERGED_CHARS_CJK = 45;
+const MIN_CUE_DURATION_MS = 100;
+
+function parseTimestampToMs(rawTimestamp: string): number | null {
+  const trimmed = rawTimestamp.trim();
+  const match = trimmed.match(/^(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{1,3})$/);
+  if (!match) {
+    return null;
+  }
+  const hours = Number.parseInt(match[1] ?? '0', 10);
+  const minutes = Number.parseInt(match[2]!, 10);
+  const seconds = Number.parseInt(match[3]!, 10);
+  const millis = Number.parseInt(match[4]!.padEnd(3, '0'), 10);
+  return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis;
+}
+
+function decodeSubtitleEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+function cleanCueTextLine(line: string): string {
+  const withoutTags = line
+    .replace(/<\d{1,2}:\d{2}:\d{2}[.,]\d{1,3}>/g, '')
+    .replace(/<\d{2}:\d{2}[.,]\d{1,3}>/g, '')
+    .replace(/<\/?(?:c|b|i|u|v|lang|ruby|rt)(?:\.[^>]*)?(?:\s[^>]*)?>/gi, '');
+  return decodeSubtitleEntities(withoutTags).trim();
+}
+
+export function parseSubtitleCues(rawContent: string): SubtitleCue[] {
+  const normalizedInput = rawContent.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const blocks = normalizedInput.split(/\n{2,}/);
+  const cues: SubtitleCue[] = [];
+
+  for (const rawBlock of blocks) {
+    const lines = rawBlock
+      .split('\n')
+      .map((line) => line.trimEnd())
+      .filter((line) => line.trim().length > 0);
+
+    if (lines.length === 0) {
+      continue;
+    }
+
+    const firstTrimmed = lines[0]!.trim();
+    if (
+      firstTrimmed.startsWith('WEBVTT') ||
+      firstTrimmed.startsWith('NOTE') ||
+      firstTrimmed.startsWith('STYLE') ||
+      firstTrimmed.startsWith('REGION')
+    ) {
+      continue;
+    }
+
+    const timingIndex = lines.findIndex((line) => line.includes('-->'));
+    if (timingIndex === -1) {
+      continue;
+    }
+
+    const timingLine = lines[timingIndex]!.trim();
+    const timingMatch = timingLine.match(
+      /^((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})\s+-->\s+((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})(?:\s.*)?$/,
+    );
+    if (!timingMatch) {
+      continue;
+    }
+
+    const startMs = parseTimestampToMs(timingMatch[1]!);
+    const endMs = parseTimestampToMs(timingMatch[2]!);
+    if (startMs === null || endMs === null) {
+      continue;
+    }
+
+    const textLines = lines
+      .slice(timingIndex + 1)
+      .map(cleanCueTextLine)
+      .filter((line) => line.length > 0);
+
+    if (textLines.length === 0) {
+      continue;
+    }
+
+    cues.push({
+      index: cues.length + 1,
+      startMs,
+      endMs: Math.max(startMs, endMs),
+      text: textLines.join('\n'),
+    });
+  }
+
+  if (cues.length === 0) {
+    throw new Error('字幕文件内容为空或格式无法解析，无法进入翻译流程。');
+  }
+
+  return cues;
+}
+
+function normalizeForCompare(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function joinSubtitleFragments(left: string, right: string): string {
+  const a = left.trim();
+  const b = right.trim();
+  if (!a) return b;
+  if (!b) return a;
+  const lastChar = a[a.length - 1]!;
+  const firstChar = b[0]!;
+  if (CJK_CHAR_RE.test(lastChar) && CJK_CHAR_RE.test(firstChar)) {
+    return `${a}${b}`;
+  }
+  return `${a} ${b}`;
+}
+
+function isPredominantlyCjk(text: string): boolean {
+  let cjkCount = 0;
+  let nonSpaceCount = 0;
+  for (const ch of text) {
+    if (/\s/.test(ch)) continue;
+    nonSpaceCount += 1;
+    if (CJK_CHAR_RE.test(ch)) {
+      cjkCount += 1;
+    }
+  }
+  return nonSpaceCount > 0 && cjkCount / nonSpaceCount >= 0.4;
+}
+
+function stripLeadingRollingLines(currentLines: string[], previousRawLines: string[]): string[] {
+  if (currentLines.length === 0 || previousRawLines.length === 0) {
+    return currentLines;
+  }
+
+  const normPrev = previousRawLines.map(normalizeForCompare);
+  const normCurr = currentLines.map(normalizeForCompare);
+
+  // Check longest suffix of previousRawLines matching a prefix of currentLines
+  const maxOverlap = Math.min(normPrev.length, normCurr.length);
+  for (let overlap = maxOverlap; overlap >= 1; overlap -= 1) {
+    let matches = true;
+    for (let k = 0; k < overlap; k += 1) {
+      if (normPrev[normPrev.length - overlap + k] !== normCurr[k]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      return currentLines.slice(overlap);
+    }
+  }
+
+  return currentLines;
+}
+
+interface WorkingAutoCue {
+  startMs: number;
+  endMs: number;
+  text: string;
+  lastRawLines: string[];
+}
+
+export function preprocessSubtitleCues(
+  cues: readonly SubtitleCue[],
+  origin: SubtitleOrigin,
+): SubtitleCue[] {
+  if (cues.length === 0) {
+    return [];
+  }
+
+  // Manual subtitles keep their original cues and timings completely untouched.
+  if (origin === 'manual') {
+    return cues.map((cue, idx) => ({
+      index: idx + 1,
+      startMs: cue.startMs,
+      endMs: cue.endMs,
+      text: cue.text,
+    }));
+  }
+
+  // Auto subtitles: sort stably by startMs, deduplicate rolling overlaps & incremental growth,
+  // fix overlapping timestamps, and merge short adjacent sentence fragments.
+  const sorted = cues
+    .map((cue, order) => ({ cue, order }))
+    .sort((a, b) => a.cue.startMs - b.cue.startMs || a.order - b.order)
+    .map((entry) => entry.cue);
+
+  const deduped: WorkingAutoCue[] = [];
+
+  for (const cue of sorted) {
+    const rawLines = cue.text
+      .split('\n')
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter((line) => line.length > 0);
+
+    if (rawLines.length === 0) {
+      continue;
+    }
+
+    const prev = deduped[deduped.length - 1];
+    if (prev && cue.startMs - prev.endMs <= MAX_ROLLING_GAP_MS) {
+      const remainingLines = stripLeadingRollingLines(rawLines, prev.lastRawLines);
+
+      if (remainingLines.length === 0) {
+        // Pure rolling transition duplicate; optionally extend endMs slightly if continuous
+        if (cue.startMs - prev.endMs <= 300 && cue.endMs - prev.startMs <= MAX_MERGED_DURATION_MS) {
+          prev.endMs = Math.max(prev.endMs, cue.endMs);
+        }
+        prev.lastRawLines = rawLines;
+        continue;
+      }
+
+      const currText = remainingLines.reduce(joinSubtitleFragments);
+      const normCurr = normalizeForCompare(currText);
+      const normPrev = normalizeForCompare(prev.text);
+
+      // Exact normalized duplicate across overlapping/adjacent cues
+      if (normCurr === normPrev && cue.startMs - prev.endMs <= 500) {
+        if (cue.endMs - prev.startMs <= MAX_MERGED_DURATION_MS) {
+          prev.endMs = Math.max(prev.endMs, cue.endMs);
+        }
+        prev.lastRawLines = rawLines;
+        continue;
+      }
+
+      // Incremental prefix growth (e.g. "We are" -> "We are testing" -> "We are testing overlaps.")
+      const isPrefixGrowth =
+        normCurr.length > normPrev.length &&
+        (normCurr.startsWith(`${normPrev} `) ||
+          (isPredominantlyCjk(currText) && normCurr.startsWith(normPrev)));
+
+      if (
+        isPrefixGrowth &&
+        cue.startMs <= prev.endMs + 300 &&
+        cue.endMs - prev.startMs <= MAX_MERGED_DURATION_MS
+      ) {
+        prev.text = currText;
+        prev.endMs = Math.max(prev.endMs, cue.endMs);
+        prev.lastRawLines = rawLines;
+        continue;
+      }
+
+      // Trailing suffix already included at end of previous cue
+      if (
+        cue.startMs <= prev.endMs + 300 &&
+        (normPrev.endsWith(` ${normCurr}`) ||
+          (isPredominantlyCjk(prev.text) && normPrev.endsWith(normCurr)))
+      ) {
+        prev.lastRawLines = rawLines;
+        continue;
+      }
+
+      deduped.push({
+        startMs: cue.startMs,
+        endMs: Math.max(cue.endMs, cue.startMs + MIN_CUE_DURATION_MS),
+        text: currText,
+        lastRawLines: rawLines,
+      });
+    } else {
+      const currText = rawLines.reduce(joinSubtitleFragments);
+      deduped.push({
+        startMs: cue.startMs,
+        endMs: Math.max(cue.endMs, cue.startMs + MIN_CUE_DURATION_MS),
+        text: currText,
+        lastRawLines: rawLines,
+      });
+    }
+  }
+
+  // Step 2: Fix overlapping timestamps so prev.endMs <= curr.startMs and every cue has positive duration.
+  const nonOverlapping: Array<{ startMs: number; endMs: number; text: string }> = deduped.map(
+    (item) => ({
+      startMs: Math.max(0, item.startMs),
+      endMs: Math.max(item.endMs, Math.max(0, item.startMs) + MIN_CUE_DURATION_MS),
+      text: item.text,
+    }),
+  );
+
+  for (let i = 1; i < nonOverlapping.length; i += 1) {
+    const prev = nonOverlapping[i - 1]!;
+    const curr = nonOverlapping[i]!;
+    if (curr.startMs < prev.endMs) {
+      if (curr.startMs > prev.startMs) {
+        prev.endMs = curr.startMs;
+      } else {
+        curr.startMs = prev.endMs;
+      }
+    }
+    if (curr.endMs <= curr.startMs) {
+      curr.endMs = curr.startMs + MIN_CUE_DURATION_MS;
+    }
+  }
+
+  // Step 3: Merge adjacent short sentence fragments when there is no sentence-ending punctuation or silence gap.
+  const merged: Array<{ startMs: number; endMs: number; text: string }> = [];
+  for (const curr of nonOverlapping) {
+    const prev = merged[merged.length - 1];
+    if (!prev) {
+      merged.push({ ...curr });
+      continue;
+    }
+
+    const gapMs = curr.startMs - prev.endMs;
+    const mergedDurationMs = curr.endMs - prev.startMs;
+    const candidateText = joinSubtitleFragments(prev.text, curr.text);
+    const maxChars = isPredominantlyCjk(candidateText)
+      ? MAX_MERGED_CHARS_CJK
+      : MAX_MERGED_CHARS_LATIN;
+
+    const shouldMerge =
+      gapMs <= MAX_MERGE_GAP_MS &&
+      !SENTENCE_END_RE.test(prev.text.trim()) &&
+      mergedDurationMs <= MAX_MERGED_DURATION_MS &&
+      candidateText.length <= maxChars;
+
+    if (shouldMerge) {
+      prev.text = candidateText;
+      prev.endMs = curr.endMs;
+    } else {
+      merged.push({ ...curr });
+    }
+  }
+
+  return merged.map((cue, idx) => ({
+    index: idx + 1,
+    startMs: cue.startMs,
+    endMs: cue.endMs,
+    text: cue.text,
+  }));
+}
+
+export function formatAssTimestamp(ms: number): string {
+  const clamped = Math.max(0, ms);
+  const totalCentis = Math.round(clamped / 10);
+  const centis = totalCentis % 100;
+  const totalSeconds = Math.floor(totalCentis / 100);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+
+  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+}
+
+export function escapeAssText(rawText: string): string {
+  const normalized = rawText.replace(/\r\n?/g, '\n');
+  return normalized
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/\{/g, '｛')
+        .replace(/\}/g, '｝')
+        .replace(/\\/g, '\\\u2060'),
+    )
+    .join('\\N');
+}
+
+function sanitizeAssHeaderValue(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim() || 'BiReel Bilingual Subtitle';
+}
+
+export function renderBilingualAss(
+  cues: readonly BilingualCue[],
+  options: RenderBilingualAssOptions = {},
+): string {
+  const title = sanitizeAssHeaderValue(options.title ?? 'BiReel Bilingual Subtitle');
+
+  const lines: string[] = [
+    '[Script Info]',
+    `Title: ${title}`,
+    'ScriptType: v4.00+',
+    'WrapStyle: 0',
+    'ScaledBorderAndShadow: yes',
+    'YCbCr Matrix: TV.709',
+    'PlayResX: 1920',
+    'PlayResY: 1080',
+    'Collisions: Normal',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    // ZhMain: larger white font on top with black outline
+    'Style: ZhMain,Microsoft YaHei,62,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,40,40,36,1',
+    // SourceSub: smaller pale warm colour on bottom with black outline
+    'Style: SourceSub,Microsoft YaHei,40,&H00C8ECFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2.2,1,2,40,40,36,1',
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+
+  for (const cue of cues) {
+    const start = formatAssTimestamp(cue.startMs);
+    const end = formatAssTimestamp(cue.endMs);
+    const zhText = escapeAssText(cue.translation);
+    const sourceText = escapeAssText(cue.text);
+    const dialogueText = `${zhText}\\N{\\rSourceSub}${sourceText}`;
+    lines.push(`Dialogue: 0,${start},${end},ZhMain,,0,0,0,,${dialogueText}`);
+  }
+
+  return `${lines.join('\n')}\n`;
+}

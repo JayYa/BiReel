@@ -1182,6 +1182,10 @@ code,
   transition: width 0.2s ease;
 }
 
+.progress-fill-translation {
+  background: linear-gradient(90deg, #0891b2, #2563eb);
+}
+
 .job-stage-note {
   font-size: 12.5px;
   color: var(--text-soft);

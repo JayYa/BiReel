@@ -173,6 +173,12 @@ export function WorkbenchPage({
     if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
       return;
     }
+    if (needsApiKey) {
+      setSubmitError(
+        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
+      );
+      return;
+    }
     setSubmitError(null);
     try {
       await onStartDownload({
@@ -333,7 +339,10 @@ export function WorkbenchPage({
                 id="video-quality-select"
                 className="input select-input"
                 value={selectedQualityHeight}
-                onChange={(e) => setSelectedQualityHeight(e.target.value)}
+                onChange={(e) => {
+                  setSelectedQualityHeight(e.target.value);
+                  setSubmitError(null);
+                }}
                 disabled={video.qualities.length === 0}
               >
                 {video.qualities.length === 0 ? (
@@ -357,7 +366,10 @@ export function WorkbenchPage({
                 id="subtitle-track-select"
                 className="input select-input"
                 value={selectedSubtitleId}
-                onChange={(e) => setSelectedSubtitleId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedSubtitleId(e.target.value);
+                  setSubmitError(null);
+                }}
               >
                 {manualTracks.length > 0 && (
                   <optgroup label="人工字幕（优先推荐）">
@@ -498,7 +510,7 @@ export function WorkbenchPage({
               任务列表
             </h2>
             <p className="card-subtitle">
-              下载队列严格串行执行（同一时刻下载 1 个视频），进度与状态通过实时推送同步
+              下载队列与翻译队列独立串行执行（互不阻塞），进度与状态通过实时推送同步
             </p>
           </div>
           <span className="pill pill-neutral">共 {jobs.length} 条</span>
@@ -599,10 +611,74 @@ export function WorkbenchPage({
                     </div>
                   )}
 
-                  {job.translationProgress && (
+                  {job.status === 'translating' && job.translationProgress && (
+                    <div className="job-progress-block">
+                      <div className="job-progress-stats">
+                        <span>
+                          翻译进度：{job.translationProgress.completedCues} /{' '}
+                          {job.translationProgress.totalCues} 条
+                        </span>
+                        <span className="job-progress-metrics">
+                          <span className="mono">
+                            {job.translationProgress.totalCues > 0
+                              ? `${Math.min(
+                                  100,
+                                  Math.round(
+                                    (job.translationProgress.completedCues /
+                                      job.translationProgress.totalCues) *
+                                      100,
+                                  ),
+                                )}%`
+                              : '准备中…'}
+                          </span>
+                        </span>
+                      </div>
+                      <div
+                        className="progress-track"
+                        role="progressbar"
+                        aria-label="翻译进度"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={
+                          job.translationProgress.totalCues > 0
+                            ? Math.min(
+                                100,
+                                Math.round(
+                                  (job.translationProgress.completedCues /
+                                    job.translationProgress.totalCues) *
+                                    100,
+                                ),
+                              )
+                            : 0
+                        }
+                      >
+                        <div
+                          className="progress-fill progress-fill-translation"
+                          style={{
+                            width: `${
+                              job.translationProgress.totalCues > 0
+                                ? Math.min(
+                                    100,
+                                    Math.max(
+                                      0,
+                                      (job.translationProgress.completedCues /
+                                        job.translationProgress.totalCues) *
+                                        100,
+                                    ),
+                                  )
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {job.status !== 'translating' && job.translationProgress && (
                     <div className="job-stage-note">
-                      翻译进度：{job.translationProgress.completedCues} /{' '}
-                      {job.translationProgress.totalCues} 条
+                      {job.status === 'completed'
+                        ? `双语字幕已生成（.ass）：共翻译 ${job.translationProgress.completedCues} / ${job.translationProgress.totalCues} 条`
+                        : `翻译进度：${job.translationProgress.completedCues} / ${job.translationProgress.totalCues} 条`}
                     </div>
                   )}
 

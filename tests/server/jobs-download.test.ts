@@ -334,6 +334,13 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       queuedForTranslation.push(job);
     });
 
+    // Configure DeepSeek API key so non-Chinese subtitle job passes the pre-submission API key guard
+    await fetch(`${harness.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-download-layout-test' } }),
+    });
+
     // 1. Chinese subtitle job with mkv fallback
     const zhTrack: SubtitleTrack = {
       id: 'manual:zh-Hant',
@@ -647,6 +654,14 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       },
     });
     harnesses.push(harness);
+
+    // Hold job in queued_translation cleanly for restart recovery verification
+    harness.app.jobOrchestrator.registerTranslationHandler(() => {});
+    await fetch(`${harness.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-restart-recovery-test' } }),
+    });
 
     // 1. Auto Simplified Chinese subtitle + mp4->mkv retry fallback
     const zhAutoRes = await fetch(`${harness.baseUrl}/api/jobs`, {

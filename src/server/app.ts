@@ -36,6 +36,7 @@ import {
 } from './jobOrchestrator.js';
 import { JobStore } from './jobStore.js';
 import { SettingsStore, validateCookieSourceInput } from './settingsStore.js';
+import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import {
   formatYtDlpInspectError,
   normalizeYouTubeUrl,
@@ -48,6 +49,7 @@ export interface CreateAppOptions {
   hostAdapter?: HostAdapter;
   staticDir?: string;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
+  translationOptions?: TranslationPipelineOptions;
 }
 
 export interface BiReelApp {
@@ -93,6 +95,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     settingsStore,
     hostAdapter,
     onJobQueuedForTranslation: options.onJobQueuedForTranslation,
+    translationOptions: options.translationOptions,
   });
 
   const expressApp = express();

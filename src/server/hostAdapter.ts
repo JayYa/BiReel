@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { promisify } from 'node:util';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
@@ -75,6 +76,87 @@ export function parseYtDlpVersion(output: string): string | null {
   return firstLine ? firstLine.trim() : null;
 }
 
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    const stat = await fs.stat(filePath);
+    return stat.isFile();
+  } catch {
+    return false;
+  }
+}
+
+export async function findWindowsFallbackBinary(
+  binaryName: 'ffmpeg' | 'yt-dlp',
+  env: { localAppData?: string; userProfile?: string; programData?: string } = {
+    localAppData: process.env.LOCALAPPDATA,
+    userProfile: process.env.USERPROFILE,
+    programData: process.env.ProgramData,
+  },
+): Promise<string | null> {
+  const exeName = `${binaryName}.exe`;
+  const directCandidates: string[] = [];
+
+  if (env.localAppData) {
+    directCandidates.push(path.join(env.localAppData, 'Microsoft', 'WinGet', 'Links', exeName));
+  }
+  if (env.userProfile) {
+    directCandidates.push(path.join(env.userProfile, 'scoop', 'shims', exeName));
+  }
+  if (env.programData) {
+    directCandidates.push(path.join(env.programData, 'chocolatey', 'bin', exeName));
+  }
+
+  for (const candidate of directCandidates) {
+    if (await fileExists(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (env.localAppData) {
+    const packagesRoot = path.join(env.localAppData, 'Microsoft', 'WinGet', 'Packages');
+    try {
+      const entries = await fs.readdir(packagesRoot, { withFileTypes: true });
+      const keyword = binaryName.toLowerCase();
+      for (const entry of entries) {
+        if (!entry.isDirectory() || !entry.name.toLowerCase().includes(keyword)) {
+          continue;
+        }
+        const pkgDir = path.join(packagesRoot, entry.name);
+        const shallowCandidates = [
+          path.join(pkgDir, exeName),
+          path.join(pkgDir, 'bin', exeName),
+        ];
+        for (const candidate of shallowCandidates) {
+          if (await fileExists(candidate)) {
+            return candidate;
+          }
+        }
+        try {
+          const subEntries = await fs.readdir(pkgDir, { withFileTypes: true });
+          for (const sub of subEntries) {
+            if (!sub.isDirectory()) continue;
+            const nestedCandidates = [
+              path.join(pkgDir, sub.name, 'bin', exeName),
+              path.join(pkgDir, sub.name, exeName),
+            ];
+            for (const candidate of nestedCandidates) {
+              if (await fileExists(candidate)) {
+                return candidate;
+              }
+            }
+          }
+        } catch {
+          // Ignore unreadable package subdirectories
+        }
+      }
+    } catch {
+      // WinGet Packages directory may not exist
+    }
+  }
+
+  return null;
+}
+
 async function resolveExecutablePath(binary: string): Promise<string> {
   const trimmed = binary.trim();
   if (trimmed.includes('\\') || trimmed.includes('/')) {
@@ -91,6 +173,27 @@ async function resolveExecutablePath(binary: string): Promise<string> {
   } catch {
     return trimmed;
   }
+}
+
+async function resolveManagedBinary(
+  binaryName: 'ffmpeg' | 'yt-dlp',
+  customPath?: string,
+): Promise<string> {
+  const explicit = customPath?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const resolved = await resolveExecutablePath(binaryName);
+  if (resolved !== binaryName) {
+    return resolved;
+  }
+  if (process.platform === 'win32') {
+    const fallback = await findWindowsFallbackBinary(binaryName);
+    if (fallback) {
+      return fallback;
+    }
+  }
+  return binaryName;
 }
 
 function formatExecError(err: unknown): string {
@@ -266,7 +369,7 @@ function terminateChildProcessTree(child: ChildProcess): void {
 export function createSystemHostAdapter(): HostAdapter {
   return {
     async checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
-      const target = customPath?.trim() || 'yt-dlp';
+      const target = await resolveManagedBinary('yt-dlp', customPath);
       try {
         const { stdout } = await execFileAsync(target, ['--version'], {
           timeout: 10_000,
@@ -289,7 +392,7 @@ export function createSystemHostAdapter(): HostAdapter {
     },
 
     async checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
-      const target = customPath?.trim() || 'ffmpeg';
+      const target = await resolveManagedBinary('ffmpeg', customPath);
       try {
         const { stdout } = await execFileAsync(target, ['-version'], {
           timeout: 10_000,
@@ -364,7 +467,7 @@ export function createSystemHostAdapter(): HostAdapter {
     },
 
     async inspectVideo(options: YtDlpInspectOptions): Promise<string> {
-      const target = options.ytDlpPath?.trim() || 'yt-dlp';
+      const target = await resolveManagedBinary('yt-dlp', options.ytDlpPath);
       const args = buildYtDlpInspectArgs({
         url: options.url,
         cookieArgs: options.cookieArgs ?? [],
@@ -379,7 +482,7 @@ export function createSystemHostAdapter(): HostAdapter {
     },
 
     async testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }> {
-      const target = options.ytDlpPath?.trim() || 'yt-dlp';
+      const target = await resolveManagedBinary('yt-dlp', options.ytDlpPath);
       const args = buildYtDlpCookiesTestArgs({ cookieArgs: options.cookieArgs });
       try {
         await execFileAsync(target, args, {
@@ -398,10 +501,22 @@ export function createSystemHostAdapter(): HostAdapter {
         return { exitCode: 1, stdout: '', stderr: 'Aborted' };
       }
 
-      const target = options.ytDlpPath?.trim() || 'yt-dlp';
+      const target = await resolveManagedBinary('yt-dlp', options.ytDlpPath);
+      let resolvedFfmpegPath = options.ffmpegPath?.trim() || undefined;
+      if (
+        !resolvedFfmpegPath &&
+        process.platform === 'win32' &&
+        path.basename(target).toLowerCase().includes('yt-dlp')
+      ) {
+        const fromPath = await resolveExecutablePath('ffmpeg');
+        if (fromPath === 'ffmpeg') {
+          resolvedFfmpegPath = (await findWindowsFallbackBinary('ffmpeg')) ?? undefined;
+        }
+      }
+
       const args = buildYtDlpDownloadArgs({
         args: options.args,
-        ffmpegPath: options.ffmpegPath,
+        ffmpegPath: resolvedFfmpegPath,
         cookieArgs: options.cookieArgs ?? [],
       });
 

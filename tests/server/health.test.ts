@@ -1,4 +1,8 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { findWindowsFallbackBinary } from '../../src/server/hostAdapter.js';
 import type { HealthResponse } from '../../src/shared/types.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -101,5 +105,35 @@ describe('GET /api/health', () => {
     expect(app.hostCalls.checkFfmpegPaths.at(-1)).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
     expect(body.ytDlp.customPath).toBe('C:\\Tools\\yt-dlp.exe');
     expect(body.ffmpeg.customPath).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
+  });
+
+  it('finds WinGet-installed ffmpeg.exe and yt-dlp.exe even before PATH reloads', async () => {
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-winget-'));
+    try {
+      const wingetFfmpeg = path.join(
+        tempRoot,
+        'Microsoft',
+        'WinGet',
+        'Packages',
+        'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe',
+        'ffmpeg-9.1-full_build',
+        'bin',
+        'ffmpeg.exe',
+      );
+      await fs.mkdir(path.dirname(wingetFfmpeg), { recursive: true });
+      await fs.writeFile(wingetFfmpeg, 'stub', 'utf8');
+
+      const wingetYtDlpLink = path.join(tempRoot, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
+      await fs.mkdir(path.dirname(wingetYtDlpLink), { recursive: true });
+      await fs.writeFile(wingetYtDlpLink, 'stub', 'utf8');
+
+      const foundFfmpeg = await findWindowsFallbackBinary('ffmpeg', { localAppData: tempRoot });
+      const foundYtDlp = await findWindowsFallbackBinary('yt-dlp', { localAppData: tempRoot });
+
+      expect(foundFfmpeg).toBe(wingetFfmpeg);
+      expect(foundYtDlp).toBe(wingetYtDlpLink);
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
   });
 });

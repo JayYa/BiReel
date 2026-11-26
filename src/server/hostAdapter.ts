@@ -1,0 +1,348 @@
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+export interface BinaryVersionResult {
+  available: boolean;
+  version: string | null;
+  resolvedPath: string;
+  error?: string;
+}
+
+export interface YtDlpInspectOptions {
+  url: string;
+  ytDlpPath?: string;
+  cookieArgs?: string[];
+  signal?: AbortSignal;
+}
+
+export interface YtDlpCookiesTestOptions {
+  ytDlpPath?: string;
+  cookieArgs: string[];
+  signal?: AbortSignal;
+}
+
+export interface YtDlpDownloadProgress {
+  percent?: number;
+  speedText?: string;
+  totalSizeText?: string;
+  downloadedText?: string;
+  etaText?: string;
+  rawLine?: string;
+}
+
+export interface YtDlpDownloadOptions {
+  args: string[];
+  cwd?: string;
+  ytDlpPath?: string;
+  ffmpegPath?: string;
+  signal?: AbortSignal;
+  onProgress?: (progress: YtDlpDownloadProgress) => void;
+}
+
+export interface YtDlpDownloadResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface HostAdapter {
+  checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
+  checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
+  pickFolder(initialDir?: string): Promise<string | null>;
+  openFolder(folderPath: string): Promise<void>;
+  openBrowser(url: string): Promise<void>;
+  inspectVideo(options: YtDlpInspectOptions): Promise<string>;
+  testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }>;
+  downloadWithYtDlp(options: YtDlpDownloadOptions): Promise<YtDlpDownloadResult>;
+}
+
+export function parseFfmpegVersion(output: string): string | null {
+  const firstLine = output.split(/\r?\n/).find((line) => line.trim().length > 0);
+  if (!firstLine) return null;
+  const match = firstLine.match(/ffmpeg\s+version\s+([^\s]+)/i);
+  return match?.[1] ?? firstLine.trim();
+}
+
+export function parseYtDlpVersion(output: string): string | null {
+  const firstLine = output.split(/\r?\n/).find((line) => line.trim().length > 0);
+  return firstLine ? firstLine.trim() : null;
+}
+
+async function resolveExecutablePath(binary: string): Promise<string> {
+  const trimmed = binary.trim();
+  if (trimmed.includes('\\') || trimmed.includes('/')) {
+    return trimmed;
+  }
+  const lookupCmd = process.platform === 'win32' ? 'where.exe' : 'which';
+  try {
+    const { stdout } = await execFileAsync(lookupCmd, [trimmed], {
+      timeout: 5000,
+      windowsHide: true,
+    });
+    const firstMatch = stdout.split(/\r?\n/).find((line) => line.trim().length > 0);
+    return firstMatch ? firstMatch.trim() : trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+function formatExecError(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const record = err as { code?: string; message?: string; stderr?: string };
+    if (record.code === 'ENOENT') {
+      return '未找到可执行文件（ENOENT）';
+    }
+    if (typeof record.stderr === 'string' && record.stderr.trim()) {
+      return record.stderr.trim();
+    }
+    if (typeof record.message === 'string' && record.message.trim()) {
+      return record.message.trim();
+    }
+  }
+  return String(err);
+}
+
+const WINDOWS_FOLDER_PICKER_SCRIPT = [
+  'Add-Type -AssemblyName System.Windows.Forms',
+  'Add-Type -AssemblyName System.Drawing',
+  '[System.Windows.Forms.Application]::EnableVisualStyles()',
+  '$owner = New-Object System.Windows.Forms.Form',
+  '$owner.TopMost = $true',
+  '$owner.ShowInTaskbar = $false',
+  '$owner.StartPosition = "Manual"',
+  '$owner.Location = New-Object System.Drawing.Point(-32000, -32000)',
+  '$owner.Size = New-Object System.Drawing.Size(1, 1)',
+  '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
+  '$dialog.Description = "选择 BiReel 默认下载目录"',
+  '$dialog.ShowNewFolderButton = $true',
+  'if ($env:BIREEL_INITIAL_DIR -and (Test-Path -LiteralPath $env:BIREEL_INITIAL_DIR)) { $dialog.SelectedPath = $env:BIREEL_INITIAL_DIR }',
+  '$result = $dialog.ShowDialog($owner)',
+  '$owner.Dispose()',
+  'if ($result -eq [System.Windows.Forms.DialogResult]::OK) {',
+  '  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+  '  [Console]::Write($dialog.SelectedPath)',
+  '}',
+].join('; ');
+
+export function createSystemHostAdapter(): HostAdapter {
+  return {
+    async checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
+      const target = customPath?.trim() || 'yt-dlp';
+      try {
+        const { stdout } = await execFileAsync(target, ['--version'], {
+          timeout: 10_000,
+          windowsHide: true,
+        });
+        const resolvedPath = await resolveExecutablePath(target);
+        return {
+          available: true,
+          version: parseYtDlpVersion(stdout),
+          resolvedPath,
+        };
+      } catch (err) {
+        return {
+          available: false,
+          version: null,
+          resolvedPath: target,
+          error: formatExecError(err),
+        };
+      }
+    },
+
+    async checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
+      const target = customPath?.trim() || 'ffmpeg';
+      try {
+        const { stdout } = await execFileAsync(target, ['-version'], {
+          timeout: 10_000,
+          windowsHide: true,
+        });
+        const resolvedPath = await resolveExecutablePath(target);
+        return {
+          available: true,
+          version: parseFfmpegVersion(stdout),
+          resolvedPath,
+        };
+      } catch (err) {
+        return {
+          available: false,
+          version: null,
+          resolvedPath: target,
+          error: formatExecError(err),
+        };
+      }
+    },
+
+    async pickFolder(initialDir?: string): Promise<string | null> {
+      if (process.platform !== 'win32') {
+        throw new Error('原生文件夹选择器当前仅支持 Windows 系统，请手动输入路径');
+      }
+
+      const env = { ...process.env };
+      if (initialDir?.trim()) {
+        env.BIREEL_INITIAL_DIR = initialDir.trim();
+      } else {
+        delete env.BIREEL_INITIAL_DIR;
+      }
+
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        ['-NoProfile', '-STA', '-Command', WINDOWS_FOLDER_PICKER_SCRIPT],
+        {
+          env,
+          windowsHide: true,
+          encoding: 'utf8',
+          maxBuffer: 1024 * 1024,
+        },
+      );
+      const selected = stdout.trim();
+      return selected.length > 0 ? selected : null;
+    },
+
+    async openFolder(folderPath: string): Promise<void> {
+      const trimmed = folderPath.trim();
+      await fs.access(trimmed);
+      if (process.platform === 'win32') {
+        const child = spawn('explorer.exe', [trimmed], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        return;
+      }
+      const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
+      const child = spawn(cmd, [trimmed], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    },
+
+    async openBrowser(url: string): Promise<void> {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error(`Unsupported browser URL protocol: ${parsed.protocol}`);
+      }
+      if (process.platform === 'win32') {
+        const child = spawn('cmd.exe', ['/c', 'start', '', parsed.toString()], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        child.unref();
+        return;
+      }
+      const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
+      const child = spawn(cmd, [parsed.toString()], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    },
+
+    async inspectVideo(options: YtDlpInspectOptions): Promise<string> {
+      const target = options.ytDlpPath?.trim() || 'yt-dlp';
+      const args = [
+        '--no-playlist',
+        '--dump-single-json',
+        '--no-warnings',
+        ...(options.cookieArgs ?? []),
+        options.url,
+      ];
+      const { stdout } = await execFileAsync(target, args, {
+        signal: options.signal,
+        timeout: 60_000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true,
+      });
+      return stdout;
+    },
+
+    async testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }> {
+      const target = options.ytDlpPath?.trim() || 'yt-dlp';
+      const args = [
+        '--no-playlist',
+        '--skip-download',
+        '--no-warnings',
+        '--print',
+        'id',
+        ...options.cookieArgs,
+        'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+      ];
+      try {
+        await execFileAsync(target, args, {
+          signal: options.signal,
+          timeout: 30_000,
+          windowsHide: true,
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: formatExecError(err) };
+      }
+    },
+
+    async downloadWithYtDlp(options: YtDlpDownloadOptions): Promise<YtDlpDownloadResult> {
+      const target = options.ytDlpPath?.trim() || 'yt-dlp';
+      const args = [...options.args];
+      if (options.ffmpegPath?.trim()) {
+        args.unshift('--ffmpeg-location', options.ffmpegPath.trim());
+      }
+
+      return new Promise<YtDlpDownloadResult>((resolve, reject) => {
+        const child = spawn(target, args, {
+          cwd: options.cwd,
+          windowsHide: true,
+        });
+
+        let stdout = '';
+        let stderr = '';
+
+        const onAbort = () => {
+          child.kill('SIGTERM');
+        };
+        if (options.signal) {
+          if (options.signal.aborted) {
+            onAbort();
+          } else {
+            options.signal.addEventListener('abort', onAbort, { once: true });
+          }
+        }
+
+        const handleChunk = (chunk: Buffer, isStderr: boolean) => {
+          const text = chunk.toString('utf8');
+          if (isStderr) {
+            stderr += text;
+          } else {
+            stdout += text;
+          }
+          if (options.onProgress) {
+            for (const line of text.split(/\r?\n/)) {
+              if (line.trim()) {
+                options.onProgress({ rawLine: line });
+              }
+            }
+          }
+        };
+
+        child.stdout.on('data', (chunk: Buffer) => handleChunk(chunk, false));
+        child.stderr.on('data', (chunk: Buffer) => handleChunk(chunk, true));
+
+        child.on('error', (err) => {
+          options.signal?.removeEventListener('abort', onAbort);
+          reject(err);
+        });
+
+        child.on('close', (code) => {
+          options.signal?.removeEventListener('abort', onAbort);
+          resolve({
+            exitCode: code ?? 1,
+            stdout,
+            stderr,
+          });
+        });
+      });
+    },
+  };
+}

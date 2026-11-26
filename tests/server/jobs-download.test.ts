@@ -269,6 +269,11 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       expect(firstCall.args).not.toContain('--write-auto-subs');
 
       // Verify SSE pushed snapshot and progress/completion updates
+      await waitForCondition(() =>
+        sse.events.some(
+          (ev) => ev.type === 'job_updated' && ev.job.id === job2.id && ev.job.status === 'completed',
+        ),
+      );
       expect(sse.events.some((ev) => ev.type === 'snapshot')).toBe(true);
       expect(
         sse.events.some(

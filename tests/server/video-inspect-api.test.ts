@@ -105,18 +105,17 @@ describe('POST /api/videos/inspect', () => {
       cookieArgs: ['--cookies-from-browser', 'edge'],
     });
 
-    // 2. Switch to file cookie source
-    await fetch(`${app.baseUrl}/api/settings`, {
-      method: 'PUT',
+    // 2. Upload cookies.txt to switch to file cookie source
+    const uploadRes = await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        cookieSource: {
-          mode: 'file',
-          fileName: 'youtube-cookies.txt',
-          uploadedAt: '2026-11-26T10:00:00.000Z',
-        },
+        fileName: 'youtube-cookies.txt',
+        content:
+          '# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\ttest-session-token\n',
       }),
     });
+    expect(uploadRes.status).toBe(200);
 
     const fileRes = await fetch(`${app.baseUrl}/api/videos/inspect`, {
       method: 'POST',

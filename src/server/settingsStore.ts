@@ -4,22 +4,18 @@ import path from 'node:path';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
+  SUPPORTED_BROWSER_OPTIONS,
   type AppConfig,
   type CookieSource,
   type PublicSettings,
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
+import { sanitizeCookieFileName, validateCookiesTxtContent } from './cookies.js';
 
-const SUPPORTED_BROWSERS = new Set<SupportedBrowser>([
-  'edge',
-  'chrome',
-  'firefox',
-  'brave',
-  'chromium',
-  'opera',
-  'vivaldi',
-]);
+const SUPPORTED_BROWSERS = new Set<SupportedBrowser>(
+  SUPPORTED_BROWSER_OPTIONS.map((item) => item.value),
+);
 
 export function resolveDefaultDataDir(): string {
   const override = process.env.BIREEL_DATA_DIR?.trim();
@@ -68,7 +64,7 @@ function sanitizeCookieSource(input: unknown): CookieSource {
   ) {
     return {
       mode: 'file',
-      fileName: candidate.fileName.trim(),
+      fileName: sanitizeCookieFileName(candidate.fileName),
       uploadedAt:
         typeof candidate.uploadedAt === 'string' && candidate.uploadedAt.trim().length > 0
           ? candidate.uploadedAt.trim()
@@ -76,6 +72,41 @@ function sanitizeCookieSource(input: unknown): CookieSource {
     };
   }
   return { mode: 'none' };
+}
+
+export function validateCookieSourceInput(input: unknown): CookieSource {
+  if (!input || typeof input !== 'object') {
+    throw new Error('Cookie Source 配置格式无效');
+  }
+  const candidate = input as Record<string, unknown>;
+  if (candidate.mode === 'none') {
+    return { mode: 'none' };
+  }
+  if (candidate.mode === 'browser') {
+    if (
+      typeof candidate.browser !== 'string' ||
+      !SUPPORTED_BROWSERS.has(candidate.browser as SupportedBrowser)
+    ) {
+      throw new Error('不支持的浏览器类型，请从预设浏览器列表中选择');
+    }
+    return {
+      mode: 'browser',
+      browser: candidate.browser as SupportedBrowser,
+    };
+  }
+  if (candidate.mode === 'file') {
+    return {
+      mode: 'file',
+      fileName: sanitizeCookieFileName(
+        typeof candidate.fileName === 'string' ? candidate.fileName : undefined,
+      ),
+      uploadedAt:
+        typeof candidate.uploadedAt === 'string' && candidate.uploadedAt.trim().length > 0
+          ? candidate.uploadedAt.trim()
+          : new Date().toISOString(),
+    };
+  }
+  throw new Error('无效的 Cookie Source 模式，仅支持不使用、从本机浏览器读取或上传 cookies.txt');
 }
 
 export class SettingsStore {
@@ -113,6 +144,15 @@ export class SettingsStore {
 
   getCookiesFilePath(): string {
     return path.join(this.dataDir, 'cookies.txt');
+  }
+
+  async hasUploadedCookiesFile(): Promise<boolean> {
+    try {
+      await fs.access(this.getCookiesFilePath());
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async ensureLoaded(): Promise<AppConfig> {
@@ -231,12 +271,66 @@ export class SettingsStore {
     }
 
     if (patch.cookieSource !== undefined) {
-      next.cookieSource = sanitizeCookieSource(patch.cookieSource);
+      const validated = validateCookieSourceInput(patch.cookieSource);
+      if (validated.mode === 'file') {
+        const exists = await this.hasUploadedCookiesFile();
+        if (!exists) {
+          throw new Error('尚未上传 cookies.txt 文件，请先上传后再启用文件模式');
+        }
+        next.cookieSource =
+          current.cookieSource.mode === 'file' ? structuredClone(current.cookieSource) : validated;
+      } else {
+        next.cookieSource = validated;
+      }
     }
 
     await this.persist(next);
     this.config = next;
     this.loaded = true;
+    return this.getPublicSettings();
+  }
+
+  async saveUploadedCookies(
+    fileName: string | undefined,
+    content: string,
+  ): Promise<PublicSettings> {
+    const validation = validateCookiesTxtContent(content);
+    if (!validation.valid) {
+      throw new Error(validation.error);
+    }
+
+    const current = await this.ensureLoaded();
+    const safeFileName = sanitizeCookieFileName(fileName);
+    const cookiesPath = this.getCookiesFilePath();
+
+    await fs.mkdir(this.dataDir, { recursive: true });
+    const tempCookiesFile = `${cookiesPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tempCookiesFile, content, 'utf8');
+    await fs.rename(tempCookiesFile, cookiesPath);
+
+    const next: AppConfig = structuredClone(current);
+    next.cookieSource = {
+      mode: 'file',
+      fileName: safeFileName,
+      uploadedAt: new Date().toISOString(),
+    };
+    await this.persist(next);
+    this.config = next;
+    this.loaded = true;
+    return this.getPublicSettings();
+  }
+
+  async clearUploadedCookies(): Promise<PublicSettings> {
+    const current = await this.ensureLoaded();
+    await fs.rm(this.getCookiesFilePath(), { force: true });
+
+    const next: AppConfig = structuredClone(current);
+    if (next.cookieSource.mode === 'file') {
+      next.cookieSource = { mode: 'none' };
+      await this.persist(next);
+      this.config = next;
+      this.loaded = true;
+    }
     return this.getPublicSettings();
   }
 

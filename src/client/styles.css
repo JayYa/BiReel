@@ -855,6 +855,207 @@ code,
   color: var(--danger-text);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.cookie-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.cookie-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cookie-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cookie-mode-option:hover {
+  border-color: var(--border-strong);
+}
+
+.cookie-mode-option-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.cookie-mode-option input[type='radio'] {
+  margin-top: 3px;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+.cookie-mode-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.cookie-mode-desc {
+  font-size: 12px;
+  color: var(--text-soft);
+  line-height: 1.45;
+}
+
+.cookie-panel {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cookie-file-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.cookie-file-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cookie-file-icon {
+  color: var(--primary);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.cookie-file-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.cookie-file-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cookie-file-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cookie-dropzone {
+  padding: 22px 18px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cookie-dropzone:hover,
+.cookie-dropzone-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.cookie-dropzone-icon {
+  color: var(--primary);
+}
+
+.cookie-dropzone-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cookie-dropzone-sub {
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.cookie-feedback-block {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid;
+  font-size: 13px;
+}
+
+.cookie-feedback-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cookie-feedback-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.cookie-feedback-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cookie-feedback-title {
+  font-weight: 600;
+}
+
+.cookie-feedback-hint {
+  font-size: 12.5px;
+  opacity: 0.92;
+  line-height: 1.5;
+}
+
+.cookie-feedback-action {
+  margin-top: 2px;
+}
+
+.cookie-feedback-detail {
+  margin-top: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.06);
+  font-size: 11.5px;
+  word-break: break-word;
+}
+
 .spin {
   animation: spin 0.9s linear infinite;
 }
@@ -881,13 +1082,19 @@ code,
   .workflow-steps,
   .status-grid,
   .two-cols,
-  .preview-top {
+  .preview-top,
+  .cookie-mode-grid {
     grid-template-columns: 1fr;
   }
 
   .preview-footer,
   .translation-key-warning {
     flex-wrap: wrap;
+  }
+
+  .cookie-file-summary {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .input-with-action {

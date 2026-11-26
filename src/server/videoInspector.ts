@@ -1,5 +1,4 @@
 import type {
-  CookieSource,
   SourceVideo,
   SubtitleOrigin,
   SubtitleTrack,
@@ -188,16 +187,6 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
     originalUrl: trimmed,
     strippedPlaylist,
   };
-}
-
-export function buildCookieArgs(cookieSource: CookieSource, cookiesFilePath: string): string[] {
-  if (cookieSource.mode === 'browser') {
-    return ['--cookies-from-browser', cookieSource.browser];
-  }
-  if (cookieSource.mode === 'file') {
-    return ['--cookies', cookiesFilePath];
-  }
-  return [];
 }
 
 export function isChineseSubtitleLanguage(languageCode: string): boolean {

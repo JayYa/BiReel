@@ -66,6 +66,7 @@ async function removeFileWithRetry(targetPath: string, maxAttempts = 5): Promise
 }
 
 const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+// eslint-disable-next-line no-control-regex -- strip Windows-illegal ASCII control characters from filenames
 const ILLEGAL_FILENAME_CHARS_RE = /[\u0000-\u001f<>:"/\\|?*]+/g;
 const MAX_BASE_FILENAME_LENGTH = 80;
 

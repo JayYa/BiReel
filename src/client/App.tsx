@@ -36,7 +36,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [startingDownload, setStartingDownload] = useState(false);
-  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthLoading, setHealthLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const refreshHealth = useCallback(async () => {
@@ -71,8 +71,28 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   }, [api]);
 
   useEffect(() => {
-    void loadInitialData();
-  }, [loadInitialData]);
+    let cancelled = false;
+    void Promise.all([api.fetchSettings(), api.fetchHealth(), api.fetchJobs()])
+      .then(([nextSettings, nextHealth, nextJobs]) => {
+        if (cancelled) return;
+        setLoadError(null);
+        setSettings(nextSettings);
+        setHealth(nextHealth);
+        setJobs(nextJobs.jobs);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoadError(err instanceof Error ? err.message : '加载配置失败');
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setHealthLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   useEffect(() => {
     return subscribeToJobEvents(api.getEventsUrl(), (event) => {

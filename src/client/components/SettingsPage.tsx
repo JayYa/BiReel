@@ -18,7 +18,6 @@ import {
   Upload,
 } from 'lucide-react';
 import {
-  useEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -166,7 +165,8 @@ export function SettingsPage({
   } | null>(null);
   const [cookieTestResult, setCookieTestResult] = useState<CookiesTestResponse | null>(null);
   const cookiesFileInputRef = useRef<HTMLInputElement | null>(null);
-  const cookieModeTouchedRef = useRef(false);
+  const [cookieModeTouched, setCookieModeTouched] = useState(false);
+  const [prevSettings, setPrevSettings] = useState<PublicSettings | null>(null);
 
   const [pickingFolder, setPickingFolder] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -175,14 +175,14 @@ export function SettingsPage({
   const [testResult, setTestResult] = useState<DeepSeekTestResponse | null>(null);
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!settings) return;
+  if (settings && settings !== prevSettings) {
+    setPrevSettings(settings);
     setDefaultDownloadDir(settings.defaultDownloadDir);
     setBaseUrl(settings.deepseek.baseUrl || DEFAULT_DEEPSEEK_BASE_URL);
     setModel(settings.deepseek.model || DEFAULT_DEEPSEEK_MODEL);
     setYtDlpPath(settings.binaries.ytDlpPath);
     setFfmpegPath(settings.binaries.ffmpegPath);
-    if (!cookieModeTouchedRef.current) {
+    if (!cookieModeTouched) {
       setCookieMode(settings.cookieSource.mode);
       if (settings.cookieSource.mode === 'browser') {
         setCookieBrowser(settings.cookieSource.browser);
@@ -190,7 +190,7 @@ export function SettingsPage({
     }
     setApiKeyInput('');
     setClearSavedApiKey(false);
-  }, [settings]);
+  }
 
   const buildSelectedCookieSource = (): CookieSource => {
     if (cookieMode === 'browser') {
@@ -215,7 +215,7 @@ export function SettingsPage({
         fileName: file.name || 'cookies.txt',
         content,
       });
-      cookieModeTouchedRef.current = false;
+      setCookieModeTouched(false);
       onSettingsSaved(updated);
       setCookieMode('file');
       const savedName =
@@ -269,7 +269,7 @@ export function SettingsPage({
     setCookieTestResult(null);
     try {
       const updated = await api.clearCookies();
-      cookieModeTouchedRef.current = false;
+      setCookieModeTouched(false);
       onSettingsSaved(updated);
       setCookieMode(updated.cookieSource.mode);
       setCookieUploadFeedback({
@@ -391,7 +391,7 @@ export function SettingsPage({
         },
         cookieSource: buildSelectedCookieSource(),
       });
-      cookieModeTouchedRef.current = false;
+      setCookieModeTouched(false);
       onSettingsSaved(updated);
       setApiKeyInput('');
       setClearSavedApiKey(false);
@@ -685,7 +685,7 @@ export function SettingsPage({
               value="none"
               checked={cookieMode === 'none'}
               onChange={() => {
-                cookieModeTouchedRef.current = true;
+                setCookieModeTouched(true);
                 setCookieMode('none');
                 setCookieTestResult(null);
               }}
@@ -705,7 +705,7 @@ export function SettingsPage({
               value="browser"
               checked={cookieMode === 'browser'}
               onChange={() => {
-                cookieModeTouchedRef.current = true;
+                setCookieModeTouched(true);
                 setCookieMode('browser');
                 setCookieTestResult(null);
               }}
@@ -725,7 +725,7 @@ export function SettingsPage({
               value="file"
               checked={cookieMode === 'file'}
               onChange={() => {
-                cookieModeTouchedRef.current = true;
+                setCookieModeTouched(true);
                 setCookieMode('file');
                 setCookieTestResult(null);
               }}
@@ -746,7 +746,7 @@ export function SettingsPage({
                 className="input"
                 value={cookieBrowser}
                 onChange={(e) => {
-                  cookieModeTouchedRef.current = true;
+                  setCookieModeTouched(true);
                   setCookieBrowser(e.target.value as SupportedBrowser);
                   setCookieTestResult(null);
                 }}
@@ -891,7 +891,7 @@ export function SettingsPage({
                         type="button"
                         className="btn btn-secondary btn-xs"
                         onClick={() => {
-                          cookieModeTouchedRef.current = true;
+                          setCookieModeTouched(true);
                           setCookieMode('file');
                           setCookieTestResult(null);
                         }}

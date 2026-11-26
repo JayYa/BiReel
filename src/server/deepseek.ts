@@ -101,7 +101,7 @@ export function postDeepSeekJson(options: {
             return;
           }
           const rawText = Buffer.concat(chunks).toString('utf8');
-          let body: unknown = undefined;
+          let body: unknown;
           try {
             body = rawText ? JSON.parse(rawText) : undefined;
           } catch {

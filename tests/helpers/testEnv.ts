@@ -195,7 +195,7 @@ export async function createDeepSeekStubServer(
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       const bodyText = Buffer.concat(chunks).toString('utf8');
-      let bodyJson: unknown = undefined;
+      let bodyJson: unknown;
       try {
         bodyJson = bodyText ? JSON.parse(bodyText) : undefined;
       } catch {

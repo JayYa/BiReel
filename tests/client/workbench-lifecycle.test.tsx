@@ -125,6 +125,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     await waitFor(() => {
       expect(within(jobList).getByText('已取消')).toBeInTheDocument();
+      expect(within(jobList).getByRole('button', { name: '重试下载' })).toBeEnabled();
     });
 
     // Verify .part file was cleaned up on disk

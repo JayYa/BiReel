@@ -70,7 +70,13 @@ const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)
 const ILLEGAL_FILENAME_CHARS_RE = /[\u0000-\u001f<>:"/\\|?*]+/g;
 const MAX_BASE_FILENAME_LENGTH = 80;
 
-export function sanitizeWindowsFileName(rawTitle: string, fallback = 'YouTube Video'): string {
+/**
+ * Produce a portable filename by applying the strictest (Windows-level) rules on every
+ * platform: illegal characters, reserved device names and trailing dots/spaces are removed.
+ * This keeps downloads usable when copied to exFAT drives or Windows network shares,
+ * even if BiReel itself runs on macOS or Linux.
+ */
+export function sanitizePortableFileName(rawTitle: string, fallback = 'YouTube Video'): string {
   const withoutIllegal = rawTitle
     .replace(ILLEGAL_FILENAME_CHARS_RE, ' ')
     .replace(/\s+/g, ' ')
@@ -127,7 +133,7 @@ export function resolveVideoFolderLayout(
   subtitleTrack: SubtitleTrack | null,
 ): VideoFolderLayout {
   const safeVideoId = videoId.trim().replace(/[^A-Za-z0-9_-]/g, '') || 'video';
-  const baseFileName = sanitizeWindowsFileName(title, safeVideoId);
+  const baseFileName = sanitizePortableFileName(title, safeVideoId);
   const folderName = `${baseFileName} [${safeVideoId}]`;
   const videoFolder = path.join(path.resolve(defaultDownloadDir), folderName);
   const sourceSubtitlesDir = path.join(videoFolder, 'source');
@@ -244,23 +250,26 @@ export async function cleanupPartFiles(videoFolder: string): Promise<number> {
   return rootRemoved + sourceRemoved;
 }
 
-/** Resolves a path into the form used to compare Video Folder paths on the given host. */
-export function normalizePathForCompare(
-  targetPath: string,
-  host: Pick<HostPlatform, 'platform'> = currentHostPlatform(),
-): string {
-  const resolved = path.resolve(targetPath);
-  return host.platform === 'win32' ? resolved.toLowerCase() : resolved;
+/**
+ * Normalize a path for VideoFolder deletion safety checks. Comparison is case-insensitive
+ * on every platform on purpose: in these checks, "same path" only ever leads to refusing a
+ * delete, never to deleting something. Treating case variants as equal is therefore always
+ * the conservative choice, and it avoids guessing whether a macOS/Linux volume is
+ * case-sensitive.
+ */
+function normalizePathForCompare(targetPath: string): string {
+  return path.resolve(targetPath).toLowerCase();
 }
 
-function isSameOrAncestorDir(
-  candidateDir: string,
-  protectedDir: string,
-  host: Pick<HostPlatform, 'platform'>,
-): boolean {
+/** Whether two paths refer to the same VideoFolder for deletion safety checks. */
+export function isSameVideoFolderPath(a: string, b: string): boolean {
+  return normalizePathForCompare(a) === normalizePathForCompare(b);
+}
+
+function isSameOrAncestorDir(candidateDir: string, protectedDir: string): boolean {
   const rel = path.relative(
-    normalizePathForCompare(candidateDir, host),
-    normalizePathForCompare(protectedDir, host),
+    normalizePathForCompare(candidateDir),
+    normalizePathForCompare(protectedDir),
   );
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
@@ -292,7 +301,7 @@ export function validateSafeVideoFolderForDeletion(
 
   const resolved = path.resolve(trimmed);
   const parsedRoot = path.parse(resolved).root;
-  if (normalizePathForCompare(resolved, host) === normalizePathForCompare(parsedRoot, host)) {
+  if (normalizePathForCompare(resolved) === normalizePathForCompare(parsedRoot)) {
     return {
       safe: false,
       reason: '检测到危险的磁盘根目录路径，已阻止删除磁盘目录。',
@@ -307,7 +316,7 @@ export function validateSafeVideoFolderForDeletion(
   ].filter((dir): dir is string => typeof dir === 'string' && dir.trim().length > 0);
 
   for (const protectedDir of protectedDirs) {
-    if (isSameOrAncestorDir(resolved, protectedDir, host)) {
+    if (isSameOrAncestorDir(resolved, protectedDir)) {
       return {
         safe: false,
         reason: '检测到父级或受保护系统目录，已阻止删除磁盘目录以防误删其他文件。',

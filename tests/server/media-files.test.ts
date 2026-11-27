@@ -5,25 +5,25 @@ import {
   normalizeSubtitleToSrt,
   parseYtDlpProgressLine,
   resolveVideoFolderLayout,
-  sanitizeWindowsFileName,
+  sanitizePortableFileName,
   validateSafeVideoFolderForDeletion,
 } from '../../src/server/mediaFiles.js';
 
-describe('Windows filename sanitization & VideoFolder layout', () => {
+describe('Portable filename sanitization & VideoFolder layout', () => {
   it('removes Windows illegal characters, control chars, trailing dots/spaces, and avoids reserved names', () => {
-    expect(sanitizeWindowsFileName('  How: To <Build> "AI" / Agents? *Yes* | Now...  ')).toBe(
+    expect(sanitizePortableFileName('  How: To <Build> "AI" / Agents? *Yes* | Now...  ')).toBe(
       'How To Build AI Agents Yes Now',
     );
-    expect(sanitizeWindowsFileName('CON')).toBe('_CON');
-    expect(sanitizeWindowsFileName('aux.txt')).toBe('_aux.txt');
-    expect(sanitizeWindowsFileName('LPT1')).toBe('_LPT1');
-    expect(sanitizeWindowsFileName('...:::???***...')).toBe('YouTube Video');
-    expect(sanitizeWindowsFileName('   ', 'dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ');
+    expect(sanitizePortableFileName('CON')).toBe('_CON');
+    expect(sanitizePortableFileName('aux.txt')).toBe('_aux.txt');
+    expect(sanitizePortableFileName('LPT1')).toBe('_LPT1');
+    expect(sanitizePortableFileName('...:::???***...')).toBe('YouTube Video');
+    expect(sanitizePortableFileName('   ', 'dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ');
   });
 
   it('caps excessively long titles cleanly without trailing dots or spaces', () => {
     const longTitle = `${'Very Long Video Title '.repeat(8)}End.`;
-    const cleaned = sanitizeWindowsFileName(longTitle);
+    const cleaned = sanitizePortableFileName(longTitle);
     expect(cleaned.length).toBeLessThanOrEqual(80);
     expect(cleaned.endsWith(' ')).toBe(false);
     expect(cleaned.endsWith('.')).toBe(false);
@@ -185,5 +185,24 @@ describe('Safe VideoFolder deletion path validation', () => {
         dataDir,
       }).safe,
     ).toBe(false);
+  });
+
+  it('on non-Windows platforms still rejects a folder that is an ancestor of a protected dir differing only by case', () => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    try {
+      const downloadDir = path.resolve(os.tmpdir(), 'bireel-case-downloads');
+      const candidate = path.join(downloadDir, 'demo video [abc12345678]');
+      const dataDir = path.join(downloadDir, 'Demo Video [abc12345678]', 'appdata');
+
+      const result = validateSafeVideoFolderForDeletion(candidate, {
+        videoId: 'abc12345678',
+        defaultDownloadDir: downloadDir,
+        dataDir,
+      });
+      expect(result.safe).toBe(false);
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+    }
   });
 });

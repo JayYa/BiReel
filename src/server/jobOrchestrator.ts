@@ -16,7 +16,7 @@ import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import type { JobStore } from './jobStore.js';
 import {
   cleanupPartFiles,
-  normalizePathForCompare,
+  isSameVideoFolderPath,
   normalizeSubtitleToSrt,
   parseYtDlpProgressLine,
   resolveVideoFolderLayout,
@@ -566,7 +566,7 @@ export class JobOrchestrator {
   private readonly jobStore: JobStore;
   private readonly settingsStore: SettingsStore;
   private readonly hostAdapter: HostAdapter;
-  private readonly host: HostPlatform;
+  private readonly hostPlatform: HostPlatform;
   private readonly translationOptions: TranslationPipelineOptions;
   private translationHandler: JobQueuedForTranslationHandler | null;
 
@@ -583,7 +583,7 @@ export class JobOrchestrator {
     this.jobStore = options.jobStore;
     this.settingsStore = options.settingsStore;
     this.hostAdapter = options.hostAdapter;
-    this.host = options.hostPlatform ?? currentHostPlatform();
+    this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.translationOptions = options.translationOptions ?? {};
     this.translationHandler = options.onJobQueuedForTranslation ?? null;
 
@@ -1000,7 +1000,7 @@ export class JobOrchestrator {
         videoId: job.videoId,
         defaultDownloadDir: config.defaultDownloadDir,
         dataDir: this.jobStore.dataDir,
-        hostPlatform: this.host,
+        hostPlatform: this.hostPlatform,
       });
       if (!validation.safe || !validation.resolvedPath) {
         throw new JobValidationError(
@@ -1011,7 +1011,6 @@ export class JobOrchestrator {
       }
 
       const targetResolved = validation.resolvedPath;
-      const targetComparable = normalizePathForCompare(targetResolved, this.host);
       const allJobs = await this.jobStore.list();
       const sharedWithActiveJob = allJobs.some((other) => {
         if (other.id === jobId || !ACTIVE_JOB_STATUSES.has(other.status)) {
@@ -1019,7 +1018,7 @@ export class JobOrchestrator {
         }
         const otherFolder = other.output.videoFolder?.trim();
         if (!otherFolder) return false;
-        return normalizePathForCompare(otherFolder, this.host) === targetComparable;
+        return isSameVideoFolderPath(otherFolder, targetResolved);
       });
       if (sharedWithActiveJob) {
         throw new JobValidationError(

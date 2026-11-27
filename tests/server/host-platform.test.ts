@@ -227,22 +227,4 @@ describe('Video Folder deletion validation with injected host platform', () => {
 
     expect(result.safe).toBe(false);
   });
-
-  it('compares protected directories case-insensitively on a win32 host', () => {
-    const home = path.join(os.tmpdir(), 'Fake Home [abc12345678]');
-    const host = createFakeHostPlatform('win32', { homedir: home });
-
-    const result = validateSafeVideoFolderForDeletion(home.replace('Fake Home', 'fake home'), {
-      videoId: 'abc12345678',
-      hostPlatform: host,
-    });
-
-    expect(result.safe).toBe(false);
-    expect(
-      validateSafeVideoFolderForDeletion(home, {
-        videoId: 'abc12345678',
-        hostPlatform: createFakeHostPlatform('win32'),
-      }).safe,
-    ).toBe(true);
-  });
 });

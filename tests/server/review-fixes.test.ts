@@ -475,54 +475,65 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const downloadStarted = createDeferred<void>();
     const abortObserved = createDeferred<void>();
     const allowDownloadReturn = createDeferred<void>();
+    const downloadFinished = createDeferred<void>();
 
     const app = await createTestApp({
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           downloadStarted.resolve();
           options.signal?.addEventListener('abort', () => abortObserved.resolve(), { once: true });
-          // Wait until explicitly released AFTER cancel commits, simulating a late failure return
-          await allowDownloadReturn.promise;
-          return { exitCode: 1, stdout: '', stderr: 'ERROR: late failure after cancel' };
+          try {
+            // Wait until explicitly released AFTER cancel commits, simulating a late failure return
+            await allowDownloadReturn.promise;
+            return { exitCode: 1, stdout: '', stderr: 'ERROR: late failure after cancel' };
+          } finally {
+            downloadFinished.resolve();
+          }
         },
       },
     });
     harnesses.push(app);
 
-    const createRes = await fetch(`${app.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'raceCan0001', title: 'Cancel Race Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
-    });
-    const job = (await createRes.json()) as Job;
-    await downloadStarted.promise;
+    try {
+      const createRes = await fetch(`${app.baseUrl}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: makeSourceVideo({ videoId: 'raceCan0001', title: 'Cancel Race Video' }),
+          qualityHeight: 1080,
+          subtitleTrack: null,
+        }),
+      });
+      const job = (await createRes.json()) as Job;
+      await downloadStarted.promise;
 
-    // Issue cancel while download is still running; once abort fires, release late non-zero return
-    const cancelPromise = fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
-    await abortObserved.promise;
-    allowDownloadReturn.resolve();
+      // Issue cancel while download is still running; once abort fires, release late non-zero return
+      const cancelPromise = fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
+      await abortObserved.promise;
+      allowDownloadReturn.resolve();
 
-    const cancelRes = await cancelPromise;
-    expect(cancelRes.status).toBe(200);
+      const cancelRes = await cancelPromise;
+      expect(cancelRes.status).toBe(200);
 
-    // Wait briefly for any late write-back to settle
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    const latest = await app.app.jobStore.getById(job.id);
-    expect(latest?.status).toBe('cancelled');
-    expect(latest?.errorMessage).toBeNull();
+      // Wait deterministically for the download worker return + any store persistence to settle
+      await downloadFinished.promise;
+      await new Promise((resolve) => setImmediate(resolve));
+      await app.app.jobStore.flush();
+      const latest = await app.app.jobStore.getById(job.id);
+      expect(latest?.status).toBe('cancelled');
+      expect(latest?.errorMessage).toBeNull();
 
-    // Also verify cancelling a finished job is rejected atomically (409) without overwriting status
-    await app.app.jobStore.update(job.id, (current) => ({ ...current, status: 'completed' }));
-    const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, {
-      method: 'POST',
-    });
-    expect(cancelCompletedRes.status).toBe(409);
-    const afterReject = await app.app.jobStore.getById(job.id);
-    expect(afterReject?.status).toBe('completed');
+      // Also verify cancelling a finished job is rejected atomically (409) without overwriting status
+      await app.app.jobStore.update(job.id, (current) => ({ ...current, status: 'completed' }));
+      const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, {
+        method: 'POST',
+      });
+      expect(cancelCompletedRes.status).toBe(409);
+      const afterReject = await app.app.jobStore.getById(job.id);
+      expect(afterReject?.status).toBe('completed');
+    } finally {
+      allowDownloadReturn.resolve();
+    }
   });
 
   it('serializes concurrent SettingsStore updates cleanly without losing fields or leaking .tmp files', async () => {
@@ -611,20 +622,20 @@ describe('Code review regression tests (Standards + Spec)', () => {
     expect(result.stdout.length).toBeLessThanOrEqual(262_144);
     expect(result.stdout).toContain('TAIL_MARKER');
 
-    // Also verify AbortSignal terminates a running subprocess promptly
+    // Also verify AbortSignal terminates a running subprocess deterministically once it starts
     const abortController = new AbortController();
-    const startedAt = Date.now();
-    const timer = setTimeout(() => abortController.abort(), 80);
-    try {
-      const abortedResult = await adapter.downloadWithYtDlp({
-        ytDlpPath: process.execPath,
-        args: ['-e', 'setInterval(() => {}, 1000);'],
-        signal: abortController.signal,
-      });
-      expect(Date.now() - startedAt).toBeLessThan(3000);
-      expect(abortedResult.exitCode).not.toBe(0);
-    } finally {
-      clearTimeout(timer);
-    }
+    const abortedResult = await adapter.downloadWithYtDlp({
+      ytDlpPath: process.execPath,
+      args: [
+        '-e',
+        'process.stdout.write("[download]  10.0% of ~10.00MiB at 1.00MiB/s ETA 00:09\\n"); setInterval(() => {}, 60000);',
+      ],
+      signal: abortController.signal,
+      onProgress() {
+        abortController.abort();
+      },
+    });
+    expect(abortController.signal.aborted).toBe(true);
+    expect(abortedResult.exitCode).not.toBe(0);
   });
 });

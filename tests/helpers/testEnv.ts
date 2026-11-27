@@ -10,6 +10,8 @@ import type {
   YtDlpDownloadOptions,
   YtDlpInspectOptions,
 } from '../../src/server/hostAdapter.js';
+import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
+import type { JobSseEvent } from '../../src/shared/types.js';
 
 export interface RecordedHostCalls {
   checkYtDlpPaths: Array<string | undefined>;
@@ -122,6 +124,7 @@ export interface TestAppHarness {
 export async function createTestApp(options?: {
   hostOverrides?: Partial<HostAdapter>;
   staticDir?: string;
+  translationOptions?: TranslationPipelineOptions;
 }): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
@@ -133,6 +136,7 @@ export async function createTestApp(options?: {
     defaultDownloadDir,
     hostAdapter: hostBundle.adapter,
     staticDir: options?.staticDir,
+    translationOptions: options?.translationOptions,
   });
   let started = await instance.start(0, '127.0.0.1');
 
@@ -156,12 +160,13 @@ export async function createTestApp(options?: {
         defaultDownloadDir,
         hostAdapter: hostBundle.adapter,
         staticDir: options?.staticDir,
+        translationOptions: options?.translationOptions,
       });
       started = await instance.start(0, '127.0.0.1');
     },
     async cleanup() {
       await instance.stop();
-      await fs.rm(rootTempDir, { recursive: true, force: true });
+      await fs.rm(rootTempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     },
   };
 
@@ -244,7 +249,75 @@ export async function createDeepSeekStubServer(
     requests,
     close: () =>
       new Promise<void>((resolve, reject) => {
+        server.closeIdleConnections?.();
+        server.closeAllConnections?.();
         server.close((err) => (err ? reject(err) : resolve()));
       }),
+  };
+}
+
+export interface SseTestClient {
+  events: JobSseEvent[];
+  close: () => void;
+  ready: Promise<void>;
+}
+
+export function connectSse(url: string): SseTestClient {
+  const events: JobSseEvent[] = [];
+  let req: http.ClientRequest | null = null;
+  let resStream: http.IncomingMessage | null = null;
+  let settled = false;
+  let resolveReady!: () => void;
+  let rejectReady!: (err: Error) => void;
+  const ready = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+
+  req = http.get(url, (res) => {
+    resStream = res;
+    res.setEncoding('utf8');
+    let buffer = '';
+    res.on('data', (chunk: string) => {
+      buffer += chunk;
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const dataLines = frame
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trim());
+        if (dataLines.length > 0) {
+          const event = JSON.parse(dataLines.join('\n')) as JobSseEvent;
+          events.push(event);
+          if (!settled && event.type === 'snapshot') {
+            settled = true;
+            resolveReady();
+          }
+        }
+      }
+    });
+    res.on('close', () => {
+      if (!settled) {
+        settled = true;
+        rejectReady(new Error('SSE stream closed before initial snapshot event'));
+      }
+    });
+  });
+
+  req.on('error', (err) => {
+    if (!settled) {
+      settled = true;
+      rejectReady(err);
+    }
+  });
+
+  return {
+    events,
+    ready,
+    close() {
+      resStream?.destroy();
+      req?.destroy();
+    },
   };
 }

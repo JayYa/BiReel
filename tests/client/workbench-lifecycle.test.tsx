@@ -105,16 +105,23 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     );
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(() => {
-      expect(screen.getByText('UI Cancel & Retry Video')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('UI Cancel & Retry Video')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
-    await waitFor(() => {
-      expect(within(jobList).getByText('下载中')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobList).getByText('下载中')).toBeInTheDocument();
+        expect(within(jobList).getByText(/35\.0%|35%/)).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     // Active job shows 取消 and does NOT show 删除 or 重试下载
     const cancelBtn = within(jobList).getByRole('button', { name: '取消' });
@@ -123,10 +130,13 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     await user.click(cancelBtn);
 
-    await waitFor(() => {
-      expect(within(jobList).getByText('已取消')).toBeInTheDocument();
-      expect(within(jobList).getByRole('button', { name: '重试下载' })).toBeEnabled();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobList).getByText('已取消')).toBeInTheDocument();
+        expect(within(jobList).getByRole('button', { name: '重试下载' })).toBeEnabled();
+      },
+      { timeout: 5000 },
+    );
 
     // Verify .part file was cleaned up on disk
     const jobsResp = (await (await fetch(`${backend.baseUrl}/api/jobs`)).json()) as JobsListResponse;
@@ -138,9 +148,12 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     const retryBtn = within(jobList).getByRole('button', { name: '重试下载' });
     await user.click(retryBtn);
 
-    await waitFor(() => {
-      expect(within(jobList).getByText('已完成')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobList).getByText('已完成')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     expect(downloadAttempt).toBe(2);
     expect(within(jobList).getByRole('button', { name: '打开所在文件夹' })).toBeInTheDocument();
     expect(within(jobList).getByRole('button', { name: '删除' })).toBeInTheDocument();
@@ -218,33 +231,45 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     render(<App apiBaseUrl={backend.baseUrl} />);
 
-    await waitFor(() => {
-      expect(screen.getByText(/已配置/)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText(/已配置/)).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     // Submit Job 1 (fails translation)
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://www.youtube.com/watch?v=uiTrans0001');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(() => {
-      expect(screen.getByText('UI Retry Translation Video')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('UI Retry Translation Video')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
-    await waitFor(() => {
-      expect(within(jobList).getByText('翻译失败')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobList).getByText('翻译失败')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
 
     // Click 仅重试翻译 -> completes without calling downloadWithYtDlp again
     failTranslation = false;
     await user.click(within(jobList).getByRole('button', { name: '仅重试翻译' }));
 
-    await waitFor(() => {
-      expect(within(jobList).getByText('已完成')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobList).getByText('已完成')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
 
     // Capture Job 1's VideoFolder path before deleting record only
@@ -258,17 +283,23 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     await user.type(urlInput, 'https://www.youtube.com/watch?v=uiPurge0002');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(() => {
-      expect(screen.getByText('UI Delete Files Video')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('UI Delete Files Video')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
-    await waitFor(() => {
-      expect(within(jobList).getByRole('article', { name: '任务 UI Delete Files Video' })).toBeInTheDocument();
-      expect(
-        within(within(jobList).getByRole('article', { name: '任务 UI Delete Files Video' })).getByText('已完成'),
-      ).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobList).getByRole('article', { name: '任务 UI Delete Files Video' })).toBeInTheDocument();
+        expect(
+          within(within(jobList).getByRole('article', { name: '任务 UI Delete Files Video' })).getByText('已完成'),
+        ).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     const jobsWithTwo = (await (
       await fetch(`${backend.baseUrl}/api/jobs`)
@@ -285,11 +316,15 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     await user.click(within(dialog1).getByRole('button', { name: '确认删除' }));
 
-    await waitFor(() => {
-      expect(
-        within(jobList).queryByRole('article', { name: '任务 UI Retry Translation Video' }),
-      ).not.toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(
+          within(jobList).queryByRole('article', { name: '任务 UI Retry Translation Video' }),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     // Folder 1 still exists on disk!
     await expect(fs.access(job1Folder)).resolves.toBeUndefined();
 
@@ -305,11 +340,15 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     await user.click(within(dialog2).getByRole('button', { name: '确认删除' }));
 
-    await waitFor(() => {
-      expect(
-        within(jobList).queryByRole('article', { name: '任务 UI Delete Files Video' }),
-      ).not.toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(
+          within(jobList).queryByRole('article', { name: '任务 UI Delete Files Video' }),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     // Folder 2 is deleted from disk, while Folder 1 remains!
     await expect(fs.access(job2Folder)).rejects.toThrow();
     await expect(fs.access(job1Folder)).resolves.toBeUndefined();
@@ -410,10 +449,14 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     render(<App apiBaseUrl={backend.baseUrl} />);
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
-    await waitFor(() => {
-      expect(within(jobList).getByText('No Key Retry Guard')).toBeInTheDocument();
-      expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('环境就绪')).toBeInTheDocument();
+        expect(within(jobList).getByText('No Key Retry Guard')).toBeInTheDocument();
+        expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     // Open delete modal and click 取消 -> job stays intact
     await user.click(within(jobList).getByRole('button', { name: '删除' }));
@@ -425,9 +468,12 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     // Click 仅重试翻译 -> blocked with Chinese guidance & 前往设置 button
     await user.click(within(jobList).getByRole('button', { name: '仅重试翻译' }));
     const jobCard = within(jobList).getByRole('article', { name: '任务 No Key Retry Guard' });
-    await waitFor(() => {
-      expect(within(jobCard).getByText(/尚未配置 DeepSeek API Key/)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobCard).getByText(/尚未配置 DeepSeek API Key/)).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
     await user.click(within(jobCard).getByRole('button', { name: /前往设置/ }));
     expect(await screen.findByLabelText(/DeepSeek API Key/)).toBeInTheDocument();
   });

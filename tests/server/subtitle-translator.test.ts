@@ -27,6 +27,14 @@ function extractTargetIndicesFromPrompt(bodyJson: unknown): number[] {
   return parsed.map((item) => item.index);
 }
 
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe('DeepSeek batched subtitle translator', () => {
   const stubs: DeepSeekStubServer[] = [];
   const rawServers: http.Server[] = [];
@@ -45,22 +53,31 @@ describe('DeepSeek batched subtitle translator', () => {
   it('sends deepseek-flash with thinking disabled, includes sliding context, respects bounded concurrency, and aligns cue indices', async () => {
     let activeRequests = 0;
     let maxActiveRequests = 0;
+    let heldCount = 0;
+    const releaseFirstTwo = createDeferred<void>();
     const observedUserMessages: string[] = [];
+    const observedRequests: Array<{
+      model: string;
+      thinking?: { type: string };
+      authorization?: string;
+    }> = [];
 
     const server = http.createServer((req, res) => {
       activeRequests += 1;
       maxActiveRequests = Math.max(maxActiveRequests, activeRequests);
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => {
+      req.on('end', async () => {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
           model: string;
           thinking?: { type: string };
           messages: Array<{ role: string; content: string }>;
         };
-        expect(body.model).toBe('deepseek-flash');
-        expect(body.thinking).toEqual({ type: 'disabled' });
-        expect(req.headers.authorization).toBe('Bearer sk-translator-key');
+        observedRequests.push({
+          model: body.model,
+          thinking: body.thinking,
+          authorization: req.headers.authorization,
+        });
 
         const userContent = body.messages.find((m) => m.role === 'user')?.content ?? '';
         observedUserMessages.push(userContent);
@@ -71,25 +88,32 @@ describe('DeepSeek batched subtitle translator', () => {
           text: `中文第 ${index} 句`,
         }));
 
-        setTimeout(() => {
-          activeRequests -= 1;
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(
-            JSON.stringify({
-              id: 'chatcmpl-batch',
-              choices: [
-                {
-                  index: 0,
-                  message: {
-                    role: 'assistant',
-                    content: JSON.stringify({ translations }),
-                  },
+        // Deterministically hold the first two concurrent requests until both are in flight
+        if (heldCount < 2) {
+          heldCount += 1;
+          if (heldCount === 2) {
+            releaseFirstTwo.resolve();
+          }
+          await releaseFirstTwo.promise;
+        }
+
+        activeRequests -= 1;
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl-batch',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: JSON.stringify({ translations }),
                 },
-              ],
-            }),
-          );
-        }, 25);
+              },
+            ],
+          }),
+        );
       });
     });
     rawServers.push(server);
@@ -97,22 +121,34 @@ describe('DeepSeek batched subtitle translator', () => {
     const port = (server.address() as AddressInfo).port;
 
     const progressUpdates: Array<{ completedCues: number; totalCues: number }> = [];
-    const result = await translateSubtitleCues({
-      cues: makeCues(10),
-      sourceLanguage: '英语 (en)',
-      config: {
-        apiKey: 'sk-translator-key',
-        baseUrl: `http://127.0.0.1:${port}`,
-        model: 'deepseek-flash',
-      },
-      batchSize: 3,
-      batchConcurrency: 2,
-      contextSize: 2,
-      retryBaseDelayMs: 5,
-      onProgress(progress) {
-        progressUpdates.push({ ...progress });
-      },
-    });
+    let result;
+    try {
+      result = await translateSubtitleCues({
+        cues: makeCues(10),
+        sourceLanguage: '英语 (en)',
+        config: {
+          apiKey: 'sk-translator-key',
+          baseUrl: `http://127.0.0.1:${port}`,
+          model: 'deepseek-flash',
+        },
+        batchSize: 3,
+        batchConcurrency: 2,
+        contextSize: 2,
+        retryBaseDelayMs: 5,
+        onProgress(progress) {
+          progressUpdates.push({ ...progress });
+        },
+      });
+    } finally {
+      releaseFirstTwo.resolve();
+    }
+
+    expect(observedRequests.length).toBeGreaterThan(0);
+    for (const observed of observedRequests) {
+      expect(observed.model).toBe('deepseek-flash');
+      expect(observed.thinking).toEqual({ type: 'disabled' });
+      expect(observed.authorization).toBe('Bearer sk-translator-key');
+    }
 
     expect(result).toHaveLength(10);
     expect(result.map((c) => c.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -240,7 +276,9 @@ describe('DeepSeek batched subtitle translator', () => {
     expect(authStub.requests).toHaveLength(1);
 
     // AbortSignal test against a hanging server
+    const requestArrived = createDeferred<void>();
     const hangServer = http.createServer((_req, _res) => {
+      requestArrived.resolve();
       // Intentionally never respond
     });
     rawServers.push(hangServer);
@@ -248,7 +286,7 @@ describe('DeepSeek batched subtitle translator', () => {
     const hangPort = (hangServer.address() as AddressInfo).port;
 
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 40);
+    void requestArrived.promise.then(() => controller.abort());
 
     await expect(
       translateSubtitleCues({

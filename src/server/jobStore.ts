@@ -115,9 +115,10 @@ export class JobStore {
     if (next === currentCopy) {
       return structuredClone(this.jobs[index]!);
     }
-    this.jobs[index] = structuredClone(next);
+    const saved = structuredClone(next);
+    this.jobs[index] = saved;
     await this.persist();
-    return structuredClone(this.jobs[index]!);
+    return structuredClone(saved);
   }
 
   async remove(id: string): Promise<Job | null> {

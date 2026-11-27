@@ -9,6 +9,7 @@ import {
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
+import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 
 describe('BiReel React UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -29,7 +30,9 @@ describe('BiReel React UI integration (against real backend)', () => {
     const stub = await createDeepSeekStubServer();
     stubs.push(stub);
 
+    // Assertions below expect Windows install guidance and paths.
     const backend = await createTestApp({
+      hostPlatform: createFakeHostPlatform('win32'),
       hostOverrides: {
         async checkYtDlp(customPath) {
           return {

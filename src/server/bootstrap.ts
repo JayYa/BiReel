@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { HealthResponse } from '../shared/types.js';
 import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
 
@@ -28,8 +27,7 @@ export function formatStartupHealthLines(health: HealthResponse): string[] {
 }
 
 export function resolveDefaultStaticDir(): string {
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  return path.resolve(currentDir, '../client');
+  return path.resolve(import.meta.dirname, '../client');
 }
 
 export async function startBiReelServer(

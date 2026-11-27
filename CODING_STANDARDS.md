@@ -13,4 +13,5 @@ Check every rule below against the diff.
 - **Cover public surfaces**: Exercise lifecycle flows through HTTP, SSE, and UI boundaries; delete hook-only tests once the user-facing flow covers the same behavior.
 - **Synchronize UI readiness**: Wait for initial `App` hydration to settle before mutating state, and assert `toBeEnabled()` on action buttons before clicking (SSE text can render while `busy` flags are still clearing).
 - **Synchronize server side effects**: Wait for the observable post-persist side effect (SSE event, disk artifact, callback) or coordinate intermediate states with an explicit `Deferred` gate.
+- **Pin the host platform**: A test whose assertions depend on the OS (install guidance, path examples, picker commands) passes `createFakeHostPlatform(<os>)` explicitly; `createTestApp` otherwise runs as `linux` on every machine.
 - **Use central wait timeouts**: Rely on `asyncUtilTimeout` in `tests/setup.ts` for routine `waitFor` calls; pass an explicit `timeout` only for long-running operations (e.g., subprocess termination).

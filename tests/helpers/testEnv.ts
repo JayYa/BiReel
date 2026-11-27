@@ -9,7 +9,7 @@ import type {
   YtDlpDownloadOptions,
   YtDlpInspectOptions,
 } from '../../src/server/hostAdapter.js';
-import type { HostPlatform } from '../../src/server/hostPlatform.js';
+import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
@@ -137,6 +137,8 @@ export async function createTestApp(options?: {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
   const defaultDownloadDir = path.join(rootTempDir, 'downloads');
+  // A fixed default keeps OS-dependent output identical on every machine; tests that assert it pin their own.
+  const hostPlatform = options?.hostPlatform ?? createHostPlatform({ platform: 'linux' });
   let hostBundle = createFakeHostAdapter(options?.hostOverrides);
 
   let instance = createApp({
@@ -145,7 +147,7 @@ export async function createTestApp(options?: {
     hostAdapter: hostBundle.adapter,
     staticDir: options?.staticDir,
     translationOptions: options?.translationOptions,
-    hostPlatform: options?.hostPlatform,
+    hostPlatform,
   });
   let started = await startAppOnFetchSafePort(instance);
 
@@ -170,7 +172,7 @@ export async function createTestApp(options?: {
         hostAdapter: hostBundle.adapter,
         staticDir: options?.staticDir,
         translationOptions: options?.translationOptions,
-        hostPlatform: options?.hostPlatform,
+        hostPlatform,
       });
       started = await startAppOnFetchSafePort(instance);
     },

@@ -44,6 +44,33 @@
       }
     },
     {
+      "files": ["src/server/**/*.ts", "src/shared/**/*.ts"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          { "object": "process", "property": "platform", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
+          { "object": "process", "property": "env", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
+          { "object": "process", "property": "cwd", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "node:os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
+              { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/hostPlatform.ts"],
+      "rules": {
+        "no-restricted-properties": "off",
+        "no-restricted-imports": "off"
+      }
+    },
+    {
       "files": ["tests/**/*.{ts,tsx}"],
       "plugins": ["vitest"],
       "env": {

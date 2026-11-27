@@ -882,14 +882,13 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     }
   });
 
-  it('on non-Windows platforms refuses to delete a VideoFolder shared with an active job when paths differ only by case', async () => {
+  it('refuses to delete a VideoFolder shared with an active job when paths differ only by case', async () => {
     const activeStarted = createDeferred<void>();
     const harness = await createTestApp({
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
-          const url = options.args[options.args.length - 1] ?? '';
-          if (url.includes('caseActive1')) {
+          if (options.args.some((arg) => arg.includes('CASE SHARED VIDEO'))) {
             activeStarted.resolve();
             await new Promise<void>((resolve) => {
               options.signal?.addEventListener('abort', () => resolve(), { once: true });
@@ -907,7 +906,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'caseDone001', title: 'Case Shared Video' }),
+        video: makeSourceVideo({ videoId: 'caseShared1', title: 'Case Shared Video' }),
         qualityHeight: 1080,
         subtitleTrack: null,
       }),
@@ -923,7 +922,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'caseActive1', title: 'Case Active Video' }),
+        video: makeSourceVideo({ videoId: 'caseShared1', title: 'CASE SHARED VIDEO' }),
         qualityHeight: 1080,
         subtitleTrack: null,
       }),
@@ -932,22 +931,12 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     await activeStarted.promise;
 
     const folder = doneJob.output.videoFolder;
-    const caseVariant = path.join(path.dirname(folder), path.basename(folder).toUpperCase());
-    await harness.app.jobStore.update(activeJob.id, (current) => ({
-      ...current,
-      output: { ...current.output, videoFolder: caseVariant },
-    }));
+    expect(activeJob.output.videoFolder).not.toBe(folder);
+    expect(activeJob.output.videoFolder.toLowerCase()).toBe(folder.toLowerCase());
 
-    const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
-    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
-    let delRes: Response;
-    try {
-      delRes = await fetch(`${harness.baseUrl}/api/jobs/${doneJob.id}?deleteFiles=true`, {
-        method: 'DELETE',
-      });
-    } finally {
-      Object.defineProperty(process, 'platform', original);
-    }
+    const delRes = await fetch(`${harness.baseUrl}/api/jobs/${doneJob.id}?deleteFiles=true`, {
+      method: 'DELETE',
+    });
     expect(delRes.status).toBe(409);
     const err = (await delRes.json()) as { code?: string };
     expect(err.code).toBe('VIDEO_FOLDER_IN_USE');

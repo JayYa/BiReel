@@ -1,6 +1,5 @@
 const DIRECTIVE_PATTERNS = [
   /^\s*(oxlint|eslint)-(disable|enable)(-next-line|-line)?(\s|$)/,
-  /^\s*@vitest-environment\s/,
   /^\/\s*<reference\s/,
 ];
 

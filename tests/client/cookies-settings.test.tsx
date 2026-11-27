@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';

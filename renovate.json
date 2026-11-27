@@ -9,5 +9,17 @@
   "dependencyDashboard": {
     "autoclose": true
   },
-  "lockFileMaintenance": { "enabled": false }
+  "lockFileMaintenance": { "enabled": false },
+  "packageRules": [
+    {
+      "groupName": "vite ecosystem",
+      "groupSlug": "vite-ecosystem",
+      "matchPackageNames": [
+        "vite",
+        "vitest",
+        "/^@vitejs\\//",
+        "/^@vitest\\//"
+      ]
+    }
+  ]
 }

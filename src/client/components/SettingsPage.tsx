@@ -317,6 +317,8 @@ export function SettingsPage({
     }
   };
 
+  const folderPickerUnavailable = health?.folderPicker?.available === false;
+
   const handlePickFolder = async () => {
     setPickingFolder(true);
     setSaveFeedback(null);
@@ -501,12 +503,17 @@ export function SettingsPage({
               type="button"
               className="btn btn-secondary"
               onClick={() => void handlePickFolder()}
-              disabled={pickingFolder}
+              disabled={pickingFolder || folderPickerUnavailable}
             >
               <FolderOpen size={15} />
               {pickingFolder ? '等待选择…' : '选择文件夹'}
             </button>
           </div>
+          {folderPickerUnavailable && (
+            <div className="field-hint">
+              未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径
+            </div>
+          )}
           {settings?.dataDir && (
             <div className="field-hint">
               应用数据目录：<span className="mono">{settings.dataDir}</span>

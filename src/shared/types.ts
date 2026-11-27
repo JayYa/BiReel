@@ -88,10 +88,16 @@ export interface BinaryHealth {
   error?: string;
 }
 
+export interface FolderPickerHealth {
+  available: boolean;
+  tool: 'powershell' | 'osascript' | 'zenity' | 'kdialog' | null;
+}
+
 export interface HealthResponse {
   status: 'ready' | 'missing_dependencies';
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;
+  folderPicker: FolderPickerHealth;
 }
 
 export interface PickFolderResponse {

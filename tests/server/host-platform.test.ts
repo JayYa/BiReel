@@ -140,17 +140,6 @@ describe('System HostAdapter with injected host platform', () => {
       options: { env: { PATH: 'C:\\Windows', BIREEL_INITIAL_DIR: 'D:\\Start' } },
     });
   });
-
-  it.each(['darwin', 'linux'] as const)(
-    'reports the folder picker as unsupported on %s without running a command',
-    async (platform) => {
-      const host = createFakeHostPlatform(platform);
-      const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-      await expect(adapter.pickFolder()).rejects.toThrow('请手动输入路径');
-      expect(host.commands.commands).toEqual([]);
-    },
-  );
 });
 
 describe('Default directories with injected host platform', () => {

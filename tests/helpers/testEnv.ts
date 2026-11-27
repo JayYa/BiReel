@@ -10,6 +10,7 @@ import type {
   YtDlpDownloadOptions,
   YtDlpInspectOptions,
 } from '../../src/server/hostAdapter.js';
+import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
 
@@ -125,6 +126,7 @@ export async function createTestApp(options?: {
   hostOverrides?: Partial<HostAdapter>;
   staticDir?: string;
   translationOptions?: TranslationPipelineOptions;
+  hostPlatform?: HostPlatform;
 }): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
@@ -137,6 +139,7 @@ export async function createTestApp(options?: {
     hostAdapter: hostBundle.adapter,
     staticDir: options?.staticDir,
     translationOptions: options?.translationOptions,
+    hostPlatform: options?.hostPlatform,
   });
   let started = await instance.start(0, '127.0.0.1');
 
@@ -161,6 +164,7 @@ export async function createTestApp(options?: {
         hostAdapter: hostBundle.adapter,
         staticDir: options?.staticDir,
         translationOptions: options?.translationOptions,
+        hostPlatform: options?.hostPlatform,
       });
       started = await instance.start(0, '127.0.0.1');
     },

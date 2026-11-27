@@ -50,6 +50,16 @@ async function readFileText(file: File): Promise<string> {
   });
 }
 
+const BINARY_PATH_EXAMPLES: Record<HealthResponse['platform'], { ytDlp: string; ffmpeg: string }> = {
+  win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
+  darwin: { ytDlp: '/opt/homebrew/bin/yt-dlp', ffmpeg: '/opt/homebrew/bin/ffmpeg' },
+  linux: { ytDlp: '~/.local/bin/yt-dlp', ffmpeg: '/usr/bin/ffmpeg' },
+};
+
+function binaryPathPlaceholder(example: string | undefined): string {
+  return example ? `留空则自动从系统 PATH 检测，例如 ${example}` : '留空则自动从系统 PATH 检测';
+}
+
 function getBrowserLabel(browser: SupportedBrowser): string {
   return SUPPORTED_BROWSER_OPTIONS.find((item) => item.value === browser)?.label ?? browser;
 }
@@ -152,6 +162,7 @@ export function SettingsPage({
   const [ytDlpPath, setYtDlpPath] = useState('');
   const [ffmpegPath, setFfmpegPath] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const pathExamples = health ? BINARY_PATH_EXAMPLES[health.platform] : undefined;
 
   const [cookieMode, setCookieMode] = useState<CookieSource['mode']>('none');
   const [cookieBrowser, setCookieBrowser] = useState<SupportedBrowser>('edge');
@@ -455,7 +466,7 @@ export function SettingsPage({
               className="input mono"
               value={ytDlpPath}
               onChange={(e) => setYtDlpPath(e.target.value)}
-              placeholder="留空则自动从系统 PATH 检测，例如 C:\Tools\yt-dlp.exe"
+              placeholder={binaryPathPlaceholder(pathExamples?.ytDlp)}
             />
           </div>
           <div className="field">
@@ -466,7 +477,7 @@ export function SettingsPage({
               className="input mono"
               value={ffmpegPath}
               onChange={(e) => setFfmpegPath(e.target.value)}
-              placeholder="留空则自动从系统 PATH 检测，例如 C:\Tools\ffmpeg.exe"
+              placeholder={binaryPathPlaceholder(pathExamples?.ffmpeg)}
             />
           </div>
         </div>

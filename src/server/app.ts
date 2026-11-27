@@ -31,6 +31,7 @@ import {
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
+import { installGuidanceFor } from './installGuidance.js';
 import {
   JobOrchestrator,
   JobValidationError,
@@ -95,14 +96,6 @@ function handleJobRoute<T>(
   };
 }
 
-const YT_DLP_INSTALL_COMMAND = 'winget install yt-dlp.yt-dlp';
-const YT_DLP_INSTALL_HINT =
-  '未检测到 yt-dlp。可在终端运行 `winget install yt-dlp.yt-dlp` 安装（安装后重开终端/重启 BiReel），或在下方填写自定义 yt-dlp.exe 路径。';
-
-const FFMPEG_INSTALL_COMMAND = 'winget install Gyan.FFmpeg';
-const FFMPEG_INSTALL_HINT =
-  '未检测到 ffmpeg。可在终端运行 `winget install Gyan.FFmpeg` 安装（安装后重开终端/重启 BiReel），或在下方填写自定义 ffmpeg.exe 路径。';
-
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const hostPlatform = options.hostPlatform ?? currentHostPlatform();
   const settingsStore = new SettingsStore({
@@ -136,15 +129,18 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     ]);
 
     const ready = ytDlpCheck.available && ffmpegCheck.available;
+    const ytDlpGuidance = installGuidanceFor(hostPlatform.platform, 'yt-dlp');
+    const ffmpegGuidance = installGuidanceFor(hostPlatform.platform, 'ffmpeg');
     return {
       status: ready ? 'ready' : 'missing_dependencies',
+      platform: hostPlatform.platform,
       ytDlp: {
         available: ytDlpCheck.available,
         version: ytDlpCheck.version,
         resolvedPath: ytDlpCheck.resolvedPath,
         customPath: config.binaries.ytDlpPath,
-        installCommand: YT_DLP_INSTALL_COMMAND,
-        installHint: YT_DLP_INSTALL_HINT,
+        installCommand: ytDlpGuidance.installCommand,
+        installHint: ytDlpGuidance.installHint,
         ...(ytDlpCheck.error ? { error: ytDlpCheck.error } : {}),
       },
       ffmpeg: {
@@ -152,8 +148,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         version: ffmpegCheck.version,
         resolvedPath: ffmpegCheck.resolvedPath,
         customPath: config.binaries.ffmpegPath,
-        installCommand: FFMPEG_INSTALL_COMMAND,
-        installHint: FFMPEG_INSTALL_HINT,
+        installCommand: ffmpegGuidance.installCommand,
+        installHint: ffmpegGuidance.installHint,
         ...(ffmpegCheck.error ? { error: ffmpegCheck.error } : {}),
       },
     };

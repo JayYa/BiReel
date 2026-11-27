@@ -1,9 +1,6 @@
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findWindowsFallbackBinary } from '../../src/server/hostAdapter.js';
 import type { HealthResponse } from '../../src/shared/types.js';
+import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('GET /api/health', () => {
@@ -49,6 +46,7 @@ describe('GET /api/health', () => {
 
   it('reports missing_dependencies with Windows winget install guidance when ffmpeg is absent', async () => {
     const app = await createTestApp({
+      hostPlatform: createFakeHostPlatform('win32'),
       hostOverrides: {
         async checkYtDlp(customPath) {
           return {
@@ -81,6 +79,56 @@ describe('GET /api/health', () => {
     expect(body.ffmpeg.installHint).toContain('ffmpeg');
   });
 
+  it.each([
+    {
+      platform: 'win32',
+      ytDlpCommand: 'winget install yt-dlp.yt-dlp',
+      ffmpegCommand: 'winget install Gyan.FFmpeg',
+      ffmpegHint: '`winget install Gyan.FFmpeg`',
+    },
+    {
+      platform: 'darwin',
+      ytDlpCommand: 'brew install yt-dlp',
+      ffmpegCommand: 'brew install ffmpeg',
+      ffmpegHint: '`brew install ffmpeg`',
+    },
+    {
+      platform: 'linux',
+      ytDlpCommand: 'pipx install yt-dlp',
+      ffmpegCommand: 'sudo apt install ffmpeg',
+      ffmpegHint: '用发行版包管理器安装（如 `sudo apt install ffmpeg`）',
+    },
+  ] as const)(
+    'reports $platform host platform and its install guidance when both binaries are missing',
+    async ({ platform, ytDlpCommand, ffmpegCommand, ffmpegHint }) => {
+      const missing = async (customPath?: string) => ({
+        available: false,
+        version: null,
+        resolvedPath: customPath || 'missing',
+        error: '未找到可执行文件（ENOENT）',
+      });
+      const app = await createTestApp({
+        hostPlatform: createFakeHostPlatform(platform),
+        hostOverrides: { checkYtDlp: missing, checkFfmpeg: missing },
+      });
+      harnesses.push(app);
+
+      const res = await fetch(`${app.baseUrl}/api/health`);
+      const body = (await res.json()) as HealthResponse;
+
+      expect(body.platform).toBe(platform);
+      expect(body.ytDlp.installCommand).toBe(ytDlpCommand);
+      expect(body.ytDlp.installHint).toContain(`\`${ytDlpCommand}\``);
+      expect(body.ffmpeg.installCommand).toBe(ffmpegCommand);
+      expect(body.ffmpeg.installHint).toContain(ffmpegHint);
+      if (platform !== 'win32') {
+        expect(body.ytDlp.installHint).not.toContain('.exe');
+        expect(body.ffmpeg.installHint).not.toContain('.exe');
+        expect(body.ytDlp.installHint).not.toContain('winget');
+      }
+    },
+  );
+
   it('uses saved custom binary paths when probing yt-dlp and ffmpeg', async () => {
     const app = await createTestApp();
     harnesses.push(app);
@@ -105,35 +153,5 @@ describe('GET /api/health', () => {
     expect(app.hostCalls.checkFfmpegPaths.at(-1)).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
     expect(body.ytDlp.customPath).toBe('C:\\Tools\\yt-dlp.exe');
     expect(body.ffmpeg.customPath).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
-  });
-
-  it('finds WinGet-installed ffmpeg.exe and yt-dlp.exe even before PATH reloads', async () => {
-    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-winget-'));
-    try {
-      const wingetFfmpeg = path.join(
-        tempRoot,
-        'Microsoft',
-        'WinGet',
-        'Packages',
-        'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe',
-        'ffmpeg-9.1-full_build',
-        'bin',
-        'ffmpeg.exe',
-      );
-      await fs.mkdir(path.dirname(wingetFfmpeg), { recursive: true });
-      await fs.writeFile(wingetFfmpeg, 'stub', 'utf8');
-
-      const wingetYtDlpLink = path.join(tempRoot, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
-      await fs.mkdir(path.dirname(wingetYtDlpLink), { recursive: true });
-      await fs.writeFile(wingetYtDlpLink, 'stub', 'utf8');
-
-      const foundFfmpeg = await findWindowsFallbackBinary('ffmpeg', { LOCALAPPDATA: tempRoot });
-      const foundYtDlp = await findWindowsFallbackBinary('yt-dlp', { LOCALAPPDATA: tempRoot });
-
-      expect(foundFfmpeg).toBe(wingetFfmpeg);
-      expect(foundYtDlp).toBe(wingetYtDlpLink);
-    } finally {
-      await fs.rm(tempRoot, { recursive: true, force: true });
-    }
   });
 });

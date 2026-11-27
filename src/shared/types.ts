@@ -90,6 +90,8 @@ export interface BinaryHealth {
 
 export interface HealthResponse {
   status: 'ready' | 'missing_dependencies';
+  /** Host platform the server runs on. */
+  platform: 'win32' | 'darwin' | 'linux';
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;
 }

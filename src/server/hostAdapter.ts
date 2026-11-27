@@ -84,33 +84,52 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-export async function findWindowsFallbackBinary(
-  binaryName: 'ffmpeg' | 'yt-dlp',
-  hostEnv: HostEnv = currentHostPlatform().env,
+type ManagedBinary = 'ffmpeg' | 'yt-dlp';
+
+/**
+ * Well-known install locations to check when a binary is not on PATH (e.g. installed
+ * after the terminal that launched BiReel was opened). Ordered by preference.
+ */
+export function fallbackBinaryCandidates(binaryName: ManagedBinary, host: HostPlatform): string[] {
+  if (host.platform === 'win32') {
+    const exeName = `${binaryName}.exe`;
+    const { LOCALAPPDATA: localAppData, USERPROFILE: userProfile, ProgramData: programData } =
+      host.env;
+    return [
+      ...(localAppData ? [path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exeName)] : []),
+      ...(userProfile ? [path.join(userProfile, 'scoop', 'shims', exeName)] : []),
+      ...(programData ? [path.join(programData, 'chocolatey', 'bin', exeName)] : []),
+    ];
+  }
+  const dirs =
+    host.platform === 'darwin'
+      ? [
+          ...(host.env.HOMEBREW_PREFIX ? [path.posix.join(host.env.HOMEBREW_PREFIX, 'bin')] : []),
+          '/opt/homebrew/bin',
+          '/usr/local/bin',
+        ]
+      : [path.posix.join(host.homedir, '.local', 'bin')];
+  return [...new Set(dirs.map((dir) => path.posix.join(dir, binaryName)))];
+}
+
+export async function findFallbackBinary(
+  binaryName: ManagedBinary,
+  host: HostPlatform,
 ): Promise<string | null> {
-  const env = {
-    localAppData: hostEnv.LOCALAPPDATA,
-    userProfile: hostEnv.USERPROFILE,
-    programData: hostEnv.ProgramData,
-  };
-  const exeName = `${binaryName}.exe`;
-  const directCandidates: string[] = [];
-
-  if (env.localAppData) {
-    directCandidates.push(path.join(env.localAppData, 'Microsoft', 'WinGet', 'Links', exeName));
-  }
-  if (env.userProfile) {
-    directCandidates.push(path.join(env.userProfile, 'scoop', 'shims', exeName));
-  }
-  if (env.programData) {
-    directCandidates.push(path.join(env.programData, 'chocolatey', 'bin', exeName));
-  }
-
-  for (const candidate of directCandidates) {
+  for (const candidate of fallbackBinaryCandidates(binaryName, host)) {
     if (await fileExists(candidate)) {
       return candidate;
     }
   }
+  return host.platform === 'win32' ? findInWinGetPackages(binaryName, host.env) : null;
+}
+
+async function findInWinGetPackages(
+  binaryName: ManagedBinary,
+  hostEnv: HostEnv,
+): Promise<string | null> {
+  const env = { localAppData: hostEnv.LOCALAPPDATA };
+  const exeName = `${binaryName}.exe`;
 
   if (env.localAppData) {
     const packagesRoot = path.join(env.localAppData, 'Microsoft', 'WinGet', 'Packages');
@@ -177,7 +196,7 @@ async function resolveExecutablePath(host: HostPlatform, binary: string): Promis
 
 async function resolveManagedBinary(
   host: HostPlatform,
-  binaryName: 'ffmpeg' | 'yt-dlp',
+  binaryName: ManagedBinary,
   customPath?: string,
 ): Promise<string> {
   const explicit = customPath?.trim();
@@ -188,13 +207,7 @@ async function resolveManagedBinary(
   if (resolved !== binaryName) {
     return resolved;
   }
-  if (host.platform === 'win32') {
-    const fallback = await findWindowsFallbackBinary(binaryName, host.env);
-    if (fallback) {
-      return fallback;
-    }
-  }
-  return binaryName;
+  return (await findFallbackBinary(binaryName, host)) ?? binaryName;
 }
 
 function formatExecError(err: unknown): string {
@@ -510,14 +523,10 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
 
       const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
       let resolvedFfmpegPath = options.ffmpegPath?.trim() || undefined;
-      if (
-        !resolvedFfmpegPath &&
-        host.platform === 'win32' &&
-        path.basename(target).toLowerCase().includes('yt-dlp')
-      ) {
+      if (!resolvedFfmpegPath && path.basename(target).toLowerCase().includes('yt-dlp')) {
         const fromPath = await resolveExecutablePath(host, 'ffmpeg');
         if (fromPath === 'ffmpeg') {
-          resolvedFfmpegPath = (await findWindowsFallbackBinary('ffmpeg', host.env)) ?? undefined;
+          resolvedFfmpegPath = (await findFallbackBinary('ffmpeg', host)) ?? undefined;
         }
       }
 

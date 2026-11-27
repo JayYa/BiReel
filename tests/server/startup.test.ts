@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatStartupHealthLines, startBiReelServer } from '../../src/server/bootstrap.js';
+import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
 
 describe('BiReel server startup and static hosting', () => {
@@ -40,6 +41,7 @@ describe('BiReel server startup and static hosting', () => {
       dataDir,
       staticDir,
       hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('win32'),
       port: 0,
       host: '127.0.0.1',
       openBrowser: true,
@@ -70,4 +72,39 @@ describe('BiReel server startup and static hosting', () => {
     const healthRes = await fetch(`${started.url}/api/health`);
     expect(healthRes.status).toBe(200);
   });
+
+  it.each([
+    ['darwin', ['brew install yt-dlp', 'brew install ffmpeg']],
+    ['linux', ['pipx install yt-dlp', '用发行版包管理器安装（如 `sudo apt install ffmpeg`）']],
+  ] as const)(
+    'prints %s install guidance in the startup console summary',
+    async (platform, expectedGuidance) => {
+      const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+      const missing = async () => ({
+        available: false,
+        version: null,
+        resolvedPath: 'missing',
+        error: '未找到可执行文件（ENOENT）',
+      });
+      const { adapter } = createFakeHostAdapter({ checkYtDlp: missing, checkFfmpeg: missing });
+      const started = await startBiReelServer({
+        dataDir: path.join(tmpRoot, 'appdata'),
+        staticDir: path.join(tmpRoot, 'client'),
+        hostAdapter: adapter,
+        hostPlatform: createFakeHostPlatform(platform),
+        port: 0,
+        host: '127.0.0.1',
+      });
+      cleanups.push(async () => {
+        await started.app.stop();
+        await fs.rm(tmpRoot, { recursive: true, force: true });
+      });
+
+      const text = formatStartupHealthLines(started.health).join('\n');
+      for (const guidance of expectedGuidance) {
+        expect(text).toContain(guidance);
+      }
+      expect(text).not.toContain('winget');
+    },
+  );
 });

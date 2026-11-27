@@ -8,6 +8,7 @@ import {
   sanitizePortableFileName,
   validateSafeVideoFolderForDeletion,
 } from '../../src/server/mediaFiles.js';
+import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 
 describe('Portable filename sanitization & VideoFolder layout', () => {
   it('removes Windows illegal characters, control chars, trailing dots/spaces, and avoids reserved names', () => {
@@ -187,22 +188,31 @@ describe('Safe VideoFolder deletion path validation', () => {
     ).toBe(false);
   });
 
-  it('on non-Windows platforms still rejects a folder that is an ancestor of a protected dir differing only by case', () => {
-    const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
-    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
-    try {
-      const downloadDir = path.resolve(os.tmpdir(), 'bireel-case-downloads');
-      const candidate = path.join(downloadDir, 'demo video [abc12345678]');
-      const dataDir = path.join(downloadDir, 'Demo Video [abc12345678]', 'appdata');
+  it('rejects a folder that is an ancestor of a protected dir differing only by case', () => {
+    const downloadDir = path.resolve(os.tmpdir(), 'bireel-case-downloads');
+    const candidate = path.join(downloadDir, 'demo video [abc12345678]');
+    const dataDir = path.join(downloadDir, 'Demo Video [abc12345678]', 'appdata');
 
-      const result = validateSafeVideoFolderForDeletion(candidate, {
-        videoId: 'abc12345678',
-        defaultDownloadDir: downloadDir,
-        dataDir,
-      });
-      expect(result.safe).toBe(false);
-    } finally {
-      Object.defineProperty(process, 'platform', original);
-    }
+    const result = validateSafeVideoFolderForDeletion(candidate, {
+      videoId: 'abc12345678',
+      defaultDownloadDir: downloadDir,
+      dataDir,
+    });
+    expect(result.safe).toBe(false);
+  });
+
+  it("protects the host's working directory and its ancestors", () => {
+    const downloadDir = path.resolve(os.tmpdir(), 'bireel-cwd-downloads');
+    const candidate = path.join(downloadDir, 'Demo Video [abc12345678]');
+    const host = createFakeHostPlatform(process.platform === 'win32' ? 'win32' : 'linux', {
+      cwd: path.join(candidate, 'project'),
+    });
+
+    const result = validateSafeVideoFolderForDeletion(candidate, {
+      videoId: 'abc12345678',
+      defaultDownloadDir: downloadDir,
+      hostPlatform: host,
+    });
+    expect(result.safe).toBe(false);
   });
 });

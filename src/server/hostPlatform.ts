@@ -31,13 +31,15 @@ export interface CommandRunner {
 }
 
 /**
- * Host platform information: the single place platform, environment and home directory
- * are read from. Defaults to the real values of the current process.
+ * Host platform information: the single place platform, environment, home directory and
+ * working directory are read from. Defaults to the real values of the current process.
  */
 export interface HostPlatform {
   platform: HostPlatformName;
   env: HostEnv;
   homedir: string;
+  /** Working directory of the server process (protected from VideoFolder deletion). */
+  cwd: string;
   commands: CommandRunner;
 }
 
@@ -66,6 +68,7 @@ export function currentHostPlatform(): HostPlatform {
     platform: toHostPlatformName(process.platform),
     env: process.env,
     homedir: os.homedir(),
+    cwd: process.cwd(),
     commands: systemCommandRunner,
   };
 }

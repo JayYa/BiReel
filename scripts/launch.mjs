@@ -37,6 +37,7 @@ function runPnpm(args) {
 }
 
 async function main() {
+  // Reads process directly: runs before install/build, so the server's HostPlatform seam isn't available.
   process.chdir(rootDir);
   let forceRebuild = process.argv.slice(2).includes('--rebuild');
 

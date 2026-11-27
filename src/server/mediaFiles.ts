@@ -334,7 +334,7 @@ export function validateSafeVideoFolderForDeletion(
     options.defaultDownloadDir,
     options.dataDir,
     host.homedir,
-    process.cwd(),
+    host.cwd,
   ].filter((dir): dir is string => typeof dir === 'string' && dir.trim().length > 0);
 
   for (const protectedDir of protectedDirs) {

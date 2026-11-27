@@ -18,7 +18,6 @@
     "build": "pnpm run build:client && pnpm run build:server",
     "start": "node dist/server/index.js",
     "lint": "oxlint --deny-warnings",
-    "comments": "node scripts/comments.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -36,6 +36,7 @@
       "files": [
         "src/server/**/*.ts",
         "src/shared/**/*.ts",
+        "scripts/**/*.mjs",
         "*.config.{js,ts}"
       ],
       "env": {

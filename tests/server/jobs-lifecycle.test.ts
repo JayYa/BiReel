@@ -880,4 +880,78 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       sse.close();
     }
   });
+
+  it('on non-Windows platforms refuses to delete a VideoFolder shared with an active job when paths differ only by case', async () => {
+    const activeStarted = createDeferred<void>();
+    const harness = await createTestApp({
+      hostOverrides: {
+        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
+          const outputBase = extractOutputBase(options.args);
+          const url = options.args[options.args.length - 1] ?? '';
+          if (url.includes('caseActive1')) {
+            activeStarted.resolve();
+            await new Promise<void>((resolve) => {
+              options.signal?.addEventListener('abort', () => resolve(), { once: true });
+            });
+            return { exitCode: 1, stdout: '', stderr: 'aborted' };
+          }
+          await fs.writeFile(`${outputBase}.mp4`, 'video-file-content', 'utf8');
+          return { exitCode: 0, stdout: 'ok', stderr: '' };
+        },
+      },
+    });
+    harnesses.push(harness);
+
+    const doneRes = await fetch(`${harness.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'caseDone001', title: 'Case Shared Video' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      }),
+    });
+    const doneJob = (await doneRes.json()) as Job;
+    await waitForCondition(async () => {
+      const res = await fetch(`${harness.baseUrl}/api/jobs`);
+      const data = (await res.json()) as JobsListResponse;
+      return data.jobs.find((j) => j.id === doneJob.id)?.status === 'completed';
+    });
+
+    const activeRes = await fetch(`${harness.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'caseActive1', title: 'Case Active Video' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      }),
+    });
+    const activeJob = (await activeRes.json()) as Job;
+    await activeStarted.promise;
+
+    const folder = doneJob.output.videoFolder;
+    const caseVariant = path.join(path.dirname(folder), path.basename(folder).toUpperCase());
+    await harness.app.jobStore.update(activeJob.id, (current) => ({
+      ...current,
+      output: { ...current.output, videoFolder: caseVariant },
+    }));
+
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    let delRes: Response;
+    try {
+      delRes = await fetch(`${harness.baseUrl}/api/jobs/${doneJob.id}?deleteFiles=true`, {
+        method: 'DELETE',
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+    }
+    expect(delRes.status).toBe(409);
+    const err = (await delRes.json()) as { code?: string };
+    expect(err.code).toBe('VIDEO_FOLDER_IN_USE');
+    await expect(fs.access(folder)).resolves.toBeUndefined();
+
+    await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
+  });
 });

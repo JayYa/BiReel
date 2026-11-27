@@ -70,7 +70,13 @@ const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)
 const ILLEGAL_FILENAME_CHARS_RE = /[\u0000-\u001f<>:"/\\|?*]+/g;
 const MAX_BASE_FILENAME_LENGTH = 80;
 
-export function sanitizeWindowsFileName(rawTitle: string, fallback = 'YouTube Video'): string {
+/**
+ * Produce a portable filename by applying the strictest (Windows-level) rules on every
+ * platform: illegal characters, reserved device names and trailing dots/spaces are removed.
+ * This keeps downloads usable when copied to exFAT drives or Windows network shares,
+ * even if BiReel itself runs on macOS or Linux.
+ */
+export function sanitizePortableFileName(rawTitle: string, fallback = 'YouTube Video'): string {
   const withoutIllegal = rawTitle
     .replace(ILLEGAL_FILENAME_CHARS_RE, ' ')
     .replace(/\s+/g, ' ')
@@ -127,7 +133,7 @@ export function resolveVideoFolderLayout(
   subtitleTrack: SubtitleTrack | null,
 ): VideoFolderLayout {
   const safeVideoId = videoId.trim().replace(/[^A-Za-z0-9_-]/g, '') || 'video';
-  const baseFileName = sanitizeWindowsFileName(title, safeVideoId);
+  const baseFileName = sanitizePortableFileName(title, safeVideoId);
   const folderName = `${baseFileName} [${safeVideoId}]`;
   const videoFolder = path.join(path.resolve(defaultDownloadDir), folderName);
   const sourceSubtitlesDir = path.join(videoFolder, 'source');
@@ -244,9 +250,20 @@ export async function cleanupPartFiles(videoFolder: string): Promise<number> {
   return rootRemoved + sourceRemoved;
 }
 
+/**
+ * Normalize a path for VideoFolder deletion safety checks. Comparison is case-insensitive
+ * on every platform on purpose: in these checks, "same path" only ever leads to refusing a
+ * delete, never to deleting something. Treating case variants as equal is therefore always
+ * the conservative choice, and it avoids guessing whether a macOS/Linux volume is
+ * case-sensitive.
+ */
 function normalizePathForCompare(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  return path.resolve(targetPath).toLowerCase();
+}
+
+/** Whether two paths refer to the same VideoFolder for deletion safety checks. */
+export function isSameVideoFolderPath(a: string, b: string): boolean {
+  return normalizePathForCompare(a) === normalizePathForCompare(b);
 }
 
 function isSameOrAncestorDir(candidateDir: string, protectedDir: string): boolean {

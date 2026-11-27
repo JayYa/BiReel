@@ -15,6 +15,7 @@ import type { HostAdapter, YtDlpDownloadProgress } from './hostAdapter.js';
 import type { JobStore } from './jobStore.js';
 import {
   cleanupPartFiles,
+  isSameVideoFolderPath,
   normalizeSubtitleToSrt,
   parseYtDlpProgressLine,
   resolveVideoFolderLayout,
@@ -1004,8 +1005,6 @@ export class JobOrchestrator {
       }
 
       const targetResolved = validation.resolvedPath;
-      const targetComparable =
-        process.platform === 'win32' ? targetResolved.toLowerCase() : targetResolved;
       const allJobs = await this.jobStore.list();
       const sharedWithActiveJob = allJobs.some((other) => {
         if (other.id === jobId || !ACTIVE_JOB_STATUSES.has(other.status)) {
@@ -1013,10 +1012,7 @@ export class JobOrchestrator {
         }
         const otherFolder = other.output.videoFolder?.trim();
         if (!otherFolder) return false;
-        const otherResolved = path.resolve(otherFolder);
-        const otherComparable =
-          process.platform === 'win32' ? otherResolved.toLowerCase() : otherResolved;
-        return otherComparable === targetComparable;
+        return isSameVideoFolderPath(otherFolder, targetResolved);
       });
       if (sharedWithActiveJob) {
         throw new JobValidationError(

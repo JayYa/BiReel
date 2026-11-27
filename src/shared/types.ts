@@ -88,6 +88,10 @@ export interface BinaryHealth {
   error?: string;
 }
 
+/** Shown when no native folder picker exists on the host (Linux without zenity/kdialog). */
+export const FOLDER_PICKER_UNAVAILABLE_MESSAGE =
+  '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
+
 export interface FolderPickerHealth {
   available: boolean;
   tool: 'powershell' | 'osascript' | 'zenity' | 'kdialog' | null;

@@ -27,6 +27,7 @@ import {
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
+  FOLDER_PICKER_UNAVAILABLE_MESSAGE,
   SUPPORTED_BROWSER_OPTIONS,
   type BinaryHealth,
   type CookiesTestResponse,
@@ -521,9 +522,7 @@ export function SettingsPage({
             </button>
           </div>
           {folderPickerUnavailable && (
-            <div className="field-hint">
-              未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径
-            </div>
+            <div className="field-hint">{FOLDER_PICKER_UNAVAILABLE_MESSAGE}</div>
           )}
           {settings?.dataDir && (
             <div className="field-hint">

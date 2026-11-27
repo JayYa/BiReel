@@ -1,20 +1,16 @@
 import fs from 'node:fs/promises';
-import type { FolderPickerHealth } from '../shared/types.js';
+import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type FolderPickerHealth } from '../shared/types.js';
 import type { HostPlatform } from './hostPlatform.js';
 
 export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
 
 const PICKER_PROMPT = '选择 BiReel 默认下载目录';
-const UNAVAILABLE_MESSAGE =
-  '未找到可用的文件夹选择器（需要 zenity 或 kdialog），请手动输入路径';
-
-export type FolderPickerAvailability = FolderPickerHealth;
 
 /** Thrown when no native folder picker exists on this host; the user must type the path. */
 export class FolderPickerUnavailableError extends Error {
   readonly code = FOLDER_PICKER_UNAVAILABLE;
 
-  constructor(message = UNAVAILABLE_MESSAGE) {
+  constructor(message = FOLDER_PICKER_UNAVAILABLE_MESSAGE) {
     super(message);
     this.name = 'FolderPickerUnavailableError';
   }
@@ -70,6 +66,21 @@ function errorCode(err: unknown): unknown {
   return err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
 }
 
+function errorStderr(err: unknown): string {
+  const stderr = err && typeof err === 'object' ? (err as { stderr?: unknown }).stderr : undefined;
+  return typeof stderr === 'string' ? stderr.trim() : '';
+}
+
+/** osascript exits 1 for every script error; only error -128 means the user cancelled. */
+function isOsascriptCancel(err: unknown): boolean {
+  return errorCode(err) === 1 && /\(-128\)|User cancell?ed/i.test(errorStderr(err));
+}
+
+/** zenity/kdialog exit 1 on cancel without output; stderr text means the dialog failed. */
+function isLinuxPickerCancel(err: unknown): boolean {
+  return errorCode(err) === 1 && errorStderr(err) === '';
+}
+
 function stripTrailingSeparator(selected: string): string {
   return selected.length > 1 ? selected.replace(/\/+$/, '') : selected;
 }
@@ -89,7 +100,7 @@ async function commandExists(host: HostPlatform, command: string): Promise<boole
 }
 
 /** Reports whether a native folder picker can be shown on this host, without opening one. */
-export async function checkFolderPicker(host: HostPlatform): Promise<FolderPickerAvailability> {
+export async function checkFolderPicker(host: HostPlatform): Promise<FolderPickerHealth> {
   if (host.platform === 'win32') return { available: true, tool: 'powershell' };
   if (host.platform === 'darwin') return { available: true, tool: 'osascript' };
   for (const tool of LINUX_PICKER_TOOLS) {
@@ -117,8 +128,7 @@ async function pickFolderWindows(host: HostPlatform, initialDir?: string): Promi
       maxBuffer: 1024 * 1024,
     },
   );
-  const selected = stdout.trim();
-  return selected.length > 0 ? selected : null;
+  return toSelection(stdout);
 }
 
 async function pickFolderMacOS(host: HostPlatform, initialDir?: string): Promise<string | null> {
@@ -131,7 +141,7 @@ async function pickFolderMacOS(host: HostPlatform, initialDir?: string): Promise
     });
     return toSelection(stdout);
   } catch (err) {
-    if (errorCode(err) === 1) return null; // User canceled (-128)
+    if (isOsascriptCancel(err)) return null;
     throw err;
   }
 }
@@ -159,7 +169,7 @@ async function pickFolderLinux(host: HostPlatform, initialDir?: string): Promise
     } catch (err) {
       const code = errorCode(err);
       if (code === 'ENOENT') continue; // Tool not installed, try the next one
-      if (code === 1) return null; // User canceled
+      if (isLinuxPickerCancel(err)) return null;
       throw err;
     }
   }

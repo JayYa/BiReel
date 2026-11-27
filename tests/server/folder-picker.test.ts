@@ -62,6 +62,18 @@ describe('Folder picker on macOS', () => {
 
     await expect(adapter.pickFolder()).resolves.toBeNull();
   });
+
+  it('raises an error when osascript fails for a reason other than cancelling', async () => {
+    const commands = createFakeCommandRunner({
+      async execFile() {
+        throw exitError(1, '0:42: execution error: Not authorized to send Apple events. (-1743)');
+      },
+    });
+    const host = createFakeHostPlatform('darwin', { commands });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.pickFolder()).rejects.toThrow('exit code 1');
+  });
 });
 
 describe('Folder picker on Linux', () => {
@@ -122,6 +134,22 @@ describe('Folder picker on Linux', () => {
 
     await expect(adapter.pickFolder()).resolves.toBeNull();
   });
+
+  it.each(['zenity', 'kdialog'])(
+    'raises an error when %s exits 1 with an error message',
+    async (tool) => {
+      const commands = createFakeCommandRunner({
+        async execFile(command) {
+          if (command !== tool) throw enoent(command);
+          throw exitError(1, `${tool}: cannot open display: `);
+        },
+      });
+      const host = createFakeHostPlatform('linux', { commands });
+      const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+      await expect(adapter.pickFolder()).rejects.toThrow('exit code 1');
+    },
+  );
 
   it('reports FOLDER_PICKER_UNAVAILABLE when neither zenity nor kdialog exists', async () => {
     const host = createFakeHostPlatform('linux');

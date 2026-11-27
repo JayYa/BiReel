@@ -2,11 +2,8 @@ import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import {
-  checkFolderPicker,
-  pickFolder,
-  type FolderPickerAvailability,
-} from './folderPicker.js';
+import type { FolderPickerHealth } from '../shared/types.js';
+import { checkFolderPicker, pickFolder } from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
 
@@ -61,7 +58,7 @@ export interface HostAdapter {
   checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
   checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
   pickFolder(initialDir?: string): Promise<string | null>;
-  checkFolderPicker(): Promise<FolderPickerAvailability>;
+  checkFolderPicker(): Promise<FolderPickerHealth>;
   openFolder(folderPath: string): Promise<void>;
   openBrowser(url: string): Promise<void>;
   inspectVideo(options: YtDlpInspectOptions): Promise<string>;
@@ -423,7 +420,7 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       return pickFolder(host, initialDir);
     },
 
-    checkFolderPicker(): Promise<FolderPickerAvailability> {
+    checkFolderPicker(): Promise<FolderPickerHealth> {
       return checkFolderPicker(host);
     },
 

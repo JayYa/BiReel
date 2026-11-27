@@ -100,12 +100,9 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
       await user.type(urlInput, 'https://www.youtube.com/watch?v=vidA1111111');
       await user.click(screen.getByRole('button', { name: '解析' }));
 
-      await waitFor(
-        () => {
-          expect(screen.getByText('Alpha Video: Live Progress')).toBeInTheDocument();
-        },
-        { timeout: 5000 },
-      );
+      await waitFor(() => {
+        expect(screen.getByText('Alpha Video: Live Progress')).toBeInTheDocument();
+      });
 
       const subtitleSelect = screen.getByLabelText('字幕轨道');
       await user.selectOptions(subtitleSelect, 'manual:zh-Hans');
@@ -118,45 +115,33 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
       // Live SSE should show downloading status, percent, and speed
       const jobList = screen.getByRole('region', { name: '任务列表' });
-      await waitFor(
-        () => {
-          expect(within(jobList).getByText('Alpha Video: Live Progress')).toBeInTheDocument();
-          expect(within(jobList).getByText('下载中')).toBeInTheDocument();
-          expect(within(jobList).getByText(/48\.5%/)).toBeInTheDocument();
-          expect(within(jobList).getByText(/3\.25MiB\/s/)).toBeInTheDocument();
-        },
-        { timeout: 5000 },
-      );
+      await waitFor(() => {
+        expect(within(jobList).getByText('Alpha Video: Live Progress')).toBeInTheDocument();
+        expect(within(jobList).getByText('下载中')).toBeInTheDocument();
+        expect(within(jobList).getByText(/48\.5%/)).toBeInTheDocument();
+        expect(within(jobList).getByText(/3\.25MiB\/s/)).toBeInTheDocument();
+      });
 
       // 2. Inspect and submit second video while first is still downloading -> shows 排队下载中
       await user.clear(urlInput);
       await user.type(urlInput, 'https://www.youtube.com/watch?v=vidB2222222');
       await user.click(screen.getByRole('button', { name: '解析' }));
-      await waitFor(
-        () => {
-          expect(screen.getByText('Beta Queued Video')).toBeInTheDocument();
-        },
-        { timeout: 5000 },
-      );
+      await waitFor(() => {
+        expect(screen.getByText('Beta Queued Video')).toBeInTheDocument();
+      });
       await user.click(screen.getByRole('button', { name: '开始下载' }));
 
-      await waitFor(
-        () => {
-          expect(within(jobList).getByText('Beta Queued Video')).toBeInTheDocument();
-          expect(within(jobList).getByText('排队下载中')).toBeInTheDocument();
-        },
-        { timeout: 5000 },
-      );
+      await waitFor(() => {
+        expect(within(jobList).getByText('Beta Queued Video')).toBeInTheDocument();
+        expect(within(jobList).getByText('排队下载中')).toBeInTheDocument();
+      });
 
       // 3. Finish first video -> both complete via SSE
       firstGate.resolve();
 
-      await waitFor(
-        () => {
-          expect(within(jobList).getAllByText('已完成')).toHaveLength(2);
-        },
-        { timeout: 5000 },
-      );
+      await waitFor(() => {
+        expect(within(jobList).getAllByText('已完成')).toHaveLength(2);
+      });
 
       // 4. Click 打开所在文件夹 on Alpha Video -> invokes hostAdapter.openFolder
       const openButtons = within(jobList).getAllByRole('button', { name: '打开所在文件夹' });
@@ -168,12 +153,9 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
         backend.defaultDownloadDir,
         'Alpha Video Live Progress [vidA1111111]',
       );
-      await waitFor(
-        () => {
-          expect(backend.hostCalls.openedFolders).toContain(expectedAlphaFolder);
-        },
-        { timeout: 5000 },
-      );
+      await waitFor(() => {
+        expect(backend.hostCalls.openedFolders).toContain(expectedAlphaFolder);
+      });
     } finally {
       firstGate.resolve();
     }
@@ -203,23 +185,17 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(
-      () => {
-        expect(screen.getByText('Broken Stream Video')).toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(screen.getByText('Broken Stream Video')).toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
-    await waitFor(
-      () => {
-        expect(within(jobList).getByText('下载失败')).toBeInTheDocument();
-        expect(within(jobList).getByText(/Requested format is not available/)).toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(within(jobList).getByText('下载失败')).toBeInTheDocument();
+      expect(within(jobList).getByText(/Requested format is not available/)).toBeInTheDocument();
+    });
 
     // Now break defaultDownloadDir (point to a regular file) and attempt to submit again
     const badFile = path.join(backend.dataDir, 'file-not-dir.txt');
@@ -232,11 +208,8 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
-    await waitFor(
-      () => {
-        expect(screen.getByText(/默认下载路径指向的不是文件夹/)).toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      expect(screen.getByText(/默认下载路径指向的不是文件夹/)).toBeInTheDocument();
+    });
   });
 });

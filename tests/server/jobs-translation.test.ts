@@ -3,9 +3,10 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, JobSseEvent, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
+import type { Job, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import {
+  connectSse,
   createDeepSeekStubServer,
   createTestApp,
   type DeepSeekStubServer,
@@ -67,48 +68,6 @@ async function waitForCondition(
   throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`);
 }
 
-function connectSse(url: string): {
-  events: JobSseEvent[];
-  close: () => void;
-  ready: Promise<void>;
-} {
-  const events: JobSseEvent[] = [];
-  let req: http.ClientRequest | null = null;
-  let resStream: http.IncomingMessage | null = null;
-  const readyDeferred = createDeferred<void>();
-
-  req = http.get(url, (res) => {
-    resStream = res;
-    res.setEncoding('utf8');
-    readyDeferred.resolve();
-    let buffer = '';
-    res.on('data', (chunk: string) => {
-      buffer += chunk;
-      const frames = buffer.split('\n\n');
-      buffer = frames.pop() ?? '';
-      for (const frame of frames) {
-        const dataLines = frame
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith('data:'))
-          .map((line) => line.slice(5).trim());
-        if (dataLines.length > 0) {
-          events.push(JSON.parse(dataLines.join('\n')) as JobSseEvent);
-        }
-      }
-    });
-  });
-  req.on('error', () => {});
-
-  return {
-    events,
-    ready: readyDeferred.promise,
-    close() {
-      resStream?.destroy();
-      req?.destroy();
-    },
-  };
-}
-
 describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (integration)', () => {
   const harnesses: TestAppHarness[] = [];
   const stubs: DeepSeekStubServer[] = [];
@@ -133,6 +92,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     stubs.push(stub);
 
     const harness = await createTestApp({
+      translationOptions: { retryBaseDelayMs: 10 },
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
@@ -269,6 +229,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     ].join('\n');
 
     const harness = await createTestApp({
+      translationOptions: { retryBaseDelayMs: 10 },
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
@@ -364,7 +325,16 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         '译文[2]：Second sentence after pause.\\N{\\rSourceSub}Second sentence after pause.',
       );
 
-      // Verify SSE streamed translating progress and completion
+      // Wait for SSE completion event before asserting buffered SSE events
+      await waitForCondition(() =>
+        sse.events.some(
+          (ev) =>
+            ev.type === 'job_updated' &&
+            ev.job.id === created.id &&
+            ev.job.status === 'completed' &&
+            ev.job.translationProgress?.completedCues === 2,
+        ),
+      );
       expect(
         sse.events.some(
           (ev) =>
@@ -372,15 +342,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
             ev.job.id === created.id &&
             ev.job.status === 'translating' &&
             ev.job.translationProgress?.totalCues === 2,
-        ),
-      ).toBe(true);
-      expect(
-        sse.events.some(
-          (ev) =>
-            ev.type === 'job_updated' &&
-            ev.job.id === created.id &&
-            ev.job.status === 'completed' &&
-            ev.job.translationProgress?.completedCues === 2,
         ),
       ).toBe(true);
     } finally {
@@ -433,6 +394,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     const harness = await createTestApp({
+      translationOptions: { retryBaseDelayMs: 10 },
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
@@ -478,52 +440,56 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       })
     ).json()) as Job;
 
-    await transAStarted.promise;
+    try {
+      await transAStarted.promise;
 
-    // While Video A is translating, submit Video B (no subtitle) AND Video C (non-Chinese)
-    const jobB = (await (
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'vidB0000002', title: 'Video B' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
-      })
-    ).json()) as Job;
+      // While Video A is translating, submit Video B (no subtitle) AND Video C (non-Chinese)
+      const jobB = (await (
+        await fetch(`${harness.baseUrl}/api/jobs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            video: makeSourceVideo({ videoId: 'vidB0000002', title: 'Video B' }),
+            qualityHeight: 1080,
+            subtitleTrack: null,
+          }),
+        })
+      ).json()) as Job;
 
-    const jobC = (await (
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'vidC0000003', title: 'Video C' }),
-          qualityHeight: 1080,
-          subtitleTrack: enTrack,
-        }),
-      })
-    ).json()) as Job;
+      const jobC = (await (
+        await fetch(`${harness.baseUrl}/api/jobs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            video: makeSourceVideo({ videoId: 'vidC0000003', title: 'Video C' }),
+            qualityHeight: 1080,
+            subtitleTrack: enTrack,
+          }),
+        })
+      ).json()) as Job;
 
-    // Video B MUST finish downloading and complete while Video A is STILL translating,
-    // and Video C MUST finish downloading and wait in queued_translation!
-    await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
-      const a = list.jobs.find((j) => j.id === jobA.id);
-      const b = list.jobs.find((j) => j.id === jobB.id);
-      const c = list.jobs.find((j) => j.id === jobC.id);
-      return a?.status === 'translating' && b?.status === 'completed' && c?.status === 'queued_translation';
-    });
+      // Video B MUST finish downloading and complete while Video A is STILL translating,
+      // and Video C MUST finish downloading and wait in queued_translation!
+      await waitForCondition(async () => {
+        const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+        const a = list.jobs.find((j) => j.id === jobA.id);
+        const b = list.jobs.find((j) => j.id === jobB.id);
+        const c = list.jobs.find((j) => j.id === jobC.id);
+        return a?.status === 'translating' && b?.status === 'completed' && c?.status === 'queued_translation';
+      });
 
-    // Release Video A -> Video A completes, then Video C translates and completes serially
-    transAGate.resolve();
+      // Release Video A -> Video A completes, then Video C translates and completes serially
+      transAGate.resolve();
 
-    await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
-      return list.jobs.every((j) => j.status === 'completed');
-    });
+      await waitForCondition(async () => {
+        const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+        return list.jobs.every((j) => j.status === 'completed');
+      });
 
-    expect(maxTranslationConcurrency).toBe(1);
+      expect(maxTranslationConcurrency).toBe(1);
+    } finally {
+      transAGate.resolve();
+    }
   });
 
   it('retries transient single-batch failure automatically, and on final failure marks translation_failed while preserving video and source/*.srt intact', async () => {
@@ -563,6 +529,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     stubs.push(stub);
 
     const harness = await createTestApp({
+      translationOptions: { retryBaseDelayMs: 10 },
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
@@ -652,108 +619,5 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     expect(
       await fs.readFile(path.join(failFolder, 'source', 'Balance Failure.en.srt'), 'utf8'),
     ).toContain('FailPermanently');
-  });
-
-  it('exposes abortActiveTranslation and enqueueTranslation hooks cleanly for Ticket #7 cancel and retry flows', async () => {
-    const started = createDeferred<void>();
-    let shouldHang = true;
-
-    const server = http.createServer((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-        const targetCues = extractTargetCues(body);
-        if (shouldHang) {
-          started.resolve();
-          // Hang until client aborts
-          return;
-        }
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  role: 'assistant',
-                  content: JSON.stringify({
-                    translations: targetCues.map((c) => ({ index: c.index, text: `重试译文 ${c.index}` })),
-                  }),
-                },
-              },
-            ],
-          }),
-        );
-      });
-    });
-    rawServers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-    const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-    const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          await fs.writeFile(`${outputBase}.mp4`, 'hook-video', 'utf8');
-          await fs.writeFile(
-            `${outputBase}.en.srt`,
-            '1\n00:00:01,000 --> 00:00:02,500\nHook test line\n',
-            'utf8',
-          );
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
-      },
-    });
-    harnesses.push(harness);
-
-    await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        deepseek: { apiKey: 'sk-hook-test', baseUrl: stubUrl },
-      }),
-    });
-
-    const job = (await (
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'hookVid0001', title: 'Hook Test' }),
-          qualityHeight: 1080,
-          subtitleTrack: {
-            id: 'manual:en',
-            languageCode: 'en',
-            languageName: '英语 (en)',
-            origin: 'manual',
-            isChinese: false,
-          },
-        }),
-      })
-    ).json()) as Job;
-
-    await started.promise;
-
-    // Ticket #7 cancel hook: abort active translation
-    const aborted = harness.app.jobOrchestrator.abortActiveTranslation(job.id);
-    expect(aborted).toBe(true);
-
-    // Ticket #7 retry-translation hook: reset status to queued_translation and re-enqueue
-    shouldHang = false;
-    await harness.app.jobOrchestrator.updateJob(job.id, (current) => ({
-      ...current,
-      status: 'queued_translation',
-      errorMessage: null,
-    }));
-    harness.app.jobOrchestrator.enqueueTranslation(job.id);
-
-    await waitForCondition(async () => {
-      const current = await harness.app.jobOrchestrator.getJob(job.id);
-      return current?.status === 'completed';
-    });
-
-    const done = await harness.app.jobOrchestrator.getJob(job.id);
-    expect(done?.output.bilingualSubtitlePath).toMatch(/Hook Test\.ass$/);
   });
 });

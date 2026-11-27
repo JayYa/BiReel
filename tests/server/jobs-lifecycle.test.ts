@@ -5,13 +5,12 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   Job,
-  JobSseEvent,
   JobsListResponse,
   SourceVideo,
   SubtitleTrack,
 } from '../../src/shared/types.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
-import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'lcVid000001';
@@ -85,48 +84,6 @@ async function waitForCondition(
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`);
-}
-
-function connectSse(url: string): {
-  events: JobSseEvent[];
-  close: () => void;
-  ready: Promise<void>;
-} {
-  const events: JobSseEvent[] = [];
-  let req: http.ClientRequest | null = null;
-  let resStream: http.IncomingMessage | null = null;
-  const readyDeferred = createDeferred<void>();
-
-  req = http.get(url, (res) => {
-    resStream = res;
-    res.setEncoding('utf8');
-    readyDeferred.resolve();
-    let buffer = '';
-    res.on('data', (chunk: string) => {
-      buffer += chunk;
-      const frames = buffer.split('\n\n');
-      buffer = frames.pop() ?? '';
-      for (const frame of frames) {
-        const dataLines = frame
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith('data:'))
-          .map((line) => line.slice(5).trim());
-        if (dataLines.length > 0) {
-          events.push(JSON.parse(dataLines.join('\n')) as JobSseEvent);
-        }
-      }
-    });
-  });
-  req.on('error', () => {});
-
-  return {
-    events,
-    ready: readyDeferred.promise,
-    close() {
-      resStream?.destroy();
-      req?.destroy();
-    },
-  };
 }
 
 describe('Job lifecycle controls: cancel, retry-download, retry-translation, delete (integration)', () => {
@@ -302,6 +259,13 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     const transAAbortedOnServer = createDeferred<void>();
 
     const server = http.createServer((req, res) => {
+      let isCancelA = false;
+      res.on('close', () => {
+        if (isCancelA && !res.writableEnded) {
+          transAAbortedOnServer.resolve();
+        }
+      });
+
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
@@ -312,11 +276,10 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
         const cues = extractTargetCues(body);
 
         if (userMsg.includes('Translate Cancel A')) {
-          req.on('close', () => {
-            if (!res.writableEnded) {
-              transAAbortedOnServer.resolve();
-            }
-          });
+          isCancelA = true;
+          if (res.closed && !res.writableEnded) {
+            transAAbortedOnServer.resolve();
+          }
           transAInFlight.resolve();
           // Hold request open until aborted by client
           return;

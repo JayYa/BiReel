@@ -1,10 +1,9 @@
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, JobSseEvent, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
+import type { Job, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
-import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   return {
@@ -57,51 +56,6 @@ function createDeferred<T = void>() {
     reject = rej;
   });
   return { promise, resolve, reject };
-}
-
-function connectSse(url: string): {
-  events: JobSseEvent[];
-  close: () => void;
-  ready: Promise<void>;
-} {
-  const events: JobSseEvent[] = [];
-  let req: http.ClientRequest | null = null;
-  let resStream: http.IncomingMessage | null = null;
-  const readyDeferred = createDeferred<void>();
-
-  req = http.get(url, (res) => {
-    resStream = res;
-    res.setEncoding('utf8');
-    readyDeferred.resolve();
-    let buffer = '';
-    res.on('data', (chunk: string) => {
-      buffer += chunk;
-      const frames = buffer.split('\n\n');
-      buffer = frames.pop() ?? '';
-      for (const frame of frames) {
-        const dataLines = frame
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith('data:'))
-          .map((line) => line.slice(5).trim());
-        if (dataLines.length > 0) {
-          events.push(JSON.parse(dataLines.join('\n')) as JobSseEvent);
-        }
-      }
-    });
-  });
-
-  req.on('error', () => {
-    // Expected when closing stream during teardown
-  });
-
-  return {
-    events,
-    ready: readyDeferred.promise,
-    close() {
-      resStream?.destroy();
-      req?.destroy();
-    },
-  };
 }
 
 describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and restart recovery', () => {
@@ -232,12 +186,33 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
 
       await firstStarted.promise;
 
-      // While job1 is downloading, job2 MUST remain queued_download and not start
-      await new Promise((resolve) => setTimeout(resolve, 60));
-      const midListRes = await fetch(`${harness.baseUrl}/api/jobs`);
-      const midList = (await midListRes.json()) as { jobs: Job[] };
-      const midJob1 = midList.jobs.find((j) => j.id === job1.id)!;
-      const midJob2 = midList.jobs.find((j) => j.id === job2.id)!;
+      // While job1 is downloading, wait for its progress update and verify job2 stays queued_download
+      let midJob1!: Job;
+      let midJob2!: Job;
+      await waitForCondition(async () => {
+        const midListRes = await fetch(`${harness.baseUrl}/api/jobs`);
+        const midList = (await midListRes.json()) as { jobs: Job[] };
+        const found1 = midList.jobs.find((j) => j.id === job1.id);
+        const found2 = midList.jobs.find((j) => j.id === job2.id);
+        if (
+          found1?.status === 'downloading' &&
+          found1.downloadProgress.percent === 35.5 &&
+          found1.downloadProgress.speedText === '4.20MiB/s' &&
+          found2 &&
+          sse.events.some(
+            (ev) =>
+              ev.type === 'job_updated' &&
+              ev.job.id === job1.id &&
+              ev.job.downloadProgress.percent === 35.5 &&
+              ev.job.downloadProgress.speedText === '4.20MiB/s',
+          )
+        ) {
+          midJob1 = found1;
+          midJob2 = found2;
+          return true;
+        }
+        return false;
+      });
 
       expect(midJob1.status).toBe('downloading');
       expect(midJob1.downloadProgress.percent).toBe(35.5);
@@ -290,6 +265,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
         ),
       ).toBe(true);
     } finally {
+      firstGate.resolve();
       sse.close();
     }
   });

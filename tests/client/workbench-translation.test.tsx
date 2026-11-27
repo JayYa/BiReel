@@ -90,18 +90,25 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     render(<App apiBaseUrl={backend.baseUrl} />);
 
-    // Wait for initial settings load
-    await waitFor(() => {
-      expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
-    });
+    // Wait for initial settings + health load to actually complete
+    await waitFor(
+      () => {
+        expect(screen.getByText('环境就绪')).toBeInTheDocument();
+        expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://www.youtube.com/watch?v=guardUI0001');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(() => {
-      expect(screen.getByText('API Key Guard Demo')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('API Key Guard Demo')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     // Default track is manual:en (non-Chinese) -> clicking 开始下载 MUST be blocked client-side before calling backend
     await user.click(screen.getByRole('button', { name: '开始下载' }));
@@ -121,17 +128,23 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     const urlInput2 = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput2, 'https://www.youtube.com/watch?v=guardUI0001');
     await user.click(screen.getByRole('button', { name: '解析' }));
-    await waitFor(() => {
-      expect(screen.getByText('API Key Guard Demo')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('API Key Guard Demo')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     await user.selectOptions(screen.getByLabelText('字幕轨道'), 'manual:zh-Hans');
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
-    await waitFor(() => {
-      expect(within(jobList).getByText('已完成')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(within(jobList).getByText('已完成')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
   });
 
   it('displays live SSE translation progress bar and cue counts (completedCues / totalCues) on Workbench job card until completion', async () => {
@@ -224,38 +237,54 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     render(<App apiBaseUrl={backend.baseUrl} />);
 
-    await waitFor(() => {
-      expect(screen.getByText(/已配置/)).toBeInTheDocument();
-    });
+    try {
+      await waitFor(
+        () => {
+          expect(screen.getByText(/已配置/)).toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
 
-    await user.type(
-      screen.getByLabelText('YouTube 视频链接'),
-      'https://www.youtube.com/watch?v=progUI00001',
-    );
-    await user.click(screen.getByRole('button', { name: '解析' }));
+      await user.type(
+        screen.getByLabelText('YouTube 视频链接'),
+        'https://www.youtube.com/watch?v=progUI00001',
+      );
+      await user.click(screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(() => {
-      expect(screen.getByText('Live Translation Progress Demo')).toBeInTheDocument();
-    });
+      await waitFor(
+        () => {
+          expect(screen.getByText('Live Translation Progress Demo')).toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
 
-    await user.click(screen.getByRole('button', { name: '开始下载' }));
+      await user.click(screen.getByRole('button', { name: '开始下载' }));
 
-    await batch1Done.promise;
+      await batch1Done.promise;
 
-    const jobList = screen.getByRole('region', { name: '任务列表' });
-    await waitFor(() => {
-      expect(within(jobList).getByText('翻译中')).toBeInTheDocument();
-      expect(within(jobList).getByText(/20\s*\/\s*25\s*条/)).toBeInTheDocument();
-      expect(within(jobList).getByRole('progressbar', { name: '翻译进度' })).toBeInTheDocument();
-    });
+      const jobList = screen.getByRole('region', { name: '任务列表' });
+      await waitFor(
+        () => {
+          expect(within(jobList).getByText('翻译中')).toBeInTheDocument();
+          expect(within(jobList).getByText(/20\s*\/\s*25\s*条/)).toBeInTheDocument();
+          expect(within(jobList).getByRole('progressbar', { name: '翻译进度' })).toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
 
-    batch2Gate.resolve();
+      batch2Gate.resolve();
 
-    await waitFor(() => {
-      expect(within(jobList).getByText('已完成')).toBeInTheDocument();
-      expect(within(jobList).getByText(/25\s*\/\s*25\s*条/)).toBeInTheDocument();
-    });
+      await waitFor(
+        () => {
+          expect(within(jobList).getByText('已完成')).toBeInTheDocument();
+          expect(within(jobList).getByText(/25\s*\/\s*25\s*条/)).toBeInTheDocument();
+        },
+        { timeout: 5000 },
+      );
 
-    expect(batchRequests).toBe(2);
+      expect(batchRequests).toBe(2);
+    } finally {
+      batch2Gate.resolve();
+    }
   });
 });

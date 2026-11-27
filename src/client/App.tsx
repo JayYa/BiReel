@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Clapperboard, LayoutDashboard, Settings } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HealthResponse, Job, JobSseEvent, PublicSettings } from '../shared/types.js';
 import { createApiClient } from './api.js';
 import { SettingsPage } from './components/SettingsPage.js';
@@ -38,20 +38,36 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [startingDownload, setStartingDownload] = useState(false);
   const [healthLoading, setHealthLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const jobsMutatedRef = useRef(false);
+  const settingsMutatedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const refreshHealth = useCallback(async () => {
+    if (!mountedRef.current) return;
     setHealthLoading(true);
     try {
       const nextHealth = await api.fetchHealth();
+      if (!mountedRef.current) return;
       setHealth(nextHealth);
     } catch (err) {
+      if (!mountedRef.current) return;
       setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
     } finally {
-      setHealthLoading(false);
+      if (mountedRef.current) {
+        setHealthLoading(false);
+      }
     }
   }, [api]);
 
   const loadInitialData = useCallback(async () => {
+    if (!mountedRef.current) return;
     setLoadError(null);
     setHealthLoading(true);
     try {
@@ -60,25 +76,35 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
         api.fetchHealth(),
         api.fetchJobs(),
       ]);
+      if (!mountedRef.current) return;
       setSettings(nextSettings);
       setHealth(nextHealth);
       setJobs(nextJobs.jobs);
     } catch (err) {
+      if (!mountedRef.current) return;
       setLoadError(err instanceof Error ? err.message : '加载配置失败');
     } finally {
-      setHealthLoading(false);
+      if (mountedRef.current) {
+        setHealthLoading(false);
+      }
     }
   }, [api]);
 
   useEffect(() => {
     let cancelled = false;
+    jobsMutatedRef.current = false;
+    settingsMutatedRef.current = false;
     void Promise.all([api.fetchSettings(), api.fetchHealth(), api.fetchJobs()])
       .then(([nextSettings, nextHealth, nextJobs]) => {
         if (cancelled) return;
         setLoadError(null);
-        setSettings(nextSettings);
+        if (!settingsMutatedRef.current) {
+          setSettings(nextSettings);
+        }
         setHealth(nextHealth);
-        setJobs(nextJobs.jobs);
+        if (!jobsMutatedRef.current) {
+          setJobs(nextJobs.jobs);
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -96,6 +122,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   useEffect(() => {
     return subscribeToJobEvents(api.getEventsUrl(), (event) => {
+      jobsMutatedRef.current = true;
       setJobs((prev) => applyJobEvent(prev, event));
     });
   }, [api]);
@@ -109,6 +136,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           qualityHeight: selection.qualityHeight,
           subtitleTrack: selection.subtitleTrack,
         });
+        jobsMutatedRef.current = true;
         setJobs((prev) => (prev.some((job) => job.id === created.id) ? prev : [created, ...prev]));
       } finally {
         setStartingDownload(false);
@@ -127,6 +155,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleCancelJob = useCallback(
     async (jobId: string) => {
       const updated = await api.cancelJob(jobId);
+      jobsMutatedRef.current = true;
       setJobs((prev) => applyJobEvent(prev, { type: 'job_updated', job: updated }));
     },
     [api],
@@ -135,6 +164,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleRetryDownload = useCallback(
     async (jobId: string) => {
       const updated = await api.retryJobDownload(jobId);
+      jobsMutatedRef.current = true;
       setJobs((prev) => applyJobEvent(prev, { type: 'job_updated', job: updated }));
     },
     [api],
@@ -143,6 +173,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleRetryTranslation = useCallback(
     async (jobId: string) => {
       const updated = await api.retryJobTranslation(jobId);
+      jobsMutatedRef.current = true;
       setJobs((prev) => applyJobEvent(prev, { type: 'job_updated', job: updated }));
     },
     [api],
@@ -151,6 +182,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleDeleteJob = useCallback(
     async (jobId: string, options: { deleteFiles: boolean }) => {
       await api.deleteJob(jobId, options);
+      jobsMutatedRef.current = true;
       setJobs((prev) => applyJobEvent(prev, { type: 'job_deleted', jobId }));
     },
     [api],
@@ -250,7 +282,10 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             settings={settings}
             healthLoading={healthLoading}
             onRefreshHealth={refreshHealth}
-            onSettingsSaved={(updated) => setSettings(updated)}
+            onSettingsSaved={(updated) => {
+              settingsMutatedRef.current = true;
+              setSettings(updated);
+            }}
           />
         )}
       </main>

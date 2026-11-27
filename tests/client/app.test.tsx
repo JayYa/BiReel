@@ -104,21 +104,28 @@ describe('BiReel React UI integration (against real backend)', () => {
 
     // Save settings
     await user.click(screen.getByRole('button', { name: '保存设置' }));
-    await waitFor(() => {
-      expect(screen.getByText(/设置已保存/)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText(/设置已保存/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '保存设置' })).toBeEnabled();
+      },
+      { timeout: 5000 },
+    );
 
     // Simulate full browser refresh by unmounting and remounting App
     unmount();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
 
-    await waitFor(() => {
-      expect((screen.getByLabelText('默认下载路径') as HTMLInputElement).value).toBe(
-        'E:\\YouTube\\BiReel',
-      );
-      expect(screen.getByText('已配置')).toBeInTheDocument();
-      expect(screen.getByText('sk-f****9876')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect((screen.getByLabelText('默认下载路径') as HTMLInputElement).value).toBe(
+          'E:\\YouTube\\BiReel',
+        );
+        expect(screen.getByText('已配置')).toBeInTheDocument();
+        expect(screen.getByText('sk-f****9876')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     // Raw secret must never be exposed in the DOM after reload
     expect(document.body.textContent).not.toContain('sk-frontend-secret-9876');

@@ -41,7 +41,8 @@ jobs:
       - name: Build
         run: pnpm run build
 
-      # Runs the cross-platform launcher against the fresh build and checks
-      # that the server answers /api/health (no browser, throwaway data dir).
+      # Starts this OS's launcher shell (BiReel.cmd / BiReel.command / BiReel.sh),
+      # which runs the cross-platform launcher against the fresh build, and checks
+      # that the server answers /api/health (no browser, throwaway data dir, random port).
       - name: Smoke-check launcher
         run: node scripts/smoke-launcher.mjs

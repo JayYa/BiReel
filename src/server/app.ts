@@ -472,6 +472,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const server = http.createServer(expressApp);
 
   const start = async (port = 3179, host = '127.0.0.1'): Promise<{ url: string; port: number }> => {
+    await settingsStore.ensureDataDir();
     await settingsStore.ensureLoaded();
     await jobStore.ensureLoaded();
     await new Promise<void>((resolve, reject) => {

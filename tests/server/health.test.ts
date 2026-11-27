@@ -127,8 +127,8 @@ describe('GET /api/health', () => {
       await fs.mkdir(path.dirname(wingetYtDlpLink), { recursive: true });
       await fs.writeFile(wingetYtDlpLink, 'stub', 'utf8');
 
-      const foundFfmpeg = await findWindowsFallbackBinary('ffmpeg', { localAppData: tempRoot });
-      const foundYtDlp = await findWindowsFallbackBinary('yt-dlp', { localAppData: tempRoot });
+      const foundFfmpeg = await findWindowsFallbackBinary('ffmpeg', { LOCALAPPDATA: tempRoot });
+      const foundYtDlp = await findWindowsFallbackBinary('yt-dlp', { LOCALAPPDATA: tempRoot });
 
       expect(foundFfmpeg).toBe(wingetFfmpeg);
       expect(foundYtDlp).toBe(wingetYtDlpLink);

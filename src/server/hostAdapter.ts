@@ -1,11 +1,10 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { promisify } from 'node:util';
+import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
 
-const execFileAsync = promisify(execFile);
 const MAX_CAPTURED_LOG_CHARS = 256 * 1024;
 
 export interface BinaryVersionResult {
@@ -87,12 +86,13 @@ async function fileExists(filePath: string): Promise<boolean> {
 
 export async function findWindowsFallbackBinary(
   binaryName: 'ffmpeg' | 'yt-dlp',
-  env: { localAppData?: string; userProfile?: string; programData?: string } = {
-    localAppData: process.env.LOCALAPPDATA,
-    userProfile: process.env.USERPROFILE,
-    programData: process.env.ProgramData,
-  },
+  hostEnv: HostEnv = currentHostPlatform().env,
 ): Promise<string | null> {
+  const env = {
+    localAppData: hostEnv.LOCALAPPDATA,
+    userProfile: hostEnv.USERPROFILE,
+    programData: hostEnv.ProgramData,
+  };
   const exeName = `${binaryName}.exe`;
   const directCandidates: string[] = [];
 
@@ -157,14 +157,14 @@ export async function findWindowsFallbackBinary(
   return null;
 }
 
-async function resolveExecutablePath(binary: string): Promise<string> {
+async function resolveExecutablePath(host: HostPlatform, binary: string): Promise<string> {
   const trimmed = binary.trim();
   if (trimmed.includes('\\') || trimmed.includes('/')) {
     return trimmed;
   }
-  const lookupCmd = process.platform === 'win32' ? 'where.exe' : 'which';
+  const lookupCmd = host.platform === 'win32' ? 'where.exe' : 'which';
   try {
-    const { stdout } = await execFileAsync(lookupCmd, [trimmed], {
+    const { stdout } = await host.commands.execFile(lookupCmd, [trimmed], {
       timeout: 5000,
       windowsHide: true,
     });
@@ -176,6 +176,7 @@ async function resolveExecutablePath(binary: string): Promise<string> {
 }
 
 async function resolveManagedBinary(
+  host: HostPlatform,
   binaryName: 'ffmpeg' | 'yt-dlp',
   customPath?: string,
 ): Promise<string> {
@@ -183,12 +184,12 @@ async function resolveManagedBinary(
   if (explicit) {
     return explicit;
   }
-  const resolved = await resolveExecutablePath(binaryName);
+  const resolved = await resolveExecutablePath(host, binaryName);
   if (resolved !== binaryName) {
     return resolved;
   }
-  if (process.platform === 'win32') {
-    const fallback = await findWindowsFallbackBinary(binaryName);
+  if (host.platform === 'win32') {
+    const fallback = await findWindowsFallbackBinary(binaryName, host.env);
     if (fallback) {
       return fallback;
     }
@@ -301,13 +302,14 @@ function appendBoundedLog(current: string, addition: string): string {
 }
 
 function spawnDetached(
+  host: HostPlatform,
   command: string,
   args: string[],
   options: { windowsHide?: boolean } = {},
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let settled = false;
-    const child = spawn(command, args, {
+    const child = host.commands.spawn(command, args, {
       detached: true,
       stdio: 'ignore',
       ...options,
@@ -328,13 +330,13 @@ function spawnDetached(
   });
 }
 
-function terminateChildProcessTree(child: ChildProcess): void {
+function terminateChildProcessTree(host: HostPlatform, child: ChildProcess): void {
   if (child.exitCode !== null || child.killed) {
     return;
   }
-  if (process.platform === 'win32' && typeof child.pid === 'number') {
+  if (host.platform === 'win32' && typeof child.pid === 'number') {
     try {
-      const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
+      const killer = host.commands.spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
         windowsHide: true,
         stdio: 'ignore',
       });
@@ -366,16 +368,22 @@ function terminateChildProcessTree(child: ChildProcess): void {
   }
 }
 
-export function createSystemHostAdapter(): HostAdapter {
+export interface SystemHostAdapterOptions {
+  /** Host platform information; defaults to the current process. */
+  hostPlatform?: HostPlatform;
+}
+
+export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}): HostAdapter {
+  const host = options.hostPlatform ?? currentHostPlatform();
   return {
     async checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
-      const target = await resolveManagedBinary('yt-dlp', customPath);
+      const target = await resolveManagedBinary(host, 'yt-dlp', customPath);
       try {
-        const { stdout } = await execFileAsync(target, ['--version'], {
+        const { stdout } = await host.commands.execFile(target, ['--version'], {
           timeout: 10_000,
           windowsHide: true,
         });
-        const resolvedPath = await resolveExecutablePath(target);
+        const resolvedPath = await resolveExecutablePath(host, target);
         return {
           available: true,
           version: parseYtDlpVersion(stdout),
@@ -392,13 +400,13 @@ export function createSystemHostAdapter(): HostAdapter {
     },
 
     async checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
-      const target = await resolveManagedBinary('ffmpeg', customPath);
+      const target = await resolveManagedBinary(host, 'ffmpeg', customPath);
       try {
-        const { stdout } = await execFileAsync(target, ['-version'], {
+        const { stdout } = await host.commands.execFile(target, ['-version'], {
           timeout: 10_000,
           windowsHide: true,
         });
-        const resolvedPath = await resolveExecutablePath(target);
+        const resolvedPath = await resolveExecutablePath(host, target);
         return {
           available: true,
           version: parseFfmpegVersion(stdout),
@@ -415,24 +423,23 @@ export function createSystemHostAdapter(): HostAdapter {
     },
 
     async pickFolder(initialDir?: string): Promise<string | null> {
-      if (process.platform !== 'win32') {
+      if (host.platform !== 'win32') {
         throw new Error('原生文件夹选择器当前仅支持 Windows 系统，请手动输入路径');
       }
 
-      const env = { ...process.env };
+      const env: Record<string, string | undefined> = { ...host.env };
       if (initialDir?.trim()) {
         env.BIREEL_INITIAL_DIR = initialDir.trim();
       } else {
         delete env.BIREEL_INITIAL_DIR;
       }
 
-      const { stdout } = await execFileAsync(
+      const { stdout } = await host.commands.execFile(
         'powershell.exe',
         ['-NoProfile', '-STA', '-Command', WINDOWS_FOLDER_PICKER_SCRIPT],
         {
           env,
           windowsHide: true,
-          encoding: 'utf8',
           maxBuffer: 1024 * 1024,
         },
       );
@@ -443,12 +450,12 @@ export function createSystemHostAdapter(): HostAdapter {
     async openFolder(folderPath: string): Promise<void> {
       const trimmed = folderPath.trim();
       await fs.access(trimmed);
-      if (process.platform === 'win32') {
-        await spawnDetached('explorer.exe', [trimmed]);
+      if (host.platform === 'win32') {
+        await spawnDetached(host, 'explorer.exe', [trimmed]);
         return;
       }
-      const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
-      await spawnDetached(cmd, [trimmed]);
+      const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
+      await spawnDetached(host, cmd, [trimmed]);
     },
 
     async openBrowser(url: string): Promise<void> {
@@ -456,23 +463,23 @@ export function createSystemHostAdapter(): HostAdapter {
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         throw new Error(`Unsupported browser URL protocol: ${parsed.protocol}`);
       }
-      if (process.platform === 'win32') {
-        await spawnDetached('cmd.exe', ['/c', 'start', '', parsed.toString()], {
+      if (host.platform === 'win32') {
+        await spawnDetached(host, 'cmd.exe', ['/c', 'start', '', parsed.toString()], {
           windowsHide: true,
         });
         return;
       }
-      const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
-      await spawnDetached(cmd, [parsed.toString()]);
+      const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
+      await spawnDetached(host, cmd, [parsed.toString()]);
     },
 
     async inspectVideo(options: YtDlpInspectOptions): Promise<string> {
-      const target = await resolveManagedBinary('yt-dlp', options.ytDlpPath);
+      const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
       const args = buildYtDlpInspectArgs({
         url: options.url,
         cookieArgs: options.cookieArgs ?? [],
       });
-      const { stdout } = await execFileAsync(target, args, {
+      const { stdout } = await host.commands.execFile(target, args, {
         signal: options.signal,
         timeout: 60_000,
         maxBuffer: 32 * 1024 * 1024,
@@ -482,10 +489,10 @@ export function createSystemHostAdapter(): HostAdapter {
     },
 
     async testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }> {
-      const target = await resolveManagedBinary('yt-dlp', options.ytDlpPath);
+      const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
       const args = buildYtDlpCookiesTestArgs({ cookieArgs: options.cookieArgs });
       try {
-        await execFileAsync(target, args, {
+        await host.commands.execFile(target, args, {
           signal: options.signal,
           timeout: 30_000,
           windowsHide: true,
@@ -501,16 +508,16 @@ export function createSystemHostAdapter(): HostAdapter {
         return { exitCode: 1, stdout: '', stderr: 'Aborted' };
       }
 
-      const target = await resolveManagedBinary('yt-dlp', options.ytDlpPath);
+      const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
       let resolvedFfmpegPath = options.ffmpegPath?.trim() || undefined;
       if (
         !resolvedFfmpegPath &&
-        process.platform === 'win32' &&
+        host.platform === 'win32' &&
         path.basename(target).toLowerCase().includes('yt-dlp')
       ) {
-        const fromPath = await resolveExecutablePath('ffmpeg');
+        const fromPath = await resolveExecutablePath(host, 'ffmpeg');
         if (fromPath === 'ffmpeg') {
-          resolvedFfmpegPath = (await findWindowsFallbackBinary('ffmpeg')) ?? undefined;
+          resolvedFfmpegPath = (await findWindowsFallbackBinary('ffmpeg', host.env)) ?? undefined;
         }
       }
 
@@ -521,7 +528,7 @@ export function createSystemHostAdapter(): HostAdapter {
       });
 
       return new Promise<YtDlpDownloadResult>((resolve, reject) => {
-        const child = spawn(target, args, {
+        const child = host.commands.spawn(target, args, {
           cwd: options.cwd,
           windowsHide: true,
         });
@@ -542,7 +549,7 @@ export function createSystemHostAdapter(): HostAdapter {
         };
 
         const onAbort = () => {
-          terminateChildProcessTree(child);
+          terminateChildProcessTree(host, child);
         };
         if (options.signal) {
           if (options.signal.aborted) {
@@ -574,8 +581,8 @@ export function createSystemHostAdapter(): HostAdapter {
           }
         };
 
-        child.stdout.on('data', (chunk: Buffer) => handleChunk(chunk, false));
-        child.stderr.on('data', (chunk: Buffer) => handleChunk(chunk, true));
+        child.stdout?.on('data', (chunk: Buffer) => handleChunk(chunk, false));
+        child.stderr?.on('data', (chunk: Buffer) => handleChunk(chunk, true));
 
         child.on('error', (err) => {
           options.signal?.removeEventListener('abort', onAbort);

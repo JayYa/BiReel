@@ -30,6 +30,7 @@ import {
 } from './cookies.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
+import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import {
   JobOrchestrator,
   JobValidationError,
@@ -48,6 +49,8 @@ export interface CreateAppOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
   hostAdapter?: HostAdapter;
+  /** Host platform information; defaults to the current process. */
+  hostPlatform?: HostPlatform;
   staticDir?: string;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
@@ -101,9 +104,11 @@ const FFMPEG_INSTALL_HINT =
   '未检测到 ffmpeg。可在终端运行 `winget install Gyan.FFmpeg` 安装（安装后重开终端/重启 BiReel），或在下方填写自定义 ffmpeg.exe 路径。';
 
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
+  const hostPlatform = options.hostPlatform ?? currentHostPlatform();
   const settingsStore = new SettingsStore({
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
+    hostPlatform,
   });
 
   const resolveActiveCookieArgs = async (): Promise<string[]> => {
@@ -111,13 +116,14 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     return buildYtDlpCookieArgs(config.cookieSource, settingsStore.getCookiesFilePath());
   };
 
-  const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter();
+  const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
   const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
   const jobStore = new JobStore(settingsStore.dataDir);
   const jobOrchestrator = new JobOrchestrator({
     jobStore,
     settingsStore,
     hostAdapter,
+    hostPlatform,
     onJobQueuedForTranslation: options.onJobQueuedForTranslation,
     translationOptions: options.translationOptions,
   });

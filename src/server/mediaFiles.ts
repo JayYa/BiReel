@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import path from 'node:path';
 import type { SubtitleTrack } from '../shared/types.js';
 import type { YtDlpDownloadProgress } from './hostAdapter.js';
@@ -244,15 +244,23 @@ export async function cleanupPartFiles(videoFolder: string): Promise<number> {
   return rootRemoved + sourceRemoved;
 }
 
-function normalizePathForCompare(targetPath: string): string {
+/** Resolves a path into the form used to compare Video Folder paths on the given host. */
+export function normalizePathForCompare(
+  targetPath: string,
+  host: Pick<HostPlatform, 'platform'> = currentHostPlatform(),
+): string {
   const resolved = path.resolve(targetPath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  return host.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
-function isSameOrAncestorDir(candidateDir: string, protectedDir: string): boolean {
+function isSameOrAncestorDir(
+  candidateDir: string,
+  protectedDir: string,
+  host: Pick<HostPlatform, 'platform'>,
+): boolean {
   const rel = path.relative(
-    normalizePathForCompare(candidateDir),
-    normalizePathForCompare(protectedDir),
+    normalizePathForCompare(candidateDir, host),
+    normalizePathForCompare(protectedDir, host),
   );
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
@@ -269,8 +277,11 @@ export function validateSafeVideoFolderForDeletion(
     videoId: string;
     defaultDownloadDir?: string;
     dataDir?: string;
+    /** Host platform information; defaults to the current process. */
+    hostPlatform?: HostPlatform;
   },
 ): SafeDeleteFolderValidation {
+  const host = options.hostPlatform ?? currentHostPlatform();
   const trimmed = typeof folderPath === 'string' ? folderPath.trim() : '';
   if (!trimmed || !path.isAbsolute(trimmed)) {
     return {
@@ -281,7 +292,7 @@ export function validateSafeVideoFolderForDeletion(
 
   const resolved = path.resolve(trimmed);
   const parsedRoot = path.parse(resolved).root;
-  if (normalizePathForCompare(resolved) === normalizePathForCompare(parsedRoot)) {
+  if (normalizePathForCompare(resolved, host) === normalizePathForCompare(parsedRoot, host)) {
     return {
       safe: false,
       reason: '检测到危险的磁盘根目录路径，已阻止删除磁盘目录。',
@@ -291,12 +302,12 @@ export function validateSafeVideoFolderForDeletion(
   const protectedDirs = [
     options.defaultDownloadDir,
     options.dataDir,
-    os.homedir(),
+    host.homedir,
     process.cwd(),
   ].filter((dir): dir is string => typeof dir === 'string' && dir.trim().length > 0);
 
   for (const protectedDir of protectedDirs) {
-    if (isSameOrAncestorDir(resolved, protectedDir)) {
+    if (isSameOrAncestorDir(resolved, protectedDir, host)) {
       return {
         safe: false,
         reason: '检测到父级或受保护系统目录，已阻止删除磁盘目录以防误删其他文件。',

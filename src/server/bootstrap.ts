@@ -41,6 +41,7 @@ export async function startBiReelServer(
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
     hostAdapter: options.hostAdapter,
+    hostPlatform: options.hostPlatform,
     staticDir,
   });
 

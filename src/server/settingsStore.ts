@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
@@ -12,26 +11,27 @@ import {
   type SupportedBrowser,
 } from '../shared/types.js';
 import { sanitizeCookieFileName, validateCookiesTxtContent } from './cookies.js';
+import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { atomicWriteJson, atomicWriteText } from './mediaFiles.js';
 
 const SUPPORTED_BROWSERS = new Set<SupportedBrowser>(
   SUPPORTED_BROWSER_OPTIONS.map((item) => item.value),
 );
 
-export function resolveDefaultDataDir(): string {
-  const override = process.env.BIREEL_DATA_DIR?.trim();
+export function resolveDefaultDataDir(host: HostPlatform = currentHostPlatform()): string {
+  const override = host.env.BIREEL_DATA_DIR?.trim();
   if (override) {
     return path.resolve(override);
   }
-  if (process.platform === 'win32') {
-    const appData = process.env.APPDATA?.trim() || path.join(os.homedir(), 'AppData', 'Roaming');
+  if (host.platform === 'win32') {
+    const appData = host.env.APPDATA?.trim() || path.join(host.homedir, 'AppData', 'Roaming');
     return path.join(appData, 'BiReel');
   }
-  return path.join(os.homedir(), '.config', 'BiReel');
+  return path.join(host.homedir, '.config', 'BiReel');
 }
 
-export function resolveDefaultDownloadDir(): string {
-  return path.join(os.homedir(), 'Downloads', 'BiReel');
+export function resolveDefaultDownloadDir(host: HostPlatform = currentHostPlatform()): string {
+  return path.join(host.homedir, 'Downloads', 'BiReel');
 }
 
 export function maskApiKey(apiKey: string): string {
@@ -110,6 +110,13 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
   throw new Error('无效的 Cookie Source 模式，仅支持不使用、从本机浏览器读取或上传 cookies.txt');
 }
 
+export interface SettingsStoreOptions {
+  dataDir?: string;
+  defaultDownloadDir?: string;
+  /** Host platform information used to resolve default directories; defaults to the current process. */
+  hostPlatform?: HostPlatform;
+}
+
 export class SettingsStore {
   readonly dataDir: string;
   readonly settingsFilePath: string;
@@ -119,12 +126,13 @@ export class SettingsStore {
   private loadPromise: Promise<AppConfig> | null = null;
   private mutationChain: Promise<void> = Promise.resolve();
 
-  constructor(options?: { dataDir?: string; defaultDownloadDir?: string }) {
-    this.dataDir = options?.dataDir ? path.resolve(options.dataDir) : resolveDefaultDataDir();
+  constructor(options?: SettingsStoreOptions) {
+    const host = options?.hostPlatform ?? currentHostPlatform();
+    this.dataDir = options?.dataDir ? path.resolve(options.dataDir) : resolveDefaultDataDir(host);
     this.settingsFilePath = path.join(this.dataDir, 'settings.json');
     this.fallbackDownloadDir = options?.defaultDownloadDir
       ? path.resolve(options.defaultDownloadDir)
-      : resolveDefaultDownloadDir();
+      : resolveDefaultDownloadDir(host);
     this.config = this.createDefaultConfig();
   }
 

@@ -11,8 +11,9 @@ import {
   type SupportedBrowser,
 } from '../shared/types.js';
 import { sanitizeCookieFileName, validateCookiesTxtContent } from './cookies.js';
+import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { atomicWriteJson, atomicWriteText } from './mediaFiles.js';
+import { atomicWriteText } from './mediaFiles.js';
 
 const SUPPORTED_BROWSERS = new Set<SupportedBrowser>(
   SUPPORTED_BROWSER_OPTIONS.map((item) => item.value),
@@ -121,6 +122,7 @@ export class SettingsStore {
   readonly dataDir: string;
   readonly settingsFilePath: string;
   private readonly fallbackDownloadDir: string;
+  private readonly privateModes: PrivateFileModes | null;
   private config: AppConfig;
   private loaded = false;
   private loadPromise: Promise<AppConfig> | null = null;
@@ -133,7 +135,25 @@ export class SettingsStore {
     this.fallbackDownloadDir = options?.defaultDownloadDir
       ? path.resolve(options.defaultDownloadDir)
       : resolveDefaultDownloadDir(host);
+    this.privateModes = privateFileModes(host);
     this.config = this.createDefaultConfig();
+  }
+
+  /**
+   * Creates the data directory and, on POSIX, restricts it to the current user (0700),
+   * tightening an existing directory with looser permissions.
+   */
+  async ensureDataDir(): Promise<void> {
+    await ensurePrivateDir(this.dataDir, this.privateModes);
+  }
+
+  private async writePrivateText(filePath: string, content: string): Promise<void> {
+    await this.ensureDataDir();
+    await atomicWriteText(
+      filePath,
+      content,
+      this.privateModes ? { mode: this.privateModes.file } : {},
+    );
   }
 
   private async runExclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -338,7 +358,7 @@ export class SettingsStore {
       const safeFileName = sanitizeCookieFileName(fileName);
       const cookiesPath = this.getCookiesFilePath();
 
-      await atomicWriteText(cookiesPath, content);
+      await this.writePrivateText(cookiesPath, content);
 
       const next: AppConfig = structuredClone(current);
       next.cookieSource = {
@@ -370,6 +390,6 @@ export class SettingsStore {
   }
 
   private async persist(config: AppConfig): Promise<void> {
-    await atomicWriteJson(this.settingsFilePath, config);
+    await this.writePrivateText(this.settingsFilePath, JSON.stringify(config, null, 2));
   }
 }

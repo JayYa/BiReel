@@ -13,13 +13,31 @@ function isTransientWindowsLockError(err: unknown): boolean {
   return typeof code === 'string' && WINDOWS_LOCK_ERROR_CODES.has(code);
 }
 
-export async function atomicWriteText(filePath: string, content: string): Promise<void> {
+export interface AtomicWriteOptions {
+  /**
+   * POSIX mode for the written file. The temporary file is created with this mode and
+   * re-applied with chmod (umask-proof) before the rename, so the final file never exists
+   * with looser permissions.
+   */
+  mode?: number;
+}
+
+export async function atomicWriteText(
+  filePath: string,
+  content: string,
+  options: AtomicWriteOptions = {},
+): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
   const tempFile = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
 
   try {
-    await fs.writeFile(tempFile, content, 'utf8');
+    if (options.mode === undefined) {
+      await fs.writeFile(tempFile, content, 'utf8');
+    } else {
+      await fs.writeFile(tempFile, content, { encoding: 'utf8', mode: options.mode });
+      await fs.chmod(tempFile, options.mode);
+    }
   } catch (err) {
     await fs.rm(tempFile, { force: true }).catch(() => {});
     throw err;
@@ -45,8 +63,12 @@ export async function atomicWriteText(filePath: string, content: string): Promis
   throw lastError;
 }
 
-export async function atomicWriteJson(filePath: string, payload: unknown): Promise<void> {
-  await atomicWriteText(filePath, JSON.stringify(payload, null, 2));
+export async function atomicWriteJson(
+  filePath: string,
+  payload: unknown,
+  options: AtomicWriteOptions = {},
+): Promise<void> {
+  await atomicWriteText(filePath, JSON.stringify(payload, null, 2), options);
 }
 
 async function removeFileWithRetry(targetPath: string, maxAttempts = 5): Promise<boolean> {

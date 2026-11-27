@@ -36,8 +36,7 @@ export function sanitizeCookieFileName(fileName?: string): string {
     return 'cookies.txt';
   }
   const normalized = raw.replace(/\\/g, '/');
-  // oxlint-disable-next-line no-control-regex -- strip ASCII control characters from uploaded filenames
-  const base = path.posix.basename(normalized).replace(/[\u0000-\u001f<>:"|?*]/g, '').trim();
+  const base = path.posix.basename(normalized).replace(/[\p{Cc}<>:"|?*]/gu, '').trim();
   if (!base || base === '.' || base === '..') {
     return 'cookies.txt';
   }

@@ -107,6 +107,7 @@ describe('CookieSource pure helpers', () => {
     expect(sanitizeCookieFileName('../../secret/my-cookies.txt')).toBe('my-cookies.txt');
     expect(sanitizeCookieFileName('C:\\Users\\Alice\\Desktop\\yt.txt')).toBe('yt.txt');
     expect(sanitizeCookieFileName('   ')).toBe('cookies.txt');
+    expect(sanitizeCookieFileName('my\u0000coo\u007fkies\u009f.txt')).toBe('mycookies.txt');
   });
 
   it('diagnoses Windows browser lock and App-Bound Encryption errors with Chinese guidance to upload cookies.txt', () => {

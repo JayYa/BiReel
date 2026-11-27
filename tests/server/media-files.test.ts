@@ -15,6 +15,7 @@ describe('Portable filename sanitization & VideoFolder layout', () => {
     expect(sanitizePortableFileName('  How: To <Build> "AI" / Agents? *Yes* | Now...  ')).toBe(
       'How To Build AI Agents Yes Now',
     );
+    expect(sanitizePortableFileName('Tab\tBell\u0007Del\u007fC1\u0085End')).toBe('Tab Bell Del C1 End');
     expect(sanitizePortableFileName('CON')).toBe('_CON');
     expect(sanitizePortableFileName('aux.txt')).toBe('_aux.txt');
     expect(sanitizePortableFileName('LPT1')).toBe('_LPT1');

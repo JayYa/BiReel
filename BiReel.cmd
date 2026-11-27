@@ -22,7 +22,7 @@ if /i "%~1"=="--rebuild" set "FORCE_REBUILD=1"
 
 if not exist "node_modules" (
   echo [BiReel] 首次启动，正在安装依赖...
-  call pnpm.cmd install
+  call pnpm.cmd install --frozen-lockfile
   if errorlevel 1 (
     echo [BiReel] 依赖安装失败，请检查 pnpm 与网络环境。
     pause

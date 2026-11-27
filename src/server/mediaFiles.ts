@@ -14,11 +14,6 @@ function isTransientWindowsLockError(err: unknown): boolean {
 }
 
 export interface AtomicWriteOptions {
-  /**
-   * POSIX mode for the written file. The temporary file is created with this mode and
-   * re-applied with chmod (umask-proof) before the rename, so the final file never exists
-   * with looser permissions.
-   */
   mode?: number;
 }
 
@@ -88,16 +83,9 @@ async function removeFileWithRetry(targetPath: string, maxAttempts = 5): Promise
 }
 
 const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-// oxlint-disable-next-line no-control-regex -- strip Windows-illegal ASCII control characters from filenames
-const ILLEGAL_FILENAME_CHARS_RE = /[\u0000-\u001f<>:"/\\|?*]+/g;
+const ILLEGAL_FILENAME_CHARS_RE = /[\p{Cc}<>:"/\\|?*]+/gu;
 const MAX_BASE_FILENAME_LENGTH = 80;
 
-/**
- * Produce a portable filename by applying the strictest (Windows-level) rules on every
- * platform: illegal characters, reserved device names and trailing dots/spaces are removed.
- * This keeps downloads usable when copied to exFAT drives or Windows network shares,
- * even if BiReel itself runs on macOS or Linux.
- */
 export function sanitizePortableFileName(rawTitle: string, fallback = 'YouTube Video'): string {
   const withoutIllegal = rawTitle
     .replace(ILLEGAL_FILENAME_CHARS_RE, ' ')
@@ -256,7 +244,6 @@ async function removePartFilesInDir(dirPath: string): Promise<number> {
         }
       }
     } catch {
-      // Ignore vanished or inaccessible entries
     }
   }
   return removedCount;
@@ -272,18 +259,10 @@ export async function cleanupPartFiles(videoFolder: string): Promise<number> {
   return rootRemoved + sourceRemoved;
 }
 
-/**
- * Normalize a path for VideoFolder deletion safety checks. Comparison is case-insensitive
- * on every platform on purpose: in these checks, "same path" only ever leads to refusing a
- * delete, never to deleting something. Treating case variants as equal is therefore always
- * the conservative choice, and it avoids guessing whether a macOS/Linux volume is
- * case-sensitive.
- */
 function normalizePathForCompare(targetPath: string): string {
   return path.resolve(targetPath).toLowerCase();
 }
 
-/** Whether two paths refer to the same VideoFolder for deletion safety checks. */
 export function isSameVideoFolderPath(a: string, b: string): boolean {
   return normalizePathForCompare(a) === normalizePathForCompare(b);
 }
@@ -308,7 +287,6 @@ export function validateSafeVideoFolderForDeletion(
     videoId: string;
     defaultDownloadDir?: string;
     dataDir?: string;
-    /** Host platform information; defaults to the current process. */
     hostPlatform?: HostPlatform;
   },
 ): SafeDeleteFolderValidation {

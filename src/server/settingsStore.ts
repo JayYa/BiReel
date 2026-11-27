@@ -35,7 +35,6 @@ export function resolveDefaultDataDir(host: HostPlatform = currentHostPlatform()
   return path.join(resolveXdgConfigHome(host), 'BiReel');
 }
 
-/** `$XDG_CONFIG_HOME`, or `~/.config` when it is unset or not absolute (per the XDG Base Directory spec). */
 function resolveXdgConfigHome(host: HostPlatform): string {
   const configHome = host.env.XDG_CONFIG_HOME?.trim();
   if (configHome && path.isAbsolute(configHome)) {
@@ -51,10 +50,6 @@ export function resolveDefaultDownloadDir(host: HostPlatform = currentHostPlatfo
   return path.join(downloads, 'BiReel');
 }
 
-/**
- * Reads `XDG_DOWNLOAD_DIR` from `user-dirs.dirs` (format per xdg-user-dirs: a quoted value that
- * is either `$HOME/...` or an absolute path). Returns `undefined` when missing or malformed.
- */
 function readXdgDownloadDir(host: HostPlatform): string | undefined {
   let content: string;
   try {
@@ -153,7 +148,6 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
 export interface SettingsStoreOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
-  /** Host platform information used to resolve default directories; defaults to the current process. */
   hostPlatform?: HostPlatform;
 }
 
@@ -178,10 +172,6 @@ export class SettingsStore {
     this.config = this.createDefaultConfig();
   }
 
-  /**
-   * Creates the data directory and, on POSIX, restricts it to the current user (0700),
-   * tightening an existing directory with looser permissions.
-   */
   async ensureDataDir(): Promise<void> {
     await ensurePrivateDir(this.dataDir, this.privateModes);
   }

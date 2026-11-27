@@ -137,7 +137,6 @@ export async function createTestApp(options?: {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
   const defaultDownloadDir = path.join(rootTempDir, 'downloads');
-  // A fixed default keeps OS-dependent output identical on every machine; tests that assert it pin their own.
   const hostPlatform = options?.hostPlatform ?? createHostPlatform({ platform: 'linux' });
   let hostBundle = createFakeHostAdapter(options?.hostOverrides);
 

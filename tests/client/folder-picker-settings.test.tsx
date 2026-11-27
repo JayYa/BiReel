@@ -1,10 +1,8 @@
-// @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
-/** Waits until App has loaded both settings and the health check. */
 async function waitForSettingsHydration(backend: TestAppHarness): Promise<void> {
   await waitFor(() => {
     expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# BiReel launcher for Linux: checks for node and pnpm, then hands off to the
-# cross-platform Node launcher (install, build-if-stale, start).
 cd "$(dirname "$0")" || exit 1
 
 if ! command -v node >/dev/null 2>&1; then

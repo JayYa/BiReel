@@ -74,12 +74,10 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       ffmpegPath: 'D:\\Bin\\ffmpeg.exe',
     });
 
-    // Verify file actually exists in isolated temp dataDir
     const persistedPath = path.join(app.dataDir, 'settings.json');
     const rawDisk = await fs.readFile(persistedPath, 'utf8');
     expect(rawDisk).toContain(secretKey);
 
-    // Restart server against the exact same dataDir and verify restoration
     await app.restart();
 
     const afterRestartRes = await fetch(`${app.baseUrl}/api/settings`);
@@ -111,7 +109,6 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       }),
     });
 
-    // Partial update without apiKey should keep stored key
     const partialRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -124,7 +121,6 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect(partial.deepseek.hasApiKey).toBe(true);
     expect(partial.deepseek.apiKeyMasked).toBe('sk-p****9999');
 
-    // Explicit empty string clears the API key
     const clearRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

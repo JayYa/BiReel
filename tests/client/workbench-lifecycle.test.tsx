@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -118,7 +117,6 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(within(jobList).getByText(/35\.0%|35%/)).toBeInTheDocument();
     });
 
-    // Active job shows 取消 and does NOT show 删除 or 重试下载
     const cancelBtn = within(jobList).getByRole('button', { name: '取消' });
     expect(within(jobList).queryByRole('button', { name: '删除' })).not.toBeInTheDocument();
     expect(within(jobList).queryByRole('button', { name: '重试下载' })).not.toBeInTheDocument();
@@ -130,13 +128,11 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(within(jobList).getByRole('button', { name: '重试下载' })).toBeEnabled();
     });
 
-    // Verify .part file was cleaned up on disk
     const jobsResp = (await (await fetch(`${backend.baseUrl}/api/jobs`)).json()) as JobsListResponse;
     const folder = jobsResp.jobs[0]!.output.videoFolder;
     const entries = await fs.readdir(folder);
     expect(entries.some((f) => f.includes('.part'))).toBe(false);
 
-    // Retry download button appears for cancelled job -> click it to complete
     const retryBtn = within(jobList).getByRole('button', { name: '重试下载' });
     await user.click(retryBtn);
 
@@ -224,7 +220,6 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(screen.getByText(/已配置/)).toBeInTheDocument();
     });
 
-    // Submit Job 1 (fails translation)
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://www.youtube.com/watch?v=uiTrans0001');
     await user.click(screen.getByRole('button', { name: '解析' }));
@@ -240,7 +235,6 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     });
     expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
 
-    // Click 仅重试翻译 -> completes without calling downloadWithYtDlp again
     failTranslation = false;
     await user.click(within(jobList).getByRole('button', { name: '仅重试翻译' }));
 
@@ -249,13 +243,11 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     });
     expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
 
-    // Capture Job 1's VideoFolder path before deleting record only
     const jobsBeforeDelete = (await (
       await fetch(`${backend.baseUrl}/api/jobs`)
     ).json()) as JobsListResponse;
     const job1Folder = jobsBeforeDelete.jobs.find((j) => j.videoId === 'uiTrans0001')!.output.videoFolder;
 
-    // Submit Job 2 (no subtitles) so we can test delete-with-files separately
     await user.clear(urlInput);
     await user.type(urlInput, 'https://www.youtube.com/watch?v=uiPurge0002');
     await user.click(screen.getByRole('button', { name: '解析' }));
@@ -277,7 +269,6 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     ).json()) as JobsListResponse;
     const job2Folder = jobsWithTwo.jobs.find((j) => j.videoId === 'uiPurge0002')!.output.videoFolder;
 
-    // 1. Delete Job 1 via confirmation dialog with default unchecked checkbox -> keeps folder on disk
     const job1Card = within(jobList).getByRole('article', { name: '任务 UI Retry Translation Video' });
     await user.click(within(job1Card).getByRole('button', { name: '删除' }));
 
@@ -293,10 +284,8 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
         within(jobList).queryByRole('article', { name: '任务 UI Retry Translation Video' }),
       ).not.toBeInTheDocument();
     });
-    // Folder 1 still exists on disk!
     await expect(fs.access(job1Folder)).resolves.toBeUndefined();
 
-    // 2. Delete Job 2 via confirmation dialog WITH checkbox checked -> removes folder on disk
     const job2Card = within(jobList).getByRole('article', { name: '任务 UI Delete Files Video' });
     await user.click(within(job2Card).getByRole('button', { name: '删除' }));
 
@@ -314,7 +303,6 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
         within(jobList).queryByRole('article', { name: '任务 UI Delete Files Video' }),
       ).not.toBeInTheDocument();
     });
-    // Folder 2 is deleted from disk, while Folder 1 remains!
     await expect(fs.access(job2Folder)).rejects.toThrow();
     await expect(fs.access(job1Folder)).resolves.toBeUndefined();
   });
@@ -337,7 +325,6 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     });
     harnesses.push(backend);
 
-    // Seed a translation_failed job (via fast non-retryable 402 stub) with valid Source Subtitle on disk, then clear API key
     const failStub = http.createServer((_req, res) => {
       res.statusCode = 402;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -394,14 +381,12 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       })
     ).json()) as { id: string };
 
-    // Wait for download to finish and translation to fail (port 1 connection refused)
     await waitFor(async () => {
       const res = await fetch(`${backend.baseUrl}/api/jobs`);
       const data = (await res.json()) as JobsListResponse;
       expect(data.jobs.find((j) => j.id === created.id)?.status).toBe('translation_failed');
     });
 
-    // Clear API key before mounting UI
     await fetch(`${backend.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -417,14 +402,12 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
     });
 
-    // Open delete modal and click 取消 -> job stays intact
     await user.click(within(jobList).getByRole('button', { name: '删除' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: '取消' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(within(jobList).getByText('No Key Retry Guard')).toBeInTheDocument();
 
-    // Click 仅重试翻译 -> blocked with Chinese guidance & 前往设置 button
     await user.click(within(jobList).getByRole('button', { name: '仅重试翻译' }));
     const jobCard = within(jobList).getByRole('article', { name: '任务 No Key Retry Guard' });
     await waitFor(() => {

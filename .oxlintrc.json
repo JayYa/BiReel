@@ -1,11 +1,13 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react"],
+  "jsPlugins": ["./scripts/lint/no-comments-plugin.mjs"],
   "categories": {
     "correctness": "error"
   },
   "ignorePatterns": ["dist/**", "node_modules/**"],
   "rules": {
+    "bireel/no-comments": "error",
     "no-unused-vars": [
       "error",
       {

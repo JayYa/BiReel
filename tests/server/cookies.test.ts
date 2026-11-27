@@ -30,7 +30,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     const app = await createTestApp();
     harnesses.push(app);
 
-    // Switch to browser mode (edge)
     const browserRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -42,12 +41,10 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     const updated = (await browserRes.json()) as PublicSettings;
     expect(updated.cookieSource).toEqual({ mode: 'browser', browser: 'edge' });
 
-    // Survives restart
     await app.restart();
     const afterRestart = (await (await fetch(`${app.baseUrl}/api/settings`)).json()) as PublicSettings;
     expect(afterRestart.cookieSource).toEqual({ mode: 'browser', browser: 'edge' });
 
-    // Invalid browser is rejected with 400
     const invalidRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -57,7 +54,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     });
     expect(invalidRes.status).toBe(400);
 
-    // Enabling file mode without an uploaded file is rejected with 400
     const missingFileModeRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -67,7 +63,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     });
     expect(missingFileModeRes.status).toBe(400);
 
-    // Switch back to none
     const noneRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -81,7 +76,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     const app = await createTestApp();
     harnesses.push(app);
 
-    // Reject invalid content
     const badRes = await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -89,7 +83,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     });
     expect(badRes.status).toBe(400);
 
-    // Upload v1 with path-traversal-like filename (must be sanitized and stored strictly in dataDir)
     const uploadV1 = await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -109,7 +102,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     const managedCookiePath = path.join(app.dataDir, 'cookies.txt');
     expect(await fs.readFile(managedCookiePath, 'utf8')).toBe(SAMPLE_COOKIES_V1);
 
-    // Overwrite with v2
     const uploadV2 = await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -126,7 +118,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     }
     expect(await fs.readFile(managedCookiePath, 'utf8')).toBe(SAMPLE_COOKIES_V2);
 
-    // Survives server restart
     await app.restart();
     const afterRestart = (await (await fetch(`${app.baseUrl}/api/settings`)).json()) as PublicSettings;
     expect(afterRestart.cookieSource.mode).toBe('file');
@@ -134,7 +125,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
       expect(afterRestart.cookieSource.fileName).toBe('fresh-cookies.txt');
     }
 
-    // Clear uploaded cookies.txt via DELETE
     const deleteRes = await fetch(`${app.baseUrl}/api/settings/cookies`, {
       method: 'DELETE',
     });
@@ -143,7 +133,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     expect(afterDelete.cookieSource).toEqual({ mode: 'none' });
     await expect(fs.access(managedCookiePath)).rejects.toThrow();
 
-    // Still cleared after restart
     await app.restart();
     const afterDeleteRestart = (await (await fetch(`${app.baseUrl}/api/settings`)).json()) as PublicSettings;
     expect(afterDeleteRestart.cookieSource).toEqual({ mode: 'none' });
@@ -171,7 +160,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     });
     harnesses.push(app);
 
-    // 1. Test default none mode -> passes empty cookieArgs
     const noneTest = (await (
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
@@ -183,7 +171,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     expect(noneTest.mode).toBe('none');
     expect(app.hostCalls.testCookiesCalls.at(-1)?.cookieArgs).toEqual([]);
 
-    // 2. Test unsaved Chrome browser override -> DPAPI / App-Bound Encryption guidance
     const chromeTest = (await (
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
@@ -203,7 +190,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
       cookieArgs: ['--cookies-from-browser', 'chrome'],
     });
 
-    // 3. Test Edge browser lock failure
     const edgeTest = (await (
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
@@ -217,7 +203,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     expect(edgeTest.errorKind).toBe('browser_locked_or_encrypted');
     expect(edgeTest.hint).toContain('cookies.txt');
 
-    // 4. Test file mode before uploading -> returns missing file error without invoking yt-dlp
     const countBeforeMissing = app.hostCalls.testCookiesCalls.length;
     const missingFileTest = (await (
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
@@ -236,7 +221,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     expect(missingFileTest.errorKind).toBe('cookies_file_missing');
     expect(app.hostCalls.testCookiesCalls.length).toBe(countBeforeMissing);
 
-    // 5. Upload cookies.txt and test saved file mode -> passes --cookies <managedPath>
     await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -271,7 +255,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     });
     harnesses.push(app);
 
-    // Mode: none -> empty cookieArgs
     await app.app.hostAdapter.inspectVideo({ url: 'https://www.youtube.com/watch?v=abc123' });
     await app.app.hostAdapter.downloadWithYtDlp({
       args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
@@ -279,7 +262,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     expect(app.hostCalls.inspectVideoCalls.at(-1)?.cookieArgs).toEqual([]);
     expect(app.hostCalls.downloadWithYtDlpCalls.at(-1)?.cookieArgs).toEqual([]);
 
-    // Mode: browser (firefox) -> ['--cookies-from-browser', 'firefox']
     await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -298,7 +280,6 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
       'firefox',
     ]);
 
-    // Mode: file -> ['--cookies', '<dataDir>/cookies.txt']
     await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

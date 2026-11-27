@@ -25,10 +25,6 @@ async function placeStub(filePath: string): Promise<void> {
   await fs.writeFile(filePath, 'stub', 'utf8');
 }
 
-/**
- * A host where PATH lookup (where.exe / which) finds nothing, but any binary at one of
- * `installed` answers its version probe — i.e. installed outside the current PATH.
- */
 function hostWithOffPathInstalls(
   platform: HostPlatformName,
   installed: string[],

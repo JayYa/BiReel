@@ -1,0 +1,18 @@
+---
+status: accepted
+---
+
+# HostPlatform seam for OS-dependent reads and child processes
+
+`src/server/hostPlatform.ts` is the only place the server reads the platform, environment, home directory and working directory. Every child process BiReel starts goes through its `CommandRunner`: binary probes, executable lookup, the folder picker, opening folders and browsers, downloads, and process-tree termination. Tests record those commands instead of running them. `.oxlintrc.json` bans `process.platform`, `process.env`, `process.cwd` and `node:os` everywhere else in `src/server` and `src/shared`.
+
+BiReel treats `win32`, `darwin` and `linux` as first-class (ADR-0001). Any other POSIX system is treated as `linux`.
+
+`createTestApp` gives tests a fixed `linux` host on every machine, so OS-dependent output is the same everywhere. A test whose assertions depend on the OS pins its own host with `createFakeHostPlatform(<os>)`.
+
+Platform behaviour decided behind the seam:
+
+- **Binary lookup**: a user may install `yt-dlp` or `ffmpeg` after opening the terminal that launched BiReel, so the binary may be missing from `PATH`. BiReel then checks well-known install locations in order of preference, including WinGet's `Packages` directory on Windows.
+- **Install guidance**: each platform gets a copyable install command, unless no single command fits every host. `ffmpeg` on Linux gets none, because package managers differ per distro. Its hint shows an illustrative example instead.
+- **Default directories** on Linux follow the XDG specs. The config directory is `$XDG_CONFIG_HOME`, or `~/.config` when that is unset or not absolute. The download directory is `XDG_DOWNLOAD_DIR` from `user-dirs.dirs`, a quoted value that is either `$HOME/...` or an absolute path. BiReel ignores it when it is missing or malformed.
+- **Native folder picker**: on macOS the initial directory reaches `osascript` as argv, so it never needs AppleScript string escaping. `osascript` exits 1 for every script error, so only error `-128` counts as a cancel. On Linux BiReel tries `zenity`, then `kdialog`. Exit 1 with empty stderr is a cancel, and any stderr text means the dialog failed. With neither tool installed the picker is unavailable and the user types the path.

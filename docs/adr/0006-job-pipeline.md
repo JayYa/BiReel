@@ -1,0 +1,26 @@
+---
+status: accepted
+---
+
+# Job pipeline: serial downloads, separate translation queue
+
+Jobs download one at a time. When a download finishes and the Job needs translation, BiReel hands it to a separate serial translation queue asynchronously. The download queue therefore never waits on DeepSeek.
+
+**Output by Subtitle Track**, inside the Video Folder:
+
+1. No Subtitle Track: the folder holds only the video. Root subtitles left by earlier runs are removed, and the Job completes.
+2. Chinese Subtitle: BiReel writes `<Cleaned Title>.srt` next to the video and removes any old `.ass`. Translation is skipped and the Job completes.
+3. Any other Subtitle Track: the Source Subtitle goes to `source/<Cleaned Title>.<lang>.srt`. Old root `.srt` and `.ass` files are removed, and the Job is queued for translation. Translation writes the Bilingual Subtitle as `<Cleaned Title>.ass`.
+
+yt-dlp may write `.vtt` or `.srt`, and BiReel prefers `.srt` when both exist. When a re-run produces a different container, the new file wins. Files in the old container are removed, for example an old `.mkv` replaced by an `.mp4`.
+
+**MKV fallback.** yt-dlp or ffmpeg may report that the selected streams cannot be muxed into MP4. BiReel then retries the download once with an `.mkv` container instead of failing.
+
+**Subtitle preprocessing.** Manual subtitles keep their original cues and timings. Auto subtitles are cleaned before translation in four steps:
+
+1. Cues are sorted stably by start time.
+2. Rolling duplicates and incremental prefix growth (`"We are"` → `"We are testing"`) are collapsed.
+3. Overlapping timestamps are fixed, so every cue has a positive duration.
+4. Short adjacent fragments are merged. A merge is skipped at sentence-ending punctuation or a silence gap, or when it would exceed the duration cap.
+
+**Bilingual Subtitle layout.** The `.ass` file shows the Chinese line on top in a larger white font (`ZhMain`). The source line sits below in a smaller pale warm colour (`SourceSub`). Both lines have a black outline.

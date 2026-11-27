@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -95,7 +94,6 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     render(<App apiBaseUrl={backend.baseUrl} />);
 
     try {
-      // 1. Inspect and start first video with Chinese subtitle
       const urlInput = screen.getByLabelText('YouTube 视频链接');
       await user.type(urlInput, 'https://www.youtube.com/watch?v=vidA1111111');
       await user.click(screen.getByRole('button', { name: '解析' }));
@@ -113,7 +111,6 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
       await firstStarted.promise;
 
-      // Live SSE should show downloading status, percent, and speed
       const jobList = screen.getByRole('region', { name: '任务列表' });
       await waitFor(() => {
         expect(within(jobList).getByText('Alpha Video: Live Progress')).toBeInTheDocument();
@@ -122,7 +119,6 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
         expect(within(jobList).getByText(/3\.25MiB\/s/)).toBeInTheDocument();
       });
 
-      // 2. Inspect and submit second video while first is still downloading -> shows 排队下载中
       await user.clear(urlInput);
       await user.type(urlInput, 'https://www.youtube.com/watch?v=vidB2222222');
       await user.click(screen.getByRole('button', { name: '解析' }));
@@ -136,17 +132,14 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
         expect(within(jobList).getByText('排队下载中')).toBeInTheDocument();
       });
 
-      // 3. Finish first video -> both complete via SSE
       firstGate.resolve();
 
       await waitFor(() => {
         expect(within(jobList).getAllByText('已完成')).toHaveLength(2);
       });
 
-      // 4. Click 打开所在文件夹 on Alpha Video -> invokes hostAdapter.openFolder
       const openButtons = within(jobList).getAllByRole('button', { name: '打开所在文件夹' });
       expect(openButtons).toHaveLength(2);
-      // Newest job (Beta) is first, Alpha is second
       await user.click(openButtons[1]!);
 
       const expectedAlphaFolder = path.join(
@@ -197,7 +190,6 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
       expect(within(jobList).getByText(/Requested format is not available/)).toBeInTheDocument();
     });
 
-    // Now break defaultDownloadDir (point to a regular file) and attempt to submit again
     const badFile = path.join(backend.dataDir, 'file-not-dir.txt');
     await fs.writeFile(badFile, 'x', 'utf8');
     await fetch(`${backend.baseUrl}/api/settings`, {

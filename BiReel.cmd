@@ -17,7 +17,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem Install, build-if-stale and start live in the cross-platform launcher.
 node scripts\launch.mjs %*
 if errorlevel 1 (
   pause

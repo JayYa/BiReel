@@ -204,7 +204,6 @@ describe('POST /api/settings/deepseek/test', () => {
     const app = await createTestApp();
     harnesses.push(app);
 
-    // Missing key
     const missingRes = await fetch(`${app.baseUrl}/api/settings/deepseek/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -216,7 +215,6 @@ describe('POST /api/settings/deepseek/test', () => {
     expect(missingBody.message).toContain('API Key');
     expect(stub.requests).toHaveLength(0);
 
-    // Rejected key (401)
     const authRes = await fetch(`${app.baseUrl}/api/settings/deepseek/test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

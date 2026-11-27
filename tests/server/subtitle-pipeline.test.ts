@@ -113,8 +113,6 @@ describe('SubtitleOrigin-aware preprocessor', () => {
 
     const processed = preprocessSubtitleCues(parseSubtitleCues(rollingAutoVtt), 'auto');
 
-    // Fragments "hello everyone welcome to" + "this TypeScript tutorial." merge into one sentence;
-    // "Today we build a server." starts a new cue after the period.
     expect(processed).toEqual([
       {
         index: 1,
@@ -151,9 +149,7 @@ describe('SubtitleOrigin-aware preprocessor', () => {
   it('does not merge auto fragments across silence gaps or beyond duration/length limits', () => {
     const fragmented = [
       { index: 1, startMs: 0, endMs: 2000, text: 'First thought without period' },
-      // 1.5s silence gap -> must NOT merge
       { index: 2, startMs: 3500, endMs: 5500, text: 'second thought after pause' },
-      // Very long adjacent fragment -> exceeds 7s duration cap -> must NOT merge
       { index: 3, startMs: 5600, endMs: 12000, text: 'and a very long continuation segment' },
     ];
 
@@ -178,9 +174,7 @@ describe('Bilingual ASS renderer & special character escaping', () => {
     const escaped = escapeAssText('Use {\\an8} & \\N literal\nSecond {line} \\h ok');
     expect(escaped).not.toContain('{\\an8}');
     expect(escaped).not.toContain('{line}');
-    // Real newline becomes ASS \N
     expect(escaped).toContain('\\NSecond');
-    // Literal \N and \h in input must not remain raw ASS control sequences
     expect(escaped).not.toMatch(/& \\N literal/);
     expect(escaped).not.toMatch(/\\h ok/);
   });
@@ -213,7 +207,6 @@ describe('Bilingual ASS renderer & special character escaping', () => {
     expect(ass).toContain('[V4+ Styles]');
     expect(ass).toContain('[Events]');
 
-    // Verify ZhMain style: larger font, white (&H00FFFFFF), black outline (&H00000000)
     const zhStyleLine = ass.split('\n').find((line) => line.startsWith('Style: ZhMain,'))!;
     const sourceStyleLine = ass.split('\n').find((line) => line.startsWith('Style: SourceSub,'))!;
     expect(zhStyleLine).toBeTruthy();
@@ -224,12 +217,11 @@ describe('Bilingual ASS renderer & special character escaping', () => {
     const zhFontSize = Number(zhFields[2]);
     const sourceFontSize = Number(sourceFields[2]);
     expect(zhFontSize).toBeGreaterThan(sourceFontSize);
-    expect(zhFields[3]).toBe('&H00FFFFFF'); // White primary colour
-    expect(zhFields[5]).toBe('&H00000000'); // Black outline
-    expect(sourceFields[3]).not.toBe('&H00FFFFFF'); // Pale distinct colour
-    expect(sourceFields[5]).toBe('&H00000000'); // Black outline
+    expect(zhFields[3]).toBe('&H00FFFFFF');
+    expect(zhFields[5]).toBe('&H00000000');
+    expect(sourceFields[3]).not.toBe('&H00FFFFFF');
+    expect(sourceFields[5]).toBe('&H00000000');
 
-    // Verify Dialogue lines: Chinese on top, source below via {\rSourceSub}, escaped braces
     const dialogues = ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
     expect(dialogues).toHaveLength(2);
     expect(dialogues[0]).toBe(

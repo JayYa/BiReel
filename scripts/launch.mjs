@@ -1,11 +1,3 @@
-// Cross-platform BiReel launcher, invoked by the per-platform shells
-// (BiReel.cmd, BiReel.command, BiReel.sh) after they have checked that node
-// and pnpm exist. Plain JavaScript on purpose: it runs before dependencies are
-// installed, so it must work with a bare `node`.
-//
-// Flow: install dependencies on first run, rebuild when the build is missing
-// or out of date (or `--rebuild` is passed), then start the server in this
-// process so stopping the launcher stops the server.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,20 +6,16 @@ import { isBuildStale } from './build-staleness.mjs';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
-/** @param {string} message */
 function log(message) {
   console.log(`[BiReel] ${message}`);
 }
 
-/** @param {string} message */
 function fail(message) {
   console.error(`[BiReel] ${message}`);
   process.exit(1);
 }
 
-/** @param {string[]} args */
 function runPnpm(args) {
-  // pnpm is a .cmd shim on Windows, which Node only spawns through a shell.
   const result = spawnSync('pnpm', args, {
     cwd: rootDir,
     stdio: 'inherit',
@@ -37,7 +25,6 @@ function runPnpm(args) {
 }
 
 async function main() {
-  // Reads process directly: runs before install/build, so the server's HostPlatform seam isn't available.
   process.chdir(rootDir);
   let forceRebuild = process.argv.slice(2).includes('--rebuild');
 

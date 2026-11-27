@@ -112,7 +112,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     });
     harnesses.push(harness);
 
-    // Point baseUrl to stub but leave apiKey empty
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -127,7 +126,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       isChinese: false,
     };
 
-    // 1. Non-Chinese job MUST be rejected before downloading
     const rejectedRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -144,7 +142,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     expect(errBody.error).toContain('设置');
     expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
 
-    // 2. Chinese subtitle job MUST succeed without API key and trigger zero DeepSeek calls
     const zhRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -163,7 +160,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     expect(zhRes.status).toBe(201);
     const zhJob = (await zhRes.json()) as Job;
 
-    // 3. No-subtitle job MUST succeed without API key and trigger zero DeepSeek calls
     const noSubRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -286,7 +282,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       const finalJobs = ((await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] }).jobs;
       const doneJob = finalJobs.find((j) => j.id === created.id)!;
 
-      // Verify DeepSeek request contract: deepseek-flash + thinking disabled
       expect(stub.requests).toHaveLength(1);
       expect(stub.requests[0]!.url).toBe('/chat/completions');
       expect(stub.requests[0]!.headers.authorization).toBe('Bearer sk-valid-key');
@@ -295,7 +290,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         thinking: { type: 'disabled' },
       });
 
-      // Verify disk layout: .mp4 + exact basename .ass at root (NO root .srt), source/*.srt intact
       const videoFolder = path.join(harness.defaultDownloadDir, 'Auto Subtitles Test [autoEn00001]');
       const rootEntries = (await fs.readdir(videoFolder)).sort();
       expect(rootEntries).toEqual([
@@ -314,7 +308,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       );
       expect(doneJob.translationProgress).toEqual({ completedCues: 2, totalCues: 2 });
 
-      // Verify .ass content has preprocessed 2 cues (deduped & merged), Chinese on top, source below, escaped braces
       const assContent = await fs.readFile(path.join(videoFolder, 'Auto Subtitles Test.ass'), 'utf8');
       expect(assContent).toContain('[V4+ Styles]');
       const dialogues = assContent.split('\n').filter((l) => l.startsWith('Dialogue:'));
@@ -326,7 +319,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         '译文[2]：Second sentence after pause.\\N{\\rSourceSub}Second sentence after pause.',
       );
 
-      // Wait for SSE completion event before asserting buffered SSE events
       await waitForCondition(() =>
         sse.events.some(
           (ev) =>
@@ -428,7 +420,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       isChinese: false,
     };
 
-    // Submit Video A (non-Chinese -> will pause inside translating)
     const jobA = (await (
       await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
@@ -444,7 +435,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     try {
       await transAStarted.promise;
 
-      // While Video A is translating, submit Video B (no subtitle) AND Video C (non-Chinese)
       const jobB = (await (
         await fetch(`${harness.baseUrl}/api/jobs`, {
           method: 'POST',
@@ -469,8 +459,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         })
       ).json()) as Job;
 
-      // Video B MUST finish downloading and complete while Video A is STILL translating,
-      // and Video C MUST finish downloading and wait in queued_translation!
       await waitForCondition(async () => {
         const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
         const a = list.jobs.find((j) => j.id === jobA.id);
@@ -479,7 +467,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         return a?.status === 'translating' && b?.status === 'completed' && c?.status === 'queued_translation';
       });
 
-      // Release Video A -> Video A completes, then Video C translates and completes serially
       transAGate.resolve();
 
       await waitForCondition(async () => {
@@ -571,7 +558,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       isChinese: false,
     };
 
-    // 1. Transient 429 -> retries and succeeds
     const retryJob = (await (
       await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
@@ -584,7 +570,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       })
     ).json()) as Job;
 
-    // 2. Permanent 402 -> translation_failed with files preserved
     const failJob = (await (
       await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
@@ -611,7 +596,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     expect(failedState.errorMessage).toMatch(/余额不足|402/);
     expect(failedState.output.bilingualSubtitlePath).toBeNull();
 
-    // Verify downloaded video and source/*.srt are completely intact and no .ass was created
     const failFolder = path.join(harness.defaultDownloadDir, 'Balance Failure [permFail002]');
     expect((await fs.readdir(failFolder)).sort()).toEqual(['Balance Failure.mp4', 'source']);
     expect(await fs.readFile(path.join(failFolder, 'Balance Failure.mp4'), 'utf8')).toBe(

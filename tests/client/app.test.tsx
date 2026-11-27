@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,7 +29,6 @@ describe('BiReel React UI integration (against real backend)', () => {
     const stub = await createDeepSeekStubServer();
     stubs.push(stub);
 
-    // Assertions below expect Windows install guidance and paths.
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('win32'),
       hostOverrides: {
@@ -58,7 +56,6 @@ describe('BiReel React UI integration (against real backend)', () => {
 
     const { unmount } = render(<App apiBaseUrl={backend.baseUrl} />);
 
-    // Default page is 工作台, showing missing dependency banner with jump to 设置
     expect(screen.getByRole('button', { name: '工作台' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '设置' })).toBeInTheDocument();
 
@@ -68,24 +65,20 @@ describe('BiReel React UI integration (against real backend)', () => {
 
     await user.click(screen.getByRole('button', { name: '前往设置' }));
 
-    // On 设置 page: yt-dlp ready, ffmpeg missing with winget command
     await waitFor(() => {
       expect(screen.getByText('2026.08.19')).toBeInTheDocument();
       expect(screen.getByText('winget install Gyan.FFmpeg')).toBeInTheDocument();
     });
 
-    // Pick default download folder via Windows native picker
     await user.click(screen.getByRole('button', { name: '选择文件夹' }));
     const downloadDirInput = screen.getByLabelText('默认下载路径') as HTMLInputElement;
     await waitFor(() => {
       expect(downloadDirInput.value).toBe('E:\\YouTube\\BiReel');
     });
 
-    // Enter DeepSeek API Key
     const apiKeyInput = screen.getByLabelText('DeepSeek API Key') as HTMLInputElement;
     await user.type(apiKeyInput, 'sk-frontend-secret-9876');
 
-    // Expand 高级选项 and check default model deepseek-flash, then point Base URL to local stub
     await user.click(screen.getByRole('button', { name: /高级选项/ }));
     const baseUrlInput = screen.getByLabelText('DeepSeek Base URL') as HTMLInputElement;
     const modelInput = screen.getByLabelText('模型名称') as HTMLInputElement;
@@ -94,7 +87,6 @@ describe('BiReel React UI integration (against real backend)', () => {
     await user.clear(baseUrlInput);
     await user.type(baseUrlInput, stub.baseUrl);
 
-    // Test DeepSeek connectivity before saving
     await user.click(screen.getByRole('button', { name: '测试连通性' }));
     await waitFor(() => {
       expect(screen.getByText(/连接成功/)).toBeInTheDocument();
@@ -105,14 +97,12 @@ describe('BiReel React UI integration (against real backend)', () => {
       thinking: { type: 'disabled' },
     });
 
-    // Save settings
     await user.click(screen.getByRole('button', { name: '保存设置' }));
     await waitFor(() => {
       expect(screen.getByText(/设置已保存/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '保存设置' })).toBeEnabled();
     });
 
-    // Simulate full browser refresh by unmounting and remounting App
     unmount();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
 
@@ -124,7 +114,6 @@ describe('BiReel React UI integration (against real backend)', () => {
       expect(screen.getByText('sk-f****9876')).toBeInTheDocument();
     });
 
-    // Raw secret must never be exposed in the DOM after reload
     expect(document.body.textContent).not.toContain('sk-frontend-secret-9876');
   });
 });

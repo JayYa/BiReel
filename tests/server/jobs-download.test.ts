@@ -396,7 +396,11 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
       const j1 = list.jobs.find((j) => j.id === zhJob.id);
       const j2 = list.jobs.find((j) => j.id === enJob.id);
-      return j1?.status === 'completed' && j2?.status === 'queued_translation';
+      return (
+        j1?.status === 'completed' &&
+        j2?.status === 'queued_translation' &&
+        queuedForTranslation.length === 1
+      );
     });
 
     // Verify Video 1 (Chinese subtitle + mkv fallback):

@@ -1,4 +1,4 @@
 allowBuilds:
   esbuild: true
-engineStrict: true
+engineStrict: false
 savePrefix: ''

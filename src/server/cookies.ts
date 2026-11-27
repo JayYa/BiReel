@@ -233,6 +233,7 @@ export function wrapHostAdapterWithCookieSource(
     checkYtDlp: (customPath) => baseAdapter.checkYtDlp(customPath),
     checkFfmpeg: (customPath) => baseAdapter.checkFfmpeg(customPath),
     pickFolder: (initialDir) => baseAdapter.pickFolder(initialDir),
+    checkFolderPicker: () => baseAdapter.checkFolderPicker(),
     openFolder: (folderPath) => baseAdapter.openFolder(folderPath),
     openBrowser: (url) => baseAdapter.openBrowser(url),
     testCookies: (options) => baseAdapter.testCookies(options),

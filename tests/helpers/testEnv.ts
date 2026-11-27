@@ -74,6 +74,12 @@ export function createFakeHostAdapter(
       }
       return null;
     },
+    async checkFolderPicker() {
+      if (overrides.checkFolderPicker) {
+        return overrides.checkFolderPicker();
+      }
+      return { available: true, tool: 'powershell' };
+    },
     async openFolder(folderPath) {
       calls.openedFolders.push(folderPath);
       if (overrides.openFolder) {

@@ -29,6 +29,7 @@ import {
   wrapHostAdapterWithCookieSource,
 } from './cookies.js';
 import { testDeepSeekConnection } from './deepseek.js';
+import { FolderPickerUnavailableError } from './folderPicker.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { installGuidanceFor } from './installGuidance.js';
@@ -123,9 +124,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const checkHealth = async (): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
-    const [ytDlpCheck, ffmpegCheck] = await Promise.all([
+    const [ytDlpCheck, ffmpegCheck, folderPicker] = await Promise.all([
       hostAdapter.checkYtDlp(config.binaries.ytDlpPath || undefined),
       hostAdapter.checkFfmpeg(config.binaries.ffmpegPath || undefined),
+      hostAdapter.checkFolderPicker(),
     ]);
 
     const ready = ytDlpCheck.available && ffmpegCheck.available;
@@ -152,6 +154,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         installHint: ffmpegGuidance.installHint,
         ...(ffmpegCheck.error ? { error: ffmpegCheck.error } : {}),
       },
+      folderPicker,
     };
   };
 
@@ -195,6 +198,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
           path: selected,
         });
       } catch (err) {
+        if (err instanceof FolderPickerUnavailableError) {
+          res.status(503).json({ error: err.message, code: err.code });
+          return;
+        }
         const message = err instanceof Error ? err.message : '打开文件夹选择器失败';
         res.status(500).json({ error: message });
       }
@@ -461,6 +468,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const server = http.createServer(expressApp);
 
   const start = async (port = 3179, host = '127.0.0.1'): Promise<{ url: string; port: number }> => {
+    await settingsStore.ensureDataDir();
     await settingsStore.ensureLoaded();
     await jobStore.ensureLoaded();
     await new Promise<void>((resolve, reject) => {

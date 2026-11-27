@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -11,8 +12,9 @@ import {
   type SupportedBrowser,
 } from '../shared/types.js';
 import { sanitizeCookieFileName, validateCookiesTxtContent } from './cookies.js';
+import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { atomicWriteJson, atomicWriteText } from './mediaFiles.js';
+import { atomicWriteText } from './mediaFiles.js';
 
 const SUPPORTED_BROWSERS = new Set<SupportedBrowser>(
   SUPPORTED_BROWSER_OPTIONS.map((item) => item.value),
@@ -27,11 +29,49 @@ export function resolveDefaultDataDir(host: HostPlatform = currentHostPlatform()
     const appData = host.env.APPDATA?.trim() || path.join(host.homedir, 'AppData', 'Roaming');
     return path.join(appData, 'BiReel');
   }
-  return path.join(host.homedir, '.config', 'BiReel');
+  if (host.platform === 'darwin') {
+    return path.join(host.homedir, 'Library', 'Application Support', 'BiReel');
+  }
+  return path.join(resolveXdgConfigHome(host), 'BiReel');
+}
+
+/** `$XDG_CONFIG_HOME`, or `~/.config` when it is unset or not absolute (per the XDG Base Directory spec). */
+function resolveXdgConfigHome(host: HostPlatform): string {
+  const configHome = host.env.XDG_CONFIG_HOME?.trim();
+  if (configHome && path.isAbsolute(configHome)) {
+    return configHome;
+  }
+  return path.join(host.homedir, '.config');
 }
 
 export function resolveDefaultDownloadDir(host: HostPlatform = currentHostPlatform()): string {
-  return path.join(host.homedir, 'Downloads', 'BiReel');
+  const downloads =
+    (host.platform === 'linux' ? readXdgDownloadDir(host) : undefined) ??
+    path.join(host.homedir, 'Downloads');
+  return path.join(downloads, 'BiReel');
+}
+
+/**
+ * Reads `XDG_DOWNLOAD_DIR` from `user-dirs.dirs` (format per xdg-user-dirs: a quoted value that
+ * is either `$HOME/...` or an absolute path). Returns `undefined` when missing or malformed.
+ */
+function readXdgDownloadDir(host: HostPlatform): string | undefined {
+  let content: string;
+  try {
+    content = readFileSync(path.join(resolveXdgConfigHome(host), 'user-dirs.dirs'), 'utf8');
+  } catch {
+    return undefined;
+  }
+  const match = /^[ \t]*XDG_DOWNLOAD_DIR="([^"]*)"[ \t]*$/m.exec(content);
+  const value = match?.[1];
+  if (!value) {
+    return undefined;
+  }
+  if (value.startsWith('$HOME/')) {
+    const relative = value.slice('$HOME/'.length);
+    return relative ? path.join(host.homedir, relative) : undefined;
+  }
+  return path.isAbsolute(value) ? value : undefined;
 }
 
 export function maskApiKey(apiKey: string): string {
@@ -121,6 +161,7 @@ export class SettingsStore {
   readonly dataDir: string;
   readonly settingsFilePath: string;
   private readonly fallbackDownloadDir: string;
+  private readonly privateModes: PrivateFileModes | null;
   private config: AppConfig;
   private loaded = false;
   private loadPromise: Promise<AppConfig> | null = null;
@@ -133,7 +174,25 @@ export class SettingsStore {
     this.fallbackDownloadDir = options?.defaultDownloadDir
       ? path.resolve(options.defaultDownloadDir)
       : resolveDefaultDownloadDir(host);
+    this.privateModes = privateFileModes(host);
     this.config = this.createDefaultConfig();
+  }
+
+  /**
+   * Creates the data directory and, on POSIX, restricts it to the current user (0700),
+   * tightening an existing directory with looser permissions.
+   */
+  async ensureDataDir(): Promise<void> {
+    await ensurePrivateDir(this.dataDir, this.privateModes);
+  }
+
+  private async writePrivateText(filePath: string, content: string): Promise<void> {
+    await this.ensureDataDir();
+    await atomicWriteText(
+      filePath,
+      content,
+      this.privateModes ? { mode: this.privateModes.file } : {},
+    );
   }
 
   private async runExclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -338,7 +397,7 @@ export class SettingsStore {
       const safeFileName = sanitizeCookieFileName(fileName);
       const cookiesPath = this.getCookiesFilePath();
 
-      await atomicWriteText(cookiesPath, content);
+      await this.writePrivateText(cookiesPath, content);
 
       const next: AppConfig = structuredClone(current);
       next.cookieSource = {
@@ -370,6 +429,6 @@ export class SettingsStore {
   }
 
   private async persist(config: AppConfig): Promise<void> {
-    await atomicWriteJson(this.settingsFilePath, config);
+    await this.writePrivateText(this.settingsFilePath, JSON.stringify(config, null, 2));
   }
 }

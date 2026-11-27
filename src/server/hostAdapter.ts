@@ -2,6 +2,11 @@ import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import {
+  checkFolderPicker,
+  pickFolder,
+  type FolderPickerAvailability,
+} from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
 
@@ -56,6 +61,7 @@ export interface HostAdapter {
   checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
   checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
   pickFolder(initialDir?: string): Promise<string | null>;
+  checkFolderPicker(): Promise<FolderPickerAvailability>;
   openFolder(folderPath: string): Promise<void>;
   openBrowser(url: string): Promise<void>;
   inspectVideo(options: YtDlpInspectOptions): Promise<string>;
@@ -225,28 +231,6 @@ function formatExecError(err: unknown): string {
   }
   return String(err);
 }
-
-const WINDOWS_FOLDER_PICKER_SCRIPT = [
-  'Add-Type -AssemblyName System.Windows.Forms',
-  'Add-Type -AssemblyName System.Drawing',
-  '[System.Windows.Forms.Application]::EnableVisualStyles()',
-  '$owner = New-Object System.Windows.Forms.Form',
-  '$owner.TopMost = $true',
-  '$owner.ShowInTaskbar = $false',
-  '$owner.StartPosition = "Manual"',
-  '$owner.Location = New-Object System.Drawing.Point(-32000, -32000)',
-  '$owner.Size = New-Object System.Drawing.Size(1, 1)',
-  '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
-  '$dialog.Description = "选择 BiReel 默认下载目录"',
-  '$dialog.ShowNewFolderButton = $true',
-  'if ($env:BIREEL_INITIAL_DIR -and (Test-Path -LiteralPath $env:BIREEL_INITIAL_DIR)) { $dialog.SelectedPath = $env:BIREEL_INITIAL_DIR }',
-  '$result = $dialog.ShowDialog($owner)',
-  '$owner.Dispose()',
-  'if ($result -eq [System.Windows.Forms.DialogResult]::OK) {',
-  '  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-  '  [Console]::Write($dialog.SelectedPath)',
-  '}',
-].join('; ');
 
 export const YOUTUBE_COOKIE_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 
@@ -435,29 +419,12 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       }
     },
 
-    async pickFolder(initialDir?: string): Promise<string | null> {
-      if (host.platform !== 'win32') {
-        throw new Error('原生文件夹选择器当前仅支持 Windows 系统，请手动输入路径');
-      }
+    pickFolder(initialDir?: string): Promise<string | null> {
+      return pickFolder(host, initialDir);
+    },
 
-      const env: Record<string, string | undefined> = { ...host.env };
-      if (initialDir?.trim()) {
-        env.BIREEL_INITIAL_DIR = initialDir.trim();
-      } else {
-        delete env.BIREEL_INITIAL_DIR;
-      }
-
-      const { stdout } = await host.commands.execFile(
-        'powershell.exe',
-        ['-NoProfile', '-STA', '-Command', WINDOWS_FOLDER_PICKER_SCRIPT],
-        {
-          env,
-          windowsHide: true,
-          maxBuffer: 1024 * 1024,
-        },
-      );
-      const selected = stdout.trim();
-      return selected.length > 0 ? selected : null;
+    checkFolderPicker(): Promise<FolderPickerAvailability> {
+      return checkFolderPicker(host);
     },
 
     async openFolder(folderPath: string): Promise<void> {

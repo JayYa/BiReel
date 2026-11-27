@@ -140,17 +140,6 @@ describe('System HostAdapter with injected host platform', () => {
       options: { env: { PATH: 'C:\\Windows', BIREEL_INITIAL_DIR: 'D:\\Start' } },
     });
   });
-
-  it.each(['darwin', 'linux'] as const)(
-    'reports the folder picker as unsupported on %s without running a command',
-    async (platform) => {
-      const host = createFakeHostPlatform(platform);
-      const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-      await expect(adapter.pickFolder()).rejects.toThrow('请手动输入路径');
-      expect(host.commands.commands).toEqual([]);
-    },
-  );
 });
 
 describe('Default directories with injected host platform', () => {
@@ -173,13 +162,11 @@ describe('Default directories with injected host platform', () => {
     );
   });
 
-  it('uses ~/.config/BiReel on non-Windows hosts and ~/Downloads/BiReel for downloads', () => {
+  it('uses ~/.config/BiReel on Linux hosts and ~/Downloads/BiReel for downloads', () => {
     const home = path.join(os.tmpdir(), 'home-posix');
-    for (const platform of ['darwin', 'linux'] as const) {
-      const host = createFakeHostPlatform(platform, { homedir: home, env: { APPDATA: 'ignored' } });
-      expect(resolveDefaultDataDir(host)).toBe(path.join(home, '.config', 'BiReel'));
-      expect(resolveDefaultDownloadDir(host)).toBe(path.join(home, 'Downloads', 'BiReel'));
-    }
+    const host = createFakeHostPlatform('linux', { homedir: home, env: { APPDATA: 'ignored' } });
+    expect(resolveDefaultDataDir(host)).toBe(path.join(home, '.config', 'BiReel'));
+    expect(resolveDefaultDownloadDir(host)).toBe(path.join(home, 'Downloads', 'BiReel'));
   });
 
   it('lets SettingsStore and createApp resolve their default directories from the host', async () => {

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
 import type {
+  ApiErrorResponse,
   DeepSeekTestResponse,
+  HealthResponse,
   PickFolderResponse,
 } from '../../src/shared/types.js';
 import {
@@ -67,6 +70,42 @@ describe('POST /api/settings/pick-folder', () => {
       path: null,
     });
     expect(app.hostCalls.pickFolderInitialDirs).toEqual(['C:\\Users\\Demo']);
+  });
+  it('returns FOLDER_PICKER_UNAVAILABLE with a manual-entry hint when no picker exists', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async pickFolder() {
+          throw new FolderPickerUnavailableError();
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/settings/pick-folder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as ApiErrorResponse;
+    expect(body.code).toBe('FOLDER_PICKER_UNAVAILABLE');
+    expect(body.error).toContain('请手动输入路径');
+  });
+
+  it('reports folder picker availability in the health check', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async checkFolderPicker() {
+          return { available: false, tool: null };
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/health`);
+    const body = (await res.json()) as HealthResponse;
+    expect(body.folderPicker).toEqual({ available: false, tool: null });
   });
 });
 

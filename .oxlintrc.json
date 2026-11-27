@@ -36,11 +36,21 @@
       "files": [
         "src/server/**/*.ts",
         "src/shared/**/*.ts",
-        "tests/**/*.{ts,tsx}",
         "*.config.{js,ts}"
       ],
       "env": {
         "node": true
+      }
+    },
+    {
+      "files": ["tests/**/*.{ts,tsx}"],
+      "plugins": ["vitest"],
+      "env": {
+        "node": true
+      },
+      "rules": {
+        "vitest/no-conditional-expect": "off",
+        "vitest/require-to-throw-message": "off"
       }
     }
   ]

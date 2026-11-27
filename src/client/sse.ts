@@ -39,8 +39,6 @@ export function subscribeToJobEvents(
     };
   }
 
-  // Streaming fetch fallback for environments without EventSource (e.g. jsdom).
-  // Avoids passing cross-realm jsdom AbortSignal into Node's undici fetch.
   let closed = false;
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -83,7 +81,6 @@ export function subscribeToJobEvents(
         }
       }
     } catch {
-      // Ignore abort or transient network error; reconnect below if still subscribed
     } finally {
       activeReader = null;
     }

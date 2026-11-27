@@ -104,7 +104,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     });
     harnesses.push(app);
 
-    // 1. Flag injection in canonicalUrl
     const flagUrlRes = await fetch(`${app.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -116,7 +115,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     });
     expect(flagUrlRes.status).toBe(400);
 
-    // 2. Non-YouTube host in canonicalUrl
     const evilHostRes = await fetch(`${app.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -128,7 +126,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     });
     expect(evilHostRes.status).toBe(400);
 
-    // 3. Flag injection / invalid chars in subtitleTrack.languageCode
     for (const badLang of ['--exec', '-o', 'en;whoami', 'en/../../etc', 'en us']) {
       const badLangRes = await fetch(`${app.baseUrl}/api/jobs`, {
         method: 'POST',
@@ -148,7 +145,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       expect(badLangRes.status).toBe(400);
     }
 
-    // 4. Valid job passes -- immediately before canonicalUrl in yt-dlp args
     const validRes = await fetch(`${app.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -173,7 +169,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const args = app.hostCalls.downloadWithYtDlpCalls[0]!.args;
     expect(args.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=safeUrl0001']);
 
-    // 5. Direct arg builder checks: -- terminator present and not duplicated
     const inspectArgs = buildYtDlpInspectArgs({
       url: 'https://www.youtube.com/watch?v=safeUrl0001',
       cookieArgs: ['--cookies-from-browser', 'edge'],
@@ -213,8 +208,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     });
     harnesses.push(app);
 
-    // No DeepSeek API key configured:
-    // 1. Spoofing isChinese=true on an English track MUST be overridden to false and blocked by API key guard
     const spoofedEnRes = await fetch(`${app.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -234,7 +227,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const spoofedErr = (await spoofedEnRes.json()) as { code?: string };
     expect(spoofedErr.code).toBe('MISSING_DEEPSEEK_API_KEY');
 
-    // 2. Spoofing isChinese=false on a zh-Hans track MUST be overridden to true and succeed without API key
     const spoofedZhRes = await fetch(`${app.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -369,7 +361,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       return created;
     };
 
-    // Run 1: Chinese -> root has .srt only
     const job1 = await submitAndWait(zhTrack);
     const folder = job1.output.videoFolder;
     expect((await fs.readdir(folder)).sort()).toEqual([
@@ -377,7 +368,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       'Mode Switch Video.srt',
     ]);
 
-    // Run 2: Non-Chinese -> stale root .srt MUST be removed; root has .ass + source/
     await submitAndWait(enTrack);
     expect((await fs.readdir(folder)).sort()).toEqual([
       'Mode Switch Video.ass',
@@ -385,12 +375,10 @@ describe('Code review regression tests (Standards + Spec)', () => {
       'source',
     ]);
 
-    // Run 3: Chinese -> stale root .ass MUST be removed; root has .srt
     await submitAndWait(zhTrack);
     const run3Root = (await fs.readdir(folder)).filter((f) => f !== 'source').sort();
     expect(run3Root).toEqual(['Mode Switch Video.mp4', 'Mode Switch Video.srt']);
 
-    // Run 4: No subtitle -> stale root .srt MUST be removed
     await submitAndWait(null);
     const run4Root = (await fs.readdir(folder)).filter((f) => f !== 'source').sort();
     expect(run4Root).toEqual(['Mode Switch Video.mp4']);
@@ -418,7 +406,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     });
     harnesses.push(app);
 
-    // Seed two queued jobs directly and call enqueueDownload back-to-back synchronously
     const now = new Date().toISOString();
     const makeQueuedJob = (id: string, videoId: string): Job => ({
       id,
@@ -459,7 +446,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     await app.app.jobStore.add(makeQueuedJob('serial-job-2', 'serJob00002'));
     await app.app.jobStore.add(makeQueuedJob('serial-job-3', 'serJob00003'));
 
-    // Synchronously trigger three enqueues in the exact same tick
     app.app.jobOrchestrator.enqueueDownload('serial-job-1');
     app.app.jobOrchestrator.enqueueDownload('serial-job-2');
     app.app.jobOrchestrator.enqueueDownload('serial-job-3');
@@ -484,7 +470,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
           downloadStarted.resolve();
           options.signal?.addEventListener('abort', () => abortObserved.resolve(), { once: true });
           try {
-            // Wait until explicitly released AFTER cancel commits, simulating a late failure return
             await allowDownloadReturn.promise;
             return { exitCode: 1, stdout: '', stderr: 'ERROR: late failure after cancel' };
           } finally {
@@ -508,7 +493,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       const job = (await createRes.json()) as Job;
       await downloadStarted.promise;
 
-      // Issue cancel while download is still running; once abort fires, release late non-zero return
       const cancelPromise = fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
       await abortObserved.promise;
       allowDownloadReturn.resolve();
@@ -516,7 +500,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       const cancelRes = await cancelPromise;
       expect(cancelRes.status).toBe(200);
 
-      // Wait deterministically for the download worker return + any store persistence to settle
       await downloadFinished.promise;
       await new Promise((resolve) => setImmediate(resolve));
       await app.app.jobStore.flush();
@@ -524,7 +507,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       expect(latest?.status).toBe('cancelled');
       expect(latest?.errorMessage).toBeNull();
 
-      // Also verify cancelling a finished job is rejected atomically (409) without overwriting status
       await app.app.jobStore.update(job.id, (current) => ({ ...current, status: 'completed' }));
       const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, {
         method: 'POST',
@@ -559,11 +541,9 @@ describe('Code review regression tests (Standards + Spec)', () => {
     expect(config.defaultDownloadDir).toBe(path.join(dir, 'videos'));
     expect(config.cookieSource).toEqual({ mode: 'browser', browser: 'edge' });
 
-    // Re-read from disk in a fresh SettingsStore to ensure valid JSON persisted
     const reloaded = new SettingsStore({ dataDir: dir });
     expect(await reloaded.getConfig()).toEqual(config);
 
-    // Zero leftover .tmp files
     const entries = await fs.readdir(dir);
     expect(entries.filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
@@ -597,7 +577,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const adapter = createSystemHostAdapter();
     const progressEvents: YtDlpDownloadProgress[] = [];
 
-    // Emit a single progress line split across two stdout chunks, plus a large payload to test log capping
     const inlineScript = [
       'process.stdout.write("[download]  42.");',
       'setTimeout(() => {',
@@ -623,7 +602,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     expect(result.stdout.length).toBeLessThanOrEqual(262_144);
     expect(result.stdout).toContain('TAIL_MARKER');
 
-    // Also verify AbortSignal terminates a running subprocess deterministically once it starts
     const abortController = new AbortController();
     const abortedResult = await adapter.downloadWithYtDlp({
       ytDlpPath: process.execPath,

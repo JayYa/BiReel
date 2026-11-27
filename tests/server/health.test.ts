@@ -95,7 +95,6 @@ describe('GET /api/health', () => {
     {
       platform: 'linux',
       ytDlpCommand: 'pipx install yt-dlp',
-      // Package managers differ per distro, so no single command is offered for copying.
       ffmpegCommand: null,
       ffmpegHint: '用发行版包管理器安装（如 `sudo apt install ffmpeg`）',
     },

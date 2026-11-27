@@ -11,7 +11,7 @@ const BROWSER_LABELS = new Map<SupportedBrowser, string>(
   SUPPORTED_BROWSER_OPTIONS.map((item) => [item.value, item.label]),
 );
 
-const MAX_COOKIES_BYTES = 1024 * 1024; // 1 MiB
+const MAX_COOKIES_BYTES = 1024 * 1024;
 
 export function getBrowserDisplayLabel(browser: SupportedBrowser): string {
   return BROWSER_LABELS.get(browser) ?? browser;
@@ -68,12 +68,10 @@ export function validateCookiesTxtContent(
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
-    // Netscape cookies.txt treats lines starting with `#` as comments, EXCEPT `#HttpOnly_` entries.
     if (line.startsWith('#') && !line.startsWith('#HttpOnly_')) {
       continue;
     }
     const fields = rawLine.replace(/\r$/, '').split('\t');
-    // Netscape cookie line: domain, includeSubdomains, path, secure, expires, name, value
     if (fields.length >= 6 && fields[0]!.trim().length > 0 && fields[5]!.trim().length > 0) {
       cookieEntryCount += 1;
     }

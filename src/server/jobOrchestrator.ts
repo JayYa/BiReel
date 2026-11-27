@@ -57,7 +57,6 @@ export interface JobOrchestratorOptions {
   jobStore: JobStore;
   settingsStore: SettingsStore;
   hostAdapter: HostAdapter;
-  /** Host platform information; defaults to the current process. */
   hostPlatform?: HostPlatform;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
@@ -314,7 +313,6 @@ async function listExistingVideoFiles(
         const stat = await fs.stat(fullPath);
         result.set(fullPath, stat.mtimeMs);
       } catch {
-        // Ignore vanished file
       }
     }
   }
@@ -331,7 +329,6 @@ async function resolveProducedVideoFile(
     return null;
   }
 
-  // Prefer newly created container file or file whose mtime increased
   const newlyCreated: string[] = [];
   const updated: string[] = [];
   for (const [filePath, mtimeMs] of afterFiles.entries()) {
@@ -363,7 +360,6 @@ async function resolveProducedVideoFile(
         ? pickBest(updated)
         : pickBest(Array.from(afterFiles.keys()));
 
-  // Remove stale alternate container files from prior runs (e.g. old .mkv replaced by .mp4)
   for (const existingPath of afterFiles.keys()) {
     if (existingPath !== chosen) {
       await fs.rm(existingPath, { force: true }).catch(() => {});
@@ -414,7 +410,6 @@ async function findDownloadedSourceSubtitle(
   const pool =
     exactMatches.length > 0 ? exactMatches : prefixMatches.length > 0 ? prefixMatches : candidates;
 
-  // Prefer .srt over .vtt if both exist
   pool.sort((a, b) => {
     const extA = path.extname(a).toLowerCase();
     const extB = path.extname(b).toLowerCase();
@@ -1226,7 +1221,6 @@ export class JobOrchestrator {
         return;
       }
 
-      // Explicit fallback retry to .mkv if yt-dlp/ffmpeg reported an MP4 container codec incompatibility
       if (
         result.exitCode !== 0 &&
         MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(`${result.stderr}\n${result.stdout}`))
@@ -1288,7 +1282,6 @@ export class JobOrchestrator {
         percent: 100,
       };
 
-      // Branch 1: No subtitle selected -> clean stale root subtitles & completed
       if (!initialJob.subtitleTrack) {
         await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
         await removeConflictingRootSubtitles(layout, 'none');
@@ -1319,7 +1312,6 @@ export class JobOrchestrator {
         return;
       }
 
-      // Locate downloaded Source Subtitle written by yt-dlp
       const downloadedSourceSubtitlePath = await findDownloadedSourceSubtitle(
         layout.videoFolder,
         layout.baseFileName,
@@ -1353,7 +1345,6 @@ export class JobOrchestrator {
       }
       const normalizedSrt = normalizeSubtitleToSrt(sourceSubtitleContent);
 
-      // Branch 2: Chinese Subtitle -> <Cleaned Title>.srt alongside video, remove stale .ass, skip translation -> completed
       if (initialJob.subtitleTrack.isChinese) {
         await fs.writeFile(layout.chineseSubtitlePath, normalizedSrt, 'utf8');
         if (path.resolve(downloadedSourceSubtitlePath) !== path.resolve(layout.chineseSubtitlePath)) {
@@ -1389,7 +1380,6 @@ export class JobOrchestrator {
         return;
       }
 
-      // Branch 3: Non-Chinese SubtitleTrack -> source/<Cleaned Title>.<lang>.srt, remove stale root .srt/.ass -> queued_translation
       const sourceSubtitlePath = layout.sourceSubtitlePath!;
       await fs.mkdir(layout.sourceSubtitlesDir, { recursive: true });
       await fs.writeFile(sourceSubtitlePath, normalizedSrt, 'utf8');
@@ -1421,7 +1411,6 @@ export class JobOrchestrator {
           }),
         );
 
-      // Trigger translation asynchronously so the serial download queue never blocks on translation
       if (queuedForTranslationJob && queuedForTranslation && !this.shuttingDown) {
         if (this.translationHandler) {
           const handler = this.translationHandler;

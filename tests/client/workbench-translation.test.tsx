@@ -91,7 +91,6 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     render(<App apiBaseUrl={backend.baseUrl} />);
 
-    // Wait for initial settings + health load to actually complete
     await waitFor(() => {
       expect(screen.getByText('环境就绪')).toBeInTheDocument();
       expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
@@ -105,20 +104,17 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
       expect(screen.getByText('API Key Guard Demo')).toBeInTheDocument();
     });
 
-    // Default track is manual:en (non-Chinese) -> clicking 开始下载 MUST be blocked client-side before calling backend
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
     const alerts = await screen.findAllByRole('alert');
     expect(alerts.some((el) => /DeepSeek API Key/.test(el.textContent ?? ''))).toBe(true);
     expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
 
-    // Clicking 前往设置 navigates directly to Settings page
     const previewCard = screen.getByRole('region', { name: '视频解析预览' });
     const goSettingsBtns = within(previewCard).getAllByRole('button', { name: /前往设置/ });
     await user.click(goSettingsBtns[0]!);
     expect(await screen.findByLabelText(/DeepSeek API Key/)).toBeInTheDocument();
 
-    // Go back to Workbench, switch to Chinese subtitle -> allowed without API key!
     await user.click(screen.getByRole('button', { name: '工作台' }));
     const urlInput2 = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput2, 'https://www.youtube.com/watch?v=guardUI0001');
@@ -194,7 +190,6 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     await listenOnFetchSafePort(server);
     const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-    // Build 25 cues so default batchSize=20 splits into 2 batches (20 + 5)
     const twentyFiveSrt = Array.from({ length: 25 }, (_, i) => {
       const s = String(i * 2).padStart(2, '0');
       const e = String(i * 2 + 1).padStart(2, '0');

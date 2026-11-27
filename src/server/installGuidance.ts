@@ -1,17 +1,13 @@
 import type { HostPlatformName, ManagedBinaryName } from '../shared/types.js';
 
 export interface InstallGuidance {
-  /** A command the user can copy into a terminal to install the binary; null when none fits every host. */
   installCommand: string | null;
-  /** Short instruction phrase, e.g. "在终端运行 `brew install ffmpeg` 安装". */
   instruction: string;
-  /** Full hint shown in the settings page when the binary is missing. */
   installHint: string;
 }
 
 type InstallMethod =
   | { kind: 'command'; command: string }
-  /** No universal command (e.g. distro package managers differ); `example` is only illustrative. */
   | { kind: 'distroPackage'; example: string };
 
 const INSTALL_METHODS: Record<HostPlatformName, Record<ManagedBinaryName, InstallMethod>> = {
@@ -29,7 +25,6 @@ const INSTALL_METHODS: Record<HostPlatformName, Record<ManagedBinaryName, Instal
   },
 };
 
-/** Platform-specific guidance for installing yt-dlp / ffmpeg. */
 export function installGuidanceFor(
   platform: HostPlatformName,
   binary: ManagedBinaryName,

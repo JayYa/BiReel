@@ -79,7 +79,6 @@ describe('CookieSource pure helpers', () => {
       'https://www.youtube.com/watch?v=abc123',
     ]);
 
-    // No extra cookie args when empty
     expect(
       buildYtDlpDownloadArgs({
         args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],

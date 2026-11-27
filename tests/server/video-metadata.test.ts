@@ -71,12 +71,10 @@ describe('VideoQuality deduplication and 1080p default/fallback', () => {
     const q1080 = video.qualities.find((q) => q.height === 1080)!;
     expect(q1080.label).toBe('1080p');
     expect(q1080.fps).toBe(60);
-    // 140_000_000 (video-only) + 12_000_000 (best audio)
     expect(q1080.estimatedSizeBytes).toBe(152_000_000);
     expect(q1080.estimatedSizeText).toMatch(/MB/);
 
     const q720 = video.qualities.find((q) => q.height === 720)!;
-    // Already muxed (has acodec), so does not double-add audio size
     expect(q720.estimatedSizeBytes).toBe(52_428_800);
     expect(q720.fps).toBe(30);
   });
@@ -130,14 +128,12 @@ describe('SubtitleTrack extraction, Chinese detection, and origin prioritization
     expect(manualTracks.length).toBe(3);
     expect(autoTracks.length).toBe(4);
 
-    // Every manual track appears before every auto track
     const firstAutoIndex = video.subtitleTracks.findIndex((t) => t.origin === 'auto');
     const lastManualIndex = video.subtitleTracks
       .map((t) => t.origin)
       .lastIndexOf('manual');
     expect(lastManualIndex).toBeLessThan(firstAutoIndex);
 
-    // Default recommended subtitle is manual English (matches video language)
     expect(video.defaultSubtitleTrackId).toBe('manual:en');
 
     const zhHant = video.subtitleTracks.find((t) => t.id === 'manual:zh-Hant')!;

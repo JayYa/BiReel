@@ -182,7 +182,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
 
       await jobAStarted.promise;
 
-      // Cancel queued job C first -> should never be passed to downloadWithYtDlp
       const cancelCRes = await fetch(`${harness.baseUrl}/api/jobs/${jobC.id}/cancel`, {
         method: 'POST',
       });
@@ -190,7 +189,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       const cancelledC = (await cancelCRes.json()) as Job;
       expect(cancelledC.status).toBe('cancelled');
 
-      // Cancel actively downloading job A -> aborts signal, cleans .part files, advances to B
       const cancelARes = await fetch(`${harness.baseUrl}/api/jobs/${jobA.id}/cancel`, {
         method: 'POST',
       });
@@ -199,12 +197,10 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       expect(cancelledA.status).toBe('cancelled');
       expect(jobASignalAborted).toBe(true);
 
-      // Residual .part files in jobA's VideoFolder must be cleaned up, non-.part file untouched
       const folderAEntries = await fs.readdir(jobA.output.videoFolder);
       expect(folderAEntries.some((name) => name.includes('.part'))).toBe(false);
       expect(folderAEntries).toContain(`${jobA.output.baseFileName}.keep.txt`);
 
-      // Job B should immediately advance and complete
       await waitForCondition(async () => {
         const res = await fetch(`${harness.baseUrl}/api/jobs`);
         const data = (await res.json()) as JobsListResponse;
@@ -212,21 +208,18 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
         return foundB?.status === 'completed';
       });
 
-      // Job C was never downloaded
       expect(
         harness.hostCalls.downloadWithYtDlpCalls.some((call) =>
           call.args.some((arg) => arg.includes('queuedC0003')),
         ),
       ).toBe(false);
 
-      // SSE received cancelled updates for A & C and completed for B
       await waitForCondition(() =>
         sse.events.some(
           (ev) => ev.type === 'job_updated' && ev.job.id === jobA.id && ev.job.status === 'cancelled',
         ),
       );
 
-      // Cancelling an already-cancelled or completed job returns 409
       const cancelAgainRes = await fetch(`${harness.baseUrl}/api/jobs/${jobA.id}/cancel`, {
         method: 'POST',
       });
@@ -237,13 +230,11 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       });
       expect(cancelCompletedRes.status).toBe(409);
 
-      // Cancelling unknown job returns 404
       const cancelMissingRes = await fetch(`${harness.baseUrl}/api/jobs/non-existent/cancel`, {
         method: 'POST',
       });
       expect(cancelMissingRes.status).toBe(404);
 
-      // Restart preserves cancelled state
       await harness.restart();
       const afterRestartRes = await fetch(`${harness.baseUrl}/api/jobs`);
       const afterRestart = (await afterRestartRes.json()) as JobsListResponse;
@@ -282,7 +273,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
             transAAbortedOnServer.resolve();
           }
           transAInFlight.resolve();
-          // Hold request open until aborted by client
           return;
         }
 
@@ -343,7 +333,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
 
     await transAInFlight.promise;
 
-    // Submit Job B while Job A is translating -> Job B downloads and queues for translation behind A
     const jobBRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -361,7 +350,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       return data.jobs.find((j) => j.id === jobB.id)?.status === 'queued_translation';
     });
 
-    // Cancel translating Job A
     const cancelRes = await fetch(`${harness.baseUrl}/api/jobs/${jobA.id}/cancel`, {
       method: 'POST',
     });
@@ -369,14 +357,11 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     const cancelledA = (await cancelRes.json()) as Job;
     expect(cancelledA.status).toBe('cancelled');
 
-    // Verify in-flight HTTP request was aborted on the server
     await transAAbortedOnServer.promise;
 
-    // Job A must NOT have an .ass file, while sourceSubtitlePath remains intact for future retry-translation
     const assAPath = path.join(jobA.output.videoFolder, `${jobA.output.baseFileName}.ass`);
     await expect(fs.access(assAPath)).rejects.toThrow();
 
-    // Job B must immediately advance in translation queue and complete
     await waitForCondition(async () => {
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
       const data = (await res.json()) as JobsListResponse;
@@ -431,7 +416,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     await sse.ready;
 
     try {
-      // 1. Job fails first download -> download_failed
       const createFailRes = await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -449,7 +433,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
         return data.jobs.find((j) => j.id === failedJob.id)?.status === 'download_failed';
       });
 
-      // Retry download -> overwrites stale output and succeeds
       const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${failedJob.id}/retry-download`, {
         method: 'POST',
       });
@@ -471,14 +454,12 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       expect(videoContent).toBe('fresh-recovered-video');
       expect(attemptsForFailVid).toBe(2);
 
-      // Completed job cannot retry-download -> 409
       const retryCompletedRes = await fetch(
         `${harness.baseUrl}/api/jobs/${failedJob.id}/retry-download`,
         { method: 'POST' },
       );
       expect(retryCompletedRes.status).toBe(409);
 
-      // 2. Cancelled non-Chinese job checks API key guard before retry-download
       const stubServer = http.createServer((req, res) => {
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
@@ -527,7 +508,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
 
       await fetch(`${harness.baseUrl}/api/jobs/${cancelJob.id}/cancel`, { method: 'POST' });
 
-      // Remove API key -> retry-download must be rejected with 400 MISSING_DEEPSEEK_API_KEY
       await fetch(`${harness.baseUrl}/api/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -542,7 +522,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       const blockedErr = (await blockedRetryRes.json()) as { error: string; code?: string };
       expect(blockedErr.code).toBe('MISSING_DEEPSEEK_API_KEY');
 
-      // Restore API key -> retry-download succeeds and completes translation
       await fetch(`${harness.baseUrl}/api/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -649,7 +628,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
 
     expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
 
-    // 1. Missing API key blocks retry-translation with clear Chinese guidance
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -663,7 +641,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     expect(noKeyBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
     expect(noKeyBody.error).toContain('设置');
 
-    // 2. Restore API key & stub succeeds -> retry-translation skips download completely
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -684,13 +661,11 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       return data.jobs.find((j) => j.id === job.id)?.status === 'completed';
     });
 
-    // Zero additional downloadWithYtDlp calls!
     expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
     const assPath = path.join(job.output.videoFolder, `${job.output.baseFileName}.ass`);
     const assV1 = await fs.readFile(assPath, 'utf8');
     expect(assV1).toContain('首次恢复译文 1');
 
-    // 3. Re-translate a completed job with existing Source Subtitle -> cleanly overwrites .ass
     stubMode = 'v2';
     const retry2Res = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, {
       method: 'POST',
@@ -708,7 +683,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     expect(assV2).toContain('二次覆盖译文 1');
     expect(assV2).not.toContain('首次恢复译文 1');
 
-    // 4. If Source Subtitle file is removed from disk -> rejected with SOURCE_SUBTITLE_MISSING
     const latestList = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as JobsListResponse;
     const latestJob = latestList.jobs.find((j) => j.id === job.id)!;
     await fs.rm(latestJob.output.sourceSubtitlePath!, { force: true });
@@ -747,7 +721,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     await sse.ready;
 
     try {
-      // 1. Create two completed jobs and one active job
       const keepRes = await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -791,7 +764,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       const activeJob = (await activeRes.json()) as Job;
       await activeStarted.promise;
 
-      // Active job cannot be deleted -> 409
       const deleteActiveRes = await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}`, {
         method: 'DELETE',
       });
@@ -800,10 +772,8 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       expect(activeErr.code).toBe('JOB_IS_ACTIVE');
       expect(activeErr.error).toContain('取消');
 
-      // Cancel active job so test cleanup is clean
       await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
 
-      // 2. Default DELETE (deleteFiles=false) removes record & broadcasts SSE, keeps VideoFolder intact
       const delKeepRes = await fetch(`${harness.baseUrl}/api/jobs/${keepJob.id}`, {
         method: 'DELETE',
       });
@@ -823,7 +793,6 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
         sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === keepJob.id),
       );
 
-      // 3. DELETE with ?deleteFiles=true removes record AND VideoFolder safely, leaving sibling folders untouched
       const delPurgeRes = await fetch(
         `${harness.baseUrl}/api/jobs/${purgeJob.id}?deleteFiles=true`,
         { method: 'DELETE' },
@@ -837,14 +806,12 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       expect(delPurgeBody).toEqual({ ok: true, jobId: purgeJob.id, deletedFiles: true });
 
       await expect(fs.access(purgeJob.output.videoFolder)).rejects.toThrow();
-      // Sibling folder from keepJob is still intact!
       await expect(fs.access(keepJob.output.videoFolder)).resolves.toBeUndefined();
 
       await waitForCondition(() =>
         sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === purgeJob.id),
       );
 
-      // 4. Safety guard: corrupted videoFolder pointing to defaultDownloadDir must be refused (400)
       await harness.app.jobStore.update(activeJob.id, (current) => ({
         ...current,
         output: {
@@ -861,17 +828,14 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       expect(unsafeDelRes.status).toBe(400);
       const unsafeErr = (await unsafeDelRes.json()) as { error: string; code?: string };
       expect(unsafeErr.code).toBe('UNSAFE_VIDEO_FOLDER_PATH');
-      // defaultDownloadDir and keepJob's folder MUST still exist!
       await expect(fs.access(harness.defaultDownloadDir)).resolves.toBeUndefined();
       await expect(fs.access(keepJob.output.videoFolder)).resolves.toBeUndefined();
 
-      // 5. Missing job returns 404
       const delMissingRes = await fetch(`${harness.baseUrl}/api/jobs/does-not-exist`, {
         method: 'DELETE',
       });
       expect(delMissingRes.status).toBe(404);
 
-      // 6. Restart confirms deleted records stay gone
       await harness.restart();
       const jobsAfterRes = await fetch(`${harness.baseUrl}/api/jobs`);
       const jobsAfter = (await jobsAfterRes.json()) as JobsListResponse;

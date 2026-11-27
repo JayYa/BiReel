@@ -164,7 +164,6 @@ function stripLeadingRollingLines(currentLines: string[], previousRawLines: stri
   const normPrev = previousRawLines.map(normalizeForCompare);
   const normCurr = currentLines.map(normalizeForCompare);
 
-  // Check longest suffix of previousRawLines matching a prefix of currentLines
   const maxOverlap = Math.min(normPrev.length, normCurr.length);
   for (let overlap = maxOverlap; overlap >= 1; overlap -= 1) {
     let matches = true;
@@ -197,7 +196,6 @@ export function preprocessSubtitleCues(
     return [];
   }
 
-  // Manual subtitles keep their original cues and timings completely untouched.
   if (origin === 'manual') {
     return cues.map((cue, idx) => ({
       index: idx + 1,
@@ -207,8 +205,6 @@ export function preprocessSubtitleCues(
     }));
   }
 
-  // Auto subtitles: sort stably by startMs, deduplicate rolling overlaps & incremental growth,
-  // fix overlapping timestamps, and merge short adjacent sentence fragments.
   const sorted = cues
     .map((cue, order) => ({ cue, order }))
     .sort((a, b) => a.cue.startMs - b.cue.startMs || a.order - b.order)
@@ -231,7 +227,6 @@ export function preprocessSubtitleCues(
       const remainingLines = stripLeadingRollingLines(rawLines, prev.lastRawLines);
 
       if (remainingLines.length === 0) {
-        // Pure rolling transition duplicate; optionally extend endMs slightly if continuous
         if (cue.startMs - prev.endMs <= 300 && cue.endMs - prev.startMs <= MAX_MERGED_DURATION_MS) {
           prev.endMs = Math.max(prev.endMs, cue.endMs);
         }
@@ -243,7 +238,6 @@ export function preprocessSubtitleCues(
       const normCurr = normalizeForCompare(currText);
       const normPrev = normalizeForCompare(prev.text);
 
-      // Exact normalized duplicate across overlapping/adjacent cues
       if (normCurr === normPrev && cue.startMs - prev.endMs <= 500) {
         if (cue.endMs - prev.startMs <= MAX_MERGED_DURATION_MS) {
           prev.endMs = Math.max(prev.endMs, cue.endMs);
@@ -252,7 +246,6 @@ export function preprocessSubtitleCues(
         continue;
       }
 
-      // Incremental prefix growth (e.g. "We are" -> "We are testing" -> "We are testing overlaps.")
       const isPrefixGrowth =
         normCurr.length > normPrev.length &&
         (normCurr.startsWith(`${normPrev} `) ||
@@ -269,7 +262,6 @@ export function preprocessSubtitleCues(
         continue;
       }
 
-      // Trailing suffix already included at end of previous cue
       if (
         cue.startMs <= prev.endMs + 300 &&
         (normPrev.endsWith(` ${normCurr}`) ||
@@ -296,7 +288,6 @@ export function preprocessSubtitleCues(
     }
   }
 
-  // Step 2: Fix overlapping timestamps so prev.endMs <= curr.startMs and every cue has positive duration.
   const nonOverlapping: Array<{ startMs: number; endMs: number; text: string }> = deduped.map(
     (item) => ({
       startMs: Math.max(0, item.startMs),
@@ -320,7 +311,6 @@ export function preprocessSubtitleCues(
     }
   }
 
-  // Step 3: Merge adjacent short sentence fragments when there is no sentence-ending punctuation or silence gap.
   const merged: Array<{ startMs: number; endMs: number; text: string }> = [];
   for (const curr of nonOverlapping) {
     const prev = merged[merged.length - 1];
@@ -407,9 +397,7 @@ export function renderBilingualAss(
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    // ZhMain: larger white font on top with black outline
     'Style: ZhMain,Microsoft YaHei,62,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,40,40,36,1',
-    // SourceSub: smaller pale warm colour on bottom with black outline
     'Style: SourceSub,Microsoft YaHei,40,&H00C8ECFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2.2,1,2,40,40,36,1',
     '',
     '[Events]',

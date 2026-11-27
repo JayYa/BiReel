@@ -87,10 +87,6 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-/**
- * Well-known install locations to check when a binary is not on PATH (e.g. installed
- * after the terminal that launched BiReel was opened). Ordered by preference.
- */
 export function fallbackBinaryCandidates(binaryName: ManagedBinaryName, host: HostPlatform): string[] {
   if (host.platform === 'win32') {
     const exeName = `${binaryName}.exe`;
@@ -166,11 +162,9 @@ async function findInWinGetPackages(
             }
           }
         } catch {
-          // Ignore unreadable package subdirectories
         }
       }
     } catch {
-      // WinGet Packages directory may not exist
     }
   }
 
@@ -336,7 +330,6 @@ function terminateChildProcessTree(host: HostPlatform, child: ChildProcess): voi
         try {
           child.kill();
         } catch {
-          // Ignore already exited child
         }
       });
       killer.on('close', (code) => {
@@ -344,24 +337,20 @@ function terminateChildProcessTree(host: HostPlatform, child: ChildProcess): voi
           try {
             child.kill();
           } catch {
-            // Ignore already exited child
           }
         }
       });
       return;
     } catch {
-      // Fall through to direct kill
     }
   }
   try {
     child.kill('SIGTERM');
   } catch {
-    // Ignore already exited child
   }
 }
 
 export interface SystemHostAdapterOptions {
-  /** Host platform information; defaults to the current process. */
   hostPlatform?: HostPlatform;
 }
 

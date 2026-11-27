@@ -51,7 +51,6 @@ export interface CreateAppOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
   hostAdapter?: HostAdapter;
-  /** Host platform information; defaults to the current process. */
   hostPlatform?: HostPlatform;
   staticDir?: string;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;

@@ -73,7 +73,6 @@ describe('Workbench video inspect & preview card UI', () => {
     );
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    // Preview card displays thumbnail, title, duration, and stripped playlist notice
     await waitFor(() => {
       expect(screen.getByText('How Modern Browsers Render Web Pages')).toBeInTheDocument();
     });
@@ -84,7 +83,6 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(screen.getAllByText('12:34').length).toBeGreaterThan(0);
     expect(screen.getByText(/已自动忽略.*播放列表/)).toBeInTheDocument();
 
-    // VideoQuality select defaults to 1080p with fps and estimated size
     const qualitySelect = screen.getByLabelText('视频清晰度') as HTMLSelectElement;
     expect(qualitySelect.value).toBe('1080');
     const qualityOptionTexts = Array.from(qualitySelect.options).map((o) => o.textContent ?? '');
@@ -93,7 +91,6 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(qualityOptionTexts[1]).toContain('60fps');
     expect(qualityOptionTexts[1]).toContain('MB');
 
-    // SubtitleTrack select shows manual and auto tracks with clear labels, defaults to manual:en
     const subtitleSelect = screen.getByLabelText('字幕轨道') as HTMLSelectElement;
     expect(subtitleSelect.value).toBe('manual:en');
     const subOptionTexts = Array.from(subtitleSelect.options).map((o) => o.textContent ?? '');
@@ -101,19 +98,15 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(subOptionTexts.some((t) => t.includes('自动') && t.includes('ja'))).toBe(true);
     expect(subOptionTexts.some((t) => t.includes('不下载字幕'))).toBe(true);
 
-    // Non-Chinese track triggers DeepSeek bilingual .ass translation hint
     const translationHint = screen.getByRole('status', { name: '字幕处理模式提示' });
     expect(translationHint).toHaveTextContent(/DeepSeek.*双语.*\.ass/);
 
-    // Switch to Traditional Chinese manual subtitle -> direct download, skip translation
     await user.selectOptions(subtitleSelect, 'manual:zh-Hant');
     expect(translationHint).toHaveTextContent(/直接下载.*跳过.*翻译/);
 
-    // Switch to Simplified Chinese auto subtitle -> also skips translation
     await user.selectOptions(subtitleSelect, 'auto:zh-Hans');
     expect(translationHint).toHaveTextContent(/直接下载.*跳过.*翻译/);
 
-    // Switch to "不下载字幕" -> video-only hint
     await user.selectOptions(subtitleSelect, 'none');
     expect(translationHint).toHaveTextContent(/仅下载视频/);
   });
@@ -133,7 +126,6 @@ describe('Workbench video inspect & preview card UI', () => {
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
 
-    // First test invalid URL
     await user.type(urlInput, 'https://www.bilibili.com/video/BV1xx411c7mD');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
@@ -141,7 +133,6 @@ describe('Workbench video inspect & preview card UI', () => {
       expect(screen.getByText(/仅支持 YouTube/)).toBeInTheDocument();
     });
 
-    // Then inspect a valid video without subtitles
     await user.clear(urlInput);
     await user.type(urlInput, 'https://youtu.be/jNQXAC9IVRw');
     await user.click(screen.getByRole('button', { name: '解析' }));

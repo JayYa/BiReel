@@ -78,10 +78,8 @@ export interface SettingsUpdateInput {
   cookieSource?: CookieSource;
 }
 
-/** Desktop platforms BiReel treats as first-class. Other POSIX systems are treated as `linux`. */
 export type HostPlatformName = 'win32' | 'darwin' | 'linux';
 
-/** External binaries BiReel locates and probes. */
 export type ManagedBinaryName = 'yt-dlp' | 'ffmpeg';
 
 export interface BinaryHealth {
@@ -89,16 +87,12 @@ export interface BinaryHealth {
   version: string | null;
   resolvedPath: string;
   customPath: string;
-  /** Copyable install command; null when no single command fits (e.g. ffmpeg on Linux). */
   installCommand: string | null;
-  /** Short install instruction phrase, used in the startup console summary. */
   installInstruction: string;
-  /** Full install hint shown in the settings page. */
   installHint: string;
   error?: string;
 }
 
-/** Shown when no native folder picker exists on the host (Linux without zenity/kdialog). */
 export const FOLDER_PICKER_UNAVAILABLE_MESSAGE =
   '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
 
@@ -109,7 +103,6 @@ export interface FolderPickerHealth {
 
 export interface HealthResponse {
   status: 'ready' | 'missing_dependencies';
-  /** Host platform the server runs on. */
   platform: HostPlatformName;
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;

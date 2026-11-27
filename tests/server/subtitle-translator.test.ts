@@ -89,7 +89,6 @@ describe('DeepSeek batched subtitle translator', () => {
           text: `中文第 ${index} 句`,
         }));
 
-        // Deterministically hold the first two concurrent requests until both are in flight
         if (heldCount < 2) {
           heldCount += 1;
           if (heldCount === 2) {
@@ -158,13 +157,11 @@ describe('DeepSeek batched subtitle translator', () => {
     expect(maxActiveRequests).toBeLessThanOrEqual(2);
     expect(maxActiveRequests).toBe(2);
 
-    // Batch 2 (cues 4..6) must include previous context (cues 2..3) and lookahead context (cues 7..8)
     const batch2Prompt = observedUserMessages.find((msg) => msg.includes('"index":4'))!;
     expect(batch2Prompt).toContain('Sentence number 2.');
     expect(batch2Prompt).toContain('Sentence number 3.');
     expect(batch2Prompt).toContain('Sentence number 7.');
 
-    // Progress reaches 10 / 10
     expect(progressUpdates[progressUpdates.length - 1]).toEqual({
       completedCues: 10,
       totalCues: 10,
@@ -185,7 +182,6 @@ describe('DeepSeek batched subtitle translator', () => {
           };
         }
         if (batch2Attempts === 2) {
-          // Missing cue index 5 -> strict alignment validation must reject and retry
           return {
             status: 200,
             body: {
@@ -245,7 +241,6 @@ describe('DeepSeek batched subtitle translator', () => {
       '中文 5',
       '中文 6',
     ]);
-    // Verify custom baseUrl /v1 and custom model were respected
     expect(stub.requests[0]!.url).toBe('/v1/chat/completions');
     expect(stub.requests[0]!.bodyJson).toMatchObject({
       model: 'custom-deepseek-model',
@@ -276,11 +271,9 @@ describe('DeepSeek batched subtitle translator', () => {
     ).rejects.toThrow(/401|认证失败/);
     expect(authStub.requests).toHaveLength(1);
 
-    // AbortSignal test against a hanging server
     const requestArrived = createDeferred<void>();
     const hangServer = http.createServer((_req, _res) => {
       requestArrived.resolve();
-      // Intentionally never respond
     });
     rawServers.push(hangServer);
     await listenOnFetchSafePort(hangServer);

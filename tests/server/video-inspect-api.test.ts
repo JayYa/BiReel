@@ -83,7 +83,6 @@ describe('POST /api/videos/inspect', () => {
     });
     harnesses.push(app);
 
-    // 1. Configure custom ytDlpPath + browser cookie source
     await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -105,7 +104,6 @@ describe('POST /api/videos/inspect', () => {
       cookieArgs: ['--cookies-from-browser', 'edge'],
     });
 
-    // 2. Upload cookies.txt to switch to file cookie source
     const uploadRes = await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

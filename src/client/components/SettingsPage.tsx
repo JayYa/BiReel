@@ -339,7 +339,6 @@ export function SettingsPage({
       setCopiedCommand(command);
       window.setTimeout(() => setCopiedCommand(null), 2000);
     } catch {
-      // Clipboard API may be unavailable in non-HTTPS contexts
     }
   };
 

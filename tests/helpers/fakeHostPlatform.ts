@@ -16,9 +16,7 @@ export interface RecordedCommand {
 }
 
 export interface FakeChildProcess extends ChildProcess {
-  /** Signals passed to `kill()`, in call order. */
   readonly killSignals: Array<NodeJS.Signals | number | undefined>;
-  /** Simulates the process exiting with the given code. */
   finish(code: number): void;
 }
 

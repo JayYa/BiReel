@@ -6,7 +6,6 @@ export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
 
 const PICKER_PROMPT = '选择 BiReel 默认下载目录';
 
-/** Thrown when no native folder picker exists on this host; the user must type the path. */
 export class FolderPickerUnavailableError extends Error {
   readonly code = FOLDER_PICKER_UNAVAILABLE;
 
@@ -38,7 +37,6 @@ const WINDOWS_FOLDER_PICKER_SCRIPT = [
   '}',
 ].join('; ');
 
-/** The initial directory is passed as argv so it never needs AppleScript string escaping. */
 const MACOS_FOLDER_PICKER_SCRIPT = [
   'on run argv',
   `set promptText to "${PICKER_PROMPT}"`,
@@ -71,12 +69,10 @@ function errorStderr(err: unknown): string {
   return typeof stderr === 'string' ? stderr.trim() : '';
 }
 
-/** osascript exits 1 for every script error; only error -128 means the user cancelled. */
 function isOsascriptCancel(err: unknown): boolean {
   return errorCode(err) === 1 && /\(-128\)|User cancell?ed/i.test(errorStderr(err));
 }
 
-/** zenity/kdialog exit 1 on cancel without output; stderr text means the dialog failed. */
 function isLinuxPickerCancel(err: unknown): boolean {
   return errorCode(err) === 1 && errorStderr(err) === '';
 }
@@ -99,7 +95,6 @@ async function commandExists(host: HostPlatform, command: string): Promise<boole
   }
 }
 
-/** Reports whether a native folder picker can be shown on this host, without opening one. */
 export async function checkFolderPicker(host: HostPlatform): Promise<FolderPickerHealth> {
   if (host.platform === 'win32') return { available: true, tool: 'powershell' };
   if (host.platform === 'darwin') return { available: true, tool: 'osascript' };
@@ -168,7 +163,7 @@ async function pickFolderLinux(host: HostPlatform, initialDir?: string): Promise
       return toSelection(stdout);
     } catch (err) {
       const code = errorCode(err);
-      if (code === 'ENOENT') continue; // Tool not installed, try the next one
+      if (code === 'ENOENT') continue;
       if (isLinuxPickerCancel(err)) return null;
       throw err;
     }
@@ -176,7 +171,6 @@ async function pickFolderLinux(host: HostPlatform, initialDir?: string): Promise
   throw new FolderPickerUnavailableError();
 }
 
-/** Shows the native folder picker; resolves to null when the user cancels. */
 export function pickFolder(host: HostPlatform, initialDir?: string): Promise<string | null> {
   if (host.platform === 'win32') return pickFolderWindows(host, initialDir);
   if (host.platform === 'darwin') return pickFolderMacOS(host, initialDir);

@@ -71,7 +71,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     const harness = await createTestApp();
     harnesses.push(harness);
 
-    // Point defaultDownloadDir to an existing regular file instead of a directory
     const invalidFilePath = path.join(harness.dataDir, 'not-a-directory.txt');
     await fs.mkdir(harness.dataDir, { recursive: true });
     await fs.writeFile(invalidFilePath, 'file', 'utf8');
@@ -143,7 +142,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     });
     harnesses.push(harness);
 
-    // Configure browser CookieSource and custom binary paths to verify forwarding
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -186,7 +184,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
 
       await firstStarted.promise;
 
-      // While job1 is downloading, wait for its progress update and verify job2 stays queued_download
       let midJob1!: Job;
       let midJob2!: Job;
       await waitForCondition(async () => {
@@ -220,7 +217,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       expect(midJob2.status).toBe('queued_download');
       expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
 
-      // Release job1 -> job2 should immediately start and finish
       firstGate.resolve();
       await secondStarted.promise;
 
@@ -243,7 +239,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       expect(firstCall.args).not.toContain('--write-subs');
       expect(firstCall.args).not.toContain('--write-auto-subs');
 
-      // Verify SSE pushed snapshot and progress/completion updates
       await waitForCondition(() =>
         sse.events.some(
           (ev) => ev.type === 'job_updated' && ev.job.id === job2.id && ev.job.status === 'completed',
@@ -281,7 +276,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
           const outputBase = extractOutputBase(options.args);
           const urlArg = options.args[options.args.length - 1] ?? '';
 
-          // Video 1: Chinese subtitle (Traditional) with .mkv fallback on incompatible codec
           if (urlArg.includes('zhVid000001')) {
             await fs.writeFile(`${outputBase}.mkv`, 'mkv-video-v1', 'utf8');
             await fs.writeFile(
@@ -292,7 +286,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
             return { exitCode: 0, stdout: 'ok', stderr: '' };
           }
 
-          // Video 2: Non-Chinese subtitle (English manual) -> source/*.srt + queued_translation
           if (urlArg.includes('enVid000002')) {
             await fs.writeFile(`${outputBase}.mp4`, 'mp4-video-en', 'utf8');
             await fs.writeFile(
@@ -303,7 +296,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
             return { exitCode: 0, stdout: 'ok', stderr: '' };
           }
 
-          // Video 3: Re-run of zhVid000001 producing .mp4 should overwrite and remove stale .mkv
           await fs.writeFile(`${outputBase}.mp4`, 'mp4-video-v2', 'utf8');
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
@@ -315,14 +307,12 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       queuedForTranslation.push(job);
     });
 
-    // Configure DeepSeek API key so non-Chinese subtitle job passes the pre-submission API key guard
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ deepseek: { apiKey: 'sk-download-layout-test' } }),
     });
 
-    // 1. Chinese subtitle job with mkv fallback
     const zhTrack: SubtitleTrack = {
       id: 'manual:zh-Hant',
       languageCode: 'zh-Hant',
@@ -345,7 +335,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(zhRes.status).toBe(201);
     const zhJob = (await zhRes.json()) as Job;
 
-    // 2. Non-Chinese subtitle job
     const enTrack: SubtitleTrack = {
       id: 'manual:en',
       languageCode: 'en',
@@ -379,7 +368,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       );
     });
 
-    // Verify Video 1 (Chinese subtitle + mkv fallback):
     const zhFolder = path.join(harness.defaultDownloadDir, 'Design Patterns Part 1 [zhVid000001]');
     const zhEntries = await fs.readdir(zhFolder);
     expect(zhEntries.sort()).toEqual([
@@ -389,7 +377,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     const zhSrt = await fs.readFile(path.join(zhFolder, 'Design Patterns Part 1.srt'), 'utf8');
     expect(zhSrt).toBe('1\n00:00:01,000 --> 00:00:03,500\n繁體中文字幕\n');
 
-    // Verify Video 2 (Non-Chinese subtitle -> source/*.srt + hook triggered, no root .vtt/.srt):
     const enFolder = path.join(harness.defaultDownloadDir, 'Rust Async Deep Dive [enVid000002]');
     const enRootEntries = await fs.readdir(enFolder);
     expect(enRootEntries.sort()).toEqual(['Rust Async Deep Dive.mp4', 'source']);
@@ -407,14 +394,12 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       path.join(enFolder, 'source', 'Rust Async Deep Dive.en.srt'),
     );
 
-    // Test open-folder endpoint
     const openRes = await fetch(`${harness.baseUrl}/api/jobs/${zhJob.id}/open-folder`, {
       method: 'POST',
     });
     expect(openRes.status).toBe(200);
     expect(harness.hostCalls.openedFolders).toEqual([zhFolder]);
 
-    // 3. Re-run Video 1 (same videoId/title, now producing .mp4 with no subtitle) -> overwrites cleanly without duplicate suffix
     const rerunRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -430,14 +415,12 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(rerunRes.status).toBe(201);
     const rerunJob = (await rerunRes.json()) as Job;
 
-    // Override downloadWithYtDlp to write .mp4 for this re-run by checking attemptCount >= 3
     await waitForCondition(async () => {
       const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
       return list.jobs.find((j) => j.id === rerunJob.id)?.status === 'completed';
     });
     expect(attemptCount).toBe(3);
 
-    // Since downloadWithYtDlp matched zhVid000001 branch above, verify file was overwritten in place (still single file, no "(1)" suffix)
     const afterRerunEntries = await fs.readdir(zhFolder);
     expect(afterRerunEntries.filter((name) => name.endsWith('.mkv') || name.endsWith('.mp4'))).toHaveLength(1);
   });
@@ -509,7 +492,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
             await fs.writeFile(`${outputBase}.mp4`, 'done-video', 'utf8');
             return { exitCode: 0, stdout: 'ok', stderr: '' };
           }
-          // Hang until aborted during restart
           hangStarted.resolve();
           await new Promise<void>((resolve) => {
             options.signal?.addEventListener('abort', () => resolve(), { once: true });
@@ -521,7 +503,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     });
     harnesses.push(harness);
 
-    // 1. Failing job
     const failRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -533,7 +514,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     });
     const failJob = (await failRes.json()) as Job;
 
-    // 2. Completing job
     const doneRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -555,7 +535,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     const preRestartJobs = ((await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] }).jobs;
     expect(preRestartJobs.find((j) => j.id === failJob.id)?.errorMessage).toContain('403');
 
-    // 3. Submit two more jobs: one enters downloading (hangs), second stays queued_download
     const inflightRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -580,7 +559,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
 
     await hangStarted.promise;
 
-    // Restart server while hangVid0003 is downloading and waitVid0004 is queued_download
     await harness.restart();
 
     const afterRestartRes = await fetch(`${harness.baseUrl}/api/jobs`);
@@ -627,7 +605,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
             return { exitCode: 0, stdout: 'ok', stderr: '' };
           }
 
-          // Non-Chinese track -> queued_translation (to verify restart recovery to translation_failed)
           await fs.writeFile(`${outputBase}.mp4`, 'en-video-bytes', 'utf8');
           await fs.writeFile(
             `${outputBase}.ja.srt`,
@@ -640,7 +617,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     });
     harnesses.push(harness);
 
-    // Hold job in queued_translation cleanly for restart recovery verification
     harness.app.jobOrchestrator.registerTranslationHandler(() => {});
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
@@ -648,7 +624,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       body: JSON.stringify({ deepseek: { apiKey: 'sk-restart-recovery-test' } }),
     });
 
-    // 1. Auto Simplified Chinese subtitle + mp4->mkv retry fallback
     const zhAutoRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -667,7 +642,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(zhAutoRes.status).toBe(201);
     const zhAutoJob = (await zhAutoRes.json()) as Job;
 
-    // 2. Non-Chinese subtitle entering queued_translation
     const jaRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -693,7 +667,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       return j1?.status === 'completed' && j2?.status === 'queued_translation';
     });
 
-    // Verify retry with mkv and --write-auto-subs
     const mkvCalls = observedCalls.filter((c) => c.args.some((a) => a.includes('mkvRetry001')));
     expect(mkvCalls).toHaveLength(2);
     expect(mkvCalls[0]!.args).toContain('--write-auto-subs');
@@ -705,13 +678,11 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       'Codec Fallback Demo.srt',
     ]);
 
-    // 404 for unknown job open-folder
     const missingOpenRes = await fetch(`${harness.baseUrl}/api/jobs/non-existent-id/open-folder`, {
       method: 'POST',
     });
     expect(missingOpenRes.status).toBe(404);
 
-    // Restart while jaJob is queued_translation -> recovers to translation_failed with files intact
     await harness.restart();
     const afterList = ((await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] }).jobs;
     const recoveredJa = afterList.find((j) => j.id === jaJob.id)!;

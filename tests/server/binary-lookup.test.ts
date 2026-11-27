@@ -1,0 +1,174 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createSystemHostAdapter, fallbackBinaryCandidates } from '../../src/server/hostAdapter.js';
+import type { HostPlatform, HostPlatformName } from '../../src/server/hostPlatform.js';
+import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+
+const tempRoots: string[] = [];
+
+afterEach(async () => {
+  while (tempRoots.length > 0) {
+    await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
+  }
+});
+
+async function makeTempRoot(): Promise<string> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-lookup-'));
+  tempRoots.push(root);
+  return root;
+}
+
+async function placeStub(filePath: string): Promise<void> {
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, 'stub', 'utf8');
+}
+
+/**
+ * A host where PATH lookup (where.exe / which) finds nothing, but any binary at one of
+ * `installed` answers its version probe — i.e. installed outside the current PATH.
+ */
+function hostWithOffPathInstalls(
+  platform: HostPlatformName,
+  installed: string[],
+  overrides: Partial<Omit<HostPlatform, 'platform' | 'commands'>>,
+) {
+  const commands = createFakeCommandRunner({
+    async execFile(command, args) {
+      if (installed.includes(command)) {
+        return { stdout: args[0] === '-version' ? 'ffmpeg version 7.1.1\n' : '2026.08.19\n', stderr: '' };
+      }
+      throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
+    },
+  });
+  return createFakeHostPlatform(platform, { ...overrides, commands });
+}
+
+describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
+  it('finds WinGet-installed yt-dlp.exe and ffmpeg.exe on win32', async () => {
+    const root = await makeTempRoot();
+    const ytDlp = path.join(root, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
+    const ffmpeg = path.join(
+      root,
+      'Microsoft',
+      'WinGet',
+      'Packages',
+      'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe',
+      'ffmpeg-9.1-full_build',
+      'bin',
+      'ffmpeg.exe',
+    );
+    await placeStub(ytDlp);
+    await placeStub(ffmpeg);
+    const host = hostWithOffPathInstalls('win32', [ytDlp, ffmpeg], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+  });
+
+  it('finds Homebrew-installed yt-dlp and ffmpeg (no .exe) on darwin', async () => {
+    const prefix = await makeTempRoot();
+    const ytDlp = `${prefix}/bin/yt-dlp`;
+    const ffmpeg = `${prefix}/bin/ffmpeg`;
+    await placeStub(ytDlp);
+    await placeStub(ffmpeg);
+    const host = hostWithOffPathInstalls('darwin', [ytDlp, ffmpeg], {
+      env: { HOMEBREW_PREFIX: prefix },
+    });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+  });
+
+  it('finds pipx-installed yt-dlp in ~/.local/bin on linux', async () => {
+    const home = await makeTempRoot();
+    const ytDlp = `${home}/.local/bin/yt-dlp`;
+    await placeStub(ytDlp);
+    const host = hostWithOffPathInstalls('linux', [ytDlp], { homedir: home });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
+  });
+
+  it('does not pick up a Windows-style .exe on darwin or linux', async () => {
+    const home = await makeTempRoot();
+    const exe = `${home}/.local/bin/yt-dlp.exe`;
+    await placeStub(exe);
+    const host = hostWithOffPathInstalls('linux', [exe], { homedir: home });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: false, resolvedPath: 'yt-dlp' });
+  });
+
+  it.each([
+    ['darwin', ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg']],
+    ['linux', ['/home/tester/.local/bin/ffmpeg']],
+  ] as const)('checks the standard %s install directories', (platform, expected) => {
+    expect(fallbackBinaryCandidates('ffmpeg', createFakeHostPlatform(platform))).toEqual(
+      expect.arrayContaining([...expected]),
+    );
+  });
+});
+
+describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () => {
+  async function spawnedDownloadArgs(host: ReturnType<typeof hostWithOffPathInstalls>, ytDlpPath: string) {
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const download = adapter.downloadWithYtDlp({
+      args: ['https://www.youtube.com/watch?v=abc12345678'],
+      ytDlpPath,
+    });
+    await expect.poll(() => host.commands.children.length).toBe(1);
+    host.commands.children[0]!.finish(0);
+    await download;
+    return host.commands.commands.find((c) => c.kind === 'spawn')!.args;
+  }
+
+  it('passes the WinGet ffmpeg.exe on win32', async () => {
+    const root = await makeTempRoot();
+    const ffmpeg = path.join(root, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe');
+    await placeStub(ffmpeg);
+    const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
+
+    const args = await spawnedDownloadArgs(host, 'C:\\Tools\\yt-dlp.exe');
+
+    expect(args.slice(0, 2)).toEqual(['--ffmpeg-location', ffmpeg]);
+  });
+
+  it('passes the Homebrew ffmpeg on darwin', async () => {
+    const prefix = await makeTempRoot();
+    const ffmpeg = `${prefix}/bin/ffmpeg`;
+    await placeStub(ffmpeg);
+    const host = hostWithOffPathInstalls('darwin', [], { env: { HOMEBREW_PREFIX: prefix } });
+
+    const args = await spawnedDownloadArgs(host, '/opt/homebrew/bin/yt-dlp');
+
+    expect(args.slice(0, 2)).toEqual(['--ffmpeg-location', ffmpeg]);
+  });
+
+  it('passes ~/.local/bin/ffmpeg on linux', async () => {
+    const home = await makeTempRoot();
+    const ffmpeg = `${home}/.local/bin/ffmpeg`;
+    await placeStub(ffmpeg);
+    const host = hostWithOffPathInstalls('linux', [], { homedir: home });
+
+    const args = await spawnedDownloadArgs(host, '/usr/bin/yt-dlp');
+
+    expect(args.slice(0, 2)).toEqual(['--ffmpeg-location', ffmpeg]);
+  });
+
+  it.each(['win32', 'darwin', 'linux'] as const)(
+    'omits --ffmpeg-location on %s when no ffmpeg is installed anywhere',
+    async (platform) => {
+      const home = await makeTempRoot();
+      const host = hostWithOffPathInstalls(platform, [], { homedir: home, env: {} });
+
+      const ytDlpPath = platform === 'win32' ? 'C:\\Tools\\yt-dlp.exe' : '/usr/bin/yt-dlp';
+      const args = await spawnedDownloadArgs(host, ytDlpPath);
+
+      expect(args).not.toContain('--ffmpeg-location');
+    },
+  );
+});

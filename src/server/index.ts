@@ -1,4 +1,5 @@
 import { formatStartupHealthLines, startBiReelServer } from './bootstrap.js';
+import { currentHostPlatform } from './hostPlatform.js';
 
 function parsePort(raw: string | undefined): number {
   if (!raw) return 3179;
@@ -7,18 +8,19 @@ function parsePort(raw: string | undefined): number {
 }
 
 async function main(): Promise<void> {
+  const hostPlatform = currentHostPlatform();
+  const { env } = hostPlatform;
   const cliArgs = new Set(process.argv.slice(2));
   const noOpen =
-    cliArgs.has('--no-open') ||
-    process.env.BIREEL_NO_OPEN === '1' ||
-    process.env.BIREEL_NO_OPEN === 'true';
+    cliArgs.has('--no-open') || env.BIREEL_NO_OPEN === '1' || env.BIREEL_NO_OPEN === 'true';
 
-  const port = parsePort(process.env.PORT);
+  const port = parsePort(env.PORT);
   const started = await startBiReelServer({
+    hostPlatform,
     port,
     host: '127.0.0.1',
     openBrowser: !noOpen,
-    allowPortFallback: !process.env.PORT,
+    allowPortFallback: !env.PORT,
   });
 
   console.log('');

@@ -19,10 +19,10 @@ export interface StartedBiReelServer {
 export function formatStartupHealthLines(health: HealthResponse): string[] {
   const ytDlpLine = health.ytDlp.available
     ? `  yt-dlp：已就绪（${health.ytDlp.version ?? '未知版本'}）`
-    : `  yt-dlp：未检测到（可执行 ${health.ytDlp.installCommand} 安装，或在设置页配置自定义路径）`;
+    : `  yt-dlp：未检测到（可${health.ytDlp.installInstruction}，或在设置页配置自定义路径）`;
   const ffmpegLine = health.ffmpeg.available
     ? `  ffmpeg：已就绪（${health.ffmpeg.version ?? '未知版本'}）`
-    : `  ffmpeg：未检测到（可执行 ${health.ffmpeg.installCommand} 安装，或在设置页配置自定义路径）`;
+    : `  ffmpeg：未检测到（可${health.ffmpeg.installInstruction}，或在设置页配置自定义路径）`;
   return [ytDlpLine, ffmpegLine];
 }
 
@@ -41,6 +41,7 @@ export async function startBiReelServer(
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
     hostAdapter: options.hostAdapter,
+    hostPlatform: options.hostPlatform,
     staticDir,
   });
 

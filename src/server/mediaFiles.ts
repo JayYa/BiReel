@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import path from 'node:path';
 import type { SubtitleTrack } from '../shared/types.js';
 import type { YtDlpDownloadProgress } from './hostAdapter.js';
@@ -13,13 +13,31 @@ function isTransientWindowsLockError(err: unknown): boolean {
   return typeof code === 'string' && WINDOWS_LOCK_ERROR_CODES.has(code);
 }
 
-export async function atomicWriteText(filePath: string, content: string): Promise<void> {
+export interface AtomicWriteOptions {
+  /**
+   * POSIX mode for the written file. The temporary file is created with this mode and
+   * re-applied with chmod (umask-proof) before the rename, so the final file never exists
+   * with looser permissions.
+   */
+  mode?: number;
+}
+
+export async function atomicWriteText(
+  filePath: string,
+  content: string,
+  options: AtomicWriteOptions = {},
+): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
   const tempFile = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
 
   try {
-    await fs.writeFile(tempFile, content, 'utf8');
+    if (options.mode === undefined) {
+      await fs.writeFile(tempFile, content, 'utf8');
+    } else {
+      await fs.writeFile(tempFile, content, { encoding: 'utf8', mode: options.mode });
+      await fs.chmod(tempFile, options.mode);
+    }
   } catch (err) {
     await fs.rm(tempFile, { force: true }).catch(() => {});
     throw err;
@@ -45,8 +63,12 @@ export async function atomicWriteText(filePath: string, content: string): Promis
   throw lastError;
 }
 
-export async function atomicWriteJson(filePath: string, payload: unknown): Promise<void> {
-  await atomicWriteText(filePath, JSON.stringify(payload, null, 2));
+export async function atomicWriteJson(
+  filePath: string,
+  payload: unknown,
+  options: AtomicWriteOptions = {},
+): Promise<void> {
+  await atomicWriteText(filePath, JSON.stringify(payload, null, 2), options);
 }
 
 async function removeFileWithRetry(targetPath: string, maxAttempts = 5): Promise<boolean> {
@@ -70,7 +92,13 @@ const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)
 const ILLEGAL_FILENAME_CHARS_RE = /[\u0000-\u001f<>:"/\\|?*]+/g;
 const MAX_BASE_FILENAME_LENGTH = 80;
 
-export function sanitizeWindowsFileName(rawTitle: string, fallback = 'YouTube Video'): string {
+/**
+ * Produce a portable filename by applying the strictest (Windows-level) rules on every
+ * platform: illegal characters, reserved device names and trailing dots/spaces are removed.
+ * This keeps downloads usable when copied to exFAT drives or Windows network shares,
+ * even if BiReel itself runs on macOS or Linux.
+ */
+export function sanitizePortableFileName(rawTitle: string, fallback = 'YouTube Video'): string {
   const withoutIllegal = rawTitle
     .replace(ILLEGAL_FILENAME_CHARS_RE, ' ')
     .replace(/\s+/g, ' ')
@@ -127,7 +155,7 @@ export function resolveVideoFolderLayout(
   subtitleTrack: SubtitleTrack | null,
 ): VideoFolderLayout {
   const safeVideoId = videoId.trim().replace(/[^A-Za-z0-9_-]/g, '') || 'video';
-  const baseFileName = sanitizeWindowsFileName(title, safeVideoId);
+  const baseFileName = sanitizePortableFileName(title, safeVideoId);
   const folderName = `${baseFileName} [${safeVideoId}]`;
   const videoFolder = path.join(path.resolve(defaultDownloadDir), folderName);
   const sourceSubtitlesDir = path.join(videoFolder, 'source');
@@ -244,9 +272,20 @@ export async function cleanupPartFiles(videoFolder: string): Promise<number> {
   return rootRemoved + sourceRemoved;
 }
 
+/**
+ * Normalize a path for VideoFolder deletion safety checks. Comparison is case-insensitive
+ * on every platform on purpose: in these checks, "same path" only ever leads to refusing a
+ * delete, never to deleting something. Treating case variants as equal is therefore always
+ * the conservative choice, and it avoids guessing whether a macOS/Linux volume is
+ * case-sensitive.
+ */
 function normalizePathForCompare(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  return path.resolve(targetPath).toLowerCase();
+}
+
+/** Whether two paths refer to the same VideoFolder for deletion safety checks. */
+export function isSameVideoFolderPath(a: string, b: string): boolean {
+  return normalizePathForCompare(a) === normalizePathForCompare(b);
 }
 
 function isSameOrAncestorDir(candidateDir: string, protectedDir: string): boolean {
@@ -269,8 +308,11 @@ export function validateSafeVideoFolderForDeletion(
     videoId: string;
     defaultDownloadDir?: string;
     dataDir?: string;
+    /** Host platform information; defaults to the current process. */
+    hostPlatform?: HostPlatform;
   },
 ): SafeDeleteFolderValidation {
+  const host = options.hostPlatform ?? currentHostPlatform();
   const trimmed = typeof folderPath === 'string' ? folderPath.trim() : '';
   if (!trimmed || !path.isAbsolute(trimmed)) {
     return {
@@ -291,8 +333,8 @@ export function validateSafeVideoFolderForDeletion(
   const protectedDirs = [
     options.defaultDownloadDir,
     options.dataDir,
-    os.homedir(),
-    process.cwd(),
+    host.homedir,
+    host.cwd,
   ].filter((dir): dir is string => typeof dir === 'string' && dir.trim().length > 0);
 
   for (const protectedDir of protectedDirs) {

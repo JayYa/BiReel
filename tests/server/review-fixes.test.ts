@@ -15,6 +15,7 @@ import {
 } from '../../src/server/hostAdapter.js';
 import { SettingsStore } from '../../src/server/settingsStore.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
+import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'dQw4w9WgXcQ';
@@ -579,7 +580,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
       }, 20);
     });
     rawServers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(server);
     const port = (server.address() as AddressInfo).port;
 
     await expect(

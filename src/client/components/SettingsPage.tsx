@@ -27,6 +27,7 @@ import {
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
+  FOLDER_PICKER_UNAVAILABLE_MESSAGE,
   SUPPORTED_BROWSER_OPTIONS,
   type BinaryHealth,
   type CookiesTestResponse,
@@ -48,6 +49,16 @@ async function readFileText(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('读取本地文件失败'));
     reader.readAsText(file, 'utf-8');
   });
+}
+
+const BINARY_PATH_EXAMPLES: Record<HealthResponse['platform'], { ytDlp: string; ffmpeg: string }> = {
+  win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
+  darwin: { ytDlp: '/opt/homebrew/bin/yt-dlp', ffmpeg: '/opt/homebrew/bin/ffmpeg' },
+  linux: { ytDlp: '/usr/local/bin/yt-dlp', ffmpeg: '/usr/bin/ffmpeg' },
+};
+
+function binaryPathPlaceholder(example: string | undefined): string {
+  return example ? `留空则自动从系统 PATH 检测，例如 ${example}` : '留空则自动从系统 PATH 检测';
 }
 
 function getBrowserLabel(browser: SupportedBrowser): string {
@@ -76,6 +87,33 @@ interface BinaryRowProps {
   data: BinaryHealth | undefined;
   copiedCommand: string | null;
   onCopyCommand: (command: string) => void;
+}
+
+interface InstallCommandBoxProps {
+  command: string;
+  copied: boolean;
+  onCopy: (command: string) => void;
+}
+
+function InstallCommandBox({ command, copied, onCopy }: InstallCommandBoxProps) {
+  return (
+    <div className="command-box">
+      <code className="mono">{command}</code>
+      <button type="button" className="btn btn-xs btn-ghost" onClick={() => onCopy(command)}>
+        {copied ? (
+          <>
+            <Check size={13} />
+            已复制
+          </>
+        ) : (
+          <>
+            <Copy size={13} />
+            复制命令
+          </>
+        )}
+      </button>
+    </div>
+  );
 }
 
 function BinaryStatusRow({ name, data, copiedCommand, onCopyCommand }: BinaryRowProps) {
@@ -110,26 +148,13 @@ function BinaryStatusRow({ name, data, copiedCommand, onCopyCommand }: BinaryRow
       {data && !data.available && (
         <div className="install-guide">
           <p className="install-hint">{data.installHint}</p>
-          <div className="command-box">
-            <code className="mono">{data.installCommand}</code>
-            <button
-              type="button"
-              className="btn btn-xs btn-ghost"
-              onClick={() => onCopyCommand(data.installCommand)}
-            >
-              {copiedCommand === data.installCommand ? (
-                <>
-                  <Check size={13} />
-                  已复制
-                </>
-              ) : (
-                <>
-                  <Copy size={13} />
-                  复制命令
-                </>
-              )}
-            </button>
-          </div>
+          {data.installCommand && (
+            <InstallCommandBox
+              command={data.installCommand}
+              copied={copiedCommand === data.installCommand}
+              onCopy={onCopyCommand}
+            />
+          )}
         </div>
       )}
     </div>
@@ -152,6 +177,7 @@ export function SettingsPage({
   const [ytDlpPath, setYtDlpPath] = useState('');
   const [ffmpegPath, setFfmpegPath] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const pathExamples = health ? BINARY_PATH_EXAMPLES[health.platform] : undefined;
 
   const [cookieMode, setCookieMode] = useState<CookieSource['mode']>('none');
   const [cookieBrowser, setCookieBrowser] = useState<SupportedBrowser>('edge');
@@ -317,6 +343,8 @@ export function SettingsPage({
     }
   };
 
+  const folderPickerUnavailable = health?.folderPicker?.available === false;
+
   const handlePickFolder = async () => {
     setPickingFolder(true);
     setSaveFeedback(null);
@@ -455,7 +483,7 @@ export function SettingsPage({
               className="input mono"
               value={ytDlpPath}
               onChange={(e) => setYtDlpPath(e.target.value)}
-              placeholder="留空则自动从系统 PATH 检测，例如 C:\Tools\yt-dlp.exe"
+              placeholder={binaryPathPlaceholder(pathExamples?.ytDlp)}
             />
           </div>
           <div className="field">
@@ -466,7 +494,7 @@ export function SettingsPage({
               className="input mono"
               value={ffmpegPath}
               onChange={(e) => setFfmpegPath(e.target.value)}
-              placeholder="留空则自动从系统 PATH 检测，例如 C:\Tools\ffmpeg.exe"
+              placeholder={binaryPathPlaceholder(pathExamples?.ffmpeg)}
             />
           </div>
         </div>
@@ -501,12 +529,15 @@ export function SettingsPage({
               type="button"
               className="btn btn-secondary"
               onClick={() => void handlePickFolder()}
-              disabled={pickingFolder}
+              disabled={pickingFolder || folderPickerUnavailable}
             >
               <FolderOpen size={15} />
               {pickingFolder ? '等待选择…' : '选择文件夹'}
             </button>
           </div>
+          {folderPickerUnavailable && (
+            <div className="field-hint">{FOLDER_PICKER_UNAVAILABLE_MESSAGE}</div>
+          )}
           {settings?.dataDir && (
             <div className="field-hint">
               应用数据目录：<span className="mono">{settings.dataDir}</span>

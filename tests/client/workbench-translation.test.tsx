@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeVideoMetadata(videoId: string, title: string) {
   return JSON.stringify({
@@ -190,7 +191,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
       });
     });
     rawServers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(server);
     const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     // Build 25 cues so default batchSize=20 splits into 2 batches (20 + 5)

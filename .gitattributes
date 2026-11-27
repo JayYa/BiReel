@@ -1,0 +1,6 @@
+# Normalize line endings so every platform (and CI runner) checks out identical files.
+* text=auto eol=lf
+
+# Windows batch files must keep CRLF to run reliably under cmd.exe.
+*.cmd text eol=crlf
+*.bat text eol=crlf

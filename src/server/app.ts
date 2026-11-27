@@ -29,7 +29,10 @@ import {
   wrapHostAdapterWithCookieSource,
 } from './cookies.js';
 import { testDeepSeekConnection } from './deepseek.js';
+import { FolderPickerUnavailableError } from './folderPicker.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
+import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
+import { installGuidanceFor } from './installGuidance.js';
 import {
   JobOrchestrator,
   JobValidationError,
@@ -48,6 +51,8 @@ export interface CreateAppOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
   hostAdapter?: HostAdapter;
+  /** Host platform information; defaults to the current process. */
+  hostPlatform?: HostPlatform;
   staticDir?: string;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
@@ -92,18 +97,12 @@ function handleJobRoute<T>(
   };
 }
 
-const YT_DLP_INSTALL_COMMAND = 'winget install yt-dlp.yt-dlp';
-const YT_DLP_INSTALL_HINT =
-  '未检测到 yt-dlp。可在终端运行 `winget install yt-dlp.yt-dlp` 安装（安装后重开终端/重启 BiReel），或在下方填写自定义 yt-dlp.exe 路径。';
-
-const FFMPEG_INSTALL_COMMAND = 'winget install Gyan.FFmpeg';
-const FFMPEG_INSTALL_HINT =
-  '未检测到 ffmpeg。可在终端运行 `winget install Gyan.FFmpeg` 安装（安装后重开终端/重启 BiReel），或在下方填写自定义 ffmpeg.exe 路径。';
-
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
+  const hostPlatform = options.hostPlatform ?? currentHostPlatform();
   const settingsStore = new SettingsStore({
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
+    hostPlatform,
   });
 
   const resolveActiveCookieArgs = async (): Promise<string[]> => {
@@ -111,34 +110,40 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     return buildYtDlpCookieArgs(config.cookieSource, settingsStore.getCookiesFilePath());
   };
 
-  const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter();
+  const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
   const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
   const jobStore = new JobStore(settingsStore.dataDir);
   const jobOrchestrator = new JobOrchestrator({
     jobStore,
     settingsStore,
     hostAdapter,
+    hostPlatform,
     onJobQueuedForTranslation: options.onJobQueuedForTranslation,
     translationOptions: options.translationOptions,
   });
 
   const checkHealth = async (): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
-    const [ytDlpCheck, ffmpegCheck] = await Promise.all([
+    const [ytDlpCheck, ffmpegCheck, folderPicker] = await Promise.all([
       hostAdapter.checkYtDlp(config.binaries.ytDlpPath || undefined),
       hostAdapter.checkFfmpeg(config.binaries.ffmpegPath || undefined),
+      hostAdapter.checkFolderPicker(),
     ]);
 
     const ready = ytDlpCheck.available && ffmpegCheck.available;
+    const ytDlpGuidance = installGuidanceFor(hostPlatform.platform, 'yt-dlp');
+    const ffmpegGuidance = installGuidanceFor(hostPlatform.platform, 'ffmpeg');
     return {
       status: ready ? 'ready' : 'missing_dependencies',
+      platform: hostPlatform.platform,
       ytDlp: {
         available: ytDlpCheck.available,
         version: ytDlpCheck.version,
         resolvedPath: ytDlpCheck.resolvedPath,
         customPath: config.binaries.ytDlpPath,
-        installCommand: YT_DLP_INSTALL_COMMAND,
-        installHint: YT_DLP_INSTALL_HINT,
+        installCommand: ytDlpGuidance.installCommand,
+        installInstruction: ytDlpGuidance.instruction,
+        installHint: ytDlpGuidance.installHint,
         ...(ytDlpCheck.error ? { error: ytDlpCheck.error } : {}),
       },
       ffmpeg: {
@@ -146,10 +151,12 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         version: ffmpegCheck.version,
         resolvedPath: ffmpegCheck.resolvedPath,
         customPath: config.binaries.ffmpegPath,
-        installCommand: FFMPEG_INSTALL_COMMAND,
-        installHint: FFMPEG_INSTALL_HINT,
+        installCommand: ffmpegGuidance.installCommand,
+        installInstruction: ffmpegGuidance.instruction,
+        installHint: ffmpegGuidance.installHint,
         ...(ffmpegCheck.error ? { error: ffmpegCheck.error } : {}),
       },
+      folderPicker,
     };
   };
 
@@ -193,6 +200,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
           path: selected,
         });
       } catch (err) {
+        if (err instanceof FolderPickerUnavailableError) {
+          res.status(503).json({ error: err.message, code: err.code });
+          return;
+        }
         const message = err instanceof Error ? err.message : '打开文件夹选择器失败';
         res.status(500).json({ error: message });
       }
@@ -459,6 +470,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const server = http.createServer(expressApp);
 
   const start = async (port = 3179, host = '127.0.0.1'): Promise<{ url: string; port: number }> => {
+    await settingsStore.ensureDataDir();
     await settingsStore.ensureLoaded();
     await jobStore.ensureLoaded();
     await new Promise<void>((resolve, reject) => {

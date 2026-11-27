@@ -9,6 +9,7 @@ import { App } from '../../src/client/App.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import type { JobsListResponse } from '../../src/shared/types.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeVideoMetadata(videoId: string, title: string, includeSubtitles = true) {
   return JSON.stringify({
@@ -181,7 +182,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       });
     });
     rawServers.push(stubServer);
-    await new Promise<void>((resolve) => stubServer.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(stubServer);
     const stubUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}`;
 
     let inspectCounter = 0;
@@ -343,7 +344,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       res.end(JSON.stringify({ error: { message: 'Insufficient Balance' } }));
     });
     rawServers.push(failStub);
-    await new Promise<void>((resolve) => failStub.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(failStub);
     const failStubUrl = `http://127.0.0.1:${(failStub.address() as AddressInfo).port}`;
 
     await fetch(`${backend.baseUrl}/api/settings`, {

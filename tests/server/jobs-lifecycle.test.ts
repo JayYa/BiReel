@@ -11,6 +11,7 @@ import type {
 } from '../../src/shared/types.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'lcVid000001';
@@ -304,7 +305,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       });
     });
     rawServers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(server);
     const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     const harness = await createTestApp({
@@ -502,7 +503,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
         });
       });
       rawServers.push(stubServer);
-      await new Promise<void>((resolve) => stubServer.listen(0, '127.0.0.1', () => resolve()));
+      await listenOnFetchSafePort(stubServer);
       const stubUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}`;
 
       await fetch(`${harness.baseUrl}/api/settings`, {
@@ -604,7 +605,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       });
     });
     rawServers.push(stubServer);
-    await new Promise<void>((resolve) => stubServer.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(stubServer);
     const stubUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}`;
 
     const harness = await createTestApp({
@@ -879,5 +880,68 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
     } finally {
       sse.close();
     }
+  });
+
+  it('refuses to delete a VideoFolder shared with an active job when paths differ only by case', async () => {
+    const activeStarted = createDeferred<void>();
+    const harness = await createTestApp({
+      hostOverrides: {
+        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
+          const outputBase = extractOutputBase(options.args);
+          if (options.args.some((arg) => arg.includes('CASE SHARED VIDEO'))) {
+            activeStarted.resolve();
+            await new Promise<void>((resolve) => {
+              options.signal?.addEventListener('abort', () => resolve(), { once: true });
+            });
+            return { exitCode: 1, stdout: '', stderr: 'aborted' };
+          }
+          await fs.writeFile(`${outputBase}.mp4`, 'video-file-content', 'utf8');
+          return { exitCode: 0, stdout: 'ok', stderr: '' };
+        },
+      },
+    });
+    harnesses.push(harness);
+
+    const doneRes = await fetch(`${harness.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'caseShared1', title: 'Case Shared Video' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      }),
+    });
+    const doneJob = (await doneRes.json()) as Job;
+    await waitForCondition(async () => {
+      const res = await fetch(`${harness.baseUrl}/api/jobs`);
+      const data = (await res.json()) as JobsListResponse;
+      return data.jobs.find((j) => j.id === doneJob.id)?.status === 'completed';
+    });
+
+    const activeRes = await fetch(`${harness.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'caseShared1', title: 'CASE SHARED VIDEO' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      }),
+    });
+    const activeJob = (await activeRes.json()) as Job;
+    await activeStarted.promise;
+
+    const folder = doneJob.output.videoFolder;
+    expect(activeJob.output.videoFolder).not.toBe(folder);
+    expect(activeJob.output.videoFolder.toLowerCase()).toBe(folder.toLowerCase());
+
+    const delRes = await fetch(`${harness.baseUrl}/api/jobs/${doneJob.id}?deleteFiles=true`, {
+      method: 'DELETE',
+    });
+    expect(delRes.status).toBe(409);
+    const err = (await delRes.json()) as { code?: string };
+    expect(err.code).toBe('VIDEO_FOLDER_IN_USE');
+    await expect(fs.access(folder)).resolves.toBeUndefined();
+
+    await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
   });
 });

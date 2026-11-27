@@ -1,17 +1,16 @@
 # Coding Standards
 
-Review rules for judgement calls that `oxlint` and `tsc` cannot enforce automatically.
+Check every rule below against the diff.
 
 ## Async State & Concurrency
 
-- **Guard initial loads against clobbering live state**: When an async initialization fetch (`Promise.all`, initial settings/jobs load) resolves, apply its result only if no newer live mutation (SSE event or user action) has already updated that slice, and guard state setters after `await` against unmounted components.
-- **Return immutable snapshots from persisted mutations**: When a store updates an in-memory record and `await`s disk persistence, capture and return a clone of the record written by that call rather than re-reading the shared slot after `await` (where a concurrent write may have replaced it).
-- **Keep persistence and side-effect ordering explicit**: Any post-persist side effect (SSE broadcast, `queueMicrotask` hook, queue advancement, temp-file cleanup) runs after `persist()` completes; callers relying on that side effect must synchronize on it rather than assuming in-memory visibility implies completion.
+- **Preserve live state during initial loads**: Apply async initialization results (`Promise.all`, initial settings/jobs fetches) only to untouched state slices so live SSE events and user edits win. Gate post-`await` state setters on mount status.
+- **Return pre-persist snapshots**: Capture a clone of the mutated record before `await persist()` and return that snapshot.
+- **Order post-persist side effects**: Trigger SSE broadcasts, `queueMicrotask` hooks, queue advancement, and temp-file cleanup strictly after `persist()` settles.
 
 ## Integration & UI Tests
 
-- **Test user-observable behavior over internal hooks**: Cover lifecycle flows through public HTTP/SSE/UI surfaces. Remove tests that only exercise internal orchestrator hooks once the corresponding user-facing flow is covered.
-- **Synchronize on the exact readiness condition before acting**:
-  - In UI tests, wait for initial `App` hydration to settle before mutating state, and assert `toBeEnabled()` on action buttons before clicking them (SSE text can render before in-flight `busy` flags clear).
-  - In server integration tests, wait for the observable side effect (SSE event, disk artifact, callback invocation) or coordinate intermediate states with an explicit Deferred gate rather than fixed `setTimeout` sleeps or polling `GET /api/jobs` alone.
-- **Use the central Testing Library timeout**: Rely on `asyncUtilTimeout` configured in `tests/setup.ts` instead of repeating `{ timeout: 5000 }` on routine `waitFor` calls; pass an explicit timeout only for genuinely long-running operations (e.g., subprocess termination).
+- **Cover public surfaces**: Exercise lifecycle flows through HTTP, SSE, and UI boundaries; delete hook-only tests once the user-facing flow covers the same behavior.
+- **Synchronize UI readiness**: Wait for initial `App` hydration to settle before mutating state, and assert `toBeEnabled()` on action buttons before clicking (SSE text can render while `busy` flags are still clearing).
+- **Synchronize server side effects**: Wait for the observable post-persist side effect (SSE event, disk artifact, callback) or coordinate intermediate states with an explicit `Deferred` gate.
+- **Use central wait timeouts**: Rely on `asyncUtilTimeout` in `tests/setup.ts` for routine `waitFor` calls; pass an explicit `timeout` only for long-running operations (e.g., subprocess termination).

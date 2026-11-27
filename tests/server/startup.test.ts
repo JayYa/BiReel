@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { formatStartupHealthLines, startBiReelServer } from '../../src/server/bootstrap.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
+import { freeFetchSafePort } from '../helpers/ports.js';
 
 describe('BiReel server startup and static hosting', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -42,7 +43,7 @@ describe('BiReel server startup and static hosting', () => {
       staticDir,
       hostAdapter: adapter,
       hostPlatform: createFakeHostPlatform('win32'),
-      port: 0,
+      port: await freeFetchSafePort(),
       host: '127.0.0.1',
       openBrowser: true,
     });
@@ -92,7 +93,7 @@ describe('BiReel server startup and static hosting', () => {
         staticDir: path.join(tmpRoot, 'client'),
         hostAdapter: adapter,
         hostPlatform: createFakeHostPlatform(platform),
-        port: 0,
+        port: await freeFetchSafePort(),
         host: '127.0.0.1',
       });
       cleanups.push(async () => {

@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import type { AddressInfo } from 'node:net';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type {
   HostAdapter,
@@ -13,6 +12,7 @@ import type {
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
+import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
 
 export interface RecordedHostCalls {
   checkYtDlpPaths: Array<string | undefined>;
@@ -147,7 +147,7 @@ export async function createTestApp(options?: {
     translationOptions: options?.translationOptions,
     hostPlatform: options?.hostPlatform,
   });
-  let started = await instance.start(0, '127.0.0.1');
+  let started = await startAppOnFetchSafePort(instance);
 
   const harness: TestAppHarness = {
     get baseUrl() {
@@ -172,7 +172,7 @@ export async function createTestApp(options?: {
         translationOptions: options?.translationOptions,
         hostPlatform: options?.hostPlatform,
       });
-      started = await instance.start(0, '127.0.0.1');
+      started = await startAppOnFetchSafePort(instance);
     },
     async cleanup() {
       await instance.stop();
@@ -249,13 +249,10 @@ export async function createDeepSeekStubServer(
     });
   });
 
-  await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const address = server.address() as AddressInfo;
+  const port = await listenOnFetchSafePort(server);
 
   return {
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl: `http://127.0.0.1:${port}`,
     requests,
     close: () =>
       new Promise<void>((resolve, reject) => {

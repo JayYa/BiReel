@@ -12,6 +12,7 @@ import {
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
+import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'trVid000001';
@@ -390,7 +391,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       });
     });
     rawServers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(server);
     const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     const harness = await createTestApp({

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { SubtitleCue } from '../../src/server/subtitlePipeline.js';
 import { translateSubtitleCues } from '../../src/server/subtitleTranslator.js';
 import { createDeepSeekStubServer, type DeepSeekStubServer } from '../helpers/testEnv.js';
+import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeCues(count: number): SubtitleCue[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -117,7 +118,7 @@ describe('DeepSeek batched subtitle translator', () => {
       });
     });
     rawServers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(server);
     const port = (server.address() as AddressInfo).port;
 
     const progressUpdates: Array<{ completedCues: number; totalCues: number }> = [];
@@ -282,7 +283,7 @@ describe('DeepSeek batched subtitle translator', () => {
       // Intentionally never respond
     });
     rawServers.push(hangServer);
-    await new Promise<void>((resolve) => hangServer.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(hangServer);
     const hangPort = (hangServer.address() as AddressInfo).port;
 
     const controller = new AbortController();

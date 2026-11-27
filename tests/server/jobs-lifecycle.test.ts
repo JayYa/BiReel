@@ -11,6 +11,7 @@ import type {
 } from '../../src/shared/types.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'lcVid000001';
@@ -304,7 +305,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       });
     });
     rawServers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(server);
     const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     const harness = await createTestApp({
@@ -502,7 +503,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
         });
       });
       rawServers.push(stubServer);
-      await new Promise<void>((resolve) => stubServer.listen(0, '127.0.0.1', () => resolve()));
+      await listenOnFetchSafePort(stubServer);
       const stubUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}`;
 
       await fetch(`${harness.baseUrl}/api/settings`, {
@@ -604,7 +605,7 @@ describe('Job lifecycle controls: cancel, retry-download, retry-translation, del
       });
     });
     rawServers.push(stubServer);
-    await new Promise<void>((resolve) => stubServer.listen(0, '127.0.0.1', () => resolve()));
+    await listenOnFetchSafePort(stubServer);
     const stubUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}`;
 
     const harness = await createTestApp({

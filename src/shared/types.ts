@@ -78,12 +78,22 @@ export interface SettingsUpdateInput {
   cookieSource?: CookieSource;
 }
 
+/** Desktop platforms BiReel treats as first-class. Other POSIX systems are treated as `linux`. */
+export type HostPlatformName = 'win32' | 'darwin' | 'linux';
+
+/** External binaries BiReel locates and probes. */
+export type ManagedBinaryName = 'yt-dlp' | 'ffmpeg';
+
 export interface BinaryHealth {
   available: boolean;
   version: string | null;
   resolvedPath: string;
   customPath: string;
-  installCommand: string;
+  /** Copyable install command; null when no single command fits (e.g. ffmpeg on Linux). */
+  installCommand: string | null;
+  /** Short install instruction phrase, used in the startup console summary. */
+  installInstruction: string;
+  /** Full install hint shown in the settings page. */
   installHint: string;
   error?: string;
 }
@@ -100,7 +110,7 @@ export interface FolderPickerHealth {
 export interface HealthResponse {
   status: 'ready' | 'missing_dependencies';
   /** Host platform the server runs on. */
-  platform: 'win32' | 'darwin' | 'linux';
+  platform: HostPlatformName;
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;
   folderPicker: FolderPickerHealth;

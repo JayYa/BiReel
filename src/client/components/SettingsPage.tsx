@@ -54,7 +54,7 @@ async function readFileText(file: File): Promise<string> {
 const BINARY_PATH_EXAMPLES: Record<HealthResponse['platform'], { ytDlp: string; ffmpeg: string }> = {
   win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
   darwin: { ytDlp: '/opt/homebrew/bin/yt-dlp', ffmpeg: '/opt/homebrew/bin/ffmpeg' },
-  linux: { ytDlp: '~/.local/bin/yt-dlp', ffmpeg: '/usr/bin/ffmpeg' },
+  linux: { ytDlp: '/usr/local/bin/yt-dlp', ffmpeg: '/usr/bin/ffmpeg' },
 };
 
 function binaryPathPlaceholder(example: string | undefined): string {
@@ -89,6 +89,33 @@ interface BinaryRowProps {
   onCopyCommand: (command: string) => void;
 }
 
+interface InstallCommandBoxProps {
+  command: string;
+  copied: boolean;
+  onCopy: (command: string) => void;
+}
+
+function InstallCommandBox({ command, copied, onCopy }: InstallCommandBoxProps) {
+  return (
+    <div className="command-box">
+      <code className="mono">{command}</code>
+      <button type="button" className="btn btn-xs btn-ghost" onClick={() => onCopy(command)}>
+        {copied ? (
+          <>
+            <Check size={13} />
+            已复制
+          </>
+        ) : (
+          <>
+            <Copy size={13} />
+            复制命令
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
 function BinaryStatusRow({ name, data, copiedCommand, onCopyCommand }: BinaryRowProps) {
   return (
     <div className="binary-row">
@@ -121,26 +148,13 @@ function BinaryStatusRow({ name, data, copiedCommand, onCopyCommand }: BinaryRow
       {data && !data.available && (
         <div className="install-guide">
           <p className="install-hint">{data.installHint}</p>
-          <div className="command-box">
-            <code className="mono">{data.installCommand}</code>
-            <button
-              type="button"
-              className="btn btn-xs btn-ghost"
-              onClick={() => onCopyCommand(data.installCommand)}
-            >
-              {copiedCommand === data.installCommand ? (
-                <>
-                  <Check size={13} />
-                  已复制
-                </>
-              ) : (
-                <>
-                  <Copy size={13} />
-                  复制命令
-                </>
-              )}
-            </button>
-          </div>
+          {data.installCommand && (
+            <InstallCommandBox
+              command={data.installCommand}
+              copied={copiedCommand === data.installCommand}
+              onCopy={onCopyCommand}
+            />
+          )}
         </div>
       )}
     </div>

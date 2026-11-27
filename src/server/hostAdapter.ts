@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import type { FolderPickerHealth } from '../shared/types.js';
+import type { FolderPickerHealth, ManagedBinaryName } from '../shared/types.js';
 import { checkFolderPicker, pickFolder } from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
@@ -87,13 +87,11 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-type ManagedBinary = 'ffmpeg' | 'yt-dlp';
-
 /**
  * Well-known install locations to check when a binary is not on PATH (e.g. installed
  * after the terminal that launched BiReel was opened). Ordered by preference.
  */
-export function fallbackBinaryCandidates(binaryName: ManagedBinary, host: HostPlatform): string[] {
+export function fallbackBinaryCandidates(binaryName: ManagedBinaryName, host: HostPlatform): string[] {
   if (host.platform === 'win32') {
     const exeName = `${binaryName}.exe`;
     const { LOCALAPPDATA: localAppData, USERPROFILE: userProfile, ProgramData: programData } =
@@ -116,7 +114,7 @@ export function fallbackBinaryCandidates(binaryName: ManagedBinary, host: HostPl
 }
 
 export async function findFallbackBinary(
-  binaryName: ManagedBinary,
+  binaryName: ManagedBinaryName,
   host: HostPlatform,
 ): Promise<string | null> {
   for (const candidate of fallbackBinaryCandidates(binaryName, host)) {
@@ -128,14 +126,14 @@ export async function findFallbackBinary(
 }
 
 async function findInWinGetPackages(
-  binaryName: ManagedBinary,
+  binaryName: ManagedBinaryName,
   hostEnv: HostEnv,
 ): Promise<string | null> {
-  const env = { localAppData: hostEnv.LOCALAPPDATA };
+  const localAppData = hostEnv.LOCALAPPDATA;
   const exeName = `${binaryName}.exe`;
 
-  if (env.localAppData) {
-    const packagesRoot = path.join(env.localAppData, 'Microsoft', 'WinGet', 'Packages');
+  if (localAppData) {
+    const packagesRoot = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
     try {
       const entries = await fs.readdir(packagesRoot, { withFileTypes: true });
       const keyword = binaryName.toLowerCase();
@@ -199,7 +197,7 @@ async function resolveExecutablePath(host: HostPlatform, binary: string): Promis
 
 async function resolveManagedBinary(
   host: HostPlatform,
-  binaryName: ManagedBinary,
+  binaryName: ManagedBinaryName,
   customPath?: string,
 ): Promise<string> {
   const explicit = customPath?.trim();

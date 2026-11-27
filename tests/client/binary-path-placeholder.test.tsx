@@ -18,7 +18,7 @@ describe('SettingsPage custom binary path placeholders follow the host platform'
   it.each([
     ['win32', 'C:\\Tools\\yt-dlp.exe', 'C:\\Tools\\ffmpeg.exe'],
     ['darwin', '/opt/homebrew/bin/yt-dlp', '/opt/homebrew/bin/ffmpeg'],
-    ['linux', '~/.local/bin/yt-dlp', '/usr/bin/ffmpeg'],
+    ['linux', '/usr/local/bin/yt-dlp', '/usr/bin/ffmpeg'],
   ] as const)('shows %s path examples', async (platform, ytDlpExample, ffmpegExample) => {
     const backend = await createTestApp({ hostPlatform: createFakeHostPlatform(platform) });
     harnesses.push(backend);
@@ -35,5 +35,5 @@ describe('SettingsPage custom binary path placeholders follow the host platform'
       expect(ytDlpInput().placeholder).not.toContain('.exe');
       expect(ffmpegInput().placeholder).not.toContain('.exe');
     }
-  }, 15_000);
+  });
 });

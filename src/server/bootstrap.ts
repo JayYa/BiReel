@@ -1,7 +1,6 @@
 import path from 'node:path';
 import type { HealthResponse } from '../shared/types.js';
 import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
-import { installGuidanceFor } from './installGuidance.js';
 
 export interface StartBiReelServerOptions extends CreateAppOptions {
   port?: number;
@@ -20,10 +19,10 @@ export interface StartedBiReelServer {
 export function formatStartupHealthLines(health: HealthResponse): string[] {
   const ytDlpLine = health.ytDlp.available
     ? `  yt-dlp：已就绪（${health.ytDlp.version ?? '未知版本'}）`
-    : `  yt-dlp：未检测到（可${installGuidanceFor(health.platform, 'yt-dlp').instruction}，或在设置页配置自定义路径）`;
+    : `  yt-dlp：未检测到（可${health.ytDlp.installInstruction}，或在设置页配置自定义路径）`;
   const ffmpegLine = health.ffmpeg.available
     ? `  ffmpeg：已就绪（${health.ffmpeg.version ?? '未知版本'}）`
-    : `  ffmpeg：未检测到（可${installGuidanceFor(health.platform, 'ffmpeg').instruction}，或在设置页配置自定义路径）`;
+    : `  ffmpeg：未检测到（可${health.ffmpeg.installInstruction}，或在设置页配置自定义路径）`;
   return [ytDlpLine, ffmpegLine];
 }
 

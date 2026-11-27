@@ -10,8 +10,9 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-/** Desktop platforms BiReel treats as first-class. Other POSIX systems are treated as `linux`. */
-export type HostPlatformName = 'win32' | 'darwin' | 'linux';
+import type { HostPlatformName } from '../shared/types.js';
+
+export type { HostPlatformName };
 
 export type HostEnv = Readonly<Record<string, string | undefined>>;
 

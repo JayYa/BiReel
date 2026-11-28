@@ -44,8 +44,9 @@ function finish(code, message) {
   try {
     rmSync(dataDir, { recursive: true, force: true });
   } catch (err) {
-    if (err?.code !== 'EBUSY' && err?.code !== 'EPERM') throw err;
-    console.warn(`[smoke] could not remove ${dataDir} (${err.code})`);
+    if (err?.code !== 'EBUSY' && err?.code !== 'EPERM') {
+      console.warn(`[smoke] could not remove ${dataDir} (${err?.code ?? err})`);
+    }
   }
   process.exit(code);
 }

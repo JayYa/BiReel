@@ -11,6 +11,7 @@ import {
   validateSafeVideoFolderForDeletion,
 } from '../../src/server/mediaFiles.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { failFsCallFor } from '../helpers/fsFailure.js';
 
 describe('Portable filename sanitization & VideoFolder layout', () => {
   it('removes Windows illegal characters, control chars, trailing dots/spaces, and avoids reserved names', () => {
@@ -244,13 +245,7 @@ describe('yt-dlp .part cleanup', () => {
     for (const file of [broken, first, fragment]) {
       await fs.writeFile(file, 'partial', 'utf8');
     }
-    const realLstat = fs.lstat.bind(fs);
-    vi.spyOn(fs, 'lstat').mockImplementation(((target: Parameters<typeof fs.lstat>[0], options?: unknown) => {
-      if (String(target) === broken) {
-        return Promise.reject(Object.assign(new Error(`EIO: i/o error, lstat '${broken}'`), { code: 'EIO' }));
-      }
-      return realLstat(target, options as never);
-    }) as typeof fs.lstat);
+    failFsCallFor('lstat', broken, 'EIO');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(cleanupPartFiles(videoFolder)).resolves.toBe(2);
@@ -271,13 +266,7 @@ describe('yt-dlp .part cleanup', () => {
 
   it('warns and gives up when the folder cannot be listed for an unexpected reason', async () => {
     const videoFolder = await makeVideoFolder();
-    const realReaddir = fs.readdir.bind(fs);
-    vi.spyOn(fs, 'readdir').mockImplementation(((target: Parameters<typeof fs.readdir>[0], options?: unknown) => {
-      if (String(target) === videoFolder) {
-        return Promise.reject(Object.assign(new Error(`EACCES: permission denied, scandir '${videoFolder}'`), { code: 'EACCES' }));
-      }
-      return realReaddir(target, options as never);
-    }) as typeof fs.readdir);
+    failFsCallFor('readdir', videoFolder, 'EACCES');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(cleanupPartFiles(videoFolder)).resolves.toBe(0);

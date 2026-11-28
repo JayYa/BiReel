@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSystemHostAdapter, fallbackBinaryCandidates } from '../../src/server/hostAdapter.js';
 import type { HostPlatform, HostPlatformName } from '../../src/server/hostPlatform.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { failFsCallFor } from '../helpers/fsFailure.js';
 
 const tempRoots: string[] = [];
 
@@ -175,13 +176,7 @@ describe('WinGet package scan errors', () => {
     const root = await makeTempRoot();
     const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
     await fs.mkdir(packagesRoot, { recursive: true });
-    const realReaddir = fs.readdir.bind(fs);
-    vi.spyOn(fs, 'readdir').mockImplementation(((target: Parameters<typeof fs.readdir>[0], options?: unknown) => {
-      if (String(target) === packagesRoot) {
-        return Promise.reject(Object.assign(new Error(`EACCES: permission denied, scandir '${packagesRoot}'`), { code: 'EACCES' }));
-      }
-      return realReaddir(target, options as never);
-    }) as typeof fs.readdir);
+    failFsCallFor('readdir', packagesRoot, 'EACCES');
     const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
     const adapter = createSystemHostAdapter({ hostPlatform: host });
 
@@ -195,13 +190,7 @@ describe('WinGet package scan errors', () => {
     const ffmpeg = path.join(packagesRoot, 'Gyan.FFmpeg', 'ffmpeg-9.1-full_build', 'bin', 'ffmpeg.exe');
     await fs.mkdir(lockedPkg, { recursive: true });
     await placeStub(ffmpeg);
-    const realReaddir = fs.readdir.bind(fs);
-    vi.spyOn(fs, 'readdir').mockImplementation(((target: Parameters<typeof fs.readdir>[0], options?: unknown) => {
-      if (String(target) === lockedPkg) {
-        return Promise.reject(Object.assign(new Error(`EPERM: operation not permitted, scandir '${lockedPkg}'`), { code: 'EPERM' }));
-      }
-      return realReaddir(target, options as never);
-    }) as typeof fs.readdir);
+    failFsCallFor('readdir', lockedPkg, 'EPERM');
     const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
     const adapter = createSystemHostAdapter({ hostPlatform: host });
 

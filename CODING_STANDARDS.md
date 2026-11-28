@@ -8,6 +8,10 @@ Check every rule below against the diff.
 - **Return pre-persist snapshots**: Capture a clone of the mutated record before `await persist()` and return that snapshot.
 - **Order post-persist side effects**: Trigger SSE broadcasts, `queueMicrotask` hooks, queue advancement, and temp-file cleanup strictly after `persist()` settles.
 
+## Error Contracts
+
+- **Trace new throws to a handler**: When the diff makes a function throw or reject where it previously returned a value, follow every caller up to the `catch`, route error handler, or job failure path that handles it. Report any path that reaches an HTTP response, `Promise.all`, or the process top level unhandled, naming the caller.
+
 ## Integration & UI Tests
 
 - **Cover public surfaces**: Exercise lifecycle flows through HTTP, SSE, and UI boundaries; delete hook-only tests once the user-facing flow covers the same behavior.

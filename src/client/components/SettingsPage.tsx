@@ -18,6 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -85,25 +86,51 @@ interface SettingsPageProps {
 interface BinaryRowProps {
   name: string;
   data: BinaryHealth | undefined;
-  copiedCommand: string | null;
-  onCopyCommand: (command: string) => void;
+  copyFeedback: CopyFeedback | null;
+  onCopyCommand: (command: string, commandElement: HTMLElement | null) => void;
+}
+
+type CopyStatus = 'copied' | 'failed';
+
+interface CopyFeedback {
+  command: string;
+  status: CopyStatus;
 }
 
 interface InstallCommandBoxProps {
   command: string;
-  copied: boolean;
-  onCopy: (command: string) => void;
+  status: CopyStatus | null;
+  onCopy: (command: string, commandElement: HTMLElement | null) => void;
 }
 
-function InstallCommandBox({ command, copied, onCopy }: InstallCommandBoxProps) {
+function selectElementText(element: HTMLElement | null) {
+  const selection = window.getSelection();
+  if (!element || !selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function InstallCommandBox({ command, status, onCopy }: InstallCommandBoxProps) {
+  const codeRef = useRef<HTMLElement | null>(null);
   return (
     <div className="command-box">
-      <code className="mono">{command}</code>
-      <button type="button" className="btn btn-xs btn-ghost" onClick={() => onCopy(command)}>
-        {copied ? (
+      <code ref={codeRef} className="mono">{command}</code>
+      <button
+        type="button"
+        className={`btn btn-xs btn-ghost${status === 'failed' ? ' copy-failed' : ''}`}
+        onClick={() => onCopy(command, codeRef.current)}
+      >
+        {status === 'copied' ? (
           <>
             <Check size={13} />
             已复制
+          </>
+        ) : status === 'failed' ? (
+          <>
+            <AlertCircle size={13} />
+            复制失败
           </>
         ) : (
           <>
@@ -116,7 +143,7 @@ function InstallCommandBox({ command, copied, onCopy }: InstallCommandBoxProps) 
   );
 }
 
-function BinaryStatusRow({ name, data, copiedCommand, onCopyCommand }: BinaryRowProps) {
+function BinaryStatusRow({ name, data, copyFeedback, onCopyCommand }: BinaryRowProps) {
   return (
     <div className="binary-row">
       <div className="binary-row-top">
@@ -151,7 +178,7 @@ function BinaryStatusRow({ name, data, copiedCommand, onCopyCommand }: BinaryRow
           {data.installCommand && (
             <InstallCommandBox
               command={data.installCommand}
-              copied={copiedCommand === data.installCommand}
+              status={copyFeedback?.command === data.installCommand ? copyFeedback.status : null}
               onCopy={onCopyCommand}
             />
           )}
@@ -199,7 +226,19 @@ export function SettingsPage({
   const [testingDeepSeek, setTestingDeepSeek] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [testResult, setTestResult] = useState<DeepSeekTestResponse | null>(null);
-  const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
+  const copyResetTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+    };
+  }, []);
 
   if (settings && settings !== prevSettings) {
     setPrevSettings(settings);
@@ -333,13 +372,25 @@ export function SettingsPage({
     }
   };
 
-  const handleCopyCommand = async (command: string) => {
+  const handleCopyCommand = async (command: string, commandElement: HTMLElement | null) => {
+    let status: CopyStatus;
     try {
-      await navigator.clipboard?.writeText(command);
-      setCopiedCommand(command);
-      window.setTimeout(() => setCopiedCommand(null), 2000);
+      if (!navigator.clipboard) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(command);
+      status = 'copied';
     } catch {
+      status = 'failed';
     }
+    if (!mountedRef.current) return;
+    if (status === 'failed') selectElementText(commandElement);
+    setCopyFeedback({ command, status });
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+    }
+    copyResetTimerRef.current = window.setTimeout(() => {
+      copyResetTimerRef.current = null;
+      setCopyFeedback(null);
+    }, 2000);
   };
 
   const folderPickerUnavailable = health?.folderPicker?.available === false;
@@ -462,14 +513,14 @@ export function SettingsPage({
           <BinaryStatusRow
             name="yt-dlp"
             data={health?.ytDlp}
-            copiedCommand={copiedCommand}
-            onCopyCommand={(cmd) => void handleCopyCommand(cmd)}
+            copyFeedback={copyFeedback}
+            onCopyCommand={(cmd, element) => void handleCopyCommand(cmd, element)}
           />
           <BinaryStatusRow
             name="ffmpeg"
             data={health?.ffmpeg}
-            copiedCommand={copiedCommand}
-            onCopyCommand={(cmd) => void handleCopyCommand(cmd)}
+            copyFeedback={copyFeedback}
+            onCopyCommand={(cmd, element) => void handleCopyCommand(cmd, element)}
           />
         </div>
 

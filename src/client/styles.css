@@ -463,6 +463,10 @@ code,
   color: #ffffff;
 }
 
+.command-box .btn-ghost.copy-failed {
+  color: #fca5a5;
+}
+
 .field-grid {
   display: grid;
   gap: 14px;

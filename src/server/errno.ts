@@ -10,3 +10,7 @@ export function isErrnoCode(err: unknown, ...codes: string[]): boolean {
   const code = errnoCodeOf(err);
   return code !== undefined && codes.includes(code);
 }
+
+export function describeFsError(err: unknown): string {
+  return errnoCodeOf(err) ?? (err instanceof Error ? err.message : String(err));
+}

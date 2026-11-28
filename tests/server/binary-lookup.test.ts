@@ -172,15 +172,45 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
 });
 
 describe('WinGet package scan errors', () => {
-  it('surfaces an unexpected error reading the WinGet Packages root instead of reporting ffmpeg as missing', async () => {
+  it('warns about an unexpected error reading the WinGet Packages root and reports ffmpeg as missing', async () => {
     const root = await makeTempRoot();
     const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
     await fs.mkdir(packagesRoot, { recursive: true });
     failFsCallFor('readdir', packagesRoot, 'EACCES');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
     const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.checkFfmpeg()).rejects.toMatchObject({ code: 'EACCES' });
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: false });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
+  });
+
+  it('does not warn when the WinGet Packages root does not exist', async () => {
+    const root = await makeTempRoot();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: false });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns about an unexpected error reading one WinGet package directory and keeps scanning', async () => {
+    const root = await makeTempRoot();
+    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
+    const brokenPkg = path.join(packagesRoot, 'Broken.FFmpeg');
+    const ffmpeg = path.join(packagesRoot, 'Gyan.FFmpeg', 'ffmpeg-9.1-full_build', 'bin', 'ffmpeg.exe');
+    await fs.mkdir(brokenPkg, { recursive: true });
+    await placeStub(ffmpeg);
+    failFsCallFor('readdir', brokenPkg, 'EIO');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*Broken\.FFmpeg.*EIO/);
   });
 
   it('skips a WinGet package directory that has vanished or is unreadable', async () => {

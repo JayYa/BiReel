@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import { errnoCodeOf, isErrnoCode } from './errno.js';
+import { describeFsError, isErrnoCode } from './errno.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import path from 'node:path';
 import type { SubtitleTrack } from '../shared/types.js';
@@ -11,10 +11,6 @@ const WINDOWS_LOCK_ERROR_CODES = ['EPERM', 'EBUSY', 'EACCES'];
 
 function isTransientWindowsLockError(err: unknown): boolean {
   return isErrnoCode(err, ...WINDOWS_LOCK_ERROR_CODES);
-}
-
-function describeFsError(err: unknown): string {
-  return errnoCodeOf(err) ?? (err instanceof Error ? err.message : String(err));
 }
 
 export interface AtomicWriteOptions {

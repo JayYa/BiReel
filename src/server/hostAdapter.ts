@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { FolderPickerHealth, ManagedBinaryName } from '../shared/types.js';
-import { isErrnoCode } from './errno.js';
+import { describeFsError, isErrnoCode } from './errno.js';
 import { checkFolderPicker, pickFolder } from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
@@ -137,10 +137,10 @@ async function findInWinGetPackages(
   try {
     entries = await fs.readdir(packagesRoot, { withFileTypes: true });
   } catch (err) {
-    if (isErrnoCode(err, 'ENOENT', 'ENOTDIR')) {
-      return null;
+    if (!isErrnoCode(err, 'ENOENT', 'ENOTDIR')) {
+      console.warn(`[BiReel] 无法读取 WinGet 安装目录：${packagesRoot}（${describeFsError(err)}）`);
     }
-    throw err;
+    return null;
   }
 
   const keyword = binaryName.toLowerCase();
@@ -159,10 +159,10 @@ async function findInWinGetPackages(
     try {
       subEntries = await fs.readdir(pkgDir, { withFileTypes: true });
     } catch (err) {
-      if (isErrnoCode(err, 'ENOENT', 'ENOTDIR', 'EACCES', 'EPERM')) {
-        continue;
+      if (!isErrnoCode(err, 'ENOENT', 'ENOTDIR', 'EACCES', 'EPERM')) {
+        console.warn(`[BiReel] 无法读取 WinGet 包目录：${pkgDir}（${describeFsError(err)}）`);
       }
-      throw err;
+      continue;
     }
     for (const sub of subEntries) {
       if (!sub.isDirectory()) continue;

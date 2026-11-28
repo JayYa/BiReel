@@ -215,6 +215,35 @@ async function resolveManagedBinary(
   return (await findFallbackBinary(binaryName, host)) ?? binaryName;
 }
 
+async function probeManagedBinary(
+  host: HostPlatform,
+  binaryName: ManagedBinaryName,
+  customPath: string | undefined,
+  versionArgs: string[],
+  parseVersion: (stdout: string) => string | null,
+): Promise<BinaryVersionResult> {
+  let target = customPath?.trim() || binaryName;
+  try {
+    target = await resolveManagedBinary(host, binaryName, customPath);
+    const { stdout } = await host.commands.execFile(target, versionArgs, {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    return {
+      available: true,
+      version: parseVersion(stdout),
+      resolvedPath: await resolveExecutablePath(host, target),
+    };
+  } catch (err) {
+    return {
+      available: false,
+      version: null,
+      resolvedPath: target,
+      error: formatExecError(err),
+    };
+  }
+}
+
 function formatExecError(err: unknown): string {
   if (err && typeof err === 'object') {
     const record = err as { code?: string; message?: string; stderr?: string };
@@ -355,50 +384,12 @@ export interface SystemHostAdapterOptions {
 export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}): HostAdapter {
   const host = options.hostPlatform ?? currentHostPlatform();
   return {
-    async checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
-      const target = await resolveManagedBinary(host, 'yt-dlp', customPath);
-      try {
-        const { stdout } = await host.commands.execFile(target, ['--version'], {
-          timeout: 10_000,
-          windowsHide: true,
-        });
-        const resolvedPath = await resolveExecutablePath(host, target);
-        return {
-          available: true,
-          version: parseYtDlpVersion(stdout),
-          resolvedPath,
-        };
-      } catch (err) {
-        return {
-          available: false,
-          version: null,
-          resolvedPath: target,
-          error: formatExecError(err),
-        };
-      }
+    checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
+      return probeManagedBinary(host, 'yt-dlp', customPath, ['--version'], parseYtDlpVersion);
     },
 
-    async checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
-      const target = await resolveManagedBinary(host, 'ffmpeg', customPath);
-      try {
-        const { stdout } = await host.commands.execFile(target, ['-version'], {
-          timeout: 10_000,
-          windowsHide: true,
-        });
-        const resolvedPath = await resolveExecutablePath(host, target);
-        return {
-          available: true,
-          version: parseFfmpegVersion(stdout),
-          resolvedPath,
-        };
-      } catch (err) {
-        return {
-          available: false,
-          version: null,
-          resolvedPath: target,
-          error: formatExecError(err),
-        };
-      }
+    checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
+      return probeManagedBinary(host, 'ffmpeg', customPath, ['-version'], parseFfmpegVersion);
     },
 
     pickFolder(initialDir?: string): Promise<string | null> {

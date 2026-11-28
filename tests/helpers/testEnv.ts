@@ -130,6 +130,7 @@ export interface TestAppHarness {
 
 export async function createTestApp(options?: {
   hostOverrides?: Partial<HostAdapter>;
+  hostAdapter?: HostAdapter;
   staticDir?: string;
   translationOptions?: TranslationPipelineOptions;
   hostPlatform?: HostPlatform;
@@ -143,7 +144,7 @@ export async function createTestApp(options?: {
   let instance = createApp({
     dataDir,
     defaultDownloadDir,
-    hostAdapter: hostBundle.adapter,
+    hostAdapter: options?.hostAdapter ?? hostBundle.adapter,
     staticDir: options?.staticDir,
     translationOptions: options?.translationOptions,
     hostPlatform,
@@ -168,7 +169,7 @@ export async function createTestApp(options?: {
       instance = createApp({
         dataDir,
         defaultDownloadDir,
-        hostAdapter: hostBundle.adapter,
+        hostAdapter: options?.hostAdapter ?? hostBundle.adapter,
         staticDir: options?.staticDir,
         translationOptions: options?.translationOptions,
         hostPlatform,

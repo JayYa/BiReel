@@ -2,3 +2,13 @@
 
 *.cmd text eol=crlf
 *.bat text eol=crlf
+
+pnpm-lock.yaml linguist-generated
+package-lock.json linguist-generated
+yarn.lock linguist-generated
+*.lock linguist-generated
+*.min.js linguist-generated
+*.min.css linguist-generated
+*.map linguist-generated
+*.snap linguist-generated
+dist/** linguist-generated

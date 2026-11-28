@@ -32,6 +32,7 @@ export interface FakeHostAdapterBundle {
 
 export function createFakeHostAdapter(
   overrides: Partial<HostAdapter> = {},
+  base?: HostAdapter,
 ): FakeHostAdapterBundle {
   const calls: RecordedHostCalls = {
     checkYtDlpPaths: [],
@@ -50,6 +51,9 @@ export function createFakeHostAdapter(
       if (overrides.checkYtDlp) {
         return overrides.checkYtDlp(customPath);
       }
+      if (base) {
+        return base.checkYtDlp(customPath);
+      }
       return {
         available: true,
         version: '2026.08.19',
@@ -60,6 +64,9 @@ export function createFakeHostAdapter(
       calls.checkFfmpegPaths.push(customPath);
       if (overrides.checkFfmpeg) {
         return overrides.checkFfmpeg(customPath);
+      }
+      if (base) {
+        return base.checkFfmpeg(customPath);
       }
       return {
         available: true,
@@ -72,11 +79,17 @@ export function createFakeHostAdapter(
       if (overrides.pickFolder) {
         return overrides.pickFolder(initialDir);
       }
+      if (base) {
+        return base.pickFolder(initialDir);
+      }
       return null;
     },
     async checkFolderPicker() {
       if (overrides.checkFolderPicker) {
         return overrides.checkFolderPicker();
+      }
+      if (base) {
+        return base.checkFolderPicker();
       }
       return { available: true, tool: 'powershell' };
     },
@@ -85,17 +98,26 @@ export function createFakeHostAdapter(
       if (overrides.openFolder) {
         return overrides.openFolder(folderPath);
       }
+      if (base) {
+        return base.openFolder(folderPath);
+      }
     },
     async openBrowser(url) {
       calls.openedBrowsers.push(url);
       if (overrides.openBrowser) {
         return overrides.openBrowser(url);
       }
+      if (base) {
+        return base.openBrowser(url);
+      }
     },
     async inspectVideo(options) {
       calls.inspectVideoCalls.push(options);
       if (overrides.inspectVideo) {
         return overrides.inspectVideo(options);
+      }
+      if (base) {
+        return base.inspectVideo(options);
       }
       throw new Error('inspectVideo stub not configured');
     },
@@ -104,12 +126,18 @@ export function createFakeHostAdapter(
       if (overrides.testCookies) {
         return overrides.testCookies(options);
       }
+      if (base) {
+        return base.testCookies(options);
+      }
       return { ok: true };
     },
     async downloadWithYtDlp(options) {
       calls.downloadWithYtDlpCalls.push(options);
       if (overrides.downloadWithYtDlp) {
         return overrides.downloadWithYtDlp(options);
+      }
+      if (base) {
+        return base.downloadWithYtDlp(options);
       }
       throw new Error('downloadWithYtDlp stub not configured');
     },
@@ -130,6 +158,7 @@ export interface TestAppHarness {
 
 export async function createTestApp(options?: {
   hostOverrides?: Partial<HostAdapter>;
+  baseHostAdapter?: HostAdapter;
   staticDir?: string;
   translationOptions?: TranslationPipelineOptions;
   hostPlatform?: HostPlatform;
@@ -138,7 +167,7 @@ export async function createTestApp(options?: {
   const dataDir = path.join(rootTempDir, 'appdata');
   const defaultDownloadDir = path.join(rootTempDir, 'downloads');
   const hostPlatform = options?.hostPlatform ?? createHostPlatform({ platform: 'linux' });
-  let hostBundle = createFakeHostAdapter(options?.hostOverrides);
+  let hostBundle = createFakeHostAdapter(options?.hostOverrides, options?.baseHostAdapter);
 
   let instance = createApp({
     dataDir,
@@ -164,7 +193,10 @@ export async function createTestApp(options?: {
     },
     async restart(overrides) {
       await instance.stop();
-      hostBundle = createFakeHostAdapter(overrides ?? options?.hostOverrides);
+      hostBundle = createFakeHostAdapter(
+        overrides ?? options?.hostOverrides,
+        options?.baseHostAdapter,
+      );
       instance = createApp({
         dataDir,
         defaultDownloadDir,

@@ -2,6 +2,10 @@
 
 Check every rule below against the diff.
 
+## Design
+
+- **Fix without trading defects**: A fix leaves no new known defect behind. If the change adds a trap, caveat, or "known follow-up" of its own (an option that silently disables another, a workaround a later change must undo), treat that as evidence against the approach. Restate from first principles what the code must guarantee, then redesign until the new defect is gone. Report any such caveat in the diff or PR description and name what it breaks.
+
 ## Async State & Concurrency
 
 - **Preserve live state during initial loads**: Apply async initialization results (`Promise.all`, initial settings/jobs fetches) only to untouched state slices so live SSE events and user edits win. Gate post-`await` state setters on mount status.

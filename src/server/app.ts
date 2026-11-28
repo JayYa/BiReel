@@ -12,6 +12,7 @@ import type {
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
+  FolderPickerHealth,
   HealthResponse,
   InspectVideoRequest,
   InspectVideoResponse,
@@ -30,7 +31,11 @@ import {
 } from './cookies.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { FolderPickerUnavailableError } from './folderPicker.js';
-import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
+import {
+  createSystemHostAdapter,
+  type BinaryVersionResult,
+  type HostAdapter,
+} from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { installGuidanceFor } from './installGuidance.js';
 import {
@@ -96,6 +101,32 @@ function handleJobRoute<T>(
   };
 }
 
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function settleBinaryCheck(
+  check: Promise<BinaryVersionResult>,
+  fallbackPath: string,
+): Promise<BinaryVersionResult> {
+  try {
+    return await check;
+  } catch (err) {
+    return { available: false, version: null, resolvedPath: fallbackPath, error: errorMessage(err) };
+  }
+}
+
+async function settleFolderPickerCheck(
+  check: Promise<FolderPickerHealth>,
+): Promise<FolderPickerHealth> {
+  try {
+    return await check;
+  } catch (err) {
+    console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
+    return { available: false, tool: null };
+  }
+}
+
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const hostPlatform = options.hostPlatform ?? currentHostPlatform();
   const settingsStore = new SettingsStore({
@@ -123,10 +154,12 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const checkHealth = async (): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
+    const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
+    const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
     const [ytDlpCheck, ffmpegCheck, folderPicker] = await Promise.all([
-      hostAdapter.checkYtDlp(config.binaries.ytDlpPath || undefined),
-      hostAdapter.checkFfmpeg(config.binaries.ffmpegPath || undefined),
-      hostAdapter.checkFolderPicker(),
+      settleBinaryCheck(hostAdapter.checkYtDlp(ytDlpPath), ytDlpPath || 'yt-dlp'),
+      settleBinaryCheck(hostAdapter.checkFfmpeg(ffmpegPath), ffmpegPath || 'ffmpeg'),
+      settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
     ]);
 
     const ready = ytDlpCheck.available && ffmpegCheck.available;

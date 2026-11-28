@@ -39,6 +39,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "concurrently": "10.0.7",
+    "eventsource": "5.1.5",
     "jsdom": "31.0.1",
     "oxlint": "1.95.0",
     "tsx": "4.23.15",

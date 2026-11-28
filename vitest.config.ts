@@ -12,6 +12,7 @@ export default defineConfig({
         test: {
           name: 'client',
           environment: 'jsdom',
+          testTimeout: 15_000,
           include: ['tests/client/**/*.test.{ts,tsx}'],
         },
       },

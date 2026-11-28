@@ -112,14 +112,11 @@ describe('SettingsPage copy-command feedback', () => {
     expect(copyButtonFor('brew install ffmpeg')).toHaveTextContent('复制命令');
   });
 
-  it('returns both success and failure labels to the default after two seconds', async () => {
-    const writeText = vi
-      .fn<Clipboard['writeText']>()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
-    stubClipboard({ writeText });
+  it('returns the success label to the default after two seconds', async () => {
+    stubClipboard({ writeText: vi.fn<Clipboard['writeText']>().mockResolvedValue(undefined) });
     await renderSettingsWithMissingBinaries();
 
+    expect(copyButtonFor('brew install yt-dlp')).toBeEnabled();
     fireEvent.click(copyButtonFor('brew install yt-dlp'));
     await waitFor(() => {
       expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('已复制');
@@ -127,7 +124,13 @@ describe('SettingsPage copy-command feedback', () => {
     await waitFor(() => {
       expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制命令');
     });
+  });
 
+  it('returns the failure label to the default after two seconds', async () => {
+    stubClipboard(undefined);
+    await renderSettingsWithMissingBinaries();
+
+    expect(copyButtonFor('brew install yt-dlp')).toBeEnabled();
     fireEvent.click(copyButtonFor('brew install yt-dlp'));
     await waitFor(() => {
       expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制失败');
@@ -135,5 +138,28 @@ describe('SettingsPage copy-command feedback', () => {
     await waitFor(() => {
       expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制命令');
     });
+  });
+
+  it('keeps the success label on one box when another box fails to copy', async () => {
+    const writeText = vi.fn<Clipboard['writeText']>(async (text) => {
+      if (text === 'brew install ffmpeg') {
+        throw new DOMException('denied', 'NotAllowedError');
+      }
+    });
+    stubClipboard({ writeText });
+    await renderSettingsWithMissingBinaries();
+
+    expect(copyButtonFor('brew install yt-dlp')).toBeEnabled();
+    fireEvent.click(copyButtonFor('brew install yt-dlp'));
+    await waitFor(() => {
+      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('已复制');
+    });
+
+    expect(copyButtonFor('brew install ffmpeg')).toBeEnabled();
+    fireEvent.click(copyButtonFor('brew install ffmpeg'));
+    await waitFor(() => {
+      expect(copyButtonFor('brew install ffmpeg')).toHaveTextContent('复制失败');
+    });
+    expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('已复制');
   });
 });

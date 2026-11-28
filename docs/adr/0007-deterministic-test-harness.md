@@ -8,4 +8,6 @@ Test servers listen on an OS-assigned `127.0.0.1` port. Node's `fetch` refuses p
 
 `tests/setup.ts` raises Testing Library's `asyncUtilTimeout` from 1000 ms to 5000 ms. CI runners under parallel Vitest workers routinely exceed the default. Routine `waitFor` calls use this central timeout, and only long-running operations pass their own `timeout`.
 
+jsdom has no `EventSource`, so `tests/setup.ts` installs the `eventsource` package's implementation as the global `EventSource` in the `client` project only. Client tests then receive SSE from the real test server through the same `EventSource` code path that browsers run, and the client needs no test-only transport. Undici's `EventSource` is not used because it extends Node's `EventTarget` but dispatches jsdom's `Event`, which Node rejects.
+
 ADR-0004 covers how tests pin the host platform.

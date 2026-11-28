@@ -1,14 +1,16 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSystemHostAdapter, fallbackBinaryCandidates } from '../../src/server/hostAdapter.js';
 import type { HostPlatform, HostPlatformName } from '../../src/server/hostPlatform.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { failFsCallFor } from '../helpers/fsFailure.js';
 
 const tempRoots: string[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (tempRoots.length > 0) {
     await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
   }
@@ -167,4 +169,61 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
       expect(args).not.toContain('--ffmpeg-location');
     },
   );
+});
+
+describe('WinGet package scan errors', () => {
+  it('warns about an unexpected error reading the WinGet Packages root and reports ffmpeg as missing', async () => {
+    const root = await makeTempRoot();
+    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
+    await fs.mkdir(packagesRoot, { recursive: true });
+    failFsCallFor('readdir', packagesRoot, 'EACCES');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: false });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
+  });
+
+  it('does not warn when the WinGet Packages root does not exist', async () => {
+    const root = await makeTempRoot();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: false });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns about an unexpected error reading one WinGet package directory and keeps scanning', async () => {
+    const root = await makeTempRoot();
+    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
+    const brokenPkg = path.join(packagesRoot, 'Broken.FFmpeg');
+    const ffmpeg = path.join(packagesRoot, 'Gyan.FFmpeg', 'ffmpeg-9.1-full_build', 'bin', 'ffmpeg.exe');
+    await fs.mkdir(brokenPkg, { recursive: true });
+    await placeStub(ffmpeg);
+    failFsCallFor('readdir', brokenPkg, 'EIO');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*Broken\.FFmpeg.*EIO/);
+  });
+
+  it('skips a WinGet package directory that has vanished or is unreadable', async () => {
+    const root = await makeTempRoot();
+    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
+    const lockedPkg = path.join(packagesRoot, 'Locked.FFmpeg');
+    const ffmpeg = path.join(packagesRoot, 'Gyan.FFmpeg', 'ffmpeg-9.1-full_build', 'bin', 'ffmpeg.exe');
+    await fs.mkdir(lockedPkg, { recursive: true });
+    await placeStub(ffmpeg);
+    failFsCallFor('readdir', lockedPkg, 'EPERM');
+    const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+  });
 });

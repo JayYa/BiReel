@@ -1,16 +1,16 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { describeFsError, isErrnoCode } from './errno.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import path from 'node:path';
 import type { SubtitleTrack } from '../shared/types.js';
 import type { YtDlpDownloadProgress } from './hostAdapter.js';
 import { parseSubtitleCues } from './subtitlePipeline.js';
 
-const WINDOWS_LOCK_ERROR_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const WINDOWS_LOCK_ERROR_CODES = ['EPERM', 'EBUSY', 'EACCES'];
 
 function isTransientWindowsLockError(err: unknown): boolean {
-  const code = (err as { code?: string } | null)?.code;
-  return typeof code === 'string' && WINDOWS_LOCK_ERROR_CODES.has(code);
+  return isErrnoCode(err, ...WINDOWS_LOCK_ERROR_CODES);
 }
 
 export interface AtomicWriteOptions {
@@ -226,7 +226,10 @@ async function removePartFilesInDir(dirPath: string): Promise<number> {
   let entries: string[];
   try {
     entries = await fs.readdir(dirPath);
-  } catch {
+  } catch (err) {
+    if (!isErrnoCode(err, 'ENOENT', 'ENOTDIR')) {
+      console.warn(`[BiReel] 无法读取目录以清理临时下载文件：${dirPath}（${describeFsError(err)}）`);
+    }
     return 0;
   }
 
@@ -243,7 +246,10 @@ async function removePartFilesInDir(dirPath: string): Promise<number> {
           removedCount += 1;
         }
       }
-    } catch {
+    } catch (err) {
+      if (!isErrnoCode(err, 'ENOENT', 'EACCES', 'EPERM')) {
+        console.warn(`[BiReel] 清理临时下载文件失败：${targetPath}（${describeFsError(err)}）`);
+      }
     }
   }
   return removedCount;

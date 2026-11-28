@@ -1,8 +1,10 @@
 import type { ChildProcess } from 'node:child_process';
+import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { FolderPickerHealth, ManagedBinaryName } from '../shared/types.js';
+import { describeFsError, isErrnoCode } from './errno.js';
 import { checkFolderPicker, pickFolder } from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { parseYtDlpProgressLine } from './mediaFiles.js';
@@ -126,45 +128,53 @@ async function findInWinGetPackages(
   hostEnv: HostEnv,
 ): Promise<string | null> {
   const localAppData = hostEnv.LOCALAPPDATA;
+  if (!localAppData) {
+    return null;
+  }
   const exeName = `${binaryName}.exe`;
+  const packagesRoot = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+  let entries: Dirent[];
+  try {
+    entries = await fs.readdir(packagesRoot, { withFileTypes: true });
+  } catch (err) {
+    if (!isErrnoCode(err, 'ENOENT', 'ENOTDIR')) {
+      console.warn(`[BiReel] 无法读取 WinGet 安装目录：${packagesRoot}（${describeFsError(err)}）`);
+    }
+    return null;
+  }
 
-  if (localAppData) {
-    const packagesRoot = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+  const keyword = binaryName.toLowerCase();
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.toLowerCase().includes(keyword)) {
+      continue;
+    }
+    const pkgDir = path.join(packagesRoot, entry.name);
+    const shallowCandidates = [path.join(pkgDir, exeName), path.join(pkgDir, 'bin', exeName)];
+    for (const candidate of shallowCandidates) {
+      if (await fileExists(candidate)) {
+        return candidate;
+      }
+    }
+    let subEntries: Dirent[];
     try {
-      const entries = await fs.readdir(packagesRoot, { withFileTypes: true });
-      const keyword = binaryName.toLowerCase();
-      for (const entry of entries) {
-        if (!entry.isDirectory() || !entry.name.toLowerCase().includes(keyword)) {
-          continue;
-        }
-        const pkgDir = path.join(packagesRoot, entry.name);
-        const shallowCandidates = [
-          path.join(pkgDir, exeName),
-          path.join(pkgDir, 'bin', exeName),
-        ];
-        for (const candidate of shallowCandidates) {
-          if (await fileExists(candidate)) {
-            return candidate;
-          }
-        }
-        try {
-          const subEntries = await fs.readdir(pkgDir, { withFileTypes: true });
-          for (const sub of subEntries) {
-            if (!sub.isDirectory()) continue;
-            const nestedCandidates = [
-              path.join(pkgDir, sub.name, 'bin', exeName),
-              path.join(pkgDir, sub.name, exeName),
-            ];
-            for (const candidate of nestedCandidates) {
-              if (await fileExists(candidate)) {
-                return candidate;
-              }
-            }
-          }
-        } catch {
+      subEntries = await fs.readdir(pkgDir, { withFileTypes: true });
+    } catch (err) {
+      if (!isErrnoCode(err, 'ENOENT', 'ENOTDIR', 'EACCES', 'EPERM')) {
+        console.warn(`[BiReel] 无法读取 WinGet 包目录：${pkgDir}（${describeFsError(err)}）`);
+      }
+      continue;
+    }
+    for (const sub of subEntries) {
+      if (!sub.isDirectory()) continue;
+      const nestedCandidates = [
+        path.join(pkgDir, sub.name, 'bin', exeName),
+        path.join(pkgDir, sub.name, exeName),
+      ];
+      for (const candidate of nestedCandidates) {
+        if (await fileExists(candidate)) {
+          return candidate;
         }
       }
-    } catch {
     }
   }
 
@@ -321,33 +331,21 @@ function terminateChildProcessTree(host: HostPlatform, child: ChildProcess): voi
     return;
   }
   if (host.platform === 'win32' && typeof child.pid === 'number') {
-    try {
-      const killer = host.commands.spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
-        windowsHide: true,
-        stdio: 'ignore',
-      });
-      killer.on('error', () => {
-        try {
-          child.kill();
-        } catch {
-        }
-      });
-      killer.on('close', (code) => {
-        if (code !== 0 && child.exitCode === null) {
-          try {
-            child.kill();
-          } catch {
-          }
-        }
-      });
-      return;
-    } catch {
-    }
+    const killer = host.commands.spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    killer.on('error', () => {
+      child.kill();
+    });
+    killer.on('close', (code) => {
+      if (code !== 0 && child.exitCode === null) {
+        child.kill();
+      }
+    });
+    return;
   }
-  try {
-    child.kill('SIGTERM');
-  } catch {
-  }
+  child.kill('SIGTERM');
 }
 
 export interface SystemHostAdapterOptions {

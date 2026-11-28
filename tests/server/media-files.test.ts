@@ -1,7 +1,9 @@
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  cleanupPartFiles,
   normalizeSubtitleToSrt,
   parseYtDlpProgressLine,
   resolveVideoFolderLayout,
@@ -9,6 +11,7 @@ import {
   validateSafeVideoFolderForDeletion,
 } from '../../src/server/mediaFiles.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { failFsCallFor } from '../helpers/fsFailure.js';
 
 describe('Portable filename sanitization & VideoFolder layout', () => {
   it('removes Windows illegal characters, control chars, trailing dots/spaces, and avoids reserved names', () => {
@@ -215,5 +218,60 @@ describe('Safe VideoFolder deletion path validation', () => {
       hostPlatform: host,
     });
     expect(result.safe).toBe(false);
+  });
+});
+
+describe('yt-dlp .part cleanup', () => {
+  const tempRoots: string[] = [];
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    while (tempRoots.length > 0) {
+      await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
+    }
+  });
+
+  async function makeVideoFolder(): Promise<string> {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-part-'));
+    tempRoots.push(root);
+    return root;
+  }
+
+  it('warns about an unexpected per-entry error and still removes the other .part files', async () => {
+    const videoFolder = await makeVideoFolder();
+    const broken = path.join(videoFolder, 'broken.mp4.part');
+    const first = path.join(videoFolder, 'video.f137.mp4.part');
+    const fragment = path.join(videoFolder, 'video.f140.m4a.part-frag3');
+    for (const file of [broken, first, fragment]) {
+      await fs.writeFile(file, 'partial', 'utf8');
+    }
+    failFsCallFor('lstat', broken, 'EIO');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(cleanupPartFiles(videoFolder)).resolves.toBe(2);
+
+    await expect(fs.readdir(videoFolder)).resolves.toEqual(['broken.mp4.part']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*broken\.mp4\.part.*EIO/);
+  });
+
+  it('cleans up quietly when the folder or an entry has already vanished', async () => {
+    const videoFolder = await makeVideoFolder();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(cleanupPartFiles(path.join(videoFolder, 'missing'))).resolves.toBe(0);
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns and gives up when the folder cannot be listed for an unexpected reason', async () => {
+    const videoFolder = await makeVideoFolder();
+    failFsCallFor('readdir', videoFolder, 'EACCES');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(cleanupPartFiles(videoFolder)).resolves.toBe(0);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*EACCES/);
   });
 });

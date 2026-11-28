@@ -19,9 +19,10 @@ describe('job events subscription', () => {
   });
 
   it('delivers the snapshot event from the server', async () => {
-    backend = await createTestApp();
+    const app = await createTestApp();
+    backend = app;
     const firstEvent = new Promise<JobSseEvent>((resolve) => {
-      unsubscribe = subscribeToJobEvents(`${backend!.baseUrl}/api/events`, resolve);
+      unsubscribe = subscribeToJobEvents(`${app.baseUrl}/api/events`, resolve);
     });
 
     await expect(firstEvent).resolves.toEqual({ type: 'snapshot', jobs: [] });

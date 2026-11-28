@@ -275,7 +275,7 @@ export async function translateSubtitleCues(
   const translationsByIndex = new Map<number, string>();
   let completedCues = 0;
   let nextBatchIndex = 0;
-  let fatalError: unknown = null;
+  const failure: { error: Error | null } = { error: null };
 
   const translateSingleBatch = async (batch: BatchSpec): Promise<Map<number, string>> => {
     const expectedIndices = batch.targetCues.map((c) => c.index);
@@ -353,7 +353,7 @@ export async function translateSubtitleCues(
   };
 
   const worker = async (): Promise<void> => {
-    while (!fatalError && !internalAbortController.signal.aborted) {
+    while (!failure.error && !internalAbortController.signal.aborted) {
       const currentIdx = nextBatchIndex;
       if (currentIdx >= batches.length) {
         return;
@@ -363,7 +363,7 @@ export async function translateSubtitleCues(
 
       try {
         const batchTranslations = await translateSingleBatch(batch);
-        if (internalAbortController.signal.aborted || fatalError) {
+        if (internalAbortController.signal.aborted || failure.error) {
           return;
         }
         for (const [cueIndex, zhText] of batchTranslations.entries()) {
@@ -375,8 +375,8 @@ export async function translateSubtitleCues(
           totalCues: cues.length,
         });
       } catch (err) {
-        if (!fatalError) {
-          fatalError = err;
+        if (!failure.error) {
+          failure.error = err instanceof Error ? err : new Error(String(err), { cause: err });
           internalAbortController.abort();
         }
         return;
@@ -391,8 +391,8 @@ export async function translateSubtitleCues(
     if (signal?.aborted) {
       throw createAbortError();
     }
-    if (fatalError) {
-      throw fatalError;
+    if (failure.error) {
+      throw failure.error;
     }
 
     return cues.map((cue) => {

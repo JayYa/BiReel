@@ -68,7 +68,7 @@ describe('DeepSeek batched subtitle translator', () => {
       maxActiveRequests = Math.max(maxActiveRequests, activeRequests);
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', async () => {
+      req.on('end', () => void (async () => {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
           model: string;
           thinking?: { type: string };
@@ -114,7 +114,7 @@ describe('DeepSeek batched subtitle translator', () => {
             ],
           }),
         );
-      });
+      })());
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);

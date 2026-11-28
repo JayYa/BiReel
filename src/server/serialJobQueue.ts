@@ -7,10 +7,11 @@ export function waitBounded(promise: Promise<unknown> | null, timeoutMs: number)
   return new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, timeoutMs);
     timer.unref?.();
-    promise.finally(() => {
+    const settle = () => {
       clearTimeout(timer);
       resolve();
-    });
+    };
+    promise.then(settle, settle);
   });
 }
 

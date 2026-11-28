@@ -122,7 +122,7 @@ export function SettingsPage({
   };
 
   return (
-    <form className="page-stack" onSubmit={handleSubmit}>
+    <form className="page-stack" onSubmit={(event) => void handleSubmit(event)}>
       <EnvironmentCheckSection
         health={health}
         healthLoading={healthLoading}

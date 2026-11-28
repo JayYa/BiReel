@@ -56,7 +56,7 @@ describe('GET /api/health', () => {
     const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
     const app = await createTestApp({
       hostPlatform,
-      hostAdapter: createSystemHostAdapter({ hostPlatform }),
+      baseHostAdapter: createSystemHostAdapter({ hostPlatform }),
     });
     harnesses.push(app);
 
@@ -87,7 +87,7 @@ describe('GET /api/health', () => {
     const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
     const app = await createTestApp({
       hostPlatform,
-      hostAdapter: createSystemHostAdapter({ hostPlatform }),
+      baseHostAdapter: createSystemHostAdapter({ hostPlatform }),
     });
     harnesses.push(app);
 
@@ -114,7 +114,7 @@ describe('GET /api/health', () => {
       },
     });
     const app = await createTestApp({
-      hostAdapter: createSystemHostAdapter({ hostPlatform: adapterHost }),
+      baseHostAdapter: createSystemHostAdapter({ hostPlatform: adapterHost }),
     });
     harnesses.push(app);
 
@@ -134,6 +134,31 @@ describe('GET /api/health', () => {
         error: 'homedir unavailable',
       });
     }
+  });
+
+  it('applies hostOverrides on top of the real adapter and still records the probes', async () => {
+    const adapterHost = createFakeHostPlatform('linux');
+    Object.defineProperty(adapterHost, 'homedir', {
+      get() {
+        throw new Error('homedir unavailable');
+      },
+    });
+    const app = await createTestApp({
+      baseHostAdapter: createSystemHostAdapter({ hostPlatform: adapterHost }),
+      hostOverrides: {
+        async checkYtDlp() {
+          return { available: true, version: '2026.08.19', resolvedPath: '/usr/bin/yt-dlp' };
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const body = (await (await fetch(`${app.baseUrl}/api/health`)).json()) as HealthResponse;
+
+    expect(body.ytDlp).toMatchObject({ available: true, resolvedPath: '/usr/bin/yt-dlp' });
+    expect(body.ffmpeg).toMatchObject({ available: false, error: 'homedir unavailable' });
+    expect(app.hostCalls.checkYtDlpPaths).toEqual([undefined]);
+    expect(app.hostCalls.checkFfmpegPaths).toEqual([undefined]);
   });
 
   it('reports a rejecting binary check as unavailable and keeps the other results', async () => {

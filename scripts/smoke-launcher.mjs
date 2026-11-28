@@ -32,7 +32,8 @@ function stopProcessTree() {
   } else {
     try {
       process.kill(-child.pid, 'SIGTERM');
-    } catch {
+    } catch (err) {
+      if (err?.code !== 'ESRCH') throw err;
     }
   }
 }
@@ -42,7 +43,9 @@ function finish(code, message) {
   stopProcessTree();
   try {
     rmSync(dataDir, { recursive: true, force: true });
-  } catch {
+  } catch (err) {
+    if (err?.code !== 'EBUSY' && err?.code !== 'EPERM') throw err;
+    console.warn(`[smoke] could not remove ${dataDir} (${err.code})`);
   }
   process.exit(code);
 }

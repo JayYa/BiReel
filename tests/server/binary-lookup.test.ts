@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSystemHostAdapter, fallbackBinaryCandidates } from '../../src/server/hostAdapter.js';
 import type { HostPlatform, HostPlatformName } from '../../src/server/hostPlatform.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
@@ -9,6 +9,7 @@ import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fake
 const tempRoots: string[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (tempRoots.length > 0) {
     await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
   }
@@ -167,4 +168,43 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
       expect(args).not.toContain('--ffmpeg-location');
     },
   );
+});
+
+describe('WinGet package scan errors', () => {
+  it('surfaces an unexpected error reading the WinGet Packages root instead of reporting ffmpeg as missing', async () => {
+    const root = await makeTempRoot();
+    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
+    await fs.mkdir(packagesRoot, { recursive: true });
+    const realReaddir = fs.readdir.bind(fs);
+    vi.spyOn(fs, 'readdir').mockImplementation(((target: Parameters<typeof fs.readdir>[0], options?: unknown) => {
+      if (String(target) === packagesRoot) {
+        return Promise.reject(Object.assign(new Error(`EACCES: permission denied, scandir '${packagesRoot}'`), { code: 'EACCES' }));
+      }
+      return realReaddir(target, options as never);
+    }) as typeof fs.readdir);
+    const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).rejects.toMatchObject({ code: 'EACCES' });
+  });
+
+  it('skips a WinGet package directory that has vanished or is unreadable', async () => {
+    const root = await makeTempRoot();
+    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
+    const lockedPkg = path.join(packagesRoot, 'Locked.FFmpeg');
+    const ffmpeg = path.join(packagesRoot, 'Gyan.FFmpeg', 'ffmpeg-9.1-full_build', 'bin', 'ffmpeg.exe');
+    await fs.mkdir(lockedPkg, { recursive: true });
+    await placeStub(ffmpeg);
+    const realReaddir = fs.readdir.bind(fs);
+    vi.spyOn(fs, 'readdir').mockImplementation(((target: Parameters<typeof fs.readdir>[0], options?: unknown) => {
+      if (String(target) === lockedPkg) {
+        return Promise.reject(Object.assign(new Error(`EPERM: operation not permitted, scandir '${lockedPkg}'`), { code: 'EPERM' }));
+      }
+      return realReaddir(target, options as never);
+    }) as typeof fs.readdir);
+    const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+  });
 });

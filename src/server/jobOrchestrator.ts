@@ -11,6 +11,7 @@ import type {
   JobStatus,
   SubtitleTrack,
 } from '../shared/types.js';
+import { isErrnoCode } from './errno.js';
 import type { HostAdapter, YtDlpDownloadProgress } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import type { JobStore } from './jobStore.js';
@@ -300,8 +301,11 @@ async function listExistingVideoFiles(
   let entries: string[];
   try {
     entries = await fs.readdir(videoFolder);
-  } catch {
-    return result;
+  } catch (err) {
+    if (isErrnoCode(err, 'ENOENT', 'ENOTDIR')) {
+      return result;
+    }
+    throw err;
   }
   const baseLower = baseFileName.toLowerCase();
   for (const name of entries) {
@@ -312,7 +316,10 @@ async function listExistingVideoFiles(
       try {
         const stat = await fs.stat(fullPath);
         result.set(fullPath, stat.mtimeMs);
-      } catch {
+      } catch (err) {
+        if (!isErrnoCode(err, 'ENOENT')) {
+          throw err;
+        }
       }
     }
   }
@@ -428,8 +435,11 @@ async function removeIntermediateSubtitleFiles(
   let entries: string[];
   try {
     entries = await fs.readdir(videoFolder);
-  } catch {
-    return;
+  } catch (err) {
+    if (isErrnoCode(err, 'ENOENT', 'ENOTDIR')) {
+      return;
+    }
+    throw err;
   }
   const prefix = `${baseFileName}.`.toLowerCase();
   const rootChineseSrt = `${baseFileName}.srt`.toLowerCase();
@@ -788,7 +798,7 @@ export class JobOrchestrator {
       ]);
 
       if (existing.output.videoFolder) {
-        await cleanupPartFiles(existing.output.videoFolder).catch(() => {});
+        await cleanupPartFiles(existing.output.videoFolder);
       }
 
       const { job: updated, updated: transitioned } = await this.updateJobIf(
@@ -1442,7 +1452,7 @@ export class JobOrchestrator {
       );
     } finally {
       if (signal.aborted && !this.shuttingDown && activeVideoFolder) {
-        await cleanupPartFiles(activeVideoFolder).catch(() => {});
+        await cleanupPartFiles(activeVideoFolder);
       }
     }
   }

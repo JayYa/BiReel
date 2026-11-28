@@ -9,17 +9,18 @@ import {
   postDeepSeekJson,
 } from './deepseek.js';
 import type { BilingualCue, SubtitleCue } from './subtitlePipeline.js';
+import type { Clock } from './clock.js';
 
 export interface TranslationPipelineOptions {
   batchSize?: number;
   batchConcurrency?: number;
   contextSize?: number;
   maxBatchRetries?: number;
-  retryBaseDelayMs?: number;
   requestTimeoutMs?: number;
 }
 
 export interface TranslateSubtitleCuesParams extends TranslationPipelineOptions {
+  clock: Clock;
   cues: readonly SubtitleCue[];
   sourceLanguage: string;
   videoTitle?: string;
@@ -32,7 +33,7 @@ const DEFAULT_BATCH_SIZE = 20;
 const DEFAULT_BATCH_CONCURRENCY = 3;
 const DEFAULT_CONTEXT_SIZE = 3;
 const DEFAULT_MAX_BATCH_RETRIES = 3;
-const DEFAULT_RETRY_BASE_DELAY_MS = 600;
+const RETRY_BASE_DELAY_MS = 600;
 const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
 
 class DeepSeekTranslationError extends Error {
@@ -55,16 +56,16 @@ function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
 }
 
-function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+function sleepWithAbort(clock: Clock, ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(createAbortError());
   }
   return new Promise<void>((resolve, reject) => {
     const onAbort = () => {
-      clearTimeout(timer);
+      timer.cancel();
       reject(createAbortError());
     };
-    const timer = setTimeout(() => {
+    const timer = clock.setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
     }, ms);
@@ -244,7 +245,6 @@ export async function translateSubtitleCues(
   const batchConcurrency = Math.max(1, params.batchConcurrency ?? DEFAULT_BATCH_CONCURRENCY);
   const contextSize = Math.max(0, params.contextSize ?? DEFAULT_CONTEXT_SIZE);
   const maxBatchRetries = Math.max(0, params.maxBatchRetries ?? DEFAULT_MAX_BATCH_RETRIES);
-  const retryBaseDelayMs = Math.max(0, params.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS);
   const requestTimeoutMs = Math.max(500, params.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
 
   interface BatchSpec {
@@ -275,7 +275,7 @@ export async function translateSubtitleCues(
   const translationsByIndex = new Map<number, string>();
   let completedCues = 0;
   let nextBatchIndex = 0;
-  let fatalError: unknown = null;
+  const failure: { error: Error | null } = { error: null };
 
   const translateSingleBatch = async (batch: BatchSpec): Promise<Map<number, string>> => {
     const expectedIndices = batch.targetCues.map((c) => c.index);
@@ -294,8 +294,8 @@ export async function translateSubtitleCues(
       }
 
       if (attempt > 0) {
-        const delayMs = retryBaseDelayMs * Math.pow(2, attempt - 1);
-        await sleepWithAbort(delayMs, internalAbortController.signal);
+        const delayMs = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1);
+        await sleepWithAbort(params.clock, delayMs, internalAbortController.signal);
       }
 
       try {
@@ -353,7 +353,7 @@ export async function translateSubtitleCues(
   };
 
   const worker = async (): Promise<void> => {
-    while (!fatalError && !internalAbortController.signal.aborted) {
+    while (!failure.error && !internalAbortController.signal.aborted) {
       const currentIdx = nextBatchIndex;
       if (currentIdx >= batches.length) {
         return;
@@ -363,7 +363,7 @@ export async function translateSubtitleCues(
 
       try {
         const batchTranslations = await translateSingleBatch(batch);
-        if (internalAbortController.signal.aborted || fatalError) {
+        if (internalAbortController.signal.aborted || failure.error) {
           return;
         }
         for (const [cueIndex, zhText] of batchTranslations.entries()) {
@@ -375,8 +375,8 @@ export async function translateSubtitleCues(
           totalCues: cues.length,
         });
       } catch (err) {
-        if (!fatalError) {
-          fatalError = err;
+        if (!failure.error) {
+          failure.error = err instanceof Error ? err : new Error(String(err), { cause: err });
           internalAbortController.abort();
         }
         return;
@@ -391,8 +391,8 @@ export async function translateSubtitleCues(
     if (signal?.aborted) {
       throw createAbortError();
     }
-    if (fatalError) {
-      throw fatalError;
+    if (failure.error) {
+      throw failure.error;
     }
 
     return cues.map((cue) => {

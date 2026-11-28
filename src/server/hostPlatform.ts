@@ -7,6 +7,7 @@ import {
 } from 'node:child_process';
 import os from 'node:os';
 import { promisify } from 'node:util';
+import { systemClock, type Clock } from './clock.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -31,6 +32,7 @@ export interface HostPlatform {
   homedir: string;
   cwd: string;
   commands: CommandRunner;
+  clock: Clock;
 }
 
 export function toHostPlatformName(platform: NodeJS.Platform): HostPlatformName {
@@ -60,6 +62,7 @@ export function currentHostPlatform(): HostPlatform {
     homedir: os.homedir(),
     cwd: process.cwd(),
     commands: systemCommandRunner,
+    clock: systemClock,
   };
 }
 

@@ -5,6 +5,7 @@ import {
   DEFAULT_DEEPSEEK_MODEL,
   type DeepSeekTestResponse,
 } from '../shared/types.js';
+import type { Clock } from './clock.js';
 
 export function normalizeDeepSeekCompletionsUrl(rawBaseUrl: string): string {
   const trimmed = (rawBaseUrl || DEFAULT_DEEPSEEK_BASE_URL).trim();
@@ -143,6 +144,7 @@ export function postDeepSeekJson(options: {
 
 export interface DeepSeekTestParams {
   apiKey: string;
+  clock: Clock;
   baseUrl?: string;
   model?: string;
   timeoutMs?: number;
@@ -246,7 +248,7 @@ export async function testDeepSeekConnection(
   const apiKey = params.apiKey.trim();
   const baseUrl = (params.baseUrl?.trim() || DEFAULT_DEEPSEEK_BASE_URL).replace(/\/+$/, '');
   const model = params.model?.trim() || DEFAULT_DEEPSEEK_MODEL;
-  const startedAt = Date.now();
+  const startedAt = params.clock.now();
 
   if (!apiKey) {
     return {
@@ -285,7 +287,7 @@ export async function testDeepSeekConnection(
       },
     });
 
-    const latencyMs = Date.now() - startedAt;
+    const latencyMs = params.clock.now() - startedAt;
 
     if (response.status < 200 || response.status >= 300) {
       const classified = classifyDeepSeekHttpError(response.status, response.body, model, 'test');
@@ -306,7 +308,7 @@ export async function testDeepSeekConnection(
       latencyMs,
     };
   } catch (err) {
-    const latencyMs = Date.now() - startedAt;
+    const latencyMs = params.clock.now() - startedAt;
     const rawMsg = err instanceof Error ? err.message : String(err);
     const isTimeout =
       (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) ||

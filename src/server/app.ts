@@ -142,7 +142,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
   const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
-  const jobStore = new JobStore(settingsStore.dataDir);
+  const jobStore = new JobStore(settingsStore.dataDir, hostPlatform.clock);
   const jobOrchestrator = new JobOrchestrator({
     jobStore,
     settingsStore,
@@ -260,7 +260,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
           ? body.model.trim()
           : config.deepseek.model;
 
-      const result = await testDeepSeekConnection({ apiKey, baseUrl, model });
+      const result = await testDeepSeekConnection({ apiKey, baseUrl, model, clock: hostPlatform.clock });
       res.json(result);
     },
   );
@@ -344,7 +344,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       let targetCookieSource = config.cookieSource;
       if (body.cookieSource !== undefined) {
         try {
-          targetCookieSource = validateCookieSourceInput(body.cookieSource);
+          targetCookieSource = validateCookieSourceInput(body.cookieSource, hostPlatform.clock);
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Cookie Source 参数无效';
           res.status(400).json({ error: message });
@@ -376,12 +376,12 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         targetCookieSource,
         settingsStore.getCookiesFilePath(),
       );
-      const startedAt = Date.now();
+      const startedAt = hostPlatform.clock.now();
       const result = await hostAdapter.testCookies({
         ytDlpPath: ytDlpPath || undefined,
         cookieArgs,
       });
-      const latencyMs = Date.now() - startedAt;
+      const latencyMs = hostPlatform.clock.now() - startedAt;
 
       if (result.ok) {
         res.json({

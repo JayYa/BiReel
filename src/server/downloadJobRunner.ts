@@ -10,6 +10,7 @@ import {
 } from './downloadArtifacts.js';
 import type { HostAdapter, YtDlpDownloadProgress } from './hostAdapter.js';
 import type { JobRunContext } from './jobRunContext.js';
+import { isoNow } from './clock.js';
 import { JobValidationError, validateDefaultDownloadDir } from './jobValidation.js';
 import {
   cleanupPartFiles,
@@ -88,7 +89,7 @@ export async function runDownloadJob(
       etaText: etaText ?? currentProgress.etaText,
     };
 
-    const now = Date.now();
+    const now = ctx.clock.now();
     const shouldPush =
       now - lastBroadcastAt >= 80 ||
       currentProgress.percent === 100 ||
@@ -216,7 +217,7 @@ export async function runDownloadJob(
       if (stopped()) {
         return;
       }
-      const completedAt = new Date().toISOString();
+      const completedAt = isoNow(ctx.clock);
       await ctx.updateJobIf(
         initialJob.id,
         (current) => current.status === 'downloading',
@@ -284,7 +285,7 @@ export async function runDownloadJob(
         return;
       }
 
-      const completedAt = new Date().toISOString();
+      const completedAt = isoNow(ctx.clock);
       await ctx.updateJobIf(
         initialJob.id,
         (current) => current.status === 'downloading',
@@ -361,7 +362,7 @@ export async function runDownloadJob(
     );
   } finally {
     if (signal.aborted && !ctx.isShuttingDown() && activeVideoFolder) {
-      await cleanupPartFiles(activeVideoFolder);
+      await cleanupPartFiles(activeVideoFolder, ctx.clock);
     }
   }
 }

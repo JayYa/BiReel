@@ -5,6 +5,8 @@ import type { SubtitleCue } from '../../src/server/subtitlePipeline.js';
 import { translateSubtitleCues } from '../../src/server/subtitleTranslator.js';
 import { createDeepSeekStubServer, type DeepSeekStubServer } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { systemClock } from '../../src/server/clock.js';
+import { createFakeClock } from '../helpers/fakeClock.js';
 
 function makeCues(count: number): SubtitleCue[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -68,7 +70,7 @@ describe('DeepSeek batched subtitle translator', () => {
       maxActiveRequests = Math.max(maxActiveRequests, activeRequests);
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', async () => {
+      req.on('end', () => void (async () => {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
           model: string;
           thinking?: { type: string };
@@ -114,7 +116,7 @@ describe('DeepSeek batched subtitle translator', () => {
             ],
           }),
         );
-      });
+      })());
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
@@ -134,7 +136,7 @@ describe('DeepSeek batched subtitle translator', () => {
         batchSize: 3,
         batchConcurrency: 2,
         contextSize: 2,
-        retryBaseDelayMs: 5,
+        clock: systemClock,
         onProgress(progress) {
           progressUpdates.push({ ...progress });
         },
@@ -168,7 +170,7 @@ describe('DeepSeek batched subtitle translator', () => {
     });
   });
 
-  it('automatically retries a single failed batch on 429 rate-limit and malformed/missing index JSON', async () => {
+  it('retries a single failed batch on 429 and on malformed JSON, backing off 600 ms then 1200 ms', async () => {
     let batch2Attempts = 0;
 
     const stub = await createDeepSeekStubServer((req) => {
@@ -218,7 +220,8 @@ describe('DeepSeek batched subtitle translator', () => {
     });
     stubs.push(stub);
 
-    const result = await translateSubtitleCues({
+    const clock = createFakeClock();
+    const translation = translateSubtitleCues({
       cues: makeCues(6),
       sourceLanguage: 'en',
       config: {
@@ -229,8 +232,16 @@ describe('DeepSeek batched subtitle translator', () => {
       batchSize: 3,
       batchConcurrency: 2,
       maxBatchRetries: 3,
-      retryBaseDelayMs: 5,
+      clock,
     });
+
+    await clock.waitForTimer(600);
+    expect(batch2Attempts).toBe(1);
+    await clock.advance(600);
+    await clock.waitForTimer(1200);
+    expect(batch2Attempts).toBe(2);
+    await clock.advance(1200);
+    const result = await translation;
 
     expect(batch2Attempts).toBe(3);
     expect(result.map((c) => c.translation)).toEqual([
@@ -266,7 +277,7 @@ describe('DeepSeek batched subtitle translator', () => {
         },
         batchSize: 2,
         maxBatchRetries: 3,
-        retryBaseDelayMs: 5,
+        clock: systemClock,
       }),
     ).rejects.toThrow(/401|认证失败/);
     expect(authStub.requests).toHaveLength(1);
@@ -293,6 +304,7 @@ describe('DeepSeek batched subtitle translator', () => {
         },
         batchSize: 2,
         requestTimeoutMs: 5000,
+        clock: systemClock,
         signal: controller.signal,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });

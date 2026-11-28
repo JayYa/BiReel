@@ -15,6 +15,7 @@ import { sanitizeCookieFileName, validateCookiesTxtContent } from './cookies.js'
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { atomicWriteText } from './mediaFiles.js';
+import { isoNow, type Clock } from './clock.js';
 
 const SUPPORTED_BROWSERS = new Set<SupportedBrowser>(
   SUPPORTED_BROWSER_OPTIONS.map((item) => item.value),
@@ -80,7 +81,7 @@ export function maskApiKey(apiKey: string): string {
   return `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
 }
 
-function sanitizeCookieSource(input: unknown): CookieSource {
+function sanitizeCookieSource(input: unknown, clock: Clock): CookieSource {
   if (!input || typeof input !== 'object') {
     return { mode: 'none' };
   }
@@ -104,13 +105,13 @@ function sanitizeCookieSource(input: unknown): CookieSource {
       uploadedAt:
         typeof candidate.uploadedAt === 'string' && candidate.uploadedAt.trim().length > 0
           ? candidate.uploadedAt.trim()
-          : new Date().toISOString(),
+          : isoNow(clock),
     };
   }
   return { mode: 'none' };
 }
 
-export function validateCookieSourceInput(input: unknown): CookieSource {
+export function validateCookieSourceInput(input: unknown, clock: Clock): CookieSource {
   if (!input || typeof input !== 'object') {
     throw new Error('Cookie Source 配置格式无效');
   }
@@ -139,7 +140,7 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
       uploadedAt:
         typeof candidate.uploadedAt === 'string' && candidate.uploadedAt.trim().length > 0
           ? candidate.uploadedAt.trim()
-          : new Date().toISOString(),
+          : isoNow(clock),
     };
   }
   throw new Error('无效的 Cookie Source 模式，仅支持不使用、从本机浏览器读取或上传 cookies.txt');
@@ -156,6 +157,7 @@ export class SettingsStore {
   readonly settingsFilePath: string;
   private readonly fallbackDownloadDir: string;
   private readonly privateModes: PrivateFileModes | null;
+  private readonly clock: Clock;
   private config: AppConfig;
   private loaded = false;
   private loadPromise: Promise<AppConfig> | null = null;
@@ -169,6 +171,7 @@ export class SettingsStore {
       ? path.resolve(options.defaultDownloadDir)
       : resolveDefaultDownloadDir(host);
     this.privateModes = privateFileModes(host);
+    this.clock = host.clock;
     this.config = this.createDefaultConfig();
   }
 
@@ -181,7 +184,7 @@ export class SettingsStore {
     await atomicWriteText(
       filePath,
       content,
-      this.privateModes ? { mode: this.privateModes.file } : {},
+      { clock: this.clock, mode: this.privateModes?.file },
     );
   }
 
@@ -259,7 +262,7 @@ export class SettingsStore {
             ffmpegPath:
               typeof parsed.binaries?.ffmpegPath === 'string' ? parsed.binaries.ffmpegPath.trim() : '',
           },
-          cookieSource: sanitizeCookieSource(parsed.cookieSource),
+          cookieSource: sanitizeCookieSource(parsed.cookieSource, this.clock),
         };
       } catch (err) {
         const code = (err as { code?: string } | null)?.code;
@@ -353,7 +356,7 @@ export class SettingsStore {
       }
 
       if (patch.cookieSource !== undefined) {
-        const validated = validateCookieSourceInput(patch.cookieSource);
+        const validated = validateCookieSourceInput(patch.cookieSource, this.clock);
         if (validated.mode === 'file') {
           const exists = await this.hasUploadedCookiesFile();
           if (!exists) {
@@ -393,7 +396,7 @@ export class SettingsStore {
       next.cookieSource = {
         mode: 'file',
         fileName: safeFileName,
-        uploadedAt: new Date().toISOString(),
+        uploadedAt: isoNow(this.clock),
       };
       await this.persist(next);
       this.config = next;

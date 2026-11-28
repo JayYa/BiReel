@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Job, JobStatus } from '../shared/types.js';
 import { atomicWriteJson } from './mediaFiles.js';
+import { isoNow, type Clock } from './clock.js';
 
 interface PersistedJobsFile {
   version: 1;
@@ -19,7 +20,10 @@ export class JobStore {
   private loadPromise: Promise<Job[]> | null = null;
   private writeChain: Promise<void> = Promise.resolve();
 
-  constructor(dataDir: string) {
+  constructor(
+    dataDir: string,
+    private readonly clock: Clock,
+  ) {
     this.dataDir = path.resolve(dataDir);
     this.jobsFilePath = path.join(this.dataDir, 'jobs.json');
   }
@@ -38,7 +42,7 @@ export class JobStore {
         const raw = await fs.readFile(this.jobsFilePath, 'utf8');
         const parsed = JSON.parse(raw) as Partial<PersistedJobsFile>;
         const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
-        const now = new Date().toISOString();
+        const now = isoNow(this.clock);
 
         this.jobs = rawJobs
           .filter((item): item is Job => Boolean(item) && typeof item === 'object' && typeof item.id === 'string')
@@ -141,7 +145,9 @@ export class JobStore {
       version: 1,
       jobs: structuredClone(this.jobs),
     };
-    const nextWrite = this.writeChain.then(() => atomicWriteJson(this.jobsFilePath, snapshot));
+    const nextWrite = this.writeChain.then(() =>
+      atomicWriteJson(this.jobsFilePath, snapshot, { clock: this.clock }),
+    );
     this.writeChain = nextWrite.catch(() => {});
     await nextWrite;
   }

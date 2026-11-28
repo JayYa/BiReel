@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react"],
-  "jsPlugins": ["./scripts/lint/no-comments-plugin.mjs"],
+  "jsPlugins": ["./scripts/lint/bireel-plugin.mjs"],
   "categories": {
     "correctness": "error"
   },
@@ -15,7 +15,11 @@
         "varsIgnorePattern": "^_",
         "caughtErrorsIgnorePattern": "^_"
       }
-    ]
+    ],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/only-throw-error": "error"
   },
   "overrides": [
     {
@@ -52,17 +56,28 @@
           "error",
           { "object": "process", "property": "platform", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
           { "object": "process", "property": "env", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
-          { "object": "process", "property": "cwd", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." }
+          { "object": "process", "property": "cwd", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
+          { "object": "Date", "property": "now", "message": "Read the time from the Clock (HostPlatform.clock, src/server/clock.ts)." }
         ],
         "no-restricted-imports": [
           "error",
           {
             "paths": [
               { "name": "node:os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
-              { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." }
+              { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
+              { "name": "node:timers", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
+              { "name": "node:timers/promises", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." }
             ]
           }
-        ]
+        ],
+        "no-restricted-globals": [
+          "error",
+          { "name": "setTimeout", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
+          { "name": "setInterval", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
+          { "name": "clearTimeout", "message": "Cancel the ClockTimer the Clock returned." },
+          { "name": "clearInterval", "message": "Cancel the ClockTimer the Clock returned." }
+        ],
+        "bireel/no-argless-date": "error"
       }
     },
     {
@@ -73,6 +88,20 @@
       }
     },
     {
+      "files": ["src/server/clock.ts"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          { "object": "process", "property": "platform", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
+          { "object": "process", "property": "env", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
+          { "object": "process", "property": "cwd", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." }
+        ],
+        "no-restricted-imports": "off",
+        "no-restricted-globals": "off",
+        "bireel/no-argless-date": "off"
+      }
+    },
+    {
       "files": ["tests/**/*.{ts,tsx}"],
       "plugins": ["vitest"],
       "env": {
@@ -80,7 +109,12 @@
       },
       "rules": {
         "vitest/no-conditional-expect": "off",
-        "vitest/require-to-throw-message": "off"
+        "vitest/require-to-throw-message": "off",
+        "no-restricted-properties": [
+          "error",
+          { "object": "vi", "property": "mock", "message": "Mock only at a system boundary: pass a fake through createTestApp hostOverrides or createFakeHostPlatform." },
+          { "object": "vi", "property": "doMock", "message": "Mock only at a system boundary: pass a fake through createTestApp hostOverrides or createFakeHostPlatform." }
+        ]
       }
     }
   ]

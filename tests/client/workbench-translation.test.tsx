@@ -140,7 +140,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     const server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', async () => {
+      req.on('end', () => void (async () => {
         batchRequests += 1;
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
         const cues = extractTargetCues(body);
@@ -183,7 +183,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
             ],
           }),
         );
-      });
+      })());
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);

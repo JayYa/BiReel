@@ -1,16 +1,22 @@
 import type { Job, JobStatus } from '../shared/types.js';
+import type { Clock } from './clock.js';
 
-export function waitBounded(promise: Promise<unknown> | null, timeoutMs: number): Promise<void> {
+export function waitBounded(
+  clock: Clock,
+  promise: Promise<unknown> | null,
+  timeoutMs: number,
+): Promise<void> {
   if (!promise) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs);
-    timer.unref?.();
-    promise.finally(() => {
-      clearTimeout(timer);
+    const timer = clock.setTimeout(resolve, timeoutMs);
+    timer.unref();
+    const settle = () => {
+      timer.cancel();
       resolve();
-    });
+    };
+    promise.then(settle, settle);
   });
 }
 

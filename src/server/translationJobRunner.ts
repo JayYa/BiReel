@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Job } from '../shared/types.js';
 import type { JobRunContext } from './jobRunContext.js';
+import { isoNow } from './clock.js';
 import {
   parseSubtitleCues,
   preprocessSubtitleCues,
@@ -80,6 +81,7 @@ export async function runTranslationJob(
     }
 
     const bilingualCues = await translateSubtitleCues({
+      clock: ctx.clock,
       cues: preparedCues,
       sourceLanguage: `${subtitleTrack.languageName} (${subtitleTrack.languageCode})`,
       videoTitle: initialJob.title,
@@ -120,7 +122,7 @@ export async function runTranslationJob(
       return;
     }
 
-    const completedAt = new Date().toISOString();
+    const completedAt = isoNow(ctx.clock);
     await ctx.updateJobIf(
       initialJob.id,
       (current) => current.status === 'translating',

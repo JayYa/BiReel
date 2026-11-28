@@ -1,19 +1,20 @@
 import type { Response } from 'express';
 import type { Job, JobSseEvent } from '../shared/types.js';
+import type { Clock, ClockTimer } from './clock.js';
 
 export class JobEventStream {
   private readonly clients = new Set<Response>();
-  private readonly heartbeatTimer: ReturnType<typeof setInterval>;
+  private readonly heartbeatTimer: ClockTimer;
 
-  constructor() {
-    this.heartbeatTimer = setInterval(() => {
+  constructor(clock: Clock) {
+    this.heartbeatTimer = clock.setInterval(() => {
       for (const client of this.clients) {
         if (!client.writableEnded) {
           client.write(': keepalive\n\n');
         }
       }
     }, 25_000);
-    this.heartbeatTimer.unref?.();
+    this.heartbeatTimer.unref();
   }
 
   async attach(res: Response, loadSnapshot: () => Promise<Job[]>): Promise<void> {
@@ -44,7 +45,7 @@ export class JobEventStream {
   }
 
   stopHeartbeat(): void {
-    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer.cancel();
   }
 
   closeAll(): void {

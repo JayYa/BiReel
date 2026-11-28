@@ -154,8 +154,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const checkHealth = async (): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
-    const ytDlpPath = config.binaries.ytDlpPath || undefined;
-    const ffmpegPath = config.binaries.ffmpegPath || undefined;
+    const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
+    const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
     const [ytDlpCheck, ffmpegCheck, folderPicker] = await Promise.all([
       settleBinaryCheck(hostAdapter.checkYtDlp(ytDlpPath), ytDlpPath || 'yt-dlp'),
       settleBinaryCheck(hostAdapter.checkFfmpeg(ffmpegPath), ffmpegPath || 'ffmpeg'),

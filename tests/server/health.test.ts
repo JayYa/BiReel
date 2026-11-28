@@ -97,8 +97,43 @@ describe('GET /api/health', () => {
 
     expect(body.status).toBe('missing_dependencies');
     expect(body.ytDlp).toMatchObject({ available: true, resolvedPath: ytDlp });
-    expect(body.ffmpeg).toMatchObject({ available: false, version: null, resolvedPath: 'ffmpeg' });
+    expect(body.ffmpeg).toMatchObject({
+      available: false,
+      version: null,
+      resolvedPath: 'ffmpeg',
+      error: '未找到可执行文件（ENOENT）',
+    });
     expect(body.ffmpeg.installCommand).toBe('winget install Gyan.FFmpeg');
+  });
+
+  it('reports both binaries unavailable, not a server error, when the real lookup throws', async () => {
+    const adapterHost = createFakeHostPlatform('linux');
+    Object.defineProperty(adapterHost, 'homedir', {
+      get() {
+        throw new Error('homedir unavailable');
+      },
+    });
+    const app = await createTestApp({
+      hostAdapter: createSystemHostAdapter({ hostPlatform: adapterHost }),
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/health`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as HealthResponse;
+
+    expect(body.status).toBe('missing_dependencies');
+    for (const [entry, binary] of [
+      [body.ytDlp, 'yt-dlp'],
+      [body.ffmpeg, 'ffmpeg'],
+    ] as const) {
+      expect(entry).toMatchObject({
+        available: false,
+        version: null,
+        resolvedPath: binary,
+        error: 'homedir unavailable',
+      });
+    }
   });
 
   it('reports a rejecting binary check as unavailable and keeps the other results', async () => {

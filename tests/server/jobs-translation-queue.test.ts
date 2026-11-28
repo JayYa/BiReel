@@ -12,6 +12,8 @@ import {
   type TestAppHarness,
 } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { createHostPlatform } from '../../src/server/hostPlatform.js';
+import { createFakeClock } from '../helpers/fakeClock.js';
 import { createDeferred, extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
 
 describe('DeepSeek translation queue and retries (integration)', () => {
@@ -77,7 +79,6 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     const harness = await createTestApp({
-      translationOptions: { retryBaseDelayMs: 10 },
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
@@ -171,6 +172,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
   });
 
   it('retries transient single-batch failure automatically, and on final failure marks translation_failed while preserving video and source/*.srt intact', async () => {
+    const clock = createFakeClock();
     let transientCalls = 0;
 
     const stub = await createDeepSeekStubServer((req) => {
@@ -207,7 +209,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     stubs.push(stub);
 
     const harness = await createTestApp({
-      translationOptions: { retryBaseDelayMs: 10 },
+      hostPlatform: createHostPlatform({ platform: 'linux', clock }),
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
@@ -271,6 +273,10 @@ describe('DeepSeek translation queue and retries (integration)', () => {
         }),
       })
     ).json()) as Job;
+
+    expect(retryJob.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    await clock.waitForTimer(600);
+    await clock.advance(600);
 
     await waitForCondition(async () => {
       const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };

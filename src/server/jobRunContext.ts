@@ -1,5 +1,6 @@
 import type { Job } from '../shared/types.js';
 import type { SettingsStore } from './settingsStore.js';
+import type { Clock } from './clock.js';
 
 export type ConditionalJobUpdate = (
   jobId: string,
@@ -11,4 +12,5 @@ export interface JobRunContext {
   settingsStore: SettingsStore;
   updateJobIf: ConditionalJobUpdate;
   isShuttingDown: () => boolean;
+  clock: Clock;
 }

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { sleep, type Clock } from './clock.js';
 import { describeFsError, isErrnoCode } from './errno.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import path from 'node:path';
@@ -14,17 +15,18 @@ function isTransientWindowsLockError(err: unknown): boolean {
 }
 
 export interface AtomicWriteOptions {
+  clock: Clock;
   mode?: number;
 }
 
 export async function atomicWriteText(
   filePath: string,
   content: string,
-  options: AtomicWriteOptions = {},
+  options: AtomicWriteOptions,
 ): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
-  const tempFile = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  const tempFile = `${filePath}.${process.pid}.${options.clock.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
 
   try {
     if (options.mode === undefined) {
@@ -46,7 +48,7 @@ export async function atomicWriteText(
     } catch (err) {
       if (isTransientWindowsLockError(err)) {
         lastError = err;
-        await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+        await sleep(options.clock, 20 * (attempt + 1));
         continue;
       }
       await fs.rm(tempFile, { force: true }).catch(() => {});
@@ -61,19 +63,19 @@ export async function atomicWriteText(
 export async function atomicWriteJson(
   filePath: string,
   payload: unknown,
-  options: AtomicWriteOptions = {},
+  options: AtomicWriteOptions,
 ): Promise<void> {
   await atomicWriteText(filePath, JSON.stringify(payload, null, 2), options);
 }
 
-async function removeFileWithRetry(targetPath: string, maxAttempts = 5): Promise<boolean> {
+async function removeFileWithRetry(targetPath: string, clock: Clock, maxAttempts = 5): Promise<boolean> {
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       await fs.rm(targetPath, { force: true });
       return true;
     } catch (err) {
       if (isTransientWindowsLockError(err) && attempt + 1 < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, 30 * (attempt + 1)));
+        await sleep(clock, 30 * (attempt + 1));
         continue;
       }
       return false;
@@ -222,7 +224,7 @@ export function parseYtDlpProgressLine(rawLine: string): YtDlpDownloadProgress |
 
 const YT_DLP_PART_FILE_RE = /\.part(?:-frag\d+)?$/i;
 
-async function removePartFilesInDir(dirPath: string): Promise<number> {
+async function removePartFilesInDir(dirPath: string, clock: Clock): Promise<number> {
   let entries: string[];
   try {
     entries = await fs.readdir(dirPath);
@@ -242,7 +244,7 @@ async function removePartFilesInDir(dirPath: string): Promise<number> {
     try {
       const stat = await fs.lstat(targetPath);
       if (stat.isFile()) {
-        if (await removeFileWithRetry(targetPath)) {
+        if (await removeFileWithRetry(targetPath, clock)) {
           removedCount += 1;
         }
       }
@@ -255,13 +257,13 @@ async function removePartFilesInDir(dirPath: string): Promise<number> {
   return removedCount;
 }
 
-export async function cleanupPartFiles(videoFolder: string): Promise<number> {
+export async function cleanupPartFiles(videoFolder: string, clock: Clock): Promise<number> {
   const trimmed = videoFolder.trim();
   if (!trimmed) {
     return 0;
   }
-  const rootRemoved = await removePartFilesInDir(trimmed);
-  const sourceRemoved = await removePartFilesInDir(path.join(trimmed, 'source'));
+  const rootRemoved = await removePartFilesInDir(trimmed, clock);
+  const sourceRemoved = await removePartFilesInDir(path.join(trimmed, 'source'), clock);
   return rootRemoved + sourceRemoved;
 }
 

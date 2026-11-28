@@ -10,6 +10,7 @@ import {
   sanitizePortableFileName,
   validateSafeVideoFolderForDeletion,
 } from '../../src/server/mediaFiles.js';
+import { systemClock } from '../../src/server/clock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 
@@ -248,7 +249,7 @@ describe('yt-dlp .part cleanup', () => {
     failFsCallFor('lstat', broken, 'EIO');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(cleanupPartFiles(videoFolder)).resolves.toBe(2);
+    await expect(cleanupPartFiles(videoFolder, systemClock)).resolves.toBe(2);
 
     await expect(fs.readdir(videoFolder)).resolves.toEqual(['broken.mp4.part']);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -259,7 +260,7 @@ describe('yt-dlp .part cleanup', () => {
     const videoFolder = await makeVideoFolder();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(cleanupPartFiles(path.join(videoFolder, 'missing'))).resolves.toBe(0);
+    await expect(cleanupPartFiles(path.join(videoFolder, 'missing'), systemClock)).resolves.toBe(0);
 
     expect(warn).not.toHaveBeenCalled();
   });
@@ -269,7 +270,7 @@ describe('yt-dlp .part cleanup', () => {
     failFsCallFor('readdir', videoFolder, 'EACCES');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(cleanupPartFiles(videoFolder)).resolves.toBe(0);
+    await expect(cleanupPartFiles(videoFolder, systemClock)).resolves.toBe(0);
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*EACCES/);

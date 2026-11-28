@@ -36,7 +36,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     stubs.push(stub);
 
     const harness = await createTestApp({
-      translationOptions: { retryBaseDelayMs: 10 },
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
@@ -169,7 +168,6 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     ].join('\n');
 
     const harness = await createTestApp({
-      translationOptions: { retryBaseDelayMs: 10 },
       hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);

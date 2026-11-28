@@ -2,9 +2,11 @@
 status: accepted
 ---
 
-# HostPlatform seam for OS-dependent reads and child processes
+# HostPlatform seam for OS-dependent reads, child processes and the clock
 
 `src/server/hostPlatform.ts` is the only place the server reads the platform, environment, home directory and working directory. Every child process BiReel starts goes through its `CommandRunner`: binary probes, executable lookup, the folder picker, opening folders and browsers, downloads, and process-tree termination. Tests record those commands instead of running them. `.oxlintrc.json` bans `process.platform`, `process.env`, `process.cwd` and `node:os` everywhere else in `src/server` and `src/shared`.
+
+The seam also carries the server's **Clock** (`src/server/clock.ts`): every read of the current time (`now()`, `isoNow`) and every timer (`setTimeout`, `setInterval`, `sleep`) goes through `HostPlatform.clock`, so tests can drive retries, backoffs, heartbeats and timestamps with `createFakeClock()` from `tests/helpers/fakeClock.ts` instead of waiting. A test pins the clock with `createTestApp({ hostPlatform: createHostPlatform({ platform: 'linux', clock }) })`; `createTestApp` otherwise runs on the system clock, because a frozen clock would also freeze the download-progress throttle and the cancel wait that other tests rely on. `.oxlintrc.json` bans `Date.now`, an argument-less `new Date()`, the timer globals and `node:timers` in `src/server` and `src/shared` outside `clock.ts`. Socket timeouts (`http.request`'s `timeout` for DeepSeek) stay on the socket: they measure inactivity on the connection, not elapsed time, so they are I/O, not clock reads. The client is outside the seam.
 
 BiReel treats `win32`, `darwin` and `linux` as first-class (ADR-0001). Any other POSIX system is treated as `linux`.
 

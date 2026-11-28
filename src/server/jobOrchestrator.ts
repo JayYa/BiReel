@@ -9,6 +9,7 @@ import type {
   JobStatus,
 } from '../shared/types.js';
 import { runDownloadJob } from './downloadJobRunner.js';
+import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
@@ -61,13 +62,16 @@ export class JobOrchestrator {
 
   private shuttingDown = false;
 
-  private readonly events = new JobEventStream();
+  private readonly clock: Clock;
+  private readonly events: JobEventStream;
 
   constructor(options: JobOrchestratorOptions) {
     this.jobStore = options.jobStore;
     this.settingsStore = options.settingsStore;
     this.hostAdapter = options.hostAdapter;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
+    this.clock = this.hostPlatform.clock;
+    this.events = new JobEventStream(this.clock);
     this.translationOptions = options.translationOptions ?? {};
     this.translationHandler = options.onJobQueuedForTranslation ?? null;
 
@@ -109,6 +113,7 @@ export class JobOrchestrator {
         updater: (current: Job) => Job,
       ) => this.updateJobIf(jobId, predicate, updater),
       isShuttingDown: () => this.shuttingDown,
+      clock: this.clock,
     };
   }
 
@@ -148,7 +153,7 @@ export class JobOrchestrator {
   async updateJob(jobId: string, updater: (current: Job) => Job): Promise<Job | null> {
     const updated = await this.jobStore.update(jobId, (current) => ({
       ...updater(current),
-      updatedAt: new Date().toISOString(),
+      updatedAt: isoNow(this.clock),
     }));
     if (updated) {
       this.broadcast({ type: 'job_updated', job: updated });
@@ -173,7 +178,7 @@ export class JobOrchestrator {
       didUpdate = true;
       return {
         ...updater(current),
-        updatedAt: new Date().toISOString(),
+        updatedAt: isoNow(this.clock),
       };
     });
     if (job && didUpdate && options.broadcast !== false) {
@@ -202,7 +207,7 @@ export class JobOrchestrator {
       input.subtitleTrack,
     );
 
-    const now = new Date().toISOString();
+    const now = isoNow(this.clock);
     const job: Job = {
       id: crypto.randomUUID(),
       videoId: input.video.videoId,
@@ -276,12 +281,12 @@ export class JobOrchestrator {
       this.abortActiveTranslation(jobId);
 
       await Promise.all([
-        waitBounded(activeDownloadToAwait, 2000),
-        waitBounded(activeTranslationToAwait, 2000),
+        waitBounded(this.clock, activeDownloadToAwait, 2000),
+        waitBounded(this.clock, activeTranslationToAwait, 2000),
       ]);
 
       if (existing.output.videoFolder) {
-        await cleanupPartFiles(existing.output.videoFolder);
+        await cleanupPartFiles(existing.output.videoFolder, this.clock);
       }
 
       const { job: updated, updated: transitioned } = await this.updateJobIf(

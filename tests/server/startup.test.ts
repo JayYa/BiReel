@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { createServer, type Server } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -108,4 +109,36 @@ describe('BiReel server startup and static hosting', () => {
       expect(text).not.toContain('winget');
     },
   );
+  it('falls back to a port the Companion Extension probes when 3179 is taken', async () => {
+    const blocker = createServer();
+    await new Promise<void>((resolve) => {
+      blocker.once('error', () => resolve());
+      blocker.listen(3179, '127.0.0.1', () => resolve());
+    });
+    cleanups.push(() => closeServer(blocker));
+
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const { adapter } = createFakeHostAdapter();
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('linux'),
+      port: 3179,
+      host: '127.0.0.1',
+      allowPortFallback: true,
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
+
+    expect(started.port).toBeGreaterThan(3179);
+    expect(started.port).toBeLessThanOrEqual(3199);
+  });
 });
+
+function closeServer(server: Server): Promise<void> {
+  if (!server.listening) return Promise.resolve();
+  return new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+}

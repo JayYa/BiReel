@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "BiReel Companion",
+  "description": "把浏览器里的 YouTube 登录同步给本机运行的 BiReel。",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApbB+AuwjE4stpDWachnntOjHdRtU5qg9jqCChZqu8BfGSd01VcBYWHFPLJHdh6a22gAVNHo4bk87eZrQ4k8f/bt0awowymUaieKJRxgEF/hSktH3FtO044Vdo8SKZmQc/FWzGJ8WHf2sYeBNTOWR8Exr40Bs+Jt7+89ArVLS0bLHCGwRrB8FsLvQdl0cadIQoDauNfdRyLgKPhUzw3qrj6ND5ZUBCczzoYKPiFuZ1YCH4xMmNKJed5sHpIRAMbYq0pFfYhTfTyV042+ePNmAcY0IQ0wEI3spi2JoYLRLfF36P+IAS06vWDMiD6XKh5CAEknDS+BcUD24L8MKh5GzBwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "cookies",
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.youtube.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "BiReel Companion",
+    "default_popup": "popup.html"
+  }
+}

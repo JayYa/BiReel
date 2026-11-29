@@ -604,7 +604,7 @@ export function formatYtDlpInspectError(err: unknown): VideoInspectError {
     lower.includes('could not copy chrome cookie database')
   ) {
     return new VideoInspectError(
-      'YouTube 需要登录态校验（或浏览器 Cookie 文件被占用），请前往「设置」页配置或切换 Cookie Source 后重试',
+      'YouTube 需要登录态校验（或浏览器 Cookie 文件被占用），请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试',
       502,
       'COOKIES_REQUIRED',
     );

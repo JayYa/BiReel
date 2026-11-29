@@ -18,9 +18,6 @@
   "src/server/bootstrap.ts": {
     "consistent-type-assertions": 1
   },
-  "src/server/cookies.ts": {
-    "no-non-null-assertion": 2
-  },
   "src/server/deepseek.ts": {
     "consistent-type-assertions": 2
   },
@@ -80,7 +77,7 @@
     "no-non-null-assertion": 1
   },
   "tests/client/cookies-settings.test.tsx": {
-    "consistent-type-assertions": 5,
+    "consistent-type-assertions": 3,
     "no-non-null-assertion": 1
   },
   "tests/client/copy-command-feedback.test.tsx": {
@@ -129,7 +126,7 @@
     "no-non-null-assertion": 5
   },
   "tests/server/cookies.test.ts": {
-    "consistent-type-assertions": 13,
+    "consistent-type-assertions": 5,
     "no-non-null-assertion": 1
   },
   "tests/server/file-permissions.test.ts": {
@@ -149,9 +146,13 @@
   "tests/server/host-platform.test.ts": {
     "no-non-null-assertion": 4
   },
+  "tests/server/jobs-download-serial.test.ts": {
+    "consistent-type-assertions": 4,
+    "no-non-null-assertion": 1
+  },
   "tests/server/jobs-download.test.ts": {
-    "consistent-type-assertions": 25,
-    "no-non-null-assertion": 10
+    "consistent-type-assertions": 21,
+    "no-non-null-assertion": 8
   },
   "tests/server/jobs-lifecycle.test.ts": {
     "consistent-type-assertions": 46,
@@ -169,8 +170,8 @@
     "no-non-null-assertion": 3
   },
   "tests/server/review-fixes.test.ts": {
-    "consistent-type-assertions": 10,
-    "no-non-null-assertion": 6
+    "consistent-type-assertions": 9,
+    "no-non-null-assertion": 4
   },
   "tests/server/settings.test.ts": {
     "consistent-type-assertions": 5,
@@ -187,7 +188,7 @@
     "no-non-null-assertion": 7
   },
   "tests/server/video-inspect-api.test.ts": {
-    "consistent-type-assertions": 3,
+    "consistent-type-assertions": 4,
     "no-non-null-assertion": 3
   },
   "tests/server/video-metadata.test.ts": {

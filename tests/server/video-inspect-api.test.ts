@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ApiErrorResponse, SourceVideo } from '../../src/shared/types.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -73,7 +72,7 @@ describe('POST /api/videos/inspect', () => {
     expect(video.subtitleTracks.find((t) => t.id === 'auto:ja')?.origin).toBe('auto');
   });
 
-  it('passes active CookieSource (browser or file) and custom ytDlpPath from settingsStore to hostAdapter.inspectVideo', async () => {
+  it('passes the active browser CookieSource and custom ytDlpPath from settingsStore to hostAdapter.inspectVideo', async () => {
     const app = await createTestApp({
       hostOverrides: {
         async inspectVideo() {
@@ -88,7 +87,7 @@ describe('POST /api/videos/inspect', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         binaries: { ytDlpPath: 'C:\\Tools\\yt-dlp.exe' },
-        cookieSource: { mode: 'browser', browser: 'edge' },
+        cookieSource: { mode: 'browser', browser: 'firefox' },
       }),
     });
 
@@ -101,30 +100,7 @@ describe('POST /api/videos/inspect', () => {
     expect(app.hostCalls.inspectVideoCalls.at(-1)).toMatchObject({
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       ytDlpPath: 'C:\\Tools\\yt-dlp.exe',
-      cookieArgs: ['--cookies-from-browser', 'edge'],
-    });
-
-    const uploadRes = await fetch(`${app.baseUrl}/api/settings/cookies/upload`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fileName: 'youtube-cookies.txt',
-        content:
-          '# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\ttest-session-token\n',
-      }),
-    });
-    expect(uploadRes.status).toBe(200);
-
-    const fileRes = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/shorts/dQw4w9WgXcQ' }),
-    });
-    expect(fileRes.status).toBe(200);
-    expect(app.hostCalls.inspectVideoCalls.at(-1)).toMatchObject({
-      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      ytDlpPath: 'C:\\Tools\\yt-dlp.exe',
-      cookieArgs: ['--cookies', path.join(app.dataDir, 'cookies.txt')],
+      cookieArgs: ['--cookies-from-browser', 'firefox'],
     });
   });
 
@@ -171,5 +147,33 @@ describe('POST /api/videos/inspect', () => {
     expect(res.status).toBe(502);
     const body = (await res.json()) as ApiErrorResponse;
     expect(body.error).toContain('Cookie Source');
+  });
+
+  it('serves POST /api/inspect (Spec path) identically to POST /api/videos/inspect', async () => {
+    const sampleJson = JSON.stringify({
+      id: 'dQw4w9WgXcQ',
+      title: 'Inspect Alias Test',
+      duration: 60,
+      formats: [{ format_id: '137', ext: 'mp4', vcodec: 'avc1', acodec: 'none', height: 1080 }],
+    });
+
+    const app = await createTestApp({
+      hostOverrides: {
+        async inspectVideo() {
+          return sampleJson;
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
+    });
+    expect(res.status).toBe(200);
+    const video = (await res.json()) as SourceVideo;
+    expect(video.videoId).toBe('dQw4w9WgXcQ');
+    expect(video.title).toBe('Inspect Alias Test');
   });
 });

@@ -130,7 +130,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const resolveActiveCookieArgs = async (): Promise<string[]> => {
     const config = await settingsStore.getConfig();
-    return resolveYtDlpCookieArgs(config.cookieSource, settingsStore.managedCookieFiles());
+    return resolveYtDlpCookieArgs(config.cookieSource, settingsStore.syncedCookies);
   };
 
   const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });

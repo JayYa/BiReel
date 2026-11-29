@@ -1,6 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import type { SyncedCookiesStatus } from '../../../shared/types.js';
-import { formatUploadedAt } from './cookieSource.js';
+import { formatSyncedAt } from './cookieSource.js';
 
 export interface SyncedCookiesPanelProps {
   syncedCookies: SyncedCookiesStatus | null;
@@ -16,7 +16,7 @@ export function SyncedCookiesPanel({ syncedCookies }: SyncedCookiesPanelProps) {
             <div className="cookie-file-name-row">
               <span className="pill pill-success">已同步</span>
               <span>
-                最近同步：{formatUploadedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个
+                最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个
                 Cookies
               </span>
             </div>

@@ -11,16 +11,11 @@ import {
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
-import {
-  sanitizeCookieFileName,
-  validateCookiesTxtContent,
-  type ManagedCookieFiles,
-} from './cookies.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { atomicWriteText } from './mediaFiles.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
-import { isoNow, type Clock } from './clock.js';
+import type { Clock } from './clock.js';
 
 function isSupportedBrowser(value: unknown): value is SupportedBrowser {
   return SUPPORTED_BROWSER_OPTIONS.some((item) => item.value === value);
@@ -90,7 +85,7 @@ export function maskApiKey(apiKey: string): string {
   return `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
 }
 
-function sanitizeCookieSource(input: unknown, clock: Clock): CookieSource {
+function sanitizeCookieSource(input: unknown): CookieSource {
   if (!input || typeof input !== 'object') {
     return { mode: 'none' };
   }
@@ -104,24 +99,23 @@ function sanitizeCookieSource(input: unknown, clock: Clock): CookieSource {
       browser: candidate.browser,
     };
   }
-  if (
-    candidate.mode === 'file' &&
-    typeof candidate.fileName === 'string' &&
-    candidate.fileName.trim().length > 0
-  ) {
-    return {
-      mode: 'file',
-      fileName: sanitizeCookieFileName(candidate.fileName),
-      uploadedAt:
-        typeof candidate.uploadedAt === 'string' && candidate.uploadedAt.trim().length > 0
-          ? candidate.uploadedAt.trim()
-          : isoNow(clock),
-    };
-  }
   return { mode: 'none' };
 }
 
-export function validateCookieSourceInput(input: unknown, clock: Clock): CookieSource {
+const RETIRED_UPLOADED_COOKIES_FILE = 'cookies.txt';
+
+function isRetiredCookieSource(input: unknown): boolean {
+  if (!input || typeof input !== 'object') {
+    return false;
+  }
+  const candidate = toRecord(input);
+  return (
+    candidate.mode === 'file' ||
+    (candidate.mode === 'browser' && !isSupportedBrowser(candidate.browser))
+  );
+}
+
+export function validateCookieSourceInput(input: unknown): CookieSource {
   if (!input || typeof input !== 'object') {
     throw new Error('Cookie Source 配置格式无效');
   }
@@ -134,26 +128,14 @@ export function validateCookieSourceInput(input: unknown, clock: Clock): CookieS
   }
   if (candidate.mode === 'browser') {
     if (!isSupportedBrowser(candidate.browser)) {
-      throw new Error('不支持的浏览器类型，请从预设浏览器列表中选择');
+      throw new Error('仅支持从 Firefox 读取 Cookies；Chromium 内核浏览器请改用扩展同步');
     }
     return {
       mode: 'browser',
       browser: candidate.browser,
     };
   }
-  if (candidate.mode === 'file') {
-    return {
-      mode: 'file',
-      fileName: sanitizeCookieFileName(
-        typeof candidate.fileName === 'string' ? candidate.fileName : undefined,
-      ),
-      uploadedAt:
-        typeof candidate.uploadedAt === 'string' && candidate.uploadedAt.trim().length > 0
-          ? candidate.uploadedAt.trim()
-          : isoNow(clock),
-    };
-  }
-  throw new Error('无效的 Cookie Source 模式，仅支持不使用、扩展同步、从本机浏览器读取或上传 cookies.txt');
+  throw new Error('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
 }
 
 export interface SettingsStoreOptions {
@@ -227,24 +209,8 @@ export class SettingsStore {
         ffmpegPath: '',
       },
       cookieSource: { mode: 'none' },
+      cookieMigrationNotice: false,
     };
-  }
-
-  getCookiesFilePath(): string {
-    return path.join(this.dataDir, 'cookies.txt');
-  }
-
-  managedCookieFiles(): ManagedCookieFiles {
-    return { uploadedCookiesPath: this.getCookiesFilePath(), syncedCookies: this.syncedCookies };
-  }
-
-  async hasUploadedCookiesFile(): Promise<boolean> {
-    try {
-      await fs.access(this.getCookiesFilePath());
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   async ensureLoaded(): Promise<AppConfig> {
@@ -282,8 +248,14 @@ export class SettingsStore {
             ffmpegPath:
               typeof parsed.binaries?.ffmpegPath === 'string' ? parsed.binaries.ffmpegPath.trim() : '',
           },
-          cookieSource: sanitizeCookieSource(parsed.cookieSource, this.clock),
+          cookieSource: sanitizeCookieSource(parsed.cookieSource),
+          cookieMigrationNotice: parsed.cookieMigrationNotice === true,
         };
+        if (isRetiredCookieSource(parsed.cookieSource)) {
+          this.config.cookieSource = { mode: 'none' };
+          this.config.cookieMigrationNotice = true;
+          await this.persist(this.config);
+        }
       } catch (err) {
         const code = (err as { code?: string } | null)?.code;
         if (code !== 'ENOENT') {
@@ -291,6 +263,7 @@ export class SettingsStore {
         }
         this.config = this.createDefaultConfig();
       }
+      await fs.rm(path.join(this.dataDir, RETIRED_UPLOADED_COOKIES_FILE), { force: true });
       this.loaded = true;
       return this.config;
     })();
@@ -324,6 +297,7 @@ export class SettingsStore {
       },
       cookieSource: structuredClone(cfg.cookieSource),
       syncedCookies: await this.syncedCookies.status(),
+      cookieMigrationNotice: cfg.cookieMigrationNotice,
     };
   }
 
@@ -377,17 +351,8 @@ export class SettingsStore {
       }
 
       if (patch.cookieSource !== undefined) {
-        const validated = validateCookieSourceInput(patch.cookieSource, this.clock);
-        if (validated.mode === 'file') {
-          const exists = await this.hasUploadedCookiesFile();
-          if (!exists) {
-            throw new Error('尚未上传 cookies.txt 文件，请先上传后再启用文件模式');
-          }
-          next.cookieSource =
-            current.cookieSource.mode === 'file' ? structuredClone(current.cookieSource) : validated;
-        } else {
-          next.cookieSource = validated;
-        }
+        next.cookieSource = validateCookieSourceInput(patch.cookieSource);
+        next.cookieMigrationNotice = false;
       }
 
       await this.persist(next);
@@ -397,46 +362,13 @@ export class SettingsStore {
     });
   }
 
-  async saveUploadedCookies(
-    fileName: string | undefined,
-    content: string,
-  ): Promise<PublicSettings> {
-    const validation = validateCookiesTxtContent(content);
-    if (!validation.valid) {
-      throw new Error(validation.error);
-    }
-
+  async markCookieMigrationNoticeSeen(): Promise<PublicSettings> {
     return this.runExclusive(async () => {
       const current = await this.ensureLoaded();
-      const safeFileName = sanitizeCookieFileName(fileName);
-      const cookiesPath = this.getCookiesFilePath();
-
-      await this.writePrivateText(cookiesPath, content);
-
-      const next: AppConfig = structuredClone(current);
-      next.cookieSource = {
-        mode: 'file',
-        fileName: safeFileName,
-        uploadedAt: isoNow(this.clock),
-      };
-      await this.persist(next);
-      this.config = next;
-      this.loaded = true;
-      return this.getPublicSettings();
-    });
-  }
-
-  async clearUploadedCookies(): Promise<PublicSettings> {
-    return this.runExclusive(async () => {
-      const current = await this.ensureLoaded();
-      await fs.rm(this.getCookiesFilePath(), { force: true });
-
-      const next: AppConfig = structuredClone(current);
-      if (next.cookieSource.mode === 'file') {
-        next.cookieSource = { mode: 'none' };
+      if (current.cookieMigrationNotice) {
+        const next: AppConfig = { ...structuredClone(current), cookieMigrationNotice: false };
         await this.persist(next);
         this.config = next;
-        this.loaded = true;
       }
       return this.getPublicSettings();
     });

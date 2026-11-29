@@ -1,14 +1,7 @@
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 
-export type SupportedBrowser =
-  | 'edge'
-  | 'chrome'
-  | 'firefox'
-  | 'brave'
-  | 'chromium'
-  | 'opera'
-  | 'vivaldi';
+export type SupportedBrowser = 'firefox';
 
 export interface BrowserOption {
   value: SupportedBrowser;
@@ -16,20 +9,13 @@ export interface BrowserOption {
 }
 
 export const SUPPORTED_BROWSER_OPTIONS: readonly BrowserOption[] = [
-  { value: 'edge', label: 'Microsoft Edge' },
-  { value: 'chrome', label: 'Google Chrome' },
   { value: 'firefox', label: 'Mozilla Firefox' },
-  { value: 'brave', label: 'Brave' },
-  { value: 'chromium', label: 'Chromium' },
-  { value: 'opera', label: 'Opera' },
-  { value: 'vivaldi', label: 'Vivaldi' },
 ] as const;
 
 export type CookieSource =
   | { mode: 'none' }
   | { mode: 'extension' }
-  | { mode: 'browser'; browser: SupportedBrowser }
-  | { mode: 'file'; fileName: string; uploadedAt: string };
+  | { mode: 'browser'; browser: SupportedBrowser };
 
 export interface DeepSeekConfig {
   apiKey: string;
@@ -55,6 +41,7 @@ export interface AppConfig {
   deepseek: DeepSeekConfig;
   binaries: BinaryPathsConfig;
   cookieSource: CookieSource;
+  cookieMigrationNotice: boolean;
 }
 
 export interface SyncedCookiesStatus {
@@ -69,6 +56,7 @@ export interface PublicSettings {
   binaries: BinaryPathsConfig;
   cookieSource: CookieSource;
   syncedCookies: SyncedCookiesStatus | null;
+  cookieMigrationNotice: boolean;
 }
 
 export interface SettingsUpdateInput {
@@ -135,11 +123,6 @@ export interface DeepSeekTestResponse {
   latencyMs: number;
 }
 
-export interface CookieUploadRequest {
-  fileName?: string;
-  content: string;
-}
-
 export interface CookiesTestRequest {
   cookieSource?: CookieSource;
   ytDlpPath?: string;
@@ -148,7 +131,6 @@ export interface CookiesTestRequest {
 export type CookieErrorKind =
   | 'browser_locked_or_encrypted'
   | 'browser_not_found'
-  | 'cookies_file_missing'
   | 'synced_cookies_missing'
   | 'cookies_invalid_or_expired'
   | 'yt_dlp_missing'

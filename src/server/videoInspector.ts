@@ -4,11 +4,7 @@ import type {
   SubtitleTrack,
   VideoQuality,
 } from '../shared/types.js';
-import {
-  isJsChallengeFailure,
-  JS_CHALLENGE_FAILURE_MESSAGE,
-  JS_CHALLENGE_UPGRADE_HINT,
-} from './jsChallenge.js';
+import { isJsChallengeFailure, jsChallengeGuidance } from './jsChallenge.js';
 import { SyncedCookiesMissingError } from './syncedCookies.js';
 
 export interface NormalizedYouTubeUrl {
@@ -614,13 +610,6 @@ export function formatYtDlpInspectError(err: unknown): VideoInspectError {
       'COOKIES_REQUIRED',
     );
   }
-  if (isJsChallengeFailure(rawDetail)) {
-    return new VideoInspectError(
-      `${JS_CHALLENGE_FAILURE_MESSAGE}。${JS_CHALLENGE_UPGRADE_HINT}`,
-      502,
-      'JS_CHALLENGE_UNSOLVED',
-    );
-  }
   if (
     lower.includes('private video') ||
     lower.includes('video unavailable') ||
@@ -632,6 +621,9 @@ export function formatYtDlpInspectError(err: unknown): VideoInspectError {
       502,
       'VIDEO_UNAVAILABLE',
     );
+  }
+  if (isJsChallengeFailure(rawDetail)) {
+    return new VideoInspectError(jsChallengeGuidance('inspect').text, 502, 'JS_CHALLENGE_UNSOLVED');
   }
   return new VideoInspectError(`解析视频失败：${rawDetail}`, 502, 'YTDLP_INSPECT_FAILED');
 }

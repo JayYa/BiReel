@@ -42,7 +42,7 @@ export function SettingsPage({
   const [ffmpegPath, setFfmpegPath] = useState('');
 
   const [cookieMode, setCookieMode] = useState<CookieSource['mode']>('none');
-  const [cookieBrowser, setCookieBrowser] = useState<SupportedBrowser>('edge');
+  const [cookieBrowser, setCookieBrowser] = useState<SupportedBrowser>('firefox');
   const [cookieModeTouched, setCookieModeTouched] = useState(false);
   const [prevSettings, setPrevSettings] = useState<PublicSettings | null>(null);
 
@@ -66,23 +66,9 @@ export function SettingsPage({
     setClearSavedApiKey(false);
   }
 
-  const handleCookieSettingsSaved = (updated: PublicSettings, mode: CookieSource['mode']) => {
-    setCookieModeTouched(false);
-    onSettingsSaved(updated);
-    setCookieMode(mode);
-  };
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSaveFeedback(null);
-
-    if (cookieMode === 'file' && settings?.cookieSource.mode !== 'file') {
-      setSaveFeedback({
-        type: 'error',
-        text: '请先拖拽或选择上传 cookies.txt 文件，再保存设置。',
-      });
-      return;
-    }
 
     setSaving(true);
     try {
@@ -103,7 +89,7 @@ export function SettingsPage({
           ytDlpPath: ytDlpPath.trim(),
           ffmpegPath: ffmpegPath.trim(),
         },
-        cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser, settings),
+        cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser),
       });
       setCookieModeTouched(false);
       onSettingsSaved(updated);
@@ -169,7 +155,6 @@ export function SettingsPage({
           setCookieModeTouched(true);
           setCookieBrowser(browser);
         }}
-        onCookieSettingsSaved={handleCookieSettingsSaved}
       />
 
       <div className="save-bar">

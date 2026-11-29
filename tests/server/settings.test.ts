@@ -1,11 +1,13 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
   type PublicSettings,
 } from '../../src/shared/types.js';
+import { SettingsStore } from '../../src/server/settingsStore.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('GET/PUT /api/settings and restart persistence', () => {
@@ -18,7 +20,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
   });
 
   it('returns sensible defaults including deepseek-flash and none CookieSource before any save', async () => {
-    const app = await createTestApp();
+    const app = await createTestApp({ freshInstall: true });
     harnesses.push(app);
 
     const res = await fetch(`${app.baseUrl}/api/settings`);
@@ -33,7 +35,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect(settings.deepseek.model).toBe(DEFAULT_DEEPSEEK_MODEL);
     expect(settings.binaries.ytDlpPath).toBe('');
     expect(settings.binaries.ffmpegPath).toBe('');
-    expect(settings.cookieSource).toEqual({ mode: 'none' });
+    expect(settings.cookieSource).toEqual({ mode: 'extension' });
   });
 
   it('persists settings to isolated dataDir, masks API key in responses, and restores after server restart', async () => {
@@ -158,5 +160,34 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       body: JSON.stringify({ deepseek: { baseUrl: 'ftp://example.com' } }),
     });
     expect(ftpUrlRes.status).toBe(400);
+  });
+
+  it('serializes concurrent SettingsStore updates cleanly without losing fields or leaking .tmp files', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-settings-race-'));
+    onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
+
+    const store = new SettingsStore({ dataDir: dir });
+
+    await Promise.all([
+      store.update({ binaries: { ytDlpPath: 'C:\\Tools\\yt-dlp.exe' } }),
+      store.update({ binaries: { ffmpegPath: 'C:\\Tools\\ffmpeg.exe' } }),
+      store.update({ deepseek: { apiKey: 'sk-concurrent-key', model: 'deepseek-chat' } }),
+      store.update({ defaultDownloadDir: path.join(dir, 'videos') }),
+      store.update({ cookieSource: { mode: 'browser', browser: 'firefox' } }),
+    ]);
+
+    const config = await store.getConfig();
+    expect(config.binaries.ytDlpPath).toBe('C:\\Tools\\yt-dlp.exe');
+    expect(config.binaries.ffmpegPath).toBe('C:\\Tools\\ffmpeg.exe');
+    expect(config.deepseek.apiKey).toBe('sk-concurrent-key');
+    expect(config.deepseek.model).toBe('deepseek-chat');
+    expect(config.defaultDownloadDir).toBe(path.join(dir, 'videos'));
+    expect(config.cookieSource).toEqual({ mode: 'browser', browser: 'firefox' });
+
+    const reloaded = new SettingsStore({ dataDir: dir });
+    expect(await reloaded.getConfig()).toEqual(config);
+
+    const entries = await fs.readdir(dir);
+    expect(entries.filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 });

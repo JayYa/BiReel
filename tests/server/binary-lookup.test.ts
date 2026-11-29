@@ -132,7 +132,7 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
 
     const args = await spawnedDownloadArgs(host, 'C:\\Tools\\yt-dlp.exe');
 
-    expect(args.slice(0, 2)).toEqual(['--ffmpeg-location', ffmpeg]);
+    expect(args[args.indexOf('--ffmpeg-location') + 1]).toBe(ffmpeg);
   });
 
   it('passes the Homebrew ffmpeg on darwin', async () => {
@@ -143,7 +143,7 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
 
     const args = await spawnedDownloadArgs(host, '/opt/homebrew/bin/yt-dlp');
 
-    expect(args.slice(0, 2)).toEqual(['--ffmpeg-location', ffmpeg]);
+    expect(args[args.indexOf('--ffmpeg-location') + 1]).toBe(ffmpeg);
   });
 
   it('passes ~/.local/bin/ffmpeg on linux', async () => {
@@ -154,7 +154,7 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
 
     const args = await spawnedDownloadArgs(host, '/usr/bin/yt-dlp');
 
-    expect(args.slice(0, 2)).toEqual(['--ffmpeg-location', ffmpeg]);
+    expect(args[args.indexOf('--ffmpeg-location') + 1]).toBe(ffmpeg);
   });
 
   it.each(['win32', 'darwin', 'linux'] as const)(

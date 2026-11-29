@@ -5,9 +5,6 @@ import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
   ApiErrorResponse,
-  CookiesTestRequest,
-  CookiesTestResponse,
-  CookieUploadRequest,
   CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
@@ -20,15 +17,11 @@ import type {
   JobsListResponse,
   OpenJobFolderResponse,
   PickFolderResponse,
-  PublicSettings,
   SettingsUpdateInput,
 } from '../shared/types.js';
-import {
-  buildYtDlpCookieArgs,
-  diagnoseCookieTestError,
-  formatCookieTestSuccessMessage,
-  wrapHostAdapterWithCookieSource,
-} from './cookies.js';
+import { resolveYtDlpCookieArgs, wrapHostAdapterWithCookieSource } from './cookies.js';
+import { registerCookieRoutes } from './cookieRoutes.js';
+import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { FolderPickerUnavailableError } from './folderPicker.js';
 import {
@@ -44,7 +37,7 @@ import {
   type JobQueuedForTranslationHandler,
 } from './jobOrchestrator.js';
 import { JobStore } from './jobStore.js';
-import { SettingsStore, validateCookieSourceInput } from './settingsStore.js';
+import { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import {
   formatYtDlpInspectError,
@@ -137,7 +130,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const resolveActiveCookieArgs = async (): Promise<string[]> => {
     const config = await settingsStore.getConfig();
-    return buildYtDlpCookieArgs(config.cookieSource, settingsStore.getCookiesFilePath());
+    return resolveYtDlpCookieArgs(config.cookieSource, settingsStore.syncedCookies);
   };
 
   const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
@@ -305,106 +298,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/inspect', handleInspectVideo);
   expressApp.post('/api/videos/inspect', handleInspectVideo);
 
-  expressApp.post(
-    '/api/settings/cookies/upload',
-    async (req: Request, res: Response<PublicSettings | ApiErrorResponse>) => {
-      const body = (req.body ?? {}) as Partial<CookieUploadRequest>;
-      try {
-        const updated = await settingsStore.saveUploadedCookies(
-          body.fileName,
-          typeof body.content === 'string' ? body.content : '',
-        );
-        res.json(updated);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '上传 cookies.txt 失败';
-        res.status(400).json({ error: message });
-      }
-    },
-  );
-
-  expressApp.delete(
-    '/api/settings/cookies',
-    async (_req: Request, res: Response<PublicSettings | ApiErrorResponse>) => {
-      try {
-        const updated = await settingsStore.clearUploadedCookies();
-        res.json(updated);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '清除 cookies.txt 失败';
-        res.status(500).json({ error: message });
-      }
-    },
-  );
-
-  expressApp.post(
-    '/api/settings/cookies/test',
-    async (req: Request, res: Response<CookiesTestResponse | ApiErrorResponse>) => {
-      const body = (req.body ?? {}) as CookiesTestRequest;
-      const config = await settingsStore.getConfig();
-
-      let targetCookieSource = config.cookieSource;
-      if (body.cookieSource !== undefined) {
-        try {
-          targetCookieSource = validateCookieSourceInput(body.cookieSource, hostPlatform.clock);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'Cookie Source 参数无效';
-          res.status(400).json({ error: message });
-          return;
-        }
-      }
-
-      const ytDlpPath =
-        typeof body.ytDlpPath === 'string' && body.ytDlpPath.trim().length > 0
-          ? body.ytDlpPath.trim()
-          : config.binaries.ytDlpPath;
-
-      if (targetCookieSource.mode === 'file') {
-        const exists = await settingsStore.hasUploadedCookiesFile();
-        if (!exists) {
-          res.json({
-            ok: false,
-            mode: 'file',
-            errorKind: 'cookies_file_missing',
-            message: '尚未上传 cookies.txt 文件，请先上传后再检测。',
-            hint: '请先在下方拖拽或点击选择导出的 Netscape 格式 cookies.txt 文件完成上传。',
-            latencyMs: 0,
-          });
-          return;
-        }
-      }
-
-      const cookieArgs = buildYtDlpCookieArgs(
-        targetCookieSource,
-        settingsStore.getCookiesFilePath(),
-      );
-      const startedAt = hostPlatform.clock.now();
-      const result = await hostAdapter.testCookies({
-        ytDlpPath: ytDlpPath || undefined,
-        cookieArgs,
-      });
-      const latencyMs = hostPlatform.clock.now() - startedAt;
-
-      if (result.ok) {
-        res.json({
-          ok: true,
-          mode: targetCookieSource.mode,
-          message: formatCookieTestSuccessMessage(targetCookieSource),
-          latencyMs,
-        });
-        return;
-      }
-
-      const diagnostic = diagnoseCookieTestError(result.error ?? '', targetCookieSource);
-      res.json({
-        ok: false,
-        mode: targetCookieSource.mode,
-        errorKind: diagnostic.errorKind,
-        message: diagnostic.message,
-        ...(diagnostic.hint ? { hint: diagnostic.hint } : {}),
-        ...(diagnostic.detail ? { detail: diagnostic.detail } : {}),
-        latencyMs,
-      });
-    },
-  );
+  registerCookieRoutes(expressApp, { settingsStore, hostAdapter, clock: hostPlatform.clock });
+  registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, hostAdapter);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
     const jobs = await jobOrchestrator.listJobs();

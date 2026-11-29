@@ -31,6 +31,7 @@ export interface HostPlatform {
   env: HostEnv;
   homedir: string;
   cwd: string;
+  nodeExecutable: string;
   commands: CommandRunner;
   clock: Clock;
 }
@@ -61,6 +62,7 @@ export function currentHostPlatform(): HostPlatform {
     env: process.env,
     homedir: os.homedir(),
     cwd: process.cwd(),
+    nodeExecutable: process.execPath,
     commands: systemCommandRunner,
     clock: systemClock,
   };

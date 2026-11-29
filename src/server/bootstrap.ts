@@ -30,6 +30,33 @@ export function resolveDefaultStaticDir(): string {
   return path.resolve(import.meta.dirname, '../client');
 }
 
+const COMPANION_PROBE_LAST_PORT = 3199;
+
+function isAddressInUse(err: unknown): boolean {
+  return err instanceof Error && 'code' in err && err.code === 'EADDRINUSE';
+}
+
+async function startWithPortFallback(
+  app: BiReelApp,
+  requestedPort: number,
+  host: string,
+  allowPortFallback: boolean,
+): Promise<{ url: string; port: number }> {
+  if (!allowPortFallback || requestedPort === 0) return app.start(requestedPort, host);
+  const lastPort = Math.max(requestedPort, COMPANION_PROBE_LAST_PORT);
+  for (let port = requestedPort; port <= lastPort; port += 1) {
+    try {
+      return await app.start(port, host);
+    } catch (err) {
+      if (!isAddressInUse(err)) throw err;
+    }
+  }
+  console.warn(
+    `[BiReel] 端口 ${requestedPort}–${COMPANION_PROBE_LAST_PORT} 均被占用，改用随机端口；配套扩展找不到这个端口，Cookie 无法同步。`,
+  );
+  return app.start(0, host);
+}
+
 export async function startBiReelServer(
   options: StartBiReelServerOptions = {},
 ): Promise<StartedBiReelServer> {
@@ -45,17 +72,12 @@ export async function startBiReelServer(
     staticDir,
   });
 
-  let bound: { url: string; port: number };
-  try {
-    bound = await app.start(requestedPort, host);
-  } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (options.allowPortFallback && requestedPort !== 0 && code === 'EADDRINUSE') {
-      bound = await app.start(0, host);
-    } else {
-      throw err;
-    }
-  }
+  const bound = await startWithPortFallback(
+    app,
+    requestedPort,
+    host,
+    options.allowPortFallback ?? false,
+  );
 
   const health = await app.checkHealth();
 

@@ -1,22 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-
-const VALID_COOKIES_V1 = [
-  '# Netscape HTTP Cookie File',
-  '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tdrag-drop-token',
-  '',
-].join('\n');
-
-const VALID_COOKIES_V2 = [
-  '# Netscape HTTP Cookie File',
-  '.youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\toverwrite-token',
-  '',
-].join('\n');
 
 describe('SettingsPage Cookie Source UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -28,18 +16,12 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     }
   });
 
-  it('supports 3 CookieSource modes without manual path or proxy inputs, shows Windows browser lock guidance, and persists browser selection', async () => {
+  it('offers none, extension sync, and Firefox only, points browser failures to extension sync, and persists Firefox', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
       hostOverrides: {
-        async testCookies(options) {
-          if (options.cookieArgs.includes('chrome')) {
-            return {
-              ok: false,
-              error: 'ERROR: Failed to decrypt with DPAPI. Chrome v127+ uses App-Bound Encryption.',
-            };
-          }
-          return { ok: true };
+        async testCookies() {
+          return { ok: false, error: 'ERROR: database is locked' };
         },
       },
     });
@@ -48,107 +30,63 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     const { unmount } = render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
 
     await waitFor(() => {
-      expect((screen.getByLabelText('默认下载路径') as HTMLInputElement).value).toBe(
-        backend.defaultDownloadDir,
-      );
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });
+    const modes = within(screen.getByRole('radiogroup', { name: /Cookie Source/ }));
+    expect(modes.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual([
+      'none',
+      'extension',
+      'browser',
+    ]);
+    expect(document.body.textContent).not.toMatch(/cookies\.txt|代理服务器|HTTP 代理|SOCKS/i);
 
-    expect(document.body.textContent).not.toMatch(/代理服务器|HTTP 代理|SOCKS/i);
-
-    await user.click(screen.getByRole('radio', { name: /从本机浏览器读取/ }));
+    await user.click(screen.getByRole('radio', { name: /Firefox/ }));
     const browserSelect = screen.getByLabelText('选择浏览器') as HTMLSelectElement;
-    expect(browserSelect.value).toBe('edge');
-
-    await user.selectOptions(browserSelect, 'chrome');
-    expect(browserSelect.value).toBe('chrome');
+    expect([...browserSelect.options].map((option) => option.value)).toEqual(['firefox']);
 
     await user.click(screen.getByRole('button', { name: '检测 Cookies' }));
-    await waitFor(() => {
-      expect(screen.getByText(/Windows 浏览器文件占用或加密限制/)).toBeInTheDocument();
-      expect(screen.getByText(/建议完全关闭该浏览器后重试/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /切换到上传 cookies\.txt 模式/ })).toBeInTheDocument();
-    });
+    await user.click(await screen.findByRole('button', { name: /切换到扩展同步/ }));
+    expect(screen.getByRole('radio', { name: /扩展同步/ })).toBeChecked();
 
-    await user.click(screen.getByRole('button', { name: /切换到上传 cookies\.txt 模式/ }));
-    expect(screen.getByRole('radio', { name: /上传 cookies\.txt/ })).toBeChecked();
-    expect(screen.getByTestId('cookies-dropzone')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('radio', { name: /从本机浏览器读取/ }));
-    await user.selectOptions(screen.getByLabelText('选择浏览器'), 'firefox');
+    await user.click(screen.getByRole('radio', { name: /Firefox/ }));
     await user.click(screen.getByRole('button', { name: '保存设置' }));
     await waitFor(() => {
       expect(screen.getByText(/设置已保存/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '保存设置' })).toBeEnabled();
     });
 
     unmount();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
-
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /从本机浏览器读取/ })).toBeChecked();
-      expect((screen.getByLabelText('选择浏览器') as HTMLSelectElement).value).toBe('firefox');
+      expect(screen.getByRole('radio', { name: /Firefox/ })).toBeChecked();
     });
   });
 
-  it('uploads cookies.txt via drag-and-drop, tests validity, overwrites via file picker, persists across reload, and clears cleanly', async () => {
-    const user = userEvent.setup();
+  it('shows the migration notice recommending the Companion Extension only once', async () => {
     const backend = await createTestApp();
     harnesses.push(backend);
+    await fs.writeFile(
+      path.join(backend.dataDir, 'settings.json'),
+      JSON.stringify({ version: 1, cookieSource: { mode: 'file', fileName: 'cookies.txt', uploadedAt: '' } }),
+      'utf8',
+    );
+    await backend.restart();
 
     const { unmount } = render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    const notice = await screen.findByRole('note', { name: 'Cookie Source 已迁移' });
+    expect(notice).toHaveTextContent('配套扩展');
+    expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
 
-    await waitFor(() => {
-      expect((screen.getByLabelText('默认下载路径') as HTMLInputElement).value).toBe(
-        backend.defaultDownloadDir,
-      );
-      expect(screen.getByRole('radio', { name: /上传 cookies\.txt/ })).toBeInTheDocument();
+    await waitFor(async () => {
+      const settings = (await (await fetch(`${backend.baseUrl}/api/settings`)).json()) as {
+        cookieMigrationNotice: boolean;
+      };
+      expect(settings.cookieMigrationNotice).toBe(false);
     });
-
-    await user.click(screen.getByRole('radio', { name: /上传 cookies\.txt/ }));
-
-    const dropzone = screen.getByTestId('cookies-dropzone');
-    const firstFile = new File([VALID_COOKIES_V1], 'yt-first.txt', { type: 'text/plain' });
-
-    fireEvent.dragOver(dropzone, { dataTransfer: { files: [firstFile] } });
-    fireEvent.drop(dropzone, { dataTransfer: { files: [firstFile] } });
-
-    await waitFor(() => {
-      expect(screen.getByText('yt-first.txt')).toBeInTheDocument();
-    });
-
-    const managedPath = path.join(backend.dataDir, 'cookies.txt');
-    expect(await fs.readFile(managedPath, 'utf8')).toBe(VALID_COOKIES_V1);
-
-    await user.click(screen.getByRole('button', { name: '检测 Cookies' }));
-    await waitFor(() => {
-      expect(screen.getByText(/已使用托管的 yt-first\.txt 通过 YouTube 访问验证/)).toBeInTheDocument();
-    });
-    expect(backend.hostCalls.testCookiesCalls.at(-1)?.cookieArgs).toEqual([
-      '--cookies',
-      managedPath,
-    ]);
-
-    const fileInput = screen.getByLabelText('上传 cookies.txt 文件') as HTMLInputElement;
-    const secondFile = new File([VALID_COOKIES_V2], 'yt-second.txt', { type: 'text/plain' });
-    await user.upload(fileInput, secondFile);
-
-    await waitFor(() => {
-      expect(screen.getByText('yt-second.txt')).toBeInTheDocument();
-    });
-    expect(await fs.readFile(managedPath, 'utf8')).toBe(VALID_COOKIES_V2);
-
     unmount();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /上传 cookies\.txt/ })).toBeChecked();
-      expect(screen.getByText('yt-second.txt')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: '清除 Cookies 文件' }));
-    await waitFor(() => {
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });
-    await expect(fs.access(managedPath)).rejects.toThrow();
+    expect(screen.queryByRole('note', { name: 'Cookie Source 已迁移' })).not.toBeInTheDocument();
   });
 });

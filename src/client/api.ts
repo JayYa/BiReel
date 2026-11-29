@@ -2,7 +2,6 @@ import type {
   ApiErrorResponse,
   CookiesTestRequest,
   CookiesTestResponse,
-  CookieUploadRequest,
   CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
@@ -11,6 +10,7 @@ import type {
   InspectVideoResponse,
   Job,
   JobsListResponse,
+  OpenCompanionExtensionFolderResponse,
   OpenJobFolderResponse,
   PickFolderResponse,
   PublicSettings,
@@ -24,8 +24,7 @@ export interface BiReelApiClient {
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
   testDeepSeek(payload: DeepSeekTestRequest): Promise<DeepSeekTestResponse>;
   inspectVideo(url: string): Promise<InspectVideoResponse>;
-  uploadCookies(payload: CookieUploadRequest): Promise<PublicSettings>;
-  clearCookies(): Promise<PublicSettings>;
+  markCookieMigrationNoticeSeen(): Promise<PublicSettings>;
   testCookies(payload: CookiesTestRequest): Promise<CookiesTestResponse>;
   fetchJobs(): Promise<JobsListResponse>;
   createJob(payload: CreateJobRequest): Promise<Job>;
@@ -34,6 +33,7 @@ export interface BiReelApiClient {
   retryJobTranslation(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
   openJobFolder(jobId: string): Promise<OpenJobFolderResponse>;
+  openCompanionExtensionFolder(): Promise<OpenCompanionExtensionFolderResponse>;
   getEventsUrl(): string;
 }
 
@@ -100,18 +100,9 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
       return parseJsonResponse<InspectVideoResponse>(res);
     },
 
-    async uploadCookies(payload) {
-      const res = await fetch(`${prefix}/api/settings/cookies/upload`, {
+    async markCookieMigrationNoticeSeen() {
+      const res = await fetch(`${prefix}/api/settings/cookie-migration-notice/seen`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return parseJsonResponse<PublicSettings>(res);
-    },
-
-    async clearCookies() {
-      const res = await fetch(`${prefix}/api/settings/cookies`, {
-        method: 'DELETE',
       });
       return parseJsonResponse<PublicSettings>(res);
     },
@@ -174,6 +165,11 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         method: 'POST',
       });
       return parseJsonResponse<OpenJobFolderResponse>(res);
+    },
+
+    async openCompanionExtensionFolder() {
+      const res = await fetch(`${prefix}/api/extension/open-folder`, { method: 'POST' });
+      return parseJsonResponse<OpenCompanionExtensionFolderResponse>(res);
     },
 
     getEventsUrl() {

@@ -1,12 +1,13 @@
-import { AlertCircle, CheckCircle2, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 import type { CookiesTestResponse } from '../../../shared/types.js';
+import './CookieTestFeedback.css';
 
 export interface CookieTestFeedbackProps {
   cookieTestResult: CookiesTestResponse;
-  onSwitchToFileMode: () => void;
+  onSwitchToExtensionMode: () => void;
 }
 
-export function CookieTestFeedback({ cookieTestResult, onSwitchToFileMode }: CookieTestFeedbackProps) {
+export function CookieTestFeedback({ cookieTestResult, onSwitchToExtensionMode }: CookieTestFeedbackProps) {
   return (
     <div
       className={`cookie-feedback-block ${
@@ -35,10 +36,10 @@ export function CookieTestFeedback({ cookieTestResult, onSwitchToFileMode }: Coo
                 <button
                   type="button"
                   className="btn btn-secondary btn-xs"
-                  onClick={onSwitchToFileMode}
+                  onClick={onSwitchToExtensionMode}
                 >
-                  <Upload size={13} />
-                  切换到上传 cookies.txt 模式
+                  <RefreshCw size={13} />
+                  切换到扩展同步
                 </button>
               </div>
             )}

@@ -4,6 +4,8 @@ import type {
   SubtitleTrack,
   VideoQuality,
 } from '../shared/types.js';
+import { isJsChallengeFailure, jsChallengeGuidance } from './jsChallenge.js';
+import { SyncedCookiesMissingError } from './syncedCookies.js';
 
 export interface NormalizedYouTubeUrl {
   videoId: string;
@@ -575,6 +577,9 @@ export function formatYtDlpInspectError(err: unknown): VideoInspectError {
   if (err instanceof VideoInspectError) {
     return err;
   }
+  if (err instanceof SyncedCookiesMissingError) {
+    return new VideoInspectError(err.message, 409, 'SYNCED_COOKIES_MISSING');
+  }
   const record =
     err && typeof err === 'object'
       ? (err as { code?: unknown; stderr?: unknown; message?: unknown })
@@ -600,7 +605,7 @@ export function formatYtDlpInspectError(err: unknown): VideoInspectError {
     lower.includes('could not copy chrome cookie database')
   ) {
     return new VideoInspectError(
-      'YouTube 需要登录态校验（或浏览器 Cookie 文件被占用），请前往「设置」页配置或切换 Cookie Source 后重试',
+      'YouTube 需要登录态校验（或浏览器 Cookie 文件被占用），请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试',
       502,
       'COOKIES_REQUIRED',
     );
@@ -616,6 +621,9 @@ export function formatYtDlpInspectError(err: unknown): VideoInspectError {
       502,
       'VIDEO_UNAVAILABLE',
     );
+  }
+  if (isJsChallengeFailure(rawDetail)) {
+    return new VideoInspectError(jsChallengeGuidance('inspect').text, 502, 'JS_CHALLENGE_UNSOLVED');
   }
   return new VideoInspectError(`解析视频失败：${rawDetail}`, 502, 'YTDLP_INSPECT_FAILED');
 }

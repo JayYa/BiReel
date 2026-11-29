@@ -1,47 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildYtDlpCookieArgs,
-  diagnoseCookieTestError,
-  sanitizeCookieFileName,
-  validateCookiesTxtContent,
-} from '../../src/server/cookies.js';
+import { diagnoseCookieTestError } from '../../src/server/cookies.js';
 import {
   buildYtDlpCookiesTestArgs,
   buildYtDlpDownloadArgs,
   buildYtDlpInspectArgs,
 } from '../../src/server/hostAdapter.js';
 
+const NODE = '/usr/local/bin/node';
+
 describe('CookieSource pure helpers', () => {
-  it('builds yt-dlp cookie args for none, browser, and file modes', () => {
-    const managedPath = 'C:\\Users\\Demo\\AppData\\Roaming\\BiReel\\cookies.txt';
-
-    expect(buildYtDlpCookieArgs({ mode: 'none' }, managedPath)).toEqual([]);
-    expect(buildYtDlpCookieArgs({ mode: 'browser', browser: 'edge' }, managedPath)).toEqual([
-      '--cookies-from-browser',
-      'edge',
-    ]);
-    expect(
-      buildYtDlpCookieArgs(
-        {
-          mode: 'file',
-          fileName: 'youtube-cookies.txt',
-          uploadedAt: '2026-11-26T10:00:00.000Z',
-        },
-        managedPath,
-      ),
-    ).toEqual(['--cookies', managedPath]);
-  });
-
   it('wires cookieArgs into inspect, testCookies, and download yt-dlp command builders', () => {
     const browserArgs = ['--cookies-from-browser', 'firefox'];
-    const fileArgs = ['--cookies', 'D:\\data\\cookies.txt'];
+    const fileArgs = ['--cookies', 'D:\\data\\synced-cookies.txt'];
 
     expect(
       buildYtDlpInspectArgs({
         url: 'https://www.youtube.com/watch?v=abc123',
         cookieArgs: browserArgs,
+        nodeExecutable: NODE,
       }),
     ).toEqual([
+      '--js-runtimes',
+      `node:${NODE}`,
       '--no-playlist',
       '--dump-single-json',
       '--no-warnings',
@@ -54,25 +34,30 @@ describe('CookieSource pure helpers', () => {
     expect(
       buildYtDlpCookiesTestArgs({
         cookieArgs: fileArgs,
+        nodeExecutable: NODE,
       }),
     ).toContain('--cookies');
     expect(
       buildYtDlpCookiesTestArgs({
         cookieArgs: fileArgs,
+        nodeExecutable: NODE,
       }),
-    ).toContain('D:\\data\\cookies.txt');
+    ).toContain('D:\\data\\synced-cookies.txt');
 
     expect(
       buildYtDlpDownloadArgs({
         args: ['-f', 'bestvideo+bestaudio', 'https://www.youtube.com/watch?v=abc123'],
         ffmpegPath: 'D:\\Tools\\ffmpeg.exe',
         cookieArgs: fileArgs,
+        nodeExecutable: NODE,
       }),
     ).toEqual([
+      '--js-runtimes',
+      `node:${NODE}`,
       '--ffmpeg-location',
       'D:\\Tools\\ffmpeg.exe',
       '--cookies',
-      'D:\\data\\cookies.txt',
+      'D:\\data\\synced-cookies.txt',
       '-f',
       'bestvideo+bestaudio',
       '--',
@@ -83,52 +68,37 @@ describe('CookieSource pure helpers', () => {
       buildYtDlpDownloadArgs({
         args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
         cookieArgs: [],
+        nodeExecutable: NODE,
       }),
-    ).toEqual(['-f', 'best', '--', 'https://www.youtube.com/watch?v=abc123']);
+    ).toEqual([
+      '--js-runtimes',
+      `node:${NODE}`,
+      '-f',
+      'best',
+      '--',
+      'https://www.youtube.com/watch?v=abc123',
+    ]);
   });
 
-  it('validates Netscape cookies.txt format and rejects empty or invalid content', () => {
-    const validNetscape = [
-      '# Netscape HTTP Cookie File',
-      '# https://curl.se/docs/http-cookies.html',
-      '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tabcdef123456',
-      '#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1893456000\tHSID\txyz789',
-    ].join('\n');
-
-    expect(validateCookiesTxtContent(validNetscape)).toEqual({ valid: true });
-    expect(validateCookiesTxtContent('   \n\t  ').valid).toBe(false);
-    expect(validateCookiesTxtContent('# Netscape HTTP Cookie File\n# only comments').valid).toBe(
-      false,
-    );
-    expect(validateCookiesTxtContent('{"cookies": []}').valid).toBe(false);
-  });
-
-  it('sanitizes uploaded cookie filenames against path traversal', () => {
-    expect(sanitizeCookieFileName('../../secret/my-cookies.txt')).toBe('my-cookies.txt');
-    expect(sanitizeCookieFileName('C:\\Users\\Alice\\Desktop\\yt.txt')).toBe('yt.txt');
-    expect(sanitizeCookieFileName('   ')).toBe('cookies.txt');
-    expect(sanitizeCookieFileName('my\u0000coo\u007fkies\u009f.txt')).toBe('mycookies.txt');
-  });
-
-  it('diagnoses Windows browser lock and App-Bound Encryption errors with Chinese guidance to upload cookies.txt', () => {
-    const dpapiDiag = diagnoseCookieTestError(
-      'ERROR: Failed to decrypt with DPAPI. Chrome v127+ uses App-Bound Encryption.',
-      { mode: 'browser', browser: 'chrome' },
-    );
-    expect(dpapiDiag.errorKind).toBe('browser_locked_or_encrypted');
-    expect(dpapiDiag.message).toMatch(/加密|占用|锁定/);
-    expect(dpapiDiag.hint).toContain('cookies.txt');
-
-    const lockDiag = diagnoseCookieTestError(
-      'ERROR: Could not copy Edge cookie database. [Errno 13] Permission denied',
-      { mode: 'browser', browser: 'edge' },
-    );
+  it('points Firefox lock errors and bot checks to extension sync', () => {
+    const lockDiag = diagnoseCookieTestError('ERROR: database is locked', {
+      mode: 'browser',
+      browser: 'firefox',
+    });
     expect(lockDiag.errorKind).toBe('browser_locked_or_encrypted');
-    expect(lockDiag.hint).toContain('cookies.txt');
+    expect(lockDiag.message).toMatch(/Firefox.*占用|加密/);
+    expect(lockDiag.hint).toContain('扩展同步');
+
+    const notFoundDiag = diagnoseCookieTestError('ERROR: could not find firefox cookies database', {
+      mode: 'browser',
+      browser: 'firefox',
+    });
+    expect(notFoundDiag.errorKind).toBe('browser_not_found');
+    expect(notFoundDiag.hint).toContain('扩展同步');
 
     const botDiag = diagnoseCookieTestError(
       "ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you're not a bot.",
-      { mode: 'file', fileName: 'cookies.txt', uploadedAt: '2026-11-26T10:00:00.000Z' },
+      { mode: 'extension' },
     );
     expect(botDiag.errorKind).toBe('cookies_invalid_or_expired');
     expect(botDiag.message).toMatch(/失效|过期|无效|人机/);

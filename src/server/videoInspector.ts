@@ -4,6 +4,11 @@ import type {
   SubtitleTrack,
   VideoQuality,
 } from '../shared/types.js';
+import {
+  isJsChallengeFailure,
+  JS_CHALLENGE_FAILURE_MESSAGE,
+  JS_CHALLENGE_UPGRADE_HINT,
+} from './jsChallenge.js';
 import { SyncedCookiesMissingError } from './syncedCookies.js';
 
 export interface NormalizedYouTubeUrl {
@@ -607,6 +612,13 @@ export function formatYtDlpInspectError(err: unknown): VideoInspectError {
       'YouTube 需要登录态校验（或浏览器 Cookie 文件被占用），请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试',
       502,
       'COOKIES_REQUIRED',
+    );
+  }
+  if (isJsChallengeFailure(rawDetail)) {
+    return new VideoInspectError(
+      `${JS_CHALLENGE_FAILURE_MESSAGE}。${JS_CHALLENGE_UPGRADE_HINT}`,
+      502,
+      'JS_CHALLENGE_UNSOLVED',
     );
   }
   if (

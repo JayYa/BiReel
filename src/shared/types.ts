@@ -134,6 +134,7 @@ export type CookieErrorKind =
   | 'synced_cookies_missing'
   | 'cookies_invalid_or_expired'
   | 'yt_dlp_missing'
+  | 'js_challenge_unsolved'
   | 'network_or_unknown';
 
 export interface CookiesTestResponse {

@@ -5,6 +5,11 @@ import {
   type SupportedBrowser,
 } from '../shared/types.js';
 import type { HostAdapter } from './hostAdapter.js';
+import {
+  isJsChallengeFailure,
+  JS_CHALLENGE_FAILURE_MESSAGE,
+  JS_CHALLENGE_UPGRADE_HINT,
+} from './jsChallenge.js';
 import { SyncedCookiesMissingError, type SyncedCookiesStore } from './syncedCookies.js';
 
 const BROWSER_LABELS = new Map<SupportedBrowser, string>(
@@ -151,6 +156,15 @@ export function diagnoseCookieTestError(
       errorKind: 'cookies_invalid_or_expired',
       message: '读取到的浏览器 Cookies 已失效或未登录 YouTube，仍触发人机验证。',
       hint: '请确认该浏览器已登录 YouTube，或切换到「扩展同步」模式。',
+      detail,
+    };
+  }
+
+  if (isJsChallengeFailure(detail)) {
+    return {
+      errorKind: 'js_challenge_unsolved',
+      message: `${JS_CHALLENGE_FAILURE_MESSAGE}，无法完成 Cookies 有效性检测。`,
+      hint: JS_CHALLENGE_UPGRADE_HINT,
       detail,
     };
   }

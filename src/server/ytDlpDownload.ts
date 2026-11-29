@@ -1,4 +1,9 @@
 import type { JobDownloadProgress, SubtitleTrack } from '../shared/types.js';
+import {
+  isJsChallengeFailure,
+  JS_CHALLENGE_FAILURE_MESSAGE,
+  JS_CHALLENGE_UPGRADE_HINT,
+} from './jsChallenge.js';
 
 export const MP4_INCOMPATIBLE_PATTERNS: readonly RegExp[] = [
   /could not write header/i,
@@ -32,6 +37,9 @@ export function formatYtDlpDownloadError(stderr: string, stdout: string, fallbac
     lower.includes('could not copy')
   ) {
     return 'YouTube 触发登录/人机校验（或浏览器 Cookies 被占用），请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试。';
+  }
+  if (isJsChallengeFailure(raw)) {
+    return `${JS_CHALLENGE_FAILURE_MESSAGE}，无法下载。${JS_CHALLENGE_UPGRADE_HINT}`;
   }
   if (lower.includes('ffmpeg is not installed') || lower.includes('ffmpeg not found')) {
     return '未检测到 ffmpeg，无法完成无损封装。请前往「设置」页按指引安装 ffmpeg 或填写自定义路径。';

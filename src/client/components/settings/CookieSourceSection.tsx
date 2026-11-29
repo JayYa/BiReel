@@ -1,5 +1,5 @@
-import { AlertCircle, CheckCircle2, Cookie, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { Cookie, Info, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
   SUPPORTED_BROWSER_OPTIONS,
   type CookiesTestResponse,
@@ -8,11 +8,9 @@ import {
   type SupportedBrowser,
 } from '../../../shared/types.js';
 import type { BiReelApiClient } from '../../api.js';
-import { CookieFilePanel } from './CookieFilePanel.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
-import { buildSelectedCookieSource, getBrowserLabel, readFileText } from './cookieSource.js';
-import type { SettingsFeedback } from './settingsFeedback.js';
+import { buildSelectedCookieSource, getBrowserLabel } from './cookieSource.js';
 
 export interface CookieSourceSectionProps {
   api: BiReelApiClient;
@@ -22,7 +20,6 @@ export interface CookieSourceSectionProps {
   cookieBrowser: SupportedBrowser;
   onSelectCookieMode: (mode: CookieSource['mode']) => void;
   onSelectCookieBrowser: (browser: SupportedBrowser) => void;
-  onCookieSettingsSaved: (updated: PublicSettings, mode: CookieSource['mode']) => void;
 }
 
 export function CookieSourceSection({
@@ -33,65 +30,27 @@ export function CookieSourceSection({
   cookieBrowser,
   onSelectCookieMode,
   onSelectCookieBrowser,
-  onCookieSettingsSaved,
 }: CookieSourceSectionProps) {
-  const [uploadingCookies, setUploadingCookies] = useState(false);
-  const [clearingCookies, setClearingCookies] = useState(false);
   const [testingCookies, setTestingCookies] = useState(false);
-  const [cookieUploadFeedback, setCookieUploadFeedback] = useState<SettingsFeedback | null>(null);
   const [cookieTestResult, setCookieTestResult] = useState<CookiesTestResponse | null>(null);
+  const [showMigrationNotice, setShowMigrationNotice] = useState(false);
+  const [migrationNoticeShown, setMigrationNoticeShown] = useState(false);
+
+  if (settings?.cookieMigrationNotice && !migrationNoticeShown) {
+    setMigrationNoticeShown(true);
+    setShowMigrationNotice(true);
+  }
+
+  useEffect(() => {
+    if (migrationNoticeShown) {
+      void api.markCookieMigrationNoticeSeen().catch(() => undefined);
+    }
+  }, [api, migrationNoticeShown]);
 
   const selectCookieMode = (mode: CookieSource['mode']) => {
     onSelectCookieMode(mode);
     setCookieTestResult(null);
-  };
-
-  const handleUploadCookieFile = async (file: File) => {
-    setUploadingCookies(true);
-    setCookieUploadFeedback(null);
-    setCookieTestResult(null);
-    try {
-      const content = await readFileText(file);
-      const updated = await api.uploadCookies({
-        fileName: file.name || 'cookies.txt',
-        content,
-      });
-      onCookieSettingsSaved(updated, 'file');
-      const savedName =
-        updated.cookieSource.mode === 'file' ? updated.cookieSource.fileName : file.name;
-      setCookieUploadFeedback({
-        type: 'success',
-        text: `已托管保存 ${savedName} 并切换为文件模式，重启服务后将自动保留。`,
-      });
-    } catch (err) {
-      setCookieUploadFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : '上传 cookies.txt 失败',
-      });
-    } finally {
-      setUploadingCookies(false);
-    }
-  };
-
-  const handleClearCookies = async () => {
-    setClearingCookies(true);
-    setCookieUploadFeedback(null);
-    setCookieTestResult(null);
-    try {
-      const updated = await api.clearCookies();
-      onCookieSettingsSaved(updated, updated.cookieSource.mode);
-      setCookieUploadFeedback({
-        type: 'success',
-        text: '已清除托管的 cookies.txt，并切回「不使用」模式。',
-      });
-    } catch (err) {
-      setCookieUploadFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : '清除 cookies.txt 失败',
-      });
-    } finally {
-      setClearingCookies(false);
-    }
+    setShowMigrationNotice(false);
   };
 
   const handleTestCookies = async () => {
@@ -99,7 +58,7 @@ export function CookieSourceSection({
     setCookieTestResult(null);
     try {
       const result = await api.testCookies({
-        cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser, settings),
+        cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser),
         ...(ytDlpPath.trim() ? { ytDlpPath: ytDlpPath.trim() } : {}),
       });
       setCookieTestResult(result);
@@ -134,8 +93,6 @@ export function CookieSourceSection({
             </span>
           ) : settings?.cookieSource.mode === 'extension' ? (
             <span className="pill pill-success">扩展同步</span>
-          ) : settings?.cookieSource.mode === 'file' ? (
-            <span className="pill pill-success">已上传 cookies.txt</span>
           ) : (
             <span className="pill pill-neutral">未使用</span>
           )}
@@ -143,13 +100,26 @@ export function CookieSourceSection({
             type="button"
             className="btn btn-secondary"
             onClick={() => void handleTestCookies()}
-            disabled={testingCookies || uploadingCookies || clearingCookies}
+            disabled={testingCookies}
           >
             <ShieldCheck size={15} />
             {testingCookies ? '检测中…' : '检测 Cookies'}
           </button>
         </div>
       </div>
+
+      {showMigrationNotice && (
+        <div
+          className="inline-feedback inline-feedback-info"
+          role="note"
+          aria-label="Cookie Source 已迁移"
+        >
+          <Info size={16} />
+          <span>
+            BiReel 不再支持上传 cookies.txt，也不再读取 Edge、Chrome 等 Chromium 内核浏览器的 Cookies，原有设置已切换为「不使用」。推荐安装配套扩展（Companion Extension）并选择「扩展同步」，由扩展自动同步 YouTube 登录态。
+          </span>
+        </div>
+      )}
 
       <div className="cookie-mode-grid" role="radiogroup" aria-label="YouTube Cookie Source 模式">
         <label
@@ -203,28 +173,11 @@ export function CookieSourceSection({
             }}
           />
           <div>
-            <div className="cookie-mode-title">从本机浏览器读取</div>
-            <div className="cookie-mode-desc">下拉选择已登录 YouTube 的浏览器自动读取登录态</div>
+            <div className="cookie-mode-title">从 Firefox 读取</div>
+            <div className="cookie-mode-desc">由 yt-dlp 直接读取本机 Firefox 中的 YouTube 登录态</div>
           </div>
         </label>
 
-        <label
-          className={`cookie-mode-option ${cookieMode === 'file' ? 'cookie-mode-option-active' : ''}`}
-        >
-          <input
-            type="radio"
-            name="cookie-source-mode"
-            value="file"
-            checked={cookieMode === 'file'}
-            onChange={() => {
-              selectCookieMode('file');
-            }}
-          />
-          <div>
-            <div className="cookie-mode-title">上传 cookies.txt</div>
-            <div className="cookie-mode-desc">拖拽或点击上传导出的 Netscape 格式文件，由本机安全托管</div>
-          </div>
-        </label>
       </div>
 
       {cookieMode === 'extension' && (
@@ -251,44 +204,16 @@ export function CookieSourceSection({
               ))}
             </select>
             <div className="field-hint">
-              提示：Windows 下新版 Edge / Chrome 在运行中或启用 App-Bound Encryption 时可能拒绝读取，若检测失败可直接切换为「上传 cookies.txt」模式。
+              Edge、Chrome 等 Chromium 内核浏览器在 Windows 下会锁定并加密 Cookies，请改用「扩展同步」。
             </div>
           </div>
-        </div>
-      )}
-
-      {cookieMode === 'file' && (
-        <CookieFilePanel
-          settings={settings}
-          uploadingCookies={uploadingCookies}
-          clearingCookies={clearingCookies}
-          onUploadFile={handleUploadCookieFile}
-          onClear={() => void handleClearCookies()}
-        />
-      )}
-
-      {cookieUploadFeedback && (
-        <div
-          className={`inline-feedback ${
-            cookieUploadFeedback.type === 'success'
-              ? 'inline-feedback-success'
-              : 'inline-feedback-error'
-          }`}
-          role="status"
-        >
-          {cookieUploadFeedback.type === 'success' ? (
-            <CheckCircle2 size={16} />
-          ) : (
-            <AlertCircle size={16} />
-          )}
-          <span>{cookieUploadFeedback.text}</span>
         </div>
       )}
 
       {cookieTestResult && (
         <CookieTestFeedback
           cookieTestResult={cookieTestResult}
-          onSwitchToFileMode={() => selectCookieMode('file')}
+          onSwitchToExtensionMode={() => selectCookieMode('extension')}
         />
       )}
     </section>

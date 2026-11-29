@@ -2,7 +2,6 @@ import type {
   ApiErrorResponse,
   CookiesTestRequest,
   CookiesTestResponse,
-  CookieUploadRequest,
   CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
@@ -25,8 +24,7 @@ export interface BiReelApiClient {
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
   testDeepSeek(payload: DeepSeekTestRequest): Promise<DeepSeekTestResponse>;
   inspectVideo(url: string): Promise<InspectVideoResponse>;
-  uploadCookies(payload: CookieUploadRequest): Promise<PublicSettings>;
-  clearCookies(): Promise<PublicSettings>;
+  markCookieMigrationNoticeSeen(): Promise<PublicSettings>;
   testCookies(payload: CookiesTestRequest): Promise<CookiesTestResponse>;
   fetchJobs(): Promise<JobsListResponse>;
   createJob(payload: CreateJobRequest): Promise<Job>;
@@ -102,18 +100,9 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
       return parseJsonResponse<InspectVideoResponse>(res);
     },
 
-    async uploadCookies(payload) {
-      const res = await fetch(`${prefix}/api/settings/cookies/upload`, {
+    async markCookieMigrationNoticeSeen() {
+      const res = await fetch(`${prefix}/api/settings/cookie-migration-notice/seen`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return parseJsonResponse<PublicSettings>(res);
-    },
-
-    async clearCookies() {
-      const res = await fetch(`${prefix}/api/settings/cookies`, {
-        method: 'DELETE',
       });
       return parseJsonResponse<PublicSettings>(res);
     },

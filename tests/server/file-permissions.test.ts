@@ -8,8 +8,6 @@ import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { SettingsStore } from '../../src/server/settingsStore.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 
-const VALID_COOKIES = '# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tabc\n';
-
 describe('privateFileModes', () => {
   it('restricts sensitive files to 0600 and the data directory to 0700 on macOS and Linux', () => {
     expect(privateFileModes(createFakeHostPlatform('linux'))).toEqual({ file: 0o600, dir: 0o700 });
@@ -63,19 +61,6 @@ describe.skipIf(process.platform === 'win32')('POSIX permissions on the real fil
     await store.update({ deepseek: { apiKey: 'sk-secret-key-123456' } });
 
     expect(await modeOf(settingsPath)).toBe(0o600);
-  });
-
-  it('saves an uploaded cookies.txt with mode 0600', async () => {
-    const root = await makeTempRoot();
-    const store = new SettingsStore({
-      dataDir: path.join(root, 'data'),
-      defaultDownloadDir: path.join(root, 'dl'),
-    });
-
-    await store.saveUploadedCookies('cookies.txt', VALID_COOKIES);
-
-    expect(await modeOf(store.getCookiesFilePath())).toBe(0o600);
-    expect(await modeOf(store.settingsFilePath)).toBe(0o600);
   });
 
   it('tightens an existing, more permissive data directory to 0700 at startup', async () => {

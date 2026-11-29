@@ -2,7 +2,7 @@ import { RefreshCw } from 'lucide-react';
 import type { SyncedCookiesStatus } from '../../../shared/types.js';
 import type { BiReelApiClient } from '../../api.js';
 import { CompanionExtensionInstallGuide } from './CompanionExtensionInstallGuide.js';
-import { formatUploadedAt } from './cookieSource.js';
+import { formatSyncedAt } from './cookieSource.js';
 
 export interface SyncedCookiesPanelProps {
   api: BiReelApiClient;
@@ -19,14 +19,14 @@ export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelPro
             <div className="cookie-file-name-row">
               <span className="pill pill-neutral">未登录</span>
               <span>
-                最近同步：{formatUploadedAt(syncedCookies.syncedAt)}，但浏览器中未登录 YouTube，请登录后在扩展弹窗中点击「立即同步」
+                最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，但浏览器中未登录 YouTube，请登录后在扩展弹窗中点击「立即同步」
               </span>
             </div>
           ) : syncedCookies ? (
             <div className="cookie-file-name-row">
               <span className="pill pill-success">已同步</span>
               <span>
-                最近同步：{formatUploadedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个
+                最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个
                 Cookies
               </span>
             </div>

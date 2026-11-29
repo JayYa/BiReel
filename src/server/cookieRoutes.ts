@@ -1,9 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import type {
-  ApiErrorResponse,
-  CookiesTestResponse,
-  PublicSettings,
-} from '../shared/types.js';
+import type { ApiErrorResponse, CookiesTestResponse, PublicSettings } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import {
   diagnoseCookieTestError,
@@ -29,32 +25,9 @@ export function registerCookieRoutes(expressApp: Express, deps: CookieRoutesDeps
   const { settingsStore, hostAdapter, clock } = deps;
 
   expressApp.post(
-    '/api/settings/cookies/upload',
-    async (req: Request, res: Response<PublicSettings | ApiErrorResponse>) => {
-      const body = bodyRecord(req);
-      try {
-        const updated = await settingsStore.saveUploadedCookies(
-          typeof body.fileName === 'string' ? body.fileName : undefined,
-          typeof body.content === 'string' ? body.content : '',
-        );
-        res.json(updated);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '上传 cookies.txt 失败';
-        res.status(400).json({ error: message });
-      }
-    },
-  );
-
-  expressApp.delete(
-    '/api/settings/cookies',
-    async (_req: Request, res: Response<PublicSettings | ApiErrorResponse>) => {
-      try {
-        const updated = await settingsStore.clearUploadedCookies();
-        res.json(updated);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '清除 cookies.txt 失败';
-        res.status(500).json({ error: message });
-      }
+    '/api/settings/cookie-migration-notice/seen',
+    async (_req: Request, res: Response<PublicSettings>) => {
+      res.json(await settingsStore.markCookieMigrationNoticeSeen());
     },
   );
 
@@ -67,7 +40,7 @@ export function registerCookieRoutes(expressApp: Express, deps: CookieRoutesDeps
       let targetCookieSource = config.cookieSource;
       if (body.cookieSource !== undefined) {
         try {
-          targetCookieSource = validateCookieSourceInput(body.cookieSource, clock);
+          targetCookieSource = validateCookieSourceInput(body.cookieSource);
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Cookie Source 参数无效';
           res.status(400).json({ error: message });
@@ -80,27 +53,9 @@ export function registerCookieRoutes(expressApp: Express, deps: CookieRoutesDeps
           ? body.ytDlpPath.trim()
           : config.binaries.ytDlpPath;
 
-      if (targetCookieSource.mode === 'file') {
-        const exists = await settingsStore.hasUploadedCookiesFile();
-        if (!exists) {
-          res.json({
-            ok: false,
-            mode: 'file',
-            errorKind: 'cookies_file_missing',
-            message: '尚未上传 cookies.txt 文件，请先上传后再检测。',
-            hint: '请先在下方拖拽或点击选择导出的 Netscape 格式 cookies.txt 文件完成上传。',
-            latencyMs: 0,
-          });
-          return;
-        }
-      }
-
       let cookieArgs: string[];
       try {
-        cookieArgs = await resolveYtDlpCookieArgs(
-          targetCookieSource,
-          settingsStore.managedCookieFiles(),
-        );
+        cookieArgs = await resolveYtDlpCookieArgs(targetCookieSource, settingsStore.syncedCookies);
       } catch (err) {
         if (!(err instanceof SyncedCookiesMissingError)) {
           throw err;

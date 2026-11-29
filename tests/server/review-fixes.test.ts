@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
@@ -13,9 +12,9 @@ import {
   type YtDlpDownloadOptions,
   type YtDlpDownloadProgress,
 } from '../../src/server/hostAdapter.js';
-import { SettingsStore } from '../../src/server/settingsStore.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'dQw4w9WgXcQ';
@@ -44,36 +43,10 @@ function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   };
 }
 
-function extractOutputBase(args: string[]): string {
-  const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
-}
-
-async function waitForCondition(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 5000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`);
-}
-
-function createDeferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
 describe('Code review regression tests (Standards + Spec)', () => {
   const harnesses: TestAppHarness[] = [];
   const stubs: DeepSeekStubServer[] = [];
   const rawServers: http.Server[] = [];
-  const tempDirs: string[] = [];
 
   afterEach(async () => {
     while (harnesses.length > 0) {
@@ -86,9 +59,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       const srv = rawServers.pop()!;
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
-    }
-    while (tempDirs.length > 0) {
-      await fs.rm(tempDirs.pop()!, { recursive: true, force: true });
     }
   });
 
@@ -250,34 +220,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       const list = (await (await fetch(`${app.baseUrl}/api/jobs`)).json()) as JobsListResponse;
       return list.jobs.find((j) => j.id === createdZh.id)?.status === 'completed';
     });
-  });
-
-  it('serves POST /api/inspect (Spec path) identically to POST /api/videos/inspect', async () => {
-    const sampleJson = JSON.stringify({
-      id: 'dQw4w9WgXcQ',
-      title: 'Inspect Alias Test',
-      duration: 60,
-      formats: [{ format_id: '137', ext: 'mp4', vcodec: 'avc1', acodec: 'none', height: 1080 }],
-    });
-
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return sampleJson;
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
-    });
-    expect(res.status).toBe(200);
-    const video = (await res.json()) as SourceVideo;
-    expect(video.videoId).toBe('dQw4w9WgXcQ');
-    expect(video.title).toBe('Inspect Alias Test');
   });
 
   it('cleans stale conflicting root subtitle files (.srt vs .ass) when re-running the same Source Video across subtitle modes', async () => {
@@ -517,35 +459,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
     } finally {
       allowDownloadReturn.resolve();
     }
-  });
-
-  it('serializes concurrent SettingsStore updates cleanly without losing fields or leaking .tmp files', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-settings-race-'));
-    tempDirs.push(dir);
-
-    const store = new SettingsStore({ dataDir: dir });
-
-    await Promise.all([
-      store.update({ binaries: { ytDlpPath: 'C:\\Tools\\yt-dlp.exe' } }),
-      store.update({ binaries: { ffmpegPath: 'C:\\Tools\\ffmpeg.exe' } }),
-      store.update({ deepseek: { apiKey: 'sk-concurrent-key', model: 'deepseek-chat' } }),
-      store.update({ defaultDownloadDir: path.join(dir, 'videos') }),
-      store.update({ cookieSource: { mode: 'browser', browser: 'edge' } }),
-    ]);
-
-    const config = await store.getConfig();
-    expect(config.binaries.ytDlpPath).toBe('C:\\Tools\\yt-dlp.exe');
-    expect(config.binaries.ffmpegPath).toBe('C:\\Tools\\ffmpeg.exe');
-    expect(config.deepseek.apiKey).toBe('sk-concurrent-key');
-    expect(config.deepseek.model).toBe('deepseek-chat');
-    expect(config.defaultDownloadDir).toBe(path.join(dir, 'videos'));
-    expect(config.cookieSource).toEqual({ mode: 'browser', browser: 'edge' });
-
-    const reloaded = new SettingsStore({ dataDir: dir });
-    expect(await reloaded.getConfig()).toEqual(config);
-
-    const entries = await fs.readdir(dir);
-    expect(entries.filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('rejects postDeepSeekJson promptly on premature response close (!res.complete) instead of hanging', async () => {

@@ -1,0 +1,28 @@
+body {
+  width: 260px;
+  margin: 0;
+  padding: 12px 14px;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+p {
+  margin: 0 0 6px;
+}
+
+#detail {
+  color: #666;
+}
+
+.failed {
+  color: #b42318;
+}
+
+button {
+  width: 100%;
+  padding: 6px;
+}

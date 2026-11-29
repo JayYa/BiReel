@@ -18,7 +18,7 @@
     "build": "pnpm run build:client && pnpm run build:server",
     "start": "node dist/server/index.js",
     "lint": "oxlint --type-aware --deny-warnings && node scripts/check-lint-baseline.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p extension/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test"
@@ -33,6 +33,7 @@
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
+    "@types/chrome": "0.3.9",
     "@types/express": "5.0.6",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",

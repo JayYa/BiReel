@@ -1,13 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type {
   ApiErrorResponse,
   CookiesTestResponse,
-  Job,
-  JobsListResponse,
   PublicSettings,
-  SourceVideo,
 } from '../../src/shared/types.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import {
@@ -18,6 +15,7 @@ import {
 } from '../helpers/companionExtension.js';
 import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
+import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('Synced Cookies pushed by the Companion Extension', () => {
@@ -250,40 +248,3 @@ describe('extension Cookie Source', () => {
     expect(cookiesSeenByYtDlp[1]).not.toContain('sid-v1');
   });
 });
-
-async function createDownloadJob(baseUrl: string): Promise<Job> {
-  const videoId = 'dQw4w9WgXcQ';
-  const video: SourceVideo = {
-    videoId,
-    canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
-    originalUrl: `https://www.youtube.com/watch?v=${videoId}`,
-    strippedPlaylist: false,
-    title: 'Synced Cookies Video',
-    channel: null,
-    thumbnailUrl: null,
-    durationSeconds: 60,
-    durationText: '01:00',
-    qualities: [{ height: 720, label: '720p', fps: 30, estimatedSizeBytes: null, estimatedSizeText: null }],
-    defaultQualityHeight: 720,
-    subtitleTracks: [],
-    defaultSubtitleTrackId: null,
-  };
-  const res = await fetch(`${baseUrl}/api/jobs`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ video, qualityHeight: 720, subtitleTrack: null }),
-  });
-  expect(res.status).toBe(201);
-  return readJson<Job>(res);
-}
-
-async function waitForJob(baseUrl: string, jobId: string, predicate: (job: Job) => boolean): Promise<Job> {
-  return vi.waitFor(async () => {
-    const { jobs } = await readJson<JobsListResponse>(await fetch(`${baseUrl}/api/jobs`));
-    const job = jobs.find((candidate) => candidate.id === jobId);
-    if (!job || !predicate(job)) {
-      throw new Error(`Job ${jobId} is still ${job?.status ?? 'missing'}`);
-    }
-    return job;
-  });
-}

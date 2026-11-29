@@ -1,4 +1,7 @@
-import type { SourceVideo } from '../../src/shared/types.js';
+import { expect, vi } from 'vitest';
+import type { Job, JobsListResponse, SourceVideo } from '../../src/shared/types.js';
+import { readJson } from './companionExtension.js';
+import { makeSourceVideo } from './translationJobs.js';
 
 export function makeDownloadSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   return {
@@ -19,4 +22,32 @@ export function makeDownloadSourceVideo(overrides: Partial<SourceVideo> = {}): S
     subtitleTracks: overrides.subtitleTracks ?? [],
     defaultSubtitleTrackId: overrides.defaultSubtitleTrackId ?? null,
   };
+}
+
+export async function createDownloadJob(
+  baseUrl: string,
+  video: SourceVideo = makeSourceVideo(),
+): Promise<Job> {
+  const res = await fetch(`${baseUrl}/api/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ video, qualityHeight: video.defaultQualityHeight, subtitleTrack: null }),
+  });
+  expect(res.status).toBe(201);
+  return readJson<Job>(res);
+}
+
+export async function waitForJob(
+  baseUrl: string,
+  jobId: string,
+  predicate: (job: Job) => boolean,
+): Promise<Job> {
+  return vi.waitFor(async () => {
+    const { jobs } = await readJson<JobsListResponse>(await fetch(`${baseUrl}/api/jobs`));
+    const job = jobs.find((candidate) => candidate.id === jobId);
+    if (!job || !predicate(job)) {
+      throw new Error(`Job ${jobId} is still ${job?.status ?? 'missing'}`);
+    }
+    return job;
+  });
 }

@@ -72,7 +72,7 @@ describe('POST /api/videos/inspect', () => {
     expect(video.subtitleTracks.find((t) => t.id === 'auto:ja')?.origin).toBe('auto');
   });
 
-  it('passes the active browser CookieSource and custom ytDlpPath from settingsStore to hostAdapter.inspectVideo', async () => {
+  it('inspects with the saved Firefox Cookie Source and custom yt-dlp path', async () => {
     const app = await createTestApp({
       hostOverrides: {
         async inspectVideo() {
@@ -172,8 +172,9 @@ describe('POST /api/videos/inspect', () => {
       body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
     });
     expect(res.status).toBe(200);
-    const video = (await res.json()) as SourceVideo;
-    expect(video.videoId).toBe('dQw4w9WgXcQ');
-    expect(video.title).toBe('Inspect Alias Test');
+    expect(await res.json()).toMatchObject({
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Inspect Alias Test',
+    });
   });
 });

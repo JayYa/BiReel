@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job } from '../../src/shared/types.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createApiClient } from '../../src/client/api.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
@@ -71,41 +72,29 @@ describe('Serial download queue', () => {
       }),
     });
 
+    const api = createApiClient(harness.baseUrl);
     const sse = connectSse(`${harness.baseUrl}/api/events`);
     await sse.ready;
 
     try {
-      const res1 = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'vid00000001', title: 'First: Video*' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const job1 = await api.createJob({
+        video: makeSourceVideo({ videoId: 'vid00000001', title: 'First: Video*' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
-      expect(res1.status).toBe(201);
-      const job1 = (await res1.json()) as Job;
 
-      const res2 = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'vid00000002', title: 'Second? Video' }),
-          qualityHeight: 720,
-          subtitleTrack: null,
-        }),
+      const job2 = await api.createJob({
+        video: makeSourceVideo({ videoId: 'vid00000002', title: 'Second? Video' }),
+        qualityHeight: 720,
+        subtitleTrack: null,
       });
-      expect(res2.status).toBe(201);
-      const job2 = (await res2.json()) as Job;
 
       await firstStarted.promise;
 
-      let midJob1!: Job;
-      let midJob2!: Job;
+      let midJob1: Job | undefined;
+      let midJob2: Job | undefined;
       await waitForCondition(async () => {
-        const midListRes = await fetch(`${harness.baseUrl}/api/jobs`);
-        const midList = (await midListRes.json()) as { jobs: Job[] };
+        const midList = await api.fetchJobs();
         const found1 = midList.jobs.find((j) => j.id === job1.id);
         const found2 = midList.jobs.find((j) => j.id === job2.id);
         if (
@@ -128,33 +117,33 @@ describe('Serial download queue', () => {
         return false;
       });
 
-      expect(midJob1.status).toBe('downloading');
-      expect(midJob1.downloadProgress.percent).toBe(35.5);
-      expect(midJob1.downloadProgress.speedText).toBe('4.20MiB/s');
-      expect(midJob2.status).toBe('queued_download');
+      expect(midJob1?.status).toBe('downloading');
+      expect(midJob1?.downloadProgress.percent).toBe(35.5);
+      expect(midJob1?.downloadProgress.speedText).toBe('4.20MiB/s');
+      expect(midJob2?.status).toBe('queued_download');
       expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
 
       firstGate.resolve();
       await secondStarted.promise;
 
       await waitForCondition(async () => {
-        const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+        const list = await api.fetchJobs();
         return list.jobs.every((j) => j.status === 'completed');
       });
 
       expect(maxConcurrency).toBe(1);
       expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(2);
 
-      const firstCall = harness.hostCalls.downloadWithYtDlpCalls[0]!;
-      expect(firstCall.cookieArgs).toEqual(['--cookies-from-browser', 'firefox']);
-      expect(firstCall.ytDlpPath).toBe('C:\\Tools\\yt-dlp.exe');
-      expect(firstCall.ffmpegPath).toBe('C:\\Tools\\ffmpeg.exe');
-      expect(firstCall.signal).toBeInstanceOf(AbortSignal);
-      expect(firstCall.args).toContain('--merge-output-format');
-      expect(firstCall.args).toContain('mp4/mkv');
-      expect(firstCall.args).toContain('--force-overwrites');
-      expect(firstCall.args).not.toContain('--write-subs');
-      expect(firstCall.args).not.toContain('--write-auto-subs');
+      const [firstCall] = harness.hostCalls.downloadWithYtDlpCalls;
+      expect(firstCall?.cookieArgs).toEqual(['--cookies-from-browser', 'firefox']);
+      expect(firstCall?.ytDlpPath).toBe('C:\\Tools\\yt-dlp.exe');
+      expect(firstCall?.ffmpegPath).toBe('C:\\Tools\\ffmpeg.exe');
+      expect(firstCall?.signal).toBeInstanceOf(AbortSignal);
+      expect(firstCall?.args).toContain('--merge-output-format');
+      expect(firstCall?.args).toContain('mp4/mkv');
+      expect(firstCall?.args).toContain('--force-overwrites');
+      expect(firstCall?.args).not.toContain('--write-subs');
+      expect(firstCall?.args).not.toContain('--write-auto-subs');
 
       await waitForCondition(() =>
         sse.events.some(

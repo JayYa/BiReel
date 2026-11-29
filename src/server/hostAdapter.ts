@@ -272,12 +272,16 @@ function hasExplicitCookieArg(args: string[]): boolean {
   );
 }
 
+type YtDlpArgsInput<Options, Keys extends keyof Options> = Pick<Options, Keys> & {
+  nodeExecutable: string;
+};
+
 function jsRuntimeArgs(nodeExecutable: string): string[] {
   return ['--js-runtimes', `node:${nodeExecutable}`];
 }
 
 export function buildYtDlpInspectArgs(
-  options: Pick<YtDlpInspectOptions, 'url' | 'cookieArgs'> & { nodeExecutable: string },
+  options: YtDlpArgsInput<YtDlpInspectOptions, 'url' | 'cookieArgs'>,
 ): string[] {
   return [
     ...jsRuntimeArgs(options.nodeExecutable),
@@ -291,7 +295,7 @@ export function buildYtDlpInspectArgs(
 }
 
 export function buildYtDlpCookiesTestArgs(
-  options: Pick<YtDlpCookiesTestOptions, 'cookieArgs'> & { nodeExecutable: string },
+  options: YtDlpArgsInput<YtDlpCookiesTestOptions, 'cookieArgs'>,
 ): string[] {
   return [
     ...jsRuntimeArgs(options.nodeExecutable),
@@ -307,9 +311,7 @@ export function buildYtDlpCookiesTestArgs(
 }
 
 export function buildYtDlpDownloadArgs(
-  options: Pick<YtDlpDownloadOptions, 'args' | 'ffmpegPath' | 'cookieArgs'> & {
-    nodeExecutable: string;
-  },
+  options: YtDlpArgsInput<YtDlpDownloadOptions, 'args' | 'ffmpegPath' | 'cookieArgs'>,
 ): string[] {
   const args = [...options.args];
   if (

@@ -75,3 +75,30 @@ describe('yt-dlp solves JS challenges with the Node that runs BiReel', () => {
     expect(args).not.toContain('--remote-components');
   });
 });
+
+describe('a Windows Node path reaches yt-dlp intact', () => {
+  it('keeps spaces and the drive colon in one --js-runtimes value', async () => {
+    const ytDlp = String.raw`C:\Tools\yt-dlp.exe`;
+    const commands = createFakeCommandRunner({
+      async execFile() {
+        return { stdout: '{}', stderr: '' };
+      },
+    });
+    const host = createFakeHostPlatform('win32', {
+      commands,
+      nodeExecutable: String.raw`C:\Program Files\nodejs\node.exe`,
+    });
+
+    await createSystemHostAdapter({ hostPlatform: host }).inspectVideo({
+      url: 'https://www.youtube.com/watch?v=abc12345678',
+      ytDlpPath: ytDlp,
+      cookieArgs: [],
+    });
+
+    const args = host.commands.commands.find((c) => c.command === ytDlp)?.args ?? [];
+    expect(args.slice(0, 2)).toEqual([
+      '--js-runtimes',
+      String.raw`node:C:\Program Files\nodejs\node.exe`,
+    ]);
+  });
+});

@@ -41,5 +41,13 @@ The per-video subdirectory inside the configured default download path that stor
 _Avoid_: Output path, download dir, task folder
 
 **Cookie Source**:
-Optional YouTube authentication state—none, a local browser profile, or an uploaded `cookies.txt` file—used to inspect and download a **Source Video**.
-_Avoid_: Auth token, session, login config
+Optional YouTube authentication state used to inspect and download a **Source Video**: none, **Synced Cookies** from the **Companion Extension**, or a local Firefox profile.
+_Avoid_: Auth token, session, login config, uploaded cookies.txt
+
+**Companion Extension**:
+BiReel's own Chromium browser extension that carries the user's existing YouTube login from their everyday browser to BiReel.
+_Avoid_: Plugin, cookie exporter, third-party extension
+
+**Synced Cookies**:
+The youtube.com cookies most recently pushed by the **Companion Extension**, mirroring the browser's current YouTube login.
+_Avoid_: Uploaded cookies, cookies.txt, imported cookies

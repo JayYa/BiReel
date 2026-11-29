@@ -91,6 +91,8 @@ export function createFakeHostPlatform(
     platform,
     env: {},
     homedir: platform === 'win32' ? 'C:\\Users\\tester' : '/home/tester',
+    nodeExecutable:
+      platform === 'win32' ? 'C:\\Program Files\\nodejs\\node.exe' : '/usr/local/bin/node',
     ...overrides,
     commands,
   }) as HostPlatform & { commands: FakeCommandRunner };

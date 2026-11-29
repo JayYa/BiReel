@@ -6,6 +6,8 @@ import {
   buildYtDlpInspectArgs,
 } from '../../src/server/hostAdapter.js';
 
+const NODE = '/usr/local/bin/node';
+
 describe('CookieSource pure helpers', () => {
   it('wires cookieArgs into inspect, testCookies, and download yt-dlp command builders', () => {
     const browserArgs = ['--cookies-from-browser', 'firefox'];
@@ -15,8 +17,11 @@ describe('CookieSource pure helpers', () => {
       buildYtDlpInspectArgs({
         url: 'https://www.youtube.com/watch?v=abc123',
         cookieArgs: browserArgs,
+        nodeExecutable: NODE,
       }),
     ).toEqual([
+      '--js-runtimes',
+      `node:${NODE}`,
       '--no-playlist',
       '--dump-single-json',
       '--no-warnings',
@@ -29,11 +34,13 @@ describe('CookieSource pure helpers', () => {
     expect(
       buildYtDlpCookiesTestArgs({
         cookieArgs: fileArgs,
+        nodeExecutable: NODE,
       }),
     ).toContain('--cookies');
     expect(
       buildYtDlpCookiesTestArgs({
         cookieArgs: fileArgs,
+        nodeExecutable: NODE,
       }),
     ).toContain('D:\\data\\synced-cookies.txt');
 
@@ -42,8 +49,11 @@ describe('CookieSource pure helpers', () => {
         args: ['-f', 'bestvideo+bestaudio', 'https://www.youtube.com/watch?v=abc123'],
         ffmpegPath: 'D:\\Tools\\ffmpeg.exe',
         cookieArgs: fileArgs,
+        nodeExecutable: NODE,
       }),
     ).toEqual([
+      '--js-runtimes',
+      `node:${NODE}`,
       '--ffmpeg-location',
       'D:\\Tools\\ffmpeg.exe',
       '--cookies',
@@ -58,8 +68,16 @@ describe('CookieSource pure helpers', () => {
       buildYtDlpDownloadArgs({
         args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
         cookieArgs: [],
+        nodeExecutable: NODE,
       }),
-    ).toEqual(['-f', 'best', '--', 'https://www.youtube.com/watch?v=abc123']);
+    ).toEqual([
+      '--js-runtimes',
+      `node:${NODE}`,
+      '-f',
+      'best',
+      '--',
+      'https://www.youtube.com/watch?v=abc123',
+    ]);
   });
 
   it('points Firefox lock errors and bot checks to extension sync', () => {

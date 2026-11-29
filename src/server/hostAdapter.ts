@@ -272,8 +272,15 @@ function hasExplicitCookieArg(args: string[]): boolean {
   );
 }
 
-export function buildYtDlpInspectArgs(options: Pick<YtDlpInspectOptions, 'url' | 'cookieArgs'>): string[] {
+function jsRuntimeArgs(nodeExecutable: string): string[] {
+  return ['--js-runtimes', `node:${nodeExecutable}`];
+}
+
+export function buildYtDlpInspectArgs(
+  options: Pick<YtDlpInspectOptions, 'url' | 'cookieArgs'> & { nodeExecutable: string },
+): string[] {
   return [
+    ...jsRuntimeArgs(options.nodeExecutable),
     '--no-playlist',
     '--dump-single-json',
     '--no-warnings',
@@ -284,9 +291,10 @@ export function buildYtDlpInspectArgs(options: Pick<YtDlpInspectOptions, 'url' |
 }
 
 export function buildYtDlpCookiesTestArgs(
-  options: Pick<YtDlpCookiesTestOptions, 'cookieArgs'>,
+  options: Pick<YtDlpCookiesTestOptions, 'cookieArgs'> & { nodeExecutable: string },
 ): string[] {
   return [
+    ...jsRuntimeArgs(options.nodeExecutable),
     '--no-playlist',
     '--skip-download',
     '--no-warnings',
@@ -299,7 +307,9 @@ export function buildYtDlpCookiesTestArgs(
 }
 
 export function buildYtDlpDownloadArgs(
-  options: Pick<YtDlpDownloadOptions, 'args' | 'ffmpegPath' | 'cookieArgs'>,
+  options: Pick<YtDlpDownloadOptions, 'args' | 'ffmpegPath' | 'cookieArgs'> & {
+    nodeExecutable: string;
+  },
 ): string[] {
   const args = [...options.args];
   if (
@@ -315,6 +325,7 @@ export function buildYtDlpDownloadArgs(
   if (options.ffmpegPath?.trim()) {
     args.unshift('--ffmpeg-location', options.ffmpegPath.trim());
   }
+  args.unshift(...jsRuntimeArgs(options.nodeExecutable));
   return args;
 }
 
@@ -431,6 +442,7 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       const args = buildYtDlpInspectArgs({
         url: options.url,
         cookieArgs: options.cookieArgs ?? [],
+        nodeExecutable: host.nodeExecutable,
       });
       const { stdout } = await host.commands.execFile(target, args, {
         signal: options.signal,
@@ -443,7 +455,10 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
 
     async testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }> {
       const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
-      const args = buildYtDlpCookiesTestArgs({ cookieArgs: options.cookieArgs });
+      const args = buildYtDlpCookiesTestArgs({
+        cookieArgs: options.cookieArgs,
+        nodeExecutable: host.nodeExecutable,
+      });
       try {
         await host.commands.execFile(target, args, {
           signal: options.signal,
@@ -474,6 +489,7 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
         args: options.args,
         ffmpegPath: resolvedFfmpegPath,
         cookieArgs: options.cookieArgs ?? [],
+        nodeExecutable: host.nodeExecutable,
       });
 
       return new Promise<YtDlpDownloadResult>((resolve, reject) => {

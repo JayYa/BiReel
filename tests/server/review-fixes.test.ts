@@ -12,9 +12,20 @@ import {
   type YtDlpDownloadOptions,
   type YtDlpDownloadProgress,
 } from '../../src/server/hostAdapter.js';
+import { createHostPlatform, systemCommandRunner } from '../../src/server/hostPlatform.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
+
+function hostRunningYtDlpAsNodeScript(script: string) {
+  return createHostPlatform({
+    commands: {
+      ...systemCommandRunner,
+      spawn: (command, args, options) =>
+        systemCommandRunner.spawn(command, ['-e', script, '--', ...args], options),
+    },
+  });
+}
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'dQw4w9WgXcQ';
@@ -142,12 +153,14 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const inspectArgs = buildYtDlpInspectArgs({
       url: 'https://www.youtube.com/watch?v=safeUrl0001',
       cookieArgs: ['--cookies-from-browser', 'edge'],
+      nodeExecutable: '/usr/local/bin/node',
     });
     expect(inspectArgs.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=safeUrl0001']);
 
     const downloadArgsFromRaw = buildYtDlpDownloadArgs({
       args: ['-f', 'best', 'https://www.youtube.com/watch?v=safeUrl0001'],
       cookieArgs: [],
+      nodeExecutable: '/usr/local/bin/node',
     });
     expect(downloadArgsFromRaw.slice(-2)).toEqual([
       '--',
@@ -157,6 +170,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const downloadArgsAlreadyTerminated = buildYtDlpDownloadArgs({
       args: ['-f', 'best', '--', 'https://www.youtube.com/watch?v=safeUrl0001'],
       cookieArgs: [],
+      nodeExecutable: '/usr/local/bin/node',
     });
     expect(downloadArgsAlreadyTerminated.filter((a) => a === '--')).toHaveLength(1);
   });
@@ -487,7 +501,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
   });
 
   it('buffers cross-chunk progress lines and caps retained logs in system hostAdapter.downloadWithYtDlp', async () => {
-    const adapter = createSystemHostAdapter();
     const progressEvents: YtDlpDownloadProgress[] = [];
 
     const inlineScript = [
@@ -498,9 +511,11 @@ describe('Code review regression tests (Standards + Spec)', () => {
       '}, 30);',
     ].join(' ');
 
-    const result = await adapter.downloadWithYtDlp({
+    const result = await createSystemHostAdapter({
+      hostPlatform: hostRunningYtDlpAsNodeScript(inlineScript),
+    }).downloadWithYtDlp({
       ytDlpPath: process.execPath,
-      args: ['-e', inlineScript],
+      args: [],
       onProgress(p) {
         progressEvents.push(p);
       },
@@ -516,12 +531,13 @@ describe('Code review regression tests (Standards + Spec)', () => {
     expect(result.stdout).toContain('TAIL_MARKER');
 
     const abortController = new AbortController();
-    const abortedResult = await adapter.downloadWithYtDlp({
-      ytDlpPath: process.execPath,
-      args: [
-        '-e',
+    const abortedResult = await createSystemHostAdapter({
+      hostPlatform: hostRunningYtDlpAsNodeScript(
         'process.stdout.write("[download]  10.0% of ~10.00MiB at 1.00MiB/s ETA 00:09\\n"); setInterval(() => {}, 60000);',
-      ],
+      ),
+    }).downloadWithYtDlp({
+      ytDlpPath: process.execPath,
+      args: [],
       signal: abortController.signal,
       onProgress() {
         abortController.abort();

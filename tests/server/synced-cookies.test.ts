@@ -15,8 +15,8 @@ import {
   LOGIN_COOKIES,
   pushCookies,
   readJson,
-  type PushedCookie,
 } from '../helpers/companionExtension.js';
+import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -216,6 +216,7 @@ describe('extension Cookie Source', () => {
     expect((await readJson<ApiErrorResponse>(inspect)).error).toContain('配套扩展');
     expect(test).toMatchObject({ ok: false, mode: 'extension', errorKind: 'synced_cookies_missing' });
     expect(test.message).toContain('配套扩展');
+    expect(test.hint).toContain('立即同步');
     expect(failed.errorMessage).toContain('配套扩展');
     expect(app.hostCalls.inspectVideoCalls).toHaveLength(0);
     expect(app.hostCalls.testCookiesCalls).toHaveLength(0);

@@ -65,6 +65,7 @@ export function registerCookieRoutes(expressApp: Express, deps: CookieRoutesDeps
           mode: targetCookieSource.mode,
           errorKind: 'synced_cookies_missing',
           message: err.message,
+          hint: '请在装有配套扩展的浏览器中登录 YouTube，并在扩展弹窗中点击「立即同步」后重试。',
           latencyMs: 0,
         });
         return;

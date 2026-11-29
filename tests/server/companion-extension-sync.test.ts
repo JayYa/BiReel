@@ -5,8 +5,8 @@ import {
   companionExtensionOrigin,
   LOGIN_COOKIES,
   readJson,
-  type PushedCookie,
 } from '../helpers/companionExtension.js';
+import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeBrowser, type FakeBrowser } from '../helpers/fakeBrowser.js';
 import { createFakeClock, type FakeClock } from '../helpers/fakeClock.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';

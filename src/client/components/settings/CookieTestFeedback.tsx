@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 import type { CookiesTestResponse } from '../../../shared/types.js';
+import './CookieTestFeedback.css';
 
 export interface CookieTestFeedbackProps {
   cookieTestResult: CookiesTestResponse;

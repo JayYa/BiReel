@@ -11,6 +11,7 @@ import type { BiReelApiClient } from '../../api.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
 import { buildSelectedCookieSource, getBrowserLabel } from './cookieSource.js';
+import './CookieSourceSection.css';
 
 export interface CookieSourceSectionProps {
   api: BiReelApiClient;

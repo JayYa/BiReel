@@ -3,6 +3,7 @@ import type { SyncedCookiesStatus } from '../../../shared/types.js';
 import type { BiReelApiClient } from '../../api.js';
 import { CompanionExtensionInstallGuide } from './CompanionExtensionInstallGuide.js';
 import { formatSyncedAt } from './cookieSource.js';
+import './SyncedCookiesPanel.css';
 
 export interface SyncedCookiesPanelProps {
   api: BiReelApiClient;
@@ -12,18 +13,18 @@ export interface SyncedCookiesPanelProps {
 export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelProps) {
   return (
     <div className="cookie-panel">
-      <div className="cookie-file-meta">
-        <RefreshCw size={18} className="cookie-file-icon" />
+      <div className="synced-cookies-status">
+        <RefreshCw size={18} className="synced-cookies-icon" />
         <div>
           {syncedCookies && syncedCookies.cookieCount === 0 ? (
-            <div className="cookie-file-name-row">
+            <div className="synced-cookies-status-row">
               <span className="pill pill-neutral">未登录</span>
               <span>
                 最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，但浏览器中未登录 YouTube，请登录后在扩展弹窗中点击「立即同步」
               </span>
             </div>
           ) : syncedCookies ? (
-            <div className="cookie-file-name-row">
+            <div className="synced-cookies-status-row">
               <span className="pill pill-success">已同步</span>
               <span>
                 最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个
@@ -31,7 +32,7 @@ export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelPro
               </span>
             </div>
           ) : (
-            <div className="cookie-file-name-row">
+            <div className="synced-cookies-status-row">
               <span className="pill pill-neutral">未同步</span>
               <span>尚未收到配套扩展同步的 Cookies</span>
             </div>

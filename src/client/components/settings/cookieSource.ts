@@ -21,10 +21,10 @@ export function buildSelectedCookieSource(
   cookieBrowser: SupportedBrowser,
 ): CookieSource {
   if (cookieMode === 'browser') {
-    return { mode: 'browser', browser: cookieBrowser }
+    return { mode: 'browser', browser: cookieBrowser };
   }
   if (cookieMode === 'extension') {
-    return { mode: 'extension' }
+    return { mode: 'extension' };
   }
-  return { mode: 'none' }
+  return { mode: 'none' };
 }

@@ -299,7 +299,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/videos/inspect', handleInspectVideo);
 
   registerCookieRoutes(expressApp, { settingsStore, hostAdapter, clock: hostPlatform.clock });
-  registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies);
+  registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, hostAdapter);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
     const jobs = await jobOrchestrator.listJobs();

@@ -226,7 +226,7 @@ export class SettingsStore {
         ytDlpPath: '',
         ffmpegPath: '',
       },
-      cookieSource: { mode: 'none' },
+      cookieSource: { mode: 'extension' },
     };
   }
 

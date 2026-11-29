@@ -18,7 +18,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
   });
 
   it('returns sensible defaults including deepseek-flash and none CookieSource before any save', async () => {
-    const app = await createTestApp();
+    const app = await createTestApp({ freshInstall: true });
     harnesses.push(app);
 
     const res = await fetch(`${app.baseUrl}/api/settings`);
@@ -33,7 +33,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect(settings.deepseek.model).toBe(DEFAULT_DEEPSEEK_MODEL);
     expect(settings.binaries.ytDlpPath).toBe('');
     expect(settings.binaries.ffmpegPath).toBe('');
-    expect(settings.cookieSource).toEqual({ mode: 'none' });
+    expect(settings.cookieSource).toEqual({ mode: 'extension' });
   });
 
   it('persists settings to isolated dataDir, masks API key in responses, and restores after server restart', async () => {

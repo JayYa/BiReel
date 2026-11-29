@@ -283,6 +283,11 @@ export interface OpenJobFolderResponse {
   folderPath: string;
 }
 
+export interface OpenCompanionExtensionFolderResponse {
+  ok: true;
+  folderPath: string;
+}
+
 export interface DeleteJobResponse {
   ok: true;
   jobId: string;

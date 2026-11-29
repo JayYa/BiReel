@@ -1,18 +1,28 @@
 import { RefreshCw } from 'lucide-react';
 import type { SyncedCookiesStatus } from '../../../shared/types.js';
+import type { BiReelApiClient } from '../../api.js';
+import { CompanionExtensionInstallGuide } from './CompanionExtensionInstallGuide.js';
 import { formatUploadedAt } from './cookieSource.js';
 
 export interface SyncedCookiesPanelProps {
+  api: BiReelApiClient;
   syncedCookies: SyncedCookiesStatus | null;
 }
 
-export function SyncedCookiesPanel({ syncedCookies }: SyncedCookiesPanelProps) {
+export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelProps) {
   return (
     <div className="cookie-panel">
       <div className="cookie-file-meta">
         <RefreshCw size={18} className="cookie-file-icon" />
         <div>
-          {syncedCookies ? (
+          {syncedCookies && syncedCookies.cookieCount === 0 ? (
+            <div className="cookie-file-name-row">
+              <span className="pill pill-neutral">未登录</span>
+              <span>
+                最近同步：{formatUploadedAt(syncedCookies.syncedAt)}，但浏览器中未登录 YouTube，请登录后在扩展弹窗中点击「立即同步」
+              </span>
+            </div>
+          ) : syncedCookies ? (
             <div className="cookie-file-name-row">
               <span className="pill pill-success">已同步</span>
               <span>
@@ -31,6 +41,7 @@ export function SyncedCookiesPanel({ syncedCookies }: SyncedCookiesPanelProps) {
           </div>
         </div>
       </div>
+      <CompanionExtensionInstallGuide api={api} />
     </div>
   );
 }

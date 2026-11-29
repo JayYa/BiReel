@@ -162,6 +162,7 @@ export async function createTestApp(options?: {
   staticDir?: string;
   translationOptions?: TranslationPipelineOptions;
   hostPlatform?: HostPlatform;
+  freshInstall?: boolean;
 }): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
@@ -177,6 +178,9 @@ export async function createTestApp(options?: {
     translationOptions: options?.translationOptions,
     hostPlatform,
   });
+  if (!options?.freshInstall) {
+    await instance.settingsStore.update({ cookieSource: { mode: 'none' } });
+  }
   let started = await startAppOnFetchSafePort(instance);
 
   const harness: TestAppHarness = {

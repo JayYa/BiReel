@@ -11,6 +11,7 @@ import type {
   InspectVideoResponse,
   Job,
   JobsListResponse,
+  OpenCompanionExtensionFolderResponse,
   OpenJobFolderResponse,
   PickFolderResponse,
   PublicSettings,
@@ -34,6 +35,7 @@ export interface BiReelApiClient {
   retryJobTranslation(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
   openJobFolder(jobId: string): Promise<OpenJobFolderResponse>;
+  openCompanionExtensionFolder(): Promise<OpenCompanionExtensionFolderResponse>;
   getEventsUrl(): string;
 }
 
@@ -174,6 +176,11 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         method: 'POST',
       });
       return parseJsonResponse<OpenJobFolderResponse>(res);
+    },
+
+    async openCompanionExtensionFolder() {
+      const res = await fetch(`${prefix}/api/extension/open-folder`, { method: 'POST' });
+      return parseJsonResponse<OpenCompanionExtensionFolderResponse>(res);
     },
 
     getEventsUrl() {

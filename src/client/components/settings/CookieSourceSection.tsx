@@ -183,7 +183,9 @@ export function CookieSourceSection({
             }}
           />
           <div>
-            <div className="cookie-mode-title">扩展同步</div>
+            <div className="cookie-mode-title">
+              扩展同步 <span className="pill pill-success">推荐</span>
+            </div>
             <div className="cookie-mode-desc">由配套扩展自动同步浏览器中的 YouTube 登录态</div>
           </div>
         </label>
@@ -226,7 +228,7 @@ export function CookieSourceSection({
       </div>
 
       {cookieMode === 'extension' && (
-        <SyncedCookiesPanel syncedCookies={settings?.syncedCookies ?? null} />
+        <SyncedCookiesPanel api={api} syncedCookies={settings?.syncedCookies ?? null} />
       )}
 
       {cookieMode === 'browser' && (

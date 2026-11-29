@@ -1,0 +1,183 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { SyncedCookiesStatus } from '../shared/types.js';
+import type { Clock } from './clock.js';
+import { isoNow } from './clock.js';
+import { ensurePrivateDir, type PrivateFileModes } from './filePermissions.js';
+import { atomicWriteText } from './mediaFiles.js';
+
+export const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
+export const COMPANION_EXTENSION_ORIGIN = `chrome-extension://${COMPANION_EXTENSION_ID}`;
+
+export interface PushedCookie {
+  domain: string;
+  path: string;
+  name: string;
+  value: string;
+  secure: boolean;
+  httpOnly: boolean;
+  expirationDate?: number;
+}
+
+export class SyncedCookiesInputError extends Error {}
+
+export class SyncedCookiesMissingError extends Error {
+  constructor() {
+    super(
+      '尚未从配套扩展同步 YouTube Cookies。请在「设置」页按指引加载配套扩展（Companion Extension），在浏览器中登录 YouTube 并完成一次同步后重试。',
+    );
+  }
+}
+
+const FIELD_SEPARATORS = /[\t\r\n]/;
+
+function isCookieText(value: unknown): value is string {
+  return typeof value === 'string' && !FIELD_SEPARATORS.test(value);
+}
+
+function field(input: object, key: string): unknown {
+  const value: unknown = Reflect.get(input, key);
+  return value;
+}
+
+function parsePushedCookie(input: unknown): PushedCookie {
+  if (!input || typeof input !== 'object') {
+    throw new SyncedCookiesInputError('Cookie 条目格式无效');
+  }
+  const domain = field(input, 'domain');
+  const cookiePath = field(input, 'path');
+  const name = field(input, 'name');
+  const value = field(input, 'value');
+  const secure = field(input, 'secure');
+  const httpOnly = field(input, 'httpOnly');
+  const expirationDate = field(input, 'expirationDate');
+  if (
+    !isCookieText(domain) ||
+    domain.length === 0 ||
+    !isCookieText(cookiePath) ||
+    !isCookieText(name) ||
+    !isCookieText(value) ||
+    typeof secure !== 'boolean' ||
+    typeof httpOnly !== 'boolean' ||
+    (expirationDate !== undefined &&
+      (typeof expirationDate !== 'number' || !Number.isFinite(expirationDate)))
+  ) {
+    throw new SyncedCookiesInputError('Cookie 条目字段无效');
+  }
+  return {
+    domain,
+    path: cookiePath || '/',
+    name,
+    value,
+    secure,
+    httpOnly,
+    ...(expirationDate === undefined ? {} : { expirationDate }),
+  };
+}
+
+export function parseCookiePush(body: unknown): PushedCookie[] {
+  if (!body || typeof body !== 'object' || !('cookies' in body) || !Array.isArray(body.cookies)) {
+    throw new SyncedCookiesInputError('请求体需要包含 cookies 数组');
+  }
+  const entries: unknown[] = body.cookies;
+  return entries.map(parsePushedCookie);
+}
+
+function isYouTubeCookie(cookie: PushedCookie): boolean {
+  const host = cookie.domain.replace(/^\./, '').toLowerCase();
+  return host === 'youtube.com' || host.endsWith('.youtube.com');
+}
+
+function toNetscapeLine(cookie: PushedCookie): string {
+  const domainField = cookie.httpOnly ? `#HttpOnly_${cookie.domain}` : cookie.domain;
+  const expiry = cookie.expirationDate === undefined ? 0 : Math.floor(cookie.expirationDate);
+  return [
+    domainField,
+    cookie.domain.startsWith('.') ? 'TRUE' : 'FALSE',
+    cookie.path,
+    cookie.secure ? 'TRUE' : 'FALSE',
+    String(expiry),
+    cookie.name,
+    cookie.value,
+  ].join('\t');
+}
+
+function parseStatus(raw: string): SyncedCookiesStatus | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return null;
+  }
+  const syncedAt = field(parsed, 'syncedAt');
+  const cookieCount = field(parsed, 'cookieCount');
+  if (typeof syncedAt !== 'string' || typeof cookieCount !== 'number') {
+    return null;
+  }
+  return { syncedAt, cookieCount };
+}
+
+export interface SyncedCookiesStoreOptions {
+  dataDir: string;
+  privateModes: PrivateFileModes | null;
+  clock: Clock;
+}
+
+export class SyncedCookiesStore {
+  readonly filePath: string;
+  private readonly statusPath: string;
+  private readonly options: SyncedCookiesStoreOptions;
+  private saveChain: Promise<void> = Promise.resolve();
+
+  constructor(options: SyncedCookiesStoreOptions) {
+    this.options = options;
+    this.filePath = path.join(options.dataDir, 'synced-cookies.txt');
+    this.statusPath = path.join(options.dataDir, 'synced-cookies.json');
+  }
+
+  async save(cookies: PushedCookie[]): Promise<SyncedCookiesStatus> {
+    const run = this.saveChain.then(() => this.write(cookies));
+    this.saveChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  async status(): Promise<SyncedCookiesStatus | null> {
+    if (!(await this.isSynced())) {
+      return null;
+    }
+    try {
+      return parseStatus(await fs.readFile(this.statusPath, 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  async isSynced(): Promise<boolean> {
+    try {
+      await fs.access(this.filePath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async write(cookies: PushedCookie[]): Promise<SyncedCookiesStatus> {
+    const kept = cookies.filter(isYouTubeCookie);
+    const content = ['# Netscape HTTP Cookie File', ...kept.map(toNetscapeLine), ''].join('\n');
+    const status: SyncedCookiesStatus = {
+      syncedAt: isoNow(this.options.clock),
+      cookieCount: kept.length,
+    };
+    const writeOptions = { clock: this.options.clock, mode: this.options.privateModes?.file };
+    await ensurePrivateDir(this.options.dataDir, this.options.privateModes);
+    await atomicWriteText(this.filePath, content, writeOptions);
+    await atomicWriteText(this.statusPath, JSON.stringify(status, null, 2), writeOptions);
+    return status;
+  }
+}

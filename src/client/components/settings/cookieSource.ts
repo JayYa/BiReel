@@ -37,6 +37,9 @@ export function buildSelectedCookieSource(
   if (cookieMode === 'browser') {
     return { mode: 'browser', browser: cookieBrowser };
   }
+  if (cookieMode === 'extension') {
+    return { mode: 'extension' };
+  }
   if (cookieMode === 'file') {
     if (settings?.cookieSource.mode === 'file') {
       return settings.cookieSource;

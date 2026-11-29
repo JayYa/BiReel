@@ -10,6 +10,7 @@ import {
 import type { BiReelApiClient } from '../../api.js';
 import { CookieFilePanel } from './CookieFilePanel.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
+import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
 import { buildSelectedCookieSource, getBrowserLabel, readFileText } from './cookieSource.js';
 import type { SettingsFeedback } from './settingsFeedback.js';
 
@@ -131,6 +132,8 @@ export function CookieSourceSection({
             <span className="pill pill-success">
               浏览器：{getBrowserLabel(settings.cookieSource.browser)}
             </span>
+          ) : settings?.cookieSource.mode === 'extension' ? (
+            <span className="pill pill-success">扩展同步</span>
           ) : settings?.cookieSource.mode === 'file' ? (
             <span className="pill pill-success">已上传 cookies.txt</span>
           ) : (
@@ -164,6 +167,24 @@ export function CookieSourceSection({
           <div>
             <div className="cookie-mode-title">不使用</div>
             <div className="cookie-mode-desc">默认匿名访问，不向 yt-dlp 传递额外 Cookies 参数</div>
+          </div>
+        </label>
+
+        <label
+          className={`cookie-mode-option ${cookieMode === 'extension' ? 'cookie-mode-option-active' : ''}`}
+        >
+          <input
+            type="radio"
+            name="cookie-source-mode"
+            value="extension"
+            checked={cookieMode === 'extension'}
+            onChange={() => {
+              selectCookieMode('extension');
+            }}
+          />
+          <div>
+            <div className="cookie-mode-title">扩展同步</div>
+            <div className="cookie-mode-desc">由配套扩展自动同步浏览器中的 YouTube 登录态</div>
           </div>
         </label>
 
@@ -203,6 +224,10 @@ export function CookieSourceSection({
           </div>
         </label>
       </div>
+
+      {cookieMode === 'extension' && (
+        <SyncedCookiesPanel syncedCookies={settings?.syncedCookies ?? null} />
+      )}
 
       {cookieMode === 'browser' && (
         <div className="cookie-panel">

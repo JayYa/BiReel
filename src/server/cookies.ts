@@ -6,6 +6,7 @@ import {
   type SupportedBrowser,
 } from '../shared/types.js';
 import type { HostAdapter } from './hostAdapter.js';
+import { SyncedCookiesMissingError, type SyncedCookiesStore } from './syncedCookies.js';
 
 const BROWSER_LABELS = new Map<SupportedBrowser, string>(
   SUPPORTED_BROWSER_OPTIONS.map((item) => [item.value, item.label]),
@@ -24,10 +25,28 @@ export function buildYtDlpCookieArgs(
   if (cookieSource.mode === 'browser') {
     return ['--cookies-from-browser', cookieSource.browser];
   }
-  if (cookieSource.mode === 'file') {
+  if (cookieSource.mode === 'file' || cookieSource.mode === 'extension') {
     return ['--cookies', cookiesFilePath];
   }
   return [];
+}
+
+export interface ManagedCookieFiles {
+  uploadedCookiesPath: string;
+  syncedCookies: SyncedCookiesStore;
+}
+
+export async function resolveYtDlpCookieArgs(
+  cookieSource: CookieSource,
+  files: ManagedCookieFiles,
+): Promise<string[]> {
+  if (cookieSource.mode === 'extension') {
+    if (!(await files.syncedCookies.isSynced())) {
+      throw new SyncedCookiesMissingError();
+    }
+    return buildYtDlpCookieArgs(cookieSource, files.syncedCookies.filePath);
+  }
+  return buildYtDlpCookieArgs(cookieSource, files.uploadedCookiesPath);
 }
 
 export function sanitizeCookieFileName(fileName?: string): string {
@@ -93,6 +112,9 @@ export function formatCookieTestSuccessMessage(cookieSource: CookieSource): stri
   }
   if (cookieSource.mode === 'file') {
     return `已使用托管的 ${cookieSource.fileName} 通过 YouTube 访问验证。`;
+  }
+  if (cookieSource.mode === 'extension') {
+    return '已使用配套扩展同步的 Cookies 通过 YouTube 访问验证。';
   }
   return '当前未使用 Cookies，已验证可直接访问 YouTube。';
 }
@@ -192,6 +214,14 @@ export function diagnoseCookieTestError(
         errorKind: 'cookies_invalid_or_expired',
         message: 'YouTube 触发了登录或人机验证，当前匿名访问受限。',
         hint: '建议选择「从本机浏览器读取」或「上传 cookies.txt」模式配置已登录 YouTube 的 Cookies。',
+        detail,
+      };
+    }
+    if (cookieSource.mode === 'extension') {
+      return {
+        errorKind: 'cookies_invalid_or_expired',
+        message: '配套扩展同步的 Cookies 已失效或未登录 YouTube，仍触发人机验证。',
+        hint: '请在装有配套扩展的浏览器中登录 YouTube，并在扩展弹窗中点击「立即同步」后重试。',
         detail,
       };
     }

@@ -12,6 +12,7 @@ import type { HostAdapter, YtDlpDownloadProgress } from './hostAdapter.js';
 import type { JobRunContext } from './jobRunContext.js';
 import { isoNow } from './clock.js';
 import { JobValidationError, validateDefaultDownloadDir } from './jobValidation.js';
+import { SyncedCookiesMissingError } from './syncedCookies.js';
 import {
   cleanupPartFiles,
   normalizeSubtitleToSrt,
@@ -348,7 +349,7 @@ export async function runDownloadJob(
       return;
     }
     const message =
-      err instanceof JobValidationError
+      err instanceof JobValidationError || err instanceof SyncedCookiesMissingError
         ? err.message
         : formatYtDlpDownloadError('', '', err instanceof Error ? err.message : String(err));
     await ctx.updateJobIf(

@@ -13,7 +13,7 @@
     "consistent-type-assertions": 8
   },
   "src/server/app.ts": {
-    "consistent-type-assertions": 9
+    "consistent-type-assertions": 7
   },
   "src/server/bootstrap.ts": {
     "consistent-type-assertions": 1
@@ -58,7 +58,7 @@
     "no-non-null-assertion": 1
   },
   "src/server/settingsStore.ts": {
-    "consistent-type-assertions": 8
+    "consistent-type-assertions": 2
   },
   "src/server/subtitlePipeline.ts": {
     "no-non-null-assertion": 11

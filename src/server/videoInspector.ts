@@ -4,6 +4,7 @@ import type {
   SubtitleTrack,
   VideoQuality,
 } from '../shared/types.js';
+import { SyncedCookiesMissingError } from './syncedCookies.js';
 
 export interface NormalizedYouTubeUrl {
   videoId: string;
@@ -574,6 +575,9 @@ export function parseYtDlpMetadata(
 export function formatYtDlpInspectError(err: unknown): VideoInspectError {
   if (err instanceof VideoInspectError) {
     return err;
+  }
+  if (err instanceof SyncedCookiesMissingError) {
+    return new VideoInspectError(err.message, 409, 'SYNCED_COOKIES_MISSING');
   }
   const record =
     err && typeof err === 'object'

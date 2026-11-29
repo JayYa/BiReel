@@ -11,15 +11,24 @@ import {
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
-import { sanitizeCookieFileName, validateCookiesTxtContent } from './cookies.js';
+import {
+  sanitizeCookieFileName,
+  validateCookiesTxtContent,
+  type ManagedCookieFiles,
+} from './cookies.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { atomicWriteText } from './mediaFiles.js';
+import { SyncedCookiesStore } from './syncedCookies.js';
 import { isoNow, type Clock } from './clock.js';
 
-const SUPPORTED_BROWSERS = new Set<SupportedBrowser>(
-  SUPPORTED_BROWSER_OPTIONS.map((item) => item.value),
-);
+function isSupportedBrowser(value: unknown): value is SupportedBrowser {
+  return SUPPORTED_BROWSER_OPTIONS.some((item) => item.value === value);
+}
+
+function toRecord(input: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(input));
+}
 
 export function resolveDefaultDataDir(host: HostPlatform = currentHostPlatform()): string {
   const override = host.env.BIREEL_DATA_DIR?.trim();
@@ -85,14 +94,15 @@ function sanitizeCookieSource(input: unknown, clock: Clock): CookieSource {
   if (!input || typeof input !== 'object') {
     return { mode: 'none' };
   }
-  const candidate = input as Record<string, unknown>;
-  if (candidate.mode === 'browser' && typeof candidate.browser === 'string') {
-    if (SUPPORTED_BROWSERS.has(candidate.browser as SupportedBrowser)) {
-      return {
-        mode: 'browser',
-        browser: candidate.browser as SupportedBrowser,
-      };
-    }
+  const candidate = toRecord(input);
+  if (candidate.mode === 'extension') {
+    return { mode: 'extension' };
+  }
+  if (candidate.mode === 'browser' && isSupportedBrowser(candidate.browser)) {
+    return {
+      mode: 'browser',
+      browser: candidate.browser,
+    };
   }
   if (
     candidate.mode === 'file' &&
@@ -115,20 +125,20 @@ export function validateCookieSourceInput(input: unknown, clock: Clock): CookieS
   if (!input || typeof input !== 'object') {
     throw new Error('Cookie Source 配置格式无效');
   }
-  const candidate = input as Record<string, unknown>;
+  const candidate = toRecord(input);
   if (candidate.mode === 'none') {
     return { mode: 'none' };
   }
+  if (candidate.mode === 'extension') {
+    return { mode: 'extension' };
+  }
   if (candidate.mode === 'browser') {
-    if (
-      typeof candidate.browser !== 'string' ||
-      !SUPPORTED_BROWSERS.has(candidate.browser as SupportedBrowser)
-    ) {
+    if (!isSupportedBrowser(candidate.browser)) {
       throw new Error('不支持的浏览器类型，请从预设浏览器列表中选择');
     }
     return {
       mode: 'browser',
-      browser: candidate.browser as SupportedBrowser,
+      browser: candidate.browser,
     };
   }
   if (candidate.mode === 'file') {
@@ -143,7 +153,7 @@ export function validateCookieSourceInput(input: unknown, clock: Clock): CookieS
           : isoNow(clock),
     };
   }
-  throw new Error('无效的 Cookie Source 模式，仅支持不使用、从本机浏览器读取或上传 cookies.txt');
+  throw new Error('无效的 Cookie Source 模式，仅支持不使用、扩展同步、从本机浏览器读取或上传 cookies.txt');
 }
 
 export interface SettingsStoreOptions {
@@ -155,6 +165,7 @@ export interface SettingsStoreOptions {
 export class SettingsStore {
   readonly dataDir: string;
   readonly settingsFilePath: string;
+  readonly syncedCookies: SyncedCookiesStore;
   private readonly fallbackDownloadDir: string;
   private readonly privateModes: PrivateFileModes | null;
   private readonly clock: Clock;
@@ -172,6 +183,11 @@ export class SettingsStore {
       : resolveDefaultDownloadDir(host);
     this.privateModes = privateFileModes(host);
     this.clock = host.clock;
+    this.syncedCookies = new SyncedCookiesStore({
+      dataDir: this.dataDir,
+      privateModes: this.privateModes,
+      clock: this.clock,
+    });
     this.config = this.createDefaultConfig();
   }
 
@@ -216,6 +232,10 @@ export class SettingsStore {
 
   getCookiesFilePath(): string {
     return path.join(this.dataDir, 'cookies.txt');
+  }
+
+  managedCookieFiles(): ManagedCookieFiles {
+    return { uploadedCookiesPath: this.getCookiesFilePath(), syncedCookies: this.syncedCookies };
   }
 
   async hasUploadedCookiesFile(): Promise<boolean> {
@@ -303,6 +323,7 @@ export class SettingsStore {
         ffmpegPath: cfg.binaries.ffmpegPath,
       },
       cookieSource: structuredClone(cfg.cookieSource),
+      syncedCookies: await this.syncedCookies.status(),
     };
   }
 

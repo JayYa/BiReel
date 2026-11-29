@@ -27,6 +27,7 @@ export const SUPPORTED_BROWSER_OPTIONS: readonly BrowserOption[] = [
 
 export type CookieSource =
   | { mode: 'none' }
+  | { mode: 'extension' }
   | { mode: 'browser'; browser: SupportedBrowser }
   | { mode: 'file'; fileName: string; uploadedAt: string };
 
@@ -56,12 +57,18 @@ export interface AppConfig {
   cookieSource: CookieSource;
 }
 
+export interface SyncedCookiesStatus {
+  syncedAt: string;
+  cookieCount: number;
+}
+
 export interface PublicSettings {
   defaultDownloadDir: string;
   dataDir: string;
   deepseek: DeepSeekPublicConfig;
   binaries: BinaryPathsConfig;
   cookieSource: CookieSource;
+  syncedCookies: SyncedCookiesStatus | null;
 }
 
 export interface SettingsUpdateInput {
@@ -142,6 +149,7 @@ export type CookieErrorKind =
   | 'browser_locked_or_encrypted'
   | 'browser_not_found'
   | 'cookies_file_missing'
+  | 'synced_cookies_missing'
   | 'cookies_invalid_or_expired'
   | 'yt_dlp_missing'
   | 'network_or_unknown';
@@ -154,6 +162,11 @@ export interface CookiesTestResponse {
   errorKind?: CookieErrorKind;
   detail?: string;
   latencyMs: number;
+}
+
+export interface CompanionExtensionIdentity {
+  app: 'BiReel';
+  protocol: 1;
 }
 
 export interface ApiErrorResponse {

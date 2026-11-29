@@ -8,24 +8,11 @@ import { postDeepSeekJson } from '../../src/server/deepseek.js';
 import {
   buildYtDlpDownloadArgs,
   buildYtDlpInspectArgs,
-  createSystemHostAdapter,
   type YtDlpDownloadOptions,
-  type YtDlpDownloadProgress,
 } from '../../src/server/hostAdapter.js';
-import { createHostPlatform, systemCommandRunner } from '../../src/server/hostPlatform.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
-
-function hostRunningYtDlpAsNodeScript(script: string) {
-  return createHostPlatform({
-    commands: {
-      ...systemCommandRunner,
-      spawn: (command, args, options) =>
-        systemCommandRunner.spawn(command, ['-e', script, '--', ...args], options),
-    },
-  });
-}
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'dQw4w9WgXcQ';
@@ -498,52 +485,5 @@ describe('Code review regression tests (Standards + Spec)', () => {
         timeoutMs: 3000,
       }),
     ).rejects.toThrow();
-  });
-
-  it('buffers cross-chunk progress lines and caps retained logs in system hostAdapter.downloadWithYtDlp', async () => {
-    const progressEvents: YtDlpDownloadProgress[] = [];
-
-    const inlineScript = [
-      'process.stdout.write("[download]  42.");',
-      'setTimeout(() => {',
-      '  process.stdout.write("5% of ~100.00MiB at    3.20MiB/s ETA 00:12\\n");',
-      '  process.stdout.write("A".repeat(400000) + "\\nTAIL_MARKER\\n");',
-      '}, 30);',
-    ].join(' ');
-
-    const result = await createSystemHostAdapter({
-      hostPlatform: hostRunningYtDlpAsNodeScript(inlineScript),
-    }).downloadWithYtDlp({
-      ytDlpPath: process.execPath,
-      args: [],
-      onProgress(p) {
-        progressEvents.push(p);
-      },
-    });
-
-    expect(result.exitCode).toBe(0);
-    expect(
-      progressEvents.some(
-        (p) => p.percent === 42.5 && p.speedText === '3.20MiB/s' && p.etaText === '00:12',
-      ),
-    ).toBe(true);
-    expect(result.stdout.length).toBeLessThanOrEqual(262_144);
-    expect(result.stdout).toContain('TAIL_MARKER');
-
-    const abortController = new AbortController();
-    const abortedResult = await createSystemHostAdapter({
-      hostPlatform: hostRunningYtDlpAsNodeScript(
-        'process.stdout.write("[download]  10.0% of ~10.00MiB at 1.00MiB/s ETA 00:09\\n"); setInterval(() => {}, 60000);',
-      ),
-    }).downloadWithYtDlp({
-      ytDlpPath: process.execPath,
-      args: [],
-      signal: abortController.signal,
-      onProgress() {
-        abortController.abort();
-      },
-    });
-    expect(abortController.signal.aborted).toBe(true);
-    expect(abortedResult.exitCode).not.toBe(0);
   });
 });

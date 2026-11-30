@@ -3,15 +3,18 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
-import type {
-  HostAdapter,
-  YtDlpCookiesTestOptions,
-  YtDlpDownloadOptions,
-  YtDlpInspectOptions,
+import {
+  createSystemHostAdapter,
+  type HostAdapter,
+  type YtDlpCookiesTestOptions,
+  type YtDlpDownloadOptions,
+  type YtDlpInspectOptions,
 } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
+import { createFakeHostPlatform } from './fakeHostPlatform.js';
+import type { FakeYtDlp } from './fakeYtDlp.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
 
 export interface RecordedHostCalls {
@@ -146,6 +149,21 @@ export function createFakeHostAdapter(
   return { adapter, calls };
 }
 
+function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp): HostPlatform {
+  return { ...host, commands: fakeYtDlp.wrap(host.commands) };
+}
+
+function realYtDlpMethods(
+  host: HostPlatform,
+): Pick<HostAdapter, 'inspectVideo' | 'testCookies' | 'downloadWithYtDlp'> {
+  const real = createSystemHostAdapter({ hostPlatform: host });
+  return {
+    inspectVideo: (o) => real.inspectVideo(o),
+    testCookies: (o) => real.testCookies(o),
+    downloadWithYtDlp: (o) => real.downloadWithYtDlp(o),
+  };
+}
+
 export interface TestAppHarness {
   baseUrl: string;
   dataDir: string;
@@ -163,12 +181,21 @@ export async function createTestApp(options?: {
   translationOptions?: TranslationPipelineOptions;
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
+  fakeYtDlp?: FakeYtDlp;
 }): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
   const defaultDownloadDir = path.join(rootTempDir, 'downloads');
-  const hostPlatform = options?.hostPlatform ?? createHostPlatform({ platform: 'linux' });
-  let hostBundle = createFakeHostAdapter(options?.hostOverrides, options?.baseHostAdapter);
+  const fakeYtDlp = options?.fakeYtDlp;
+  const hostPlatform = fakeYtDlp
+    ? withFakeYtDlp(options?.hostPlatform ?? createFakeHostPlatform('linux'), fakeYtDlp)
+    : (options?.hostPlatform ?? createHostPlatform({ platform: 'linux' }));
+  const makeHostBundle = (overrides?: Partial<HostAdapter>) =>
+    createFakeHostAdapter(
+      fakeYtDlp ? { ...realYtDlpMethods(hostPlatform), ...overrides } : overrides,
+      options?.baseHostAdapter,
+    );
+  let hostBundle = makeHostBundle(options?.hostOverrides);
 
   let instance = createApp({
     dataDir,
@@ -197,10 +224,7 @@ export async function createTestApp(options?: {
     },
     async restart(overrides) {
       await instance.stop();
-      hostBundle = createFakeHostAdapter(
-        overrides ?? options?.hostOverrides,
-        options?.baseHostAdapter,
-      );
+      hostBundle = makeHostBundle(overrides ?? options?.hostOverrides);
       instance = createApp({
         dataDir,
         defaultDownloadDir,

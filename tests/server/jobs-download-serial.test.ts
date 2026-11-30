@@ -1,11 +1,10 @@
-import fs from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job } from '../../src/shared/types.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import { createApiClient } from '../../src/client/api.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
-import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
+import { createDeferred, waitForCondition } from '../helpers/translationJobs.js';
 
 describe('Serial download queue', () => {
   const harnesses: TestAppHarness[] = [];
@@ -16,48 +15,34 @@ describe('Serial download queue', () => {
     }
   });
 
-  it('executes multiple downloads strictly serially (concurrency=1), forwards cookies/binary paths/AbortSignal, and streams live SSE progress', async () => {
+  it('executes multiple downloads strictly serially (concurrency=1), forwards cookies and binary paths, and streams live SSE progress', async () => {
     let activeCount = 0;
     let maxConcurrency = 0;
     const firstGate = createDeferred<void>();
     const firstStarted = createDeferred<void>();
     const secondStarted = createDeferred<void>();
 
-    const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          activeCount += 1;
-          maxConcurrency = Math.max(maxConcurrency, activeCount);
-          try {
-            const outputBase = extractOutputBase(options.args);
-            const isFirst = options.args.some((arg) => arg.includes('vid00000001'));
-            if (isFirst) {
-              firstStarted.resolve();
-              options.onProgress?.({
-                rawLine: '[download]  35.5% of ~100.00MiB at    4.20MiB/s ETA 00:15',
-              });
-              await firstGate.promise;
-              options.onProgress?.({
-                percent: 100,
-                speedText: '5.00MiB/s',
-                totalSizeText: '100.00MiB',
-              });
-              await fs.writeFile(`${outputBase}.mp4`, 'fake-mp4-video-1', 'utf8');
-            } else {
-              secondStarted.resolve();
-              options.onProgress?.({
-                percent: 50,
-                speedText: '6.10MiB/s',
-              });
-              await fs.writeFile(`${outputBase}.mp4`, 'fake-mp4-video-2', 'utf8');
-            }
-            return { exitCode: 0, stdout: 'ok', stderr: '' };
-          } finally {
-            activeCount -= 1;
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call, ctx) {
+        activeCount += 1;
+        maxConcurrency = Math.max(maxConcurrency, activeCount);
+        try {
+          if (call.url?.includes('vid00000001')) {
+            firstStarted.resolve();
+            await ctx.print('[download]  35.5% of ~100.00MiB at    4.20MiB/s ETA 00:15');
+            await firstGate.promise;
+            await ctx.print('[download] 100% of  100.00MiB in 00:00:20 at 5.00MiB/s');
+            return { files: { [ctx.outputPath('mp4')]: 'fake-mp4-video-1' } };
           }
-        },
+          secondStarted.resolve();
+          await ctx.print('[download]  50.0% of ~10.00MiB at    6.10MiB/s ETA 00:01');
+          return { files: { [ctx.outputPath('mp4')]: 'fake-mp4-video-2' } };
+        } finally {
+          activeCount -= 1;
+        }
       },
     });
+    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
     await fetch(`${harness.baseUrl}/api/settings`, {
@@ -121,7 +106,7 @@ describe('Serial download queue', () => {
       expect(midJob1?.downloadProgress.percent).toBe(35.5);
       expect(midJob1?.downloadProgress.speedText).toBe('4.20MiB/s');
       expect(midJob2?.status).toBe('queued_download');
-      expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
+      expect(fakeYtDlp.calls).toHaveLength(1);
 
       firstGate.resolve();
       await secondStarted.promise;
@@ -132,18 +117,15 @@ describe('Serial download queue', () => {
       });
 
       expect(maxConcurrency).toBe(1);
-      expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(2);
+      expect(fakeYtDlp.calls).toHaveLength(2);
 
-      const [firstCall] = harness.hostCalls.downloadWithYtDlpCalls;
-      expect(firstCall?.cookieArgs).toEqual(['--cookies-from-browser', 'firefox']);
-      expect(firstCall?.ytDlpPath).toBe('C:\\Tools\\yt-dlp.exe');
-      expect(firstCall?.ffmpegPath).toBe('C:\\Tools\\ffmpeg.exe');
-      expect(firstCall?.signal).toBeInstanceOf(AbortSignal);
-      expect(firstCall?.args).toContain('--merge-output-format');
-      expect(firstCall?.args).toContain('mp4/mkv');
-      expect(firstCall?.args).toContain('--force-overwrites');
-      expect(firstCall?.args).not.toContain('--write-subs');
-      expect(firstCall?.args).not.toContain('--write-auto-subs');
+      const [firstCall] = fakeYtDlp.calls;
+      expect(firstCall?.cookies).toEqual({ kind: 'browser', browser: 'firefox' });
+      expect(firstCall?.command).toBe('C:\\Tools\\yt-dlp.exe');
+      expect(firstCall?.ffmpegLocation).toBe('C:\\Tools\\ffmpeg.exe');
+      expect(firstCall?.mergeOutputFormat).toBe('mp4/mkv');
+      expect(firstCall?.argv).toContain('--force-overwrites');
+      expect(firstCall?.subtitles).toBeUndefined();
 
       await waitForCondition(() =>
         sse.events.some(

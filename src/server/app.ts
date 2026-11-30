@@ -20,7 +20,6 @@ import type {
   SettingsUpdateInput,
   YtDlpFailureKind,
 } from '../shared/types.js';
-import { resolveYtDlpCookieArgs, wrapHostAdapterWithCookieSource } from './cookies.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
@@ -147,19 +146,14 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
   });
 
-  const resolveActiveCookieArgs = async (): Promise<string[]> => {
-    const config = await settingsStore.getConfig();
-    return resolveYtDlpCookieArgs(config.cookieSource, settingsStore.syncedCookies);
-  };
-
-  const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
-  const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
+  const hostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
   const ytDlp = createYtDlp({ hostPlatform, settingsStore });
   const jobStore = new JobStore(settingsStore.dataDir, hostPlatform.clock);
   const jobOrchestrator = new JobOrchestrator({
     jobStore,
     settingsStore,
     hostAdapter,
+    ytDlp,
     hostPlatform,
     onJobQueuedForTranslation: options.onJobQueuedForTranslation,
     translationOptions: options.translationOptions,

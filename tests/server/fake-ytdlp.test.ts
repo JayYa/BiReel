@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { createYtDlpModuleHarness } from '../helpers/ytDlpModule.js';
 
 const tempDirs: string[] = [];
 async function makeTempDir(): Promise<string> {
@@ -115,29 +116,30 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
 
   it('lets a download handler wait for the abort signal BiReel sends on cancel', async () => {
     for (const platform of ['linux', 'win32'] as const) {
-      const ytDlp = createFakeYtDlp({
-        async download(_call, ctx) {
-          await ctx.waitForAbort();
-          return { stderr: 'interrupted' };
+      const h = await createYtDlpModuleHarness(
+        {
+          async download(_call, ctx) {
+            await ctx.waitForAbort();
+            return { stderr: 'interrupted' };
+          },
         },
-      });
-      const host = createFakeHostPlatform(platform, {
-        commands: ytDlp.wrap(createFakeCommandRunner()),
-      });
-      const adapter = createSystemHostAdapter({ hostPlatform: host });
-      const controller = new AbortController();
+        { hostPlatform: createFakeHostPlatform(platform) },
+      );
+      try {
+        const controller = new AbortController();
+        const download = h.ytDlp
+          .download(
+            { url: 'https://www.youtube.com/watch?v=abc', qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'clip' },
+            { signal: controller.signal },
+          )
+          .catch((err: unknown) => err);
+        await expect.poll(() => h.fake.calls.length).toBe(1);
+        controller.abort();
 
-      const download = adapter.downloadWithYtDlp({
-        args: ['-o', 'clip.%(ext)s', '--', 'https://www.youtube.com/watch?v=abc'],
-        ytDlpPath: platform === 'win32' ? 'C:\\Tools\\yt-dlp.exe' : '/opt/yt-dlp',
-        ffmpegPath: '/opt/ffmpeg',
-        signal: controller.signal,
-      });
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(ytDlp.calls).toHaveLength(1);
-      controller.abort();
-
-      await expect(download).resolves.toMatchObject({ exitCode: 1, stderr: 'interrupted' });
+        expect(await download).toMatchObject({ name: 'AbortError' });
+      } finally {
+        await h.cleanup();
+      }
     }
   });
 

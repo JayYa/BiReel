@@ -4,7 +4,6 @@ import {
   type CookieSource,
   type SupportedBrowser,
 } from '../shared/types.js';
-import type { HostAdapter } from './hostAdapter.js';
 import { isJsChallengeFailure, jsChallengeGuidance } from './jsChallenge.js';
 import { SyncedCookiesMissingError, type SyncedCookiesStore } from './syncedCookies.js';
 
@@ -169,27 +168,5 @@ export function diagnoseCookieTestError(
         ? '若浏览器读取持续失败，建议切换到「扩展同步」模式。'
         : undefined,
     detail,
-  };
-}
-
-export function wrapHostAdapterWithCookieSource(
-  baseAdapter: HostAdapter,
-  resolveCookieArgs: () => Promise<string[]>,
-): HostAdapter {
-  return {
-    checkYtDlp: (customPath) => baseAdapter.checkYtDlp(customPath),
-    checkFfmpeg: (customPath) => baseAdapter.checkFfmpeg(customPath),
-    pickFolder: (initialDir) => baseAdapter.pickFolder(initialDir),
-    checkFolderPicker: () => baseAdapter.checkFolderPicker(),
-    openFolder: (folderPath) => baseAdapter.openFolder(folderPath),
-    openBrowser: (url) => baseAdapter.openBrowser(url),
-    testCookies: (options) => baseAdapter.testCookies(options),
-    async downloadWithYtDlp(options) {
-      const cookieArgs = options.cookieArgs ?? (await resolveCookieArgs());
-      return baseAdapter.downloadWithYtDlp({
-        ...options,
-        cookieArgs,
-      });
-    },
   };
 }

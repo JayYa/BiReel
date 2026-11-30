@@ -31,8 +31,7 @@
     "consistent-type-assertions": 2
   },
   "src/server/hostAdapter.ts": {
-    "consistent-type-assertions": 1,
-    "no-non-null-assertion": 1
+    "consistent-type-assertions": 1
   },
   "src/server/jobFolderDeletion.ts": {
     "consistent-type-assertions": 1
@@ -43,9 +42,6 @@
   },
   "src/server/jobValidation.ts": {
     "consistent-type-assertions": 1
-  },
-  "src/server/mediaFiles.ts": {
-    "no-non-null-assertion": 1
   },
   "src/server/serialJobQueue.ts": {
     "no-non-null-assertion": 1
@@ -108,6 +104,10 @@
   "tests/helpers/fsFailure.ts": {
     "consistent-type-assertions": 2
   },
+  "tests/helpers/lifecycleJobs.ts": {
+    "consistent-type-assertions": 2,
+    "no-non-null-assertion": 3
+  },
   "tests/helpers/ports.ts": {
     "consistent-type-assertions": 1
   },
@@ -119,7 +119,7 @@
     "no-non-null-assertion": 1
   },
   "tests/server/binary-lookup.test.ts": {
-    "no-non-null-assertion": 5
+    "no-non-null-assertion": 4
   },
   "tests/server/cookies.test.ts": {
     "consistent-type-assertions": 5,
@@ -139,16 +139,19 @@
     "consistent-type-assertions": 10,
     "no-non-null-assertion": 3
   },
-  "tests/server/host-platform.test.ts": {
-    "no-non-null-assertion": 4
-  },
   "tests/server/jobs-download.test.ts": {
     "consistent-type-assertions": 21,
-    "no-non-null-assertion": 8
+    "no-non-null-assertion": 6
   },
-  "tests/server/jobs-lifecycle.test.ts": {
-    "consistent-type-assertions": 46,
-    "no-non-null-assertion": 5
+  "tests/server/jobs-lifecycle-cancel.test.ts": {
+    "consistent-type-assertions": 14
+  },
+  "tests/server/jobs-lifecycle-delete.test.ts": {
+    "consistent-type-assertions": 13
+  },
+  "tests/server/jobs-lifecycle-retry.test.ts": {
+    "consistent-type-assertions": 17,
+    "no-non-null-assertion": 2
   },
   "tests/server/jobs-translation-queue.test.ts": {
     "consistent-type-assertions": 11,

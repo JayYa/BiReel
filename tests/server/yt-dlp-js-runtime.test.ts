@@ -41,22 +41,4 @@ describe('yt-dlp solves JS challenges with the Node that runs BiReel', () => {
     expect(args).not.toContain('--remote-components');
   });
 
-  it('download hands yt-dlp the Node executable', async () => {
-    const host = hostRunningOn(NODE_EXECUTABLE);
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    const download = adapter.downloadWithYtDlp({
-      args: ['--', 'https://www.youtube.com/watch?v=abc12345678'],
-      ytDlpPath: '/usr/bin/yt-dlp',
-      ffmpegPath: '/usr/bin/ffmpeg',
-      cookieArgs: [],
-    });
-    await expect.poll(() => host.commands.children.length).toBe(1);
-    host.commands.children[0]?.finish(0);
-    await download;
-
-    const args = ytDlpArgs(host);
-    expect(jsRuntimeOf(args)).toBe(`node:${NODE_EXECUTABLE}`);
-    expect(args).not.toContain('--remote-components');
-  });
 });

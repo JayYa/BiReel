@@ -220,24 +220,24 @@ describe('extension Cookie Source', () => {
     expect(failed.errorMessage).toContain('配套扩展');
     expect(ytDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(0);
     expect(app.hostCalls.testCookiesCalls).toHaveLength(0);
-    expect(app.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
+    expect(ytDlp.calls.filter((call) => call.action === 'download')).toHaveLength(0);
   });
 
   it('downloads a retried Job with the cookies synced since the first attempt', async () => {
     const cookiesSeenByYtDlp: string[] = [];
     const app = await startExtensionModeApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options) {
-          const fileIndex = (options.cookieArgs ?? []).indexOf('--cookies') + 1;
-          cookiesSeenByYtDlp.push(await fs.readFile(options.cookieArgs?.[fileIndex] ?? '', 'utf8'));
-          return { exitCode: 1, stdout: '', stderr: "ERROR: Sign in to confirm you're not a bot" };
+      fakeYtDlp: createFakeYtDlp({
+        download(call) {
+          cookiesSeenByYtDlp.push(call.cookies?.kind === 'file' ? (call.cookies.content ?? '') : '');
+          return { exitCode: 1, stderr: "ERROR: Sign in to confirm you're not a bot" };
         },
-      },
+      }),
     });
     const origin = await companionExtensionOrigin();
     await pushCookies(app.baseUrl, LOGIN_COOKIES, origin);
     const job = await createDownloadJob(app.baseUrl);
-    await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
+    const expired = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
+    expect(expired.errorMessage).toMatch(/重新登录 YouTube.*「立即同步」/);
 
     await pushCookies(app.baseUrl, [{ ...LOGIN_COOKIES[0], value: 'sid-v2' }], origin);
     const retry = await fetch(`${app.baseUrl}/api/jobs/${job.id}/retry-download`, { method: 'POST' });

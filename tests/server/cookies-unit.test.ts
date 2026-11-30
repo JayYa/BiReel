@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { diagnoseCookieTestError } from '../../src/server/cookies.js';
-import {
-  buildYtDlpCookiesTestArgs,
-  buildYtDlpDownloadArgs,
-} from '../../src/server/hostAdapter.js';
+import { buildYtDlpCookiesTestArgs } from '../../src/server/hostAdapter.js';
 
 const NODE = '/usr/local/bin/node';
 
 describe('CookieSource pure helpers', () => {
-  it('wires cookieArgs into testCookies and download yt-dlp command builders', () => {
+  it('wires cookieArgs into the testCookies yt-dlp command builder', () => {
     const fileArgs = ['--cookies', 'D:\\data\\synced-cookies.txt'];
 
     expect(
@@ -24,40 +21,6 @@ describe('CookieSource pure helpers', () => {
       }),
     ).toContain('D:\\data\\synced-cookies.txt');
 
-    expect(
-      buildYtDlpDownloadArgs({
-        args: ['-f', 'bestvideo+bestaudio', 'https://www.youtube.com/watch?v=abc123'],
-        ffmpegPath: 'D:\\Tools\\ffmpeg.exe',
-        cookieArgs: fileArgs,
-        nodeExecutable: NODE,
-      }),
-    ).toEqual([
-      '--js-runtimes',
-      `node:${NODE}`,
-      '--ffmpeg-location',
-      'D:\\Tools\\ffmpeg.exe',
-      '--cookies',
-      'D:\\data\\synced-cookies.txt',
-      '-f',
-      'bestvideo+bestaudio',
-      '--',
-      'https://www.youtube.com/watch?v=abc123',
-    ]);
-
-    expect(
-      buildYtDlpDownloadArgs({
-        args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
-        cookieArgs: [],
-        nodeExecutable: NODE,
-      }),
-    ).toEqual([
-      '--js-runtimes',
-      `node:${NODE}`,
-      '-f',
-      'best',
-      '--',
-      'https://www.youtube.com/watch?v=abc123',
-    ]);
   });
 
   it('points Firefox lock errors and bot checks to extension sync', () => {

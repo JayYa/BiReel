@@ -91,33 +91,4 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
       cookieArgs: ['--cookies-from-browser', 'firefox'],
     });
   });
-
-  it('automatically attaches active CookieSource args to downloadWithYtDlp calls', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp() {
-          return { exitCode: 0, stdout: 'done', stderr: '' };
-        },
-      },
-    });
-    harnesses.push(app);
-
-    await app.app.hostAdapter.downloadWithYtDlp({
-      args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
-    });
-    expect(app.hostCalls.downloadWithYtDlpCalls.at(-1)?.cookieArgs).toEqual([]);
-
-    await fetch(`${app.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'firefox' } }),
-    });
-    await app.app.hostAdapter.downloadWithYtDlp({
-      args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
-    });
-    expect(app.hostCalls.downloadWithYtDlpCalls.at(-1)?.cookieArgs).toEqual([
-      '--cookies-from-browser',
-      'firefox',
-    ]);
-  });
 });

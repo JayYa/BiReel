@@ -1,0 +1,96 @@
+import http from 'node:http';
+import { afterEach } from 'vitest';
+import type { SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
+import type { TestAppHarness } from './testEnv.js';
+
+export function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
+  const videoId = overrides.videoId ?? 'lcVid000001';
+  return {
+    videoId,
+    canonicalUrl: overrides.canonicalUrl ?? `https://www.youtube.com/watch?v=${videoId}`,
+    originalUrl: overrides.originalUrl ?? `https://www.youtube.com/watch?v=${videoId}`,
+    strippedPlaylist: overrides.strippedPlaylist ?? false,
+    title: overrides.title ?? 'Lifecycle Test Video',
+    channel: overrides.channel ?? 'BiReel Channel',
+    thumbnailUrl: overrides.thumbnailUrl ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    durationSeconds: overrides.durationSeconds ?? 180,
+    durationText: overrides.durationText ?? '03:00',
+    qualities: overrides.qualities ?? [
+      {
+        height: 1080,
+        label: '1080p',
+        fps: 60,
+        estimatedSizeBytes: 50_000_000,
+        estimatedSizeText: '约 47.7 MB',
+      },
+    ],
+    defaultQualityHeight: overrides.defaultQualityHeight ?? 1080,
+    subtitleTracks: overrides.subtitleTracks ?? [],
+    defaultSubtitleTrackId: overrides.defaultSubtitleTrackId ?? null,
+  };
+}
+
+export function makeEnglishTrack(origin: 'manual' | 'auto' = 'manual'): SubtitleTrack {
+  return {
+    id: `${origin}:en`,
+    languageCode: 'en',
+    languageName: '英语 (en)',
+    origin,
+    isChinese: false,
+  };
+}
+
+export function extractOutputBase(args: string[]): string {
+  const idx = args.indexOf('-o');
+  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
+}
+
+export function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
+  const payload = bodyJson as { messages?: Array<{ role: string; content: string }> };
+  const userMsg = payload.messages?.find((m) => m.role === 'user')?.content ?? '';
+  const marker = 'TARGET_CUES_JSON:';
+  const idx = userMsg.indexOf(marker);
+  if (idx === -1) return [];
+  return JSON.parse(userMsg.slice(idx + marker.length).trim()) as Array<{
+    index: number;
+    text: string;
+  }>;
+}
+
+export function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+export async function waitForCondition(
+  predicate: () => Promise<boolean> | boolean,
+  timeoutMs = 5000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`);
+}
+
+export function trackLifecycleResources(): { harnesses: TestAppHarness[]; rawServers: http.Server[] } {
+  const harnesses: TestAppHarness[] = [];
+  const rawServers: http.Server[] = [];
+
+  afterEach(async () => {
+    while (harnesses.length > 0) {
+      await harnesses.pop()!.cleanup();
+    }
+    while (rawServers.length > 0) {
+      const srv = rawServers.pop()!;
+      srv.closeAllConnections?.();
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  return { harnesses, rawServers };
+}

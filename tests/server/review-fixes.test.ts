@@ -5,10 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
 import { postDeepSeekJson } from '../../src/server/deepseek.js';
-import {
-  buildYtDlpDownloadArgs,
-  type YtDlpDownloadOptions,
-} from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
@@ -60,15 +57,14 @@ describe('Code review regression tests (Standards + Spec)', () => {
   });
 
   it('rejects invalid/non-YouTube canonicalUrl and flag-injection languageCode on POST /api/jobs, and inserts -- before URLs in yt-dlp args', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          await fs.writeFile(`${outputBase}.mp4`, 'ok-mp4', 'utf8');
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'ok-mp4', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
+    const app = await createTestApp({ fakeYtDlp });
     harnesses.push(app);
 
     const flagUrlRes = await fetch(`${app.baseUrl}/api/jobs`, {
@@ -133,42 +129,25 @@ describe('Code review regression tests (Standards + Spec)', () => {
       return list.jobs.find((j) => j.id === created.id)?.status === 'completed';
     });
 
-    const args = app.hostCalls.downloadWithYtDlpCalls[0]!.args;
-    expect(args.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=safeUrl0001']);
-
-    const downloadArgsFromRaw = buildYtDlpDownloadArgs({
-      args: ['-f', 'best', 'https://www.youtube.com/watch?v=safeUrl0001'],
-      cookieArgs: [],
-      nodeExecutable: '/usr/local/bin/node',
-    });
-    expect(downloadArgsFromRaw.slice(-2)).toEqual([
-      '--',
-      'https://www.youtube.com/watch?v=safeUrl0001',
-    ]);
-
-    const downloadArgsAlreadyTerminated = buildYtDlpDownloadArgs({
-      args: ['-f', 'best', '--', 'https://www.youtube.com/watch?v=safeUrl0001'],
-      cookieArgs: [],
-      nodeExecutable: '/usr/local/bin/node',
-    });
-    expect(downloadArgsAlreadyTerminated.filter((a) => a === '--')).toHaveLength(1);
+    const argv = fakeYtDlp.calls[0]!.argv;
+    expect(argv.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=safeUrl0001']);
+    expect(argv.filter((a) => a === '--')).toHaveLength(1);
   });
 
   it('derives subtitleTrack.isChinese server-side from languageCode regardless of client-supplied boolean', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-          await fs.writeFile(
-            `${outputBase}.zh-Hans.vtt`,
-            'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n中文字幕\n',
-            'utf8',
-          );
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        await fs.writeFile(
+          `${outputBase}.zh-Hans.vtt`,
+          'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n中文字幕\n',
+          'utf8',
+        );
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
+    const app = await createTestApp({ fakeYtDlp });
     harnesses.push(app);
 
     const spoofedEnRes = await fetch(`${app.baseUrl}/api/jobs`, {
@@ -233,30 +212,29 @@ describe('Code review regression tests (Standards + Spec)', () => {
     }));
     stubs.push(stub);
 
-    const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-          const subLangIdx = options.args.indexOf('--sub-langs');
-          const lang = subLangIdx !== -1 ? options.args[subLangIdx + 1] : null;
-          if (lang === 'zh-Hans') {
-            await fs.writeFile(
-              `${outputBase}.zh-Hans.srt`,
-              '1\n00:00:01,000 --> 00:00:03,000\n原始中文\n',
-              'utf8',
-            );
-          } else if (lang === 'en') {
-            await fs.writeFile(
-              `${outputBase}.en.srt`,
-              '1\n00:00:01,000 --> 00:00:03,000\nHello world\n',
-              'utf8',
-            );
-          }
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        const subLangIdx = call.argv.indexOf('--sub-langs');
+        const lang = subLangIdx !== -1 ? call.argv[subLangIdx + 1] : null;
+        if (lang === 'zh-Hans') {
+          await fs.writeFile(
+            `${outputBase}.zh-Hans.srt`,
+            '1\n00:00:01,000 --> 00:00:03,000\n原始中文\n',
+            'utf8',
+          );
+        } else if (lang === 'en') {
+          await fs.writeFile(
+            `${outputBase}.en.srt`,
+            '1\n00:00:01,000 --> 00:00:03,000\nHello world\n',
+            'utf8',
+          );
+        }
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
+    const app = await createTestApp({ fakeYtDlp });
     harnesses.push(app);
 
     await fetch(`${app.baseUrl}/api/settings`, {
@@ -323,22 +301,21 @@ describe('Code review regression tests (Standards + Spec)', () => {
     let activeDownloads = 0;
     let maxConcurrentDownloads = 0;
 
-    const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          activeDownloads += 1;
-          maxConcurrentDownloads = Math.max(maxConcurrentDownloads, activeDownloads);
-          try {
-            const outputBase = extractOutputBase(options.args);
-            await new Promise((resolve) => setTimeout(resolve, 40));
-            await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-            return { exitCode: 0, stdout: 'ok', stderr: '' };
-          } finally {
-            activeDownloads -= 1;
-          }
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        activeDownloads += 1;
+        maxConcurrentDownloads = Math.max(maxConcurrentDownloads, activeDownloads);
+        try {
+          const outputBase = extractOutputBase(call.argv);
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+          return { exitCode: 0, stdout: 'ok', stderr: '' };
+        } finally {
+          activeDownloads -= 1;
+        }
       },
     });
+    const app = await createTestApp({ fakeYtDlp });
     harnesses.push(app);
 
     const now = new Date().toISOString();
@@ -399,20 +376,19 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const allowDownloadReturn = createDeferred<void>();
     const downloadFinished = createDeferred<void>();
 
-    const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          downloadStarted.resolve();
-          options.signal?.addEventListener('abort', () => abortObserved.resolve(), { once: true });
-          try {
-            await allowDownloadReturn.promise;
-            return { exitCode: 1, stdout: '', stderr: 'ERROR: late failure after cancel' };
-          } finally {
-            downloadFinished.resolve();
-          }
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call, ctx) {
+        downloadStarted.resolve();
+        ctx.signal?.addEventListener('abort', () => abortObserved.resolve(), { once: true });
+        try {
+          await allowDownloadReturn.promise;
+          return { exitCode: 1, stdout: '', stderr: 'ERROR: late failure after cancel' };
+        } finally {
+          downloadFinished.resolve();
+        }
       },
     });
+    const app = await createTestApp({ fakeYtDlp });
     harnesses.push(app);
 
     try {

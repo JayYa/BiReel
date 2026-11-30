@@ -1,4 +1,4 @@
-import type { CookieSource } from '../../shared/types.js';
+import type { CookieSource, SubtitleTrack } from '../../shared/types.js';
 
 export function jsRuntimeArgs(nodeExecutable: string): string[] {
   return ['--js-runtimes', `node:${nodeExecutable}`];
@@ -28,4 +28,42 @@ export function cookieArgs(cookieSource: CookieSource, syncedCookiesFile: string
     return ['--cookies', syncedCookiesFile];
   }
   return [];
+}
+
+export function downloadArgv(options: {
+  url: string;
+  qualityHeight: number;
+  subtitleTrack: SubtitleTrack | null;
+  outputTemplate: string;
+  mergeOutputFormat: string;
+  nodeExecutable: string;
+  ffmpegLocation: string | undefined;
+  cookieArgs: readonly string[];
+}): string[] {
+  const { qualityHeight: height, subtitleTrack } = options;
+  return [
+    ...jsRuntimeArgs(options.nodeExecutable),
+    ...(options.ffmpegLocation ? ['--ffmpeg-location', options.ffmpegLocation] : []),
+    ...options.cookieArgs,
+    '--no-playlist',
+    '--newline',
+    '--force-overwrites',
+    '-f',
+    `bv*[height<=${height}]+ba/b[height<=${height}]/bv*+ba/b`,
+    '--merge-output-format',
+    options.mergeOutputFormat,
+    '-o',
+    options.outputTemplate,
+    ...(subtitleTrack
+      ? [
+          subtitleTrack.origin === 'manual' ? '--write-subs' : '--write-auto-subs',
+          '--sub-langs',
+          subtitleTrack.languageCode,
+          '--sub-format',
+          'srt/vtt/best',
+        ]
+      : []),
+    '--',
+    options.url,
+  ];
 }

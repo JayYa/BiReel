@@ -4,6 +4,7 @@ import { isJsChallengeFailure, jsChallengeGuidance } from '../jsChallenge.js';
 
 const SCENARIOS = {
   inspect: { failedPrefix: '解析视频失败', consequence: '无法解析视频' },
+  download: { failedPrefix: '下载失败', consequence: '无法下载' },
 } as const;
 
 export type YtDlpScenario = keyof typeof SCENARIOS;
@@ -127,6 +128,17 @@ const RULES: readonly FailureRule[] = [
     matches: (ctx) => anyMatch(VIDEO_UNAVAILABLE_PATTERNS, ctx.output),
     describe: () => ({
       message: '无法访问该视频（可能为私享视频、会员专享、已删除或受地区限制）。',
+    }),
+  },
+  {
+    kind: 'ffmpeg_missing',
+    matches: (ctx) =>
+      ctx.output
+        .split(/\r?\n/)
+        .some((line) => !/^\s*warning:/i.test(line) && /ffmpeg (?:is )?not (?:installed|found)/i.test(line)),
+    describe: (ctx) => ({
+      message: `未检测到 ffmpeg，${SCENARIOS[ctx.scenario].consequence}。`,
+      hint: '请前往「设置」页按指引安装 ffmpeg，或填写自定义 ffmpeg 路径。',
     }),
   },
   {

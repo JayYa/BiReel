@@ -1,15 +1,10 @@
-import type { ChildProcess } from 'node:child_process';
 import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
 import type { FolderPickerHealth, ManagedBinaryName } from '../shared/types.js';
 import { describeFsError, isErrnoCode } from './errno.js';
 import { checkFolderPicker, pickFolder } from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
-import { parseYtDlpProgressLine } from './mediaFiles.js';
-
-const MAX_CAPTURED_LOG_CHARS = 256 * 1024;
 
 export interface BinaryVersionResult {
   available: boolean;
@@ -24,31 +19,6 @@ export interface YtDlpCookiesTestOptions {
   signal?: AbortSignal;
 }
 
-export interface YtDlpDownloadProgress {
-  percent?: number;
-  speedText?: string;
-  totalSizeText?: string;
-  downloadedText?: string;
-  etaText?: string;
-  rawLine?: string;
-}
-
-export interface YtDlpDownloadOptions {
-  args: string[];
-  cwd?: string;
-  ytDlpPath?: string;
-  ffmpegPath?: string;
-  cookieArgs?: string[];
-  signal?: AbortSignal;
-  onProgress?: (progress: YtDlpDownloadProgress) => void;
-}
-
-export interface YtDlpDownloadResult {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-}
-
 export interface HostAdapter {
   checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
   checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
@@ -57,7 +27,6 @@ export interface HostAdapter {
   openFolder(folderPath: string): Promise<void>;
   openBrowser(url: string): Promise<void>;
   testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }>;
-  downloadWithYtDlp(options: YtDlpDownloadOptions): Promise<YtDlpDownloadResult>;
 }
 
 export function parseFfmpegVersion(output: string): string | null {
@@ -254,16 +223,6 @@ function formatExecError(err: unknown): string {
 
 export const YOUTUBE_COOKIE_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 
-function hasExplicitCookieArg(args: string[]): boolean {
-  return args.some(
-    (arg) =>
-      arg === '--cookies' ||
-      arg === '--cookies-from-browser' ||
-      arg.startsWith('--cookies=') ||
-      arg.startsWith('--cookies-from-browser='),
-  );
-}
-
 type YtDlpArgsInput<Options, Keys extends keyof Options> = Pick<Options, Keys> & {
   nodeExecutable: string;
 };
@@ -286,35 +245,6 @@ export function buildYtDlpCookiesTestArgs(
     '--',
     YOUTUBE_COOKIE_TEST_URL,
   ];
-}
-
-export function buildYtDlpDownloadArgs(
-  options: YtDlpArgsInput<YtDlpDownloadOptions, 'args' | 'ffmpegPath' | 'cookieArgs'>,
-): string[] {
-  const args = [...options.args];
-  if (
-    !args.includes('--') &&
-    args.length > 0 &&
-    /^https?:\/\//i.test(args[args.length - 1]!)
-  ) {
-    args.splice(args.length - 1, 0, '--');
-  }
-  if (options.cookieArgs && options.cookieArgs.length > 0 && !hasExplicitCookieArg(args)) {
-    args.unshift(...options.cookieArgs);
-  }
-  if (options.ffmpegPath?.trim()) {
-    args.unshift('--ffmpeg-location', options.ffmpegPath.trim());
-  }
-  args.unshift(...jsRuntimeArgs(options.nodeExecutable));
-  return args;
-}
-
-function appendBoundedLog(current: string, addition: string): string {
-  const combined = current + addition;
-  if (combined.length <= MAX_CAPTURED_LOG_CHARS) {
-    return combined;
-  }
-  return combined.slice(combined.length - MAX_CAPTURED_LOG_CHARS);
 }
 
 function spawnDetached(
@@ -344,28 +274,6 @@ function spawnDetached(
       }
     });
   });
-}
-
-function terminateChildProcessTree(host: HostPlatform, child: ChildProcess): void {
-  if (child.exitCode !== null || child.killed) {
-    return;
-  }
-  if (host.platform === 'win32' && typeof child.pid === 'number') {
-    const killer = host.commands.spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    killer.on('error', () => {
-      child.kill();
-    });
-    killer.on('close', (code) => {
-      if (code !== 0 && child.exitCode === null) {
-        child.kill();
-      }
-    });
-    return;
-  }
-  child.kill('SIGTERM');
 }
 
 export interface SystemHostAdapterOptions {
@@ -433,110 +341,6 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       } catch (err) {
         return { ok: false, error: formatExecError(err) };
       }
-    },
-
-    async downloadWithYtDlp(options: YtDlpDownloadOptions): Promise<YtDlpDownloadResult> {
-      if (options.signal?.aborted) {
-        return { exitCode: 1, stdout: '', stderr: 'Aborted' };
-      }
-
-      const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
-      let resolvedFfmpegPath = options.ffmpegPath?.trim() || undefined;
-      if (!resolvedFfmpegPath && path.basename(target).toLowerCase().includes('yt-dlp')) {
-        const fromPath = await resolveExecutablePath(host, 'ffmpeg');
-        if (fromPath === 'ffmpeg') {
-          resolvedFfmpegPath = (await findFallbackBinary('ffmpeg', host)) ?? undefined;
-        }
-      }
-
-      const args = buildYtDlpDownloadArgs({
-        args: options.args,
-        ffmpegPath: resolvedFfmpegPath,
-        cookieArgs: options.cookieArgs ?? [],
-        nodeExecutable: host.nodeExecutable,
-      });
-
-      return new Promise<YtDlpDownloadResult>((resolve, reject) => {
-        const child = host.commands.spawn(target, args, {
-          cwd: options.cwd,
-          windowsHide: true,
-        });
-
-        let stdout = '';
-        let stderr = '';
-        const stdoutDecoder = new StringDecoder('utf8');
-        const stderrDecoder = new StringDecoder('utf8');
-        let stdoutRemainder = '';
-        let stderrRemainder = '';
-
-        const emitProgressLine = (line: string) => {
-          if (!options.onProgress || !line.trim()) {
-            return;
-          }
-          const parsed = parseYtDlpProgressLine(line);
-          options.onProgress(parsed ?? { rawLine: line });
-        };
-
-        const onAbort = () => {
-          terminateChildProcessTree(host, child);
-        };
-        if (options.signal) {
-          if (options.signal.aborted) {
-            onAbort();
-          } else {
-            options.signal.addEventListener('abort', onAbort, { once: true });
-          }
-        }
-
-        const handleChunk = (chunk: Buffer, isStderr: boolean) => {
-          const text = isStderr ? stderrDecoder.write(chunk) : stdoutDecoder.write(chunk);
-          if (isStderr) {
-            stderr = appendBoundedLog(stderr, text);
-          } else {
-            stdout = appendBoundedLog(stdout, text);
-          }
-          if (options.onProgress) {
-            const combined = (isStderr ? stderrRemainder : stdoutRemainder) + text;
-            const lines = combined.split(/\r\n|\n|\r/);
-            const trailing = lines.pop() ?? '';
-            if (isStderr) {
-              stderrRemainder = trailing;
-            } else {
-              stdoutRemainder = trailing;
-            }
-            for (const line of lines) {
-              emitProgressLine(line);
-            }
-          }
-        };
-
-        child.stdout?.on('data', (chunk: Buffer) => handleChunk(chunk, false));
-        child.stderr?.on('data', (chunk: Buffer) => handleChunk(chunk, true));
-
-        child.on('error', (err) => {
-          options.signal?.removeEventListener('abort', onAbort);
-          reject(err);
-        });
-
-        child.on('close', (code) => {
-          options.signal?.removeEventListener('abort', onAbort);
-          const flushedStdout = stdoutDecoder.end();
-          const flushedStderr = stderrDecoder.end();
-          if (flushedStdout) {
-            stdout = appendBoundedLog(stdout, flushedStdout);
-          }
-          if (flushedStderr) {
-            stderr = appendBoundedLog(stderr, flushedStderr);
-          }
-          emitProgressLine(stdoutRemainder + flushedStdout);
-          emitProgressLine(stderrRemainder + flushedStderr);
-          resolve({
-            exitCode: code ?? 1,
-            stdout,
-            stderr,
-          });
-        });
-      });
     },
   };
 }

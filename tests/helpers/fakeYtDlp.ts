@@ -53,6 +53,7 @@ export interface FakeYtDlpContext {
   signal: AbortSignal;
   waitForAbort(): Promise<void>;
   outputPath(ext: string): string;
+  print(text: string, stream?: 'stdout' | 'stderr'): Promise<void>;
 }
 
 export type FakeYtDlpHandler = (
@@ -189,8 +190,13 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
   const handlers: FakeYtDlpHandlers = { ...DEFAULT_HANDLERS, ...initial };
   const spawned = new Map<number, AbortController>();
 
-  function makeContext(call: YtDlpCall, controller: AbortController): FakeYtDlpContext {
+  function makeContext(
+    call: YtDlpCall,
+    controller: AbortController,
+    print: (line: FakeYtDlpOutputLine) => Promise<void>,
+  ): FakeYtDlpContext {
     return {
+      print: (text, stream = 'stdout') => print({ stream, text }),
       signal: controller.signal,
       waitForAbort: () =>
         new Promise<void>((resolve) => {
@@ -202,7 +208,11 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
     };
   }
 
-  async function run(call: YtDlpCall, controller: AbortController): Promise<FakeYtDlpResponse> {
+  async function run(
+    call: YtDlpCall,
+    controller: AbortController,
+    print: (line: FakeYtDlpOutputLine) => Promise<void>,
+  ): Promise<FakeYtDlpResponse> {
     calls.push(call);
     const handler = handlers[call.action];
     if (!handler) {
@@ -211,7 +221,7 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
         exitCode: 1,
       };
     }
-    const response = (await handler(call, makeContext(call, controller))) ?? {};
+    const response = (await handler(call, makeContext(call, controller, print))) ?? {};
     await writeFiles(call, response.files);
     return response;
   }
@@ -236,10 +246,13 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
           const onAbort = () => controller.abort();
           if (external?.aborted) controller.abort();
           external?.addEventListener('abort', onAbort, { once: true });
+          const printed: FakeYtDlpOutputLine[] = [];
           try {
-            const response = await run(call, controller);
+            const response = await run(call, controller, async (line) => {
+              printed.push(line);
+            });
             if (controller.signal.aborted) throw abortError();
-            const lines = collectOutput(response);
+            const lines = [...printed, ...collectOutput(response)];
             const stdout =
               lines.filter((l) => l.stream === 'stdout').map((l) => `${l.text}\n`).join('') +
               (response.stdout ?? '');
@@ -280,11 +293,17 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
           spawned.set(pid, controller);
           void (async () => {
             let exitCode: number;
+            const write = (line: FakeYtDlpOutputLine) => {
+              if (line.stream === 'stdout') child.writeStdout(`${line.text}\n`);
+              else child.writeStderr(`${line.text}\n`);
+            };
             try {
-              const response = await run(call, controller);
+              const response = await run(call, controller, async (line) => {
+                write(line);
+                await new Promise<void>((resolve) => setImmediate(resolve));
+              });
               for (const line of collectOutput(response)) {
-                if (line.stream === 'stdout') child.writeStdout(`${line.text}\n`);
-                else child.writeStderr(`${line.text}\n`);
+                write(line);
                 await new Promise<void>((resolve) => setImmediate(resolve));
               }
               if (response.stdout) child.writeStdout(response.stdout);

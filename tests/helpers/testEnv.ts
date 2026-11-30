@@ -7,7 +7,6 @@ import {
   createSystemHostAdapter,
   type HostAdapter,
   type YtDlpCookiesTestOptions,
-  type YtDlpDownloadOptions,
 } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
@@ -23,7 +22,6 @@ export interface RecordedHostCalls {
   openedFolders: string[];
   openedBrowsers: string[];
   testCookiesCalls: YtDlpCookiesTestOptions[];
-  downloadWithYtDlpCalls: YtDlpDownloadOptions[];
 }
 
 export interface FakeHostAdapterBundle {
@@ -42,7 +40,6 @@ export function createFakeHostAdapter(
     openedFolders: [],
     openedBrowsers: [],
     testCookiesCalls: [],
-    downloadWithYtDlpCalls: [],
   };
 
   const adapter: HostAdapter = {
@@ -121,16 +118,6 @@ export function createFakeHostAdapter(
       }
       return { ok: true };
     },
-    async downloadWithYtDlp(options) {
-      calls.downloadWithYtDlpCalls.push(options);
-      if (overrides.downloadWithYtDlp) {
-        return overrides.downloadWithYtDlp(options);
-      }
-      if (base) {
-        return base.downloadWithYtDlp(options);
-      }
-      throw new Error('downloadWithYtDlp stub not configured');
-    },
   };
 
   return { adapter, calls };
@@ -142,11 +129,10 @@ function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp): HostPlatform {
 
 function realYtDlpMethods(
   host: HostPlatform,
-): Pick<HostAdapter, 'testCookies' | 'downloadWithYtDlp'> {
+): Pick<HostAdapter, 'testCookies'> {
   const real = createSystemHostAdapter({ hostPlatform: host });
   return {
     testCookies: (o) => real.testCookies(o),
-    downloadWithYtDlp: (o) => real.downloadWithYtDlp(o),
   };
 }
 
@@ -155,6 +141,7 @@ export interface TestAppHarness {
   dataDir: string;
   defaultDownloadDir: string;
   hostCalls: RecordedHostCalls;
+  fakeYtDlp: FakeYtDlp | undefined;
   app: BiReelApp;
   restart: (overrides?: Partial<HostAdapter>) => Promise<void>;
   cleanup: () => Promise<void>;
@@ -205,6 +192,7 @@ export async function createTestApp(options?: {
     get hostCalls() {
       return hostBundle.calls;
     },
+    fakeYtDlp,
     get app() {
       return instance;
     },

@@ -240,3 +240,79 @@ describe('yt-dlp failure rules for inspect', () => {
     expect(error).toMatchObject({ name: 'AbortError' });
   });
 });
+
+const FFMPEG_MISSING =
+  'ERROR: You have requested merging of multiple formats but ffmpeg is not installed. Aborting due to --abort-on-error';
+const FFMPEG_WARNING = 'WARNING: ffmpeg not found. The downloaded format may not be the best available.';
+
+const DOWNLOAD_ROWS: Row[] = [
+  [
+    'a missing yt-dlp',
+    NONE,
+    missingExecutable,
+    { kind: 'yt_dlp_missing', message: '未检测到 yt-dlp，无法下载', hint: '自定义 yt-dlp 路径' },
+  ],
+  [
+    'a missing ffmpeg',
+    NONE,
+    failsWith(FFMPEG_MISSING),
+    { kind: 'ffmpeg_missing', message: '未检测到 ffmpeg', hint: '自定义 ffmpeg 路径' },
+  ],
+  [
+    'a network failure after an ffmpeg-not-found warning',
+    NONE,
+    failsWith(`${FFMPEG_WARNING}\n${NETWORK}`),
+    { kind: 'unknown', message: `下载失败：${NETWORK}` },
+  ],
+  [
+    'a bot check with expired Synced Cookies',
+    EXTENSION,
+    failsWith(BOT_CHECK),
+    { kind: 'login_required', message: /登录或人机验证.*无法下载/, hint: /重新登录 YouTube.*「立即同步」/ },
+  ],
+  [
+    'a private video',
+    NONE,
+    failsWith(PRIVATE_VIDEO),
+    { kind: 'video_unavailable', message: '无法访问该视频' },
+  ],
+  [
+    'an unsolved n challenge',
+    NONE,
+    failsWith(N_CHALLENGE),
+    { kind: 'js_challenge_unsolved', message: /JS 挑战.*无法下载/, hint: UPGRADE_COMMAND },
+  ],
+  ['a network failure', NONE, failsWith(NETWORK), { kind: 'unknown', message: `下载失败：${NETWORK}` }],
+];
+
+describe('yt-dlp failure rules for download', () => {
+  const harnesses: YtDlpModuleHarness[] = [];
+
+  afterEach(async () => {
+    while (harnesses.length > 0) {
+      await harnesses.pop()?.cleanup();
+    }
+  });
+
+  it.each(DOWNLOAD_ROWS)('classifies %s', async (_name, cookieSource, handler, expected) => {
+    const h = await createYtDlpModuleHarness({ download: handler });
+    harnesses.push(h);
+    await h.syncCookies();
+    await h.useCookieSource(cookieSource);
+
+    const error: unknown = await h.ytDlp
+      .download({ url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip' })
+      .then(
+        () => new Error('download unexpectedly succeeded'),
+        (err: unknown) => err,
+      );
+    if (!(error instanceof YtDlpError)) throw new Error(`expected a YtDlpError, got ${String(error)}`);
+    const { failure } = error;
+
+    expect(failure.kind).toBe(expected.kind);
+    expectText(failure.message, expected.message);
+    expectText(failure.hint, expected.hint);
+    expectNoText(failure.hint, expected.notHint);
+    expectNoText(failure.message, expected.notMessage);
+  });
+});

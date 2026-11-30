@@ -5,7 +5,6 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import type { JobsListResponse } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -72,21 +71,19 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     const backend = await createTestApp({
       fakeYtDlp: createFakeYtDlp({
         inspect: () => ({ stdout: makeVideoMetadata('uiCancel001', 'UI Cancel & Retry Video', false) }),
-      }),
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
+        async download(call, ctx) {
           downloadAttempt += 1;
-          const outputBase = extractOutputBase(options.args);
+          const outputBase = extractOutputBase(call.argv);
 
           if (downloadAttempt === 1) {
             await fs.writeFile(`${outputBase}.f137.mp4.part`, 'partial', 'utf8');
-            options.onProgress?.({ percent: 35, speedText: '3.2MiB/s' });
+            await ctx.print('[download]  35.0% of ~50.00MiB at    3.2MiB/s ETA 00:10');
             await new Promise<void>((resolve) => {
-              if (options.signal?.aborted) {
+              if (ctx.signal?.aborted) {
                 resolve();
                 return;
               }
-              options.signal?.addEventListener('abort', () => resolve(), { once: true });
+              ctx.signal?.addEventListener('abort', () => resolve(), { once: true });
             });
             return { exitCode: 1, stdout: '', stderr: 'aborted' };
           }
@@ -94,7 +91,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
           await fs.writeFile(`${outputBase}.mp4`, 'complete-video', 'utf8');
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
-      },
+      }),
     });
     harnesses.push(backend);
 
@@ -194,11 +191,9 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
                 : makeVideoMetadata('uiPurge0002', 'UI Delete Files Video', false),
           };
         },
-      }),
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          const url = options.args[options.args.length - 1] ?? '';
+        async download(call) {
+          const outputBase = extractOutputBase(call.argv);
+          const url = call.url ?? '';
           await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
           if (url.includes('uiTrans0001')) {
             await fs.writeFile(
@@ -209,7 +204,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
           }
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
-      },
+      }),
     });
     harnesses.push(backend);
 
@@ -238,7 +233,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     await waitFor(() => {
       expect(within(jobList).getByText('翻译失败')).toBeInTheDocument();
     });
-    expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
+    expect(backend.fakeYtDlp?.calls.filter((c) => c.action === 'download')).toHaveLength(1);
 
     failTranslation = false;
     await user.click(within(jobList).getByRole('button', { name: '仅重试翻译' }));
@@ -246,7 +241,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     await waitFor(() => {
       expect(within(jobList).getByText('已完成')).toBeInTheDocument();
     });
-    expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(1);
+    expect(backend.fakeYtDlp?.calls.filter((c) => c.action === 'download')).toHaveLength(1);
 
     const jobsBeforeDelete = (await (
       await fetch(`${backend.baseUrl}/api/jobs`)
@@ -314,20 +309,19 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
   it('guards retry-translation when DeepSeek API Key is missing with Settings navigation, and allows cancelling the delete confirmation modal', async () => {
     const user = userEvent.setup();
-    const backend = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-          await fs.writeFile(
-            `${outputBase}.en.srt`,
-            '1\n00:00:01,000 --> 00:00:03,000\nNeed API key.\n',
-            'utf8',
-          );
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        await fs.writeFile(
+          `${outputBase}.en.srt`,
+          '1\n00:00:01,000 --> 00:00:03,000\nNeed API key.\n',
+          'utf8',
+        );
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
+    const backend = await createTestApp({ fakeYtDlp });
     harnesses.push(backend);
 
     const failStub = http.createServer((_req, res) => {

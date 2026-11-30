@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CookiesTestResponse } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 const BOT_CHECK =
@@ -18,11 +19,7 @@ describe('login and bot-check errors point to extension sync', () => {
 
   it('tells a failed download to set up extension sync instead of uploading cookies.txt', async () => {
     const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp() {
-          return { exitCode: 1, stdout: '', stderr: BOT_CHECK };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ download: () => ({ exitCode: 1, stderr: BOT_CHECK }) }),
     });
     harnesses.push(app);
 

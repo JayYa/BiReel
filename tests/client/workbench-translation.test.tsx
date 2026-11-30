@@ -5,7 +5,6 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
@@ -73,10 +72,8 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     const backend = await createTestApp({
       fakeYtDlp: createFakeYtDlp({
         inspect: () => ({ stdout: makeVideoMetadata('guardUI0001', 'API Key Guard Demo') }),
-      }),
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
+        async download(call) {
+          const outputBase = extractOutputBase(call.argv);
           await fs.writeFile(`${outputBase}.mp4`, 'video', 'utf8');
           await fs.writeFile(
             `${outputBase}.zh-Hans.vtt`,
@@ -85,7 +82,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
           );
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
-      },
+      }),
     });
     harnesses.push(backend);
 
@@ -108,7 +105,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     const alerts = await screen.findAllByRole('alert');
     expect(alerts.some((el) => /DeepSeek API Key/.test(el.textContent ?? ''))).toBe(true);
-    expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
+    expect(backend.fakeYtDlp?.calls.filter((c) => c.action === 'download')).toHaveLength(0);
 
     const previewCard = screen.getByRole('region', { name: '视频解析预览' });
     const goSettingsBtns = within(previewCard).getAllByRole('button', { name: /前往设置/ });
@@ -199,15 +196,13 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     const backend = await createTestApp({
       fakeYtDlp: createFakeYtDlp({
         inspect: () => ({ stdout: makeVideoMetadata('progUI00001', 'Live Translation Progress Demo') }),
-      }),
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
+        async download(call) {
+          const outputBase = extractOutputBase(call.argv);
           await fs.writeFile(`${outputBase}.mp4`, 'video', 'utf8');
           await fs.writeFile(`${outputBase}.en.srt`, twentyFiveSrt, 'utf8');
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
-      },
+      }),
     });
     harnesses.push(backend);
 

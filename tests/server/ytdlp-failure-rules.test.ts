@@ -240,3 +240,109 @@ describe('yt-dlp failure rules for inspect', () => {
     expect(error).toMatchObject({ name: 'AbortError' });
   });
 });
+
+const HTTP_401 = 'ERROR: [youtube] jNQXAC9IVRw: Unable to download webpage: HTTP Error 401: Unauthorized';
+const HTTP_403 = 'ERROR: [youtube] jNQXAC9IVRw: Unable to download webpage: HTTP Error 403: Forbidden';
+const AGE_GATE =
+  'ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm your age. This video may be inappropriate for some users.';
+const FIREFOX_UNDECRYPTABLE = 'ERROR: Failed to decrypt with DPAPI. See  https://github.com/yt-dlp/yt-dlp/issues/10927';
+const FIREFOX_NOT_FOUND = 'ERROR: could not find firefox cookies database in /home/user/.mozilla/firefox';
+
+const COOKIE_TEST_ROWS: Row[] = [
+  [
+    'a missing yt-dlp',
+    FIREFOX,
+    missingExecutable,
+    { kind: 'yt_dlp_missing', message: '无法完成 Cookies 有效性检测', hint: '自定义 yt-dlp 路径' },
+  ],
+  [
+    'an HTTP 401 with Synced Cookies',
+    EXTENSION,
+    failsWith(HTTP_401),
+    { kind: 'login_required', message: '无法完成 Cookies 有效性检测', hint: '立即同步' },
+  ],
+  [
+    'an HTTP 403 without cookies',
+    NONE,
+    failsWith(HTTP_403),
+    { kind: 'login_required', message: '登录或人机验证', hint: '设为「扩展同步」' },
+  ],
+  [
+    'an age check with Firefox cookies',
+    FIREFOX,
+    failsWith(AGE_GATE),
+    { kind: 'login_required', message: '登录或人机验证', hint: /Firefox.*扩展同步/ },
+  ],
+  [
+    'a bot check with expired Synced Cookies',
+    EXTENSION,
+    failsWith(BOT_CHECK),
+    { kind: 'login_required', message: '登录或人机验证', hint: /重新登录 YouTube.*「立即同步」/ },
+  ],
+  [
+    'a locked Firefox cookie database',
+    FIREFOX,
+    failsWith(FIREFOX_LOCKED),
+    { kind: 'browser_locked_or_encrypted', message: /无法读取 .*Firefox 的 Cookies/, hint: '扩展同步' },
+  ],
+  [
+    'Firefox cookies that cannot be decrypted',
+    FIREFOX,
+    failsWith(FIREFOX_UNDECRYPTABLE),
+    { kind: 'browser_locked_or_encrypted', message: /Firefox.*加密/, hint: '扩展同步' },
+  ],
+  [
+    'a Firefox profile with no cookies database',
+    FIREFOX,
+    failsWith(FIREFOX_NOT_FOUND),
+    { kind: 'browser_not_found', message: /未找到 .*Firefox 的本地 Cookies/, hint: '扩展同步' },
+  ],
+  [
+    'an unsolved n challenge',
+    NONE,
+    failsWith(N_CHALLENGE),
+    { kind: 'js_challenge_unsolved', message: '无法完成 Cookies 有效性检测', hint: UPGRADE_COMMAND },
+  ],
+  [
+    'a network failure',
+    NONE,
+    failsWith(NETWORK),
+    { kind: 'unknown', message: `Cookies 有效性检测失败：${NETWORK}` },
+  ],
+];
+
+describe('yt-dlp failure rules for the cookie test', () => {
+  const harnesses: YtDlpModuleHarness[] = [];
+
+  afterEach(async () => {
+    while (harnesses.length > 0) {
+      await harnesses.pop()?.cleanup();
+    }
+  });
+
+  it.each(COOKIE_TEST_ROWS)('classifies %s', async (_name, cookieSource, handler, expected) => {
+    const h = await createYtDlpModuleHarness({ cookieTest: handler });
+    harnesses.push(h);
+    await h.syncCookies();
+
+    const result = await h.ytDlp.testCookies({ cookieSource });
+
+    if (result.ok) throw new Error('cookie test unexpectedly succeeded');
+    const { failure } = result;
+    expect(failure.kind).toBe(expected.kind);
+    expectText(failure.message, expected.message);
+    expectText(failure.hint, expected.hint);
+    expectNoText(failure.hint, expected.notHint);
+    expectNoText(failure.message, expected.notMessage);
+  });
+
+  it('keeps 401/403 and age checks out of inspect, where they are not about cookies', async () => {
+    const h = await createYtDlpModuleHarness({ inspect: failsWith(HTTP_403) });
+    harnesses.push(h);
+
+    const error: unknown = await h.ytDlp.inspect(URL).catch((err: unknown) => err);
+
+    if (!(error instanceof YtDlpError)) throw new Error(`expected a YtDlpError, got ${String(error)}`);
+    expect(error.failure.kind).toBe('unknown');
+  });
+});

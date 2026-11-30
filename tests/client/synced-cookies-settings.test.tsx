@@ -3,6 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('Settings page extension sync Cookie Source (against real backend)', () => {
@@ -45,7 +46,8 @@ describe('Settings page extension sync Cookie Source (against real backend)', ()
 
   it('tests the Synced Cookies and explains what to do before the first sync', async () => {
     const user = userEvent.setup();
-    const backend = await createTestApp();
+    const ytDlp = createFakeYtDlp();
+    const backend = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(backend);
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
@@ -59,6 +61,7 @@ describe('Settings page extension sync Cookie Source (against real backend)', ()
     await waitFor(() => {
       expect(screen.getByText(/尚未从配套扩展同步 YouTube Cookies/)).toBeInTheDocument();
     });
-    expect(backend.hostCalls.testCookiesCalls).toHaveLength(0);
+    expect(screen.getByRole('status')).toHaveTextContent('立即同步');
+    expect(ytDlp.calls).toHaveLength(0);
   });
 });

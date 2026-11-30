@@ -6,7 +6,6 @@ import { createApp, type BiReelApp } from '../../src/server/app.js';
 import {
   createSystemHostAdapter,
   type HostAdapter,
-  type YtDlpCookiesTestOptions,
   type YtDlpDownloadOptions,
 } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
@@ -22,7 +21,6 @@ export interface RecordedHostCalls {
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
-  testCookiesCalls: YtDlpCookiesTestOptions[];
   downloadWithYtDlpCalls: YtDlpDownloadOptions[];
 }
 
@@ -41,7 +39,6 @@ export function createFakeHostAdapter(
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
-    testCookiesCalls: [],
     downloadWithYtDlpCalls: [],
   };
 
@@ -111,16 +108,6 @@ export function createFakeHostAdapter(
         return base.openBrowser(url);
       }
     },
-    async testCookies(options) {
-      calls.testCookiesCalls.push(options);
-      if (overrides.testCookies) {
-        return overrides.testCookies(options);
-      }
-      if (base) {
-        return base.testCookies(options);
-      }
-      return { ok: true };
-    },
     async downloadWithYtDlp(options) {
       calls.downloadWithYtDlpCalls.push(options);
       if (overrides.downloadWithYtDlp) {
@@ -142,10 +129,9 @@ function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp): HostPlatform {
 
 function realYtDlpMethods(
   host: HostPlatform,
-): Pick<HostAdapter, 'testCookies' | 'downloadWithYtDlp'> {
+): Pick<HostAdapter, 'downloadWithYtDlp'> {
   const real = createSystemHostAdapter({ hostPlatform: host });
   return {
-    testCookies: (o) => real.testCookies(o),
     downloadWithYtDlp: (o) => real.downloadWithYtDlp(o),
   };
 }

@@ -30,17 +30,6 @@ function jsRuntimeOf(args: string[]): string | undefined {
 }
 
 describe('yt-dlp solves JS challenges with the Node that runs BiReel', () => {
-  it('the cookie test hands yt-dlp the Node executable', async () => {
-    const host = hostRunningOn(NODE_EXECUTABLE);
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await adapter.testCookies({ ytDlpPath: '/usr/bin/yt-dlp', cookieArgs: [] });
-
-    const args = ytDlpArgs(host);
-    expect(jsRuntimeOf(args)).toBe(`node:${NODE_EXECUTABLE}`);
-    expect(args).not.toContain('--remote-components');
-  });
-
   it('download hands yt-dlp the Node executable', async () => {
     const host = hostRunningOn(NODE_EXECUTABLE);
     const adapter = createSystemHostAdapter({ hostPlatform: host });

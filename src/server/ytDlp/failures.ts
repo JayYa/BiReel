@@ -4,6 +4,7 @@ import { isJsChallengeFailure, jsChallengeGuidance } from '../jsChallenge.js';
 
 const SCENARIOS = {
   inspect: { failedPrefix: '解析视频失败', consequence: '无法解析视频' },
+  cookieTest: { failedPrefix: 'Cookies 有效性检测失败', consequence: '无法完成 Cookies 有效性检测' },
 } as const;
 
 export type YtDlpScenario = keyof typeof SCENARIOS;
@@ -36,6 +37,20 @@ const LOGIN_PATTERNS: readonly RegExp[] = [
   /not a bot/i,
   /use --cookies/i,
   /cookies are no longer valid/i,
+];
+
+const COOKIE_TEST_AUTH_PATTERNS: readonly RegExp[] = [
+  /login required/i,
+  /http error 401/i,
+  /http error 403/i,
+  /confirm your age/i,
+];
+
+const BROWSER_NOT_FOUND_PATTERNS: readonly RegExp[] = [
+  /could not find .*cookies/i,
+  /unsupported browser/i,
+  /browser.*not found/i,
+  /profile.*not found/i,
 ];
 
 const BROWSER_LOCK_OR_ENCRYPTION_PATTERNS: readonly RegExp[] = [
@@ -114,12 +129,30 @@ const RULES: readonly FailureRule[] = [
     }),
   },
   {
+    kind: 'login_required',
+    scenarios: ['cookieTest'],
+    matches: (ctx) => anyMatch(COOKIE_TEST_AUTH_PATTERNS, ctx.output),
+    describe: (ctx) => ({
+      message: `YouTube 触发了登录或人机验证，${SCENARIOS[ctx.scenario].consequence}。`,
+      hint: loginHint(ctx.cookieSource),
+    }),
+  },
+  {
     kind: 'browser_locked_or_encrypted',
     matches: (ctx) =>
       ctx.cookieSource.mode === 'browser' && anyMatch(BROWSER_LOCK_OR_ENCRYPTION_PATTERNS, ctx.output),
     describe: (ctx) => ({
       message: `无法读取 ${ctx.cookieSource.mode === 'browser' ? getBrowserDisplayLabel(ctx.cookieSource.browser) : '浏览器'} 的 Cookies（浏览器文件占用或加密限制）。`,
       hint: '浏览器运行时可能锁定 Cookie 数据库，导致 yt-dlp 无法直接读取。建议完全关闭该浏览器后重试，或切换到「扩展同步」模式。',
+    }),
+  },
+  {
+    kind: 'browser_not_found',
+    scenarios: ['cookieTest'],
+    matches: (ctx) => ctx.cookieSource.mode === 'browser' && anyMatch(BROWSER_NOT_FOUND_PATTERNS, ctx.output),
+    describe: (ctx) => ({
+      message: `未找到 ${ctx.cookieSource.mode === 'browser' ? getBrowserDisplayLabel(ctx.cookieSource.browser) : '浏览器'} 的本地 Cookies 数据。`,
+      hint: '请确认本机已安装该浏览器并登录过 YouTube，或切换到「扩展同步」模式。',
     }),
   },
   {

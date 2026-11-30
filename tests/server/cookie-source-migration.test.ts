@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PublicSettings } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 const LEGACY_COOKIES = [
@@ -69,7 +70,8 @@ describe('migrating Cookie Sources BiReel no longer supports', () => {
   });
 
   it('no longer accepts uploaded cookies.txt or non-Firefox browsers as a Cookie Source', async () => {
-    const app = await createTestApp();
+    const ytDlp = createFakeYtDlp();
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
     const putCookieSource = (cookieSource: unknown) =>
       fetch(`${app.baseUrl}/api/settings`, {
@@ -96,7 +98,7 @@ describe('migrating Cookie Sources BiReel no longer supports', () => {
       body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'chrome' } }),
     });
     expect(testChrome.status).toBe(400);
-    expect(app.hostCalls.testCookiesCalls).toEqual([]);
+    expect(ytDlp.calls).toEqual([]);
 
     const firefox = await putCookieSource({ mode: 'browser', browser: 'firefox' });
     expect(firefox.status).toBe(200);

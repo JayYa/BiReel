@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { createYtDlpModuleHarness } from '../helpers/ytDlpModule.js';
 
 const tempDirs: string[] = [];
 async function makeTempDir(): Promise<string> {
@@ -87,30 +88,29 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
   });
 
   it('parses a cookie test argv and fails it with the declared stderr and exit code', async () => {
-    const ytDlp = createFakeYtDlp({
+    const h = await createYtDlpModuleHarness({
       cookieTest: () => ({ stderr: 'ERROR: could not copy Firefox cookie database', exitCode: 1 }),
     });
-    const host = createFakeHostPlatform('linux', { commands: ytDlp.wrap(createFakeCommandRunner()) });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    try {
+      const result = await h.ytDlp.testCookies({ cookieSource: { mode: 'browser', browser: 'firefox' } });
 
-    const result = await adapter.testCookies({
-      cookieArgs: ['--cookies-from-browser', 'firefox'],
-    });
-
-    expect(result).toEqual({
-      ok: false,
-      error: 'ERROR: could not copy Firefox cookie database',
-    });
-    expect(ytDlp.calls).toEqual([
-      expect.objectContaining({
-        action: 'cookieTest',
-        via: 'execFile',
-        command: 'yt-dlp',
-        cookies: { kind: 'browser', browser: 'firefox' },
-        jsRuntime: 'node:/usr/local/bin/node',
-        url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      }),
-    ]);
+      expect(result).toMatchObject({
+        ok: false,
+        failure: { detail: 'ERROR: could not copy Firefox cookie database' },
+      });
+      expect(h.fake.calls).toEqual([
+        expect.objectContaining({
+          action: 'cookieTest',
+          via: 'execFile',
+          command: 'yt-dlp',
+          cookies: { kind: 'browser', browser: 'firefox' },
+          jsRuntime: 'node:/usr/local/bin/node',
+          url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+        }),
+      ]);
+    } finally {
+      await h.cleanup();
+    }
   });
 
   it('lets a download handler wait for the abort signal BiReel sends on cancel', async () => {

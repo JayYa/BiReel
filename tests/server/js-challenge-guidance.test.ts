@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CookiesTestResponse } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 const UPGRADE_COMMAND = 'pip install -U "yt-dlp[default]"';
@@ -56,11 +57,7 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
 
   it.each(JS_CHALLENGE_FAILURES)('the cookie test tells the user to upgrade yt-dlp when %s', async (_name, stderr) => {
     const app = await createTestApp({
-      hostOverrides: {
-        async testCookies() {
-          return { ok: false, error: stderr };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ cookieTest: () => ({ stderr: `${stderr}\n`, exitCode: 1 }) }),
     });
     harnesses.push(app);
 
@@ -72,9 +69,9 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
       }),
     );
 
-    expect(result.ok).toBe(false);
-    expect(result.errorKind).toBe('js_challenge_unsolved');
-    expect(result.hint).toContain(UPGRADE_COMMAND);
+    if (result.ok) throw new Error('cookie test unexpectedly succeeded');
+    expect(result.failure.kind).toBe('js_challenge_unsolved');
+    expect(result.failure.hint).toContain(UPGRADE_COMMAND);
   });
 
   async function failedDownloadMessage(stderr: string): Promise<string | null> {

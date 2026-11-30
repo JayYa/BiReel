@@ -10,8 +10,8 @@ import type {
 import {
   cancelTransition,
   deleteTransition,
-  isActiveJob,
   type JobTransition,
+  retryTranslationTransition,
 } from '../shared/jobLifecycle.js';
 import { emptyDownloadProgress, runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
@@ -388,53 +388,18 @@ export class JobOrchestrator {
 
   async retryTranslationJob(jobId: string): Promise<Job> {
     const job = await this.requireJob(jobId);
-    if (isActiveJob(job)) {
-      throw new JobValidationError(
-        '任务正在进行中，无法重试翻译。',
-        409,
-        'JOB_IS_ACTIVE',
-      );
-    }
-    if (!job.subtitleTrack || job.subtitleTrack.isChinese) {
-      throw new JobValidationError(
-        '该任务未选择非中文字幕，无需执行翻译。',
-        400,
-        'TRANSLATION_NOT_APPLICABLE',
-      );
-    }
-
     const config = await this.settingsStore.getConfig();
-    if (!config.deepseek.apiKey.trim()) {
-      throw new JobValidationError(
-        '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。',
-        400,
-        'MISSING_DEEPSEEK_API_KEY',
-      );
+    const facts = { translationConfigured: Boolean(config.deepseek.apiKey.trim()) };
+    const preflight = retryTranslationTransition(job, facts);
+    if (!preflight.ok) {
+      throw jobLifecycleError(preflight);
     }
 
     await validateSourceSubtitleFile(job.output.sourceSubtitlePath);
 
-    const { job: updated, updated: transitioned } = await this.updateJobIf(
-      jobId,
-      (current) => !isActiveJob(current),
-      (current) => ({
-        ...current,
-        status: 'queued_translation',
-        errorMessage: null,
-        completedAt: null,
-        translationProgress: null,
-      }),
+    const updated = await this.transitionJob(jobId, (current) =>
+      retryTranslationTransition(current, facts),
     );
-    if (!updated) {
-      throw jobNotFoundError();
-    }
-    if (!transitioned) {
-      throw new JobValidationError(
-        '任务正在进行中，无法重试翻译。',
-        409,
-        'JOB_IS_ACTIVE',
-      );
-    }
 
     if (!this.shuttingDown) {
       this.handOffToTranslation(updated);

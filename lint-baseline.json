@@ -80,7 +80,7 @@
     "consistent-type-assertions": 5
   },
   "tests/client/workbench-lifecycle.test.tsx": {
-    "consistent-type-assertions": 7,
+    "consistent-type-assertions": 6,
     "no-non-null-assertion": 3
   },
   "tests/client/workbench-translation.test.tsx": {
@@ -131,7 +131,7 @@
     "consistent-type-assertions": 12
   },
   "tests/server/jobs-lifecycle-retry.test.ts": {
-    "consistent-type-assertions": 15,
+    "consistent-type-assertions": 14,
     "no-non-null-assertion": 2
   },
   "tests/server/jobs-translation-queue.test.ts": {

@@ -37,6 +37,7 @@ import {
   type JobQueuedForTranslationHandler,
 } from './jobOrchestrator.js';
 import { JobStore } from './jobStore.js';
+import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import {
@@ -186,6 +187,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   };
 
   const expressApp = express();
+  expressApp.use(loopbackGuard);
   expressApp.use(express.json({ limit: '2mb' }));
 
   expressApp.get('/api/health', async (_req: Request, res: Response<HealthResponse>) => {

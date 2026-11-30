@@ -5,3 +5,10 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
+
+# Secrets: never commit env files, extension signing keys, or exported cookies
+.env
+.env.*
+*.pem
+*.crx
+*cookies*.txt

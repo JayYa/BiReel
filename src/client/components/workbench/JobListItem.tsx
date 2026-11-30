@@ -10,15 +10,24 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import type { Job } from '../../../shared/types.js';
 import {
-  canOpenJobFolder,
-  canRetryDownload,
-  canRetryTranslation,
-  formatJobSubtitleSummary,
-  isActiveJob,
-  JOB_STATUS_META,
-} from './jobDisplay.js';
+  cancelTransition,
+  deleteTransition,
+  type JobCheck,
+  openVideoFolderTransition,
+  retryDownloadCheck,
+  retryTranslationTransition,
+} from '../../../shared/jobLifecycle.js';
+import type { Job } from '../../../shared/types.js';
+import { formatJobSubtitleSummary, JOB_STATUS_META } from './jobDisplay.js';
+
+function blockedOnlyByMissingKey(check: JobCheck): boolean {
+  return check.ok || check.code === 'MISSING_DEEPSEEK_API_KEY';
+}
+
+function blockedMessage(shown: boolean, check: JobCheck): string | undefined {
+  return shown && !check.ok ? check.message : undefined;
+}
 
 export interface JobListItemProps {
   job: Job;
@@ -30,6 +39,7 @@ export interface JobListItemProps {
   onOpenFolder?: () => void;
   onDelete?: () => void;
   onNavigateSettings: () => void;
+  translationConfigured: boolean;
 }
 
 export function JobListItem({
@@ -42,14 +52,23 @@ export function JobListItem({
   onOpenFolder,
   onDelete,
   onNavigateSettings,
+  translationConfigured,
 }: JobListItemProps) {
   const statusMeta = JOB_STATUS_META[job.status];
   const percent = job.downloadProgress.percent;
   const showProgressBar = job.status === 'downloading';
-  const active = isActiveJob(job);
-  const showRetryDownload = canRetryDownload(job) && Boolean(onRetryDownload);
-  const showRetryTranslation = canRetryTranslation(job) && Boolean(onRetryTranslation);
-  const showDelete = !active && Boolean(onDelete);
+  const showCancel = cancelTransition(job).ok && Boolean(onCancel);
+  const facts = { translationConfigured };
+  const retryDownload = retryDownloadCheck(job, facts);
+  const showRetryDownload = Boolean(onRetryDownload) && blockedOnlyByMissingKey(retryDownload);
+  const retryTranslation = retryTranslationTransition(job, facts);
+  const showRetryTranslation = Boolean(onRetryTranslation) && blockedOnlyByMissingKey(retryTranslation);
+  const notice =
+    actionError ??
+    blockedMessage(showRetryDownload, retryDownload) ??
+    blockedMessage(showRetryTranslation, retryTranslation);
+  const showOpenFolder = openVideoFolderTransition(job).ok && Boolean(onOpenFolder);
+  const showDelete = deleteTransition(job).ok && Boolean(onDelete);
 
   return (
     <article key={job.id} className="job-item" aria-label={`任务 ${job.title}`}>
@@ -77,7 +96,7 @@ export function JobListItem({
         </div>
 
         <div className="job-item-actions">
-          {active && onCancel && (
+          {showCancel && (
             <button
               type="button"
               className="btn btn-secondary btn-xs"
@@ -96,7 +115,7 @@ export function JobListItem({
             <button
               type="button"
               className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction)}
+              disabled={Boolean(busyAction) || !retryDownload.ok}
               onClick={onRetryDownload}
             >
               {busyAction === 'retry-download' ? (
@@ -111,7 +130,7 @@ export function JobListItem({
             <button
               type="button"
               className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction)}
+              disabled={Boolean(busyAction) || !retryTranslation.ok}
               onClick={onRetryTranslation}
             >
               {busyAction === 'retry-translation' ? (
@@ -122,7 +141,7 @@ export function JobListItem({
               仅重试翻译
             </button>
           )}
-          {canOpenJobFolder(job) && onOpenFolder && (
+          {showOpenFolder && (
             <button
               type="button"
               className="btn btn-secondary btn-xs"
@@ -269,13 +288,13 @@ export function JobListItem({
         </div>
       )}
 
-      {actionError && (
+      {notice && (
         <div className="job-error-box job-error-box-with-action" role="alert">
           <div className="job-error-box-main">
             <AlertTriangle size={14} className="job-error-icon" />
-            <span>{actionError}</span>
+            <span>{notice}</span>
           </div>
-          {actionError.includes('设置') && (
+          {notice.includes('设置') && (
             <button
               type="button"
               className="btn btn-secondary btn-xs"

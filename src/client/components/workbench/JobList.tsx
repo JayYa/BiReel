@@ -7,7 +7,7 @@ export interface JobListProps {
   jobs: Job[];
   settings: PublicSettings | null;
   onNavigateSettings: () => void;
-  onOpenJobFolder?: (jobId: string) => void | Promise<void>;
+  onOpenVideoFolder?: (jobId: string) => void | Promise<void>;
   onCancelJob?: (jobId: string) => void | Promise<void>;
   onRetryDownload?: (jobId: string) => void | Promise<void>;
   onRetryTranslation?: (jobId: string) => void | Promise<void>;
@@ -18,7 +18,7 @@ export function JobList({
   jobs,
   settings,
   onNavigateSettings,
-  onOpenJobFolder,
+  onOpenVideoFolder,
   onCancelJob,
   onRetryDownload,
   onRetryTranslation,
@@ -59,32 +59,7 @@ export function JobList({
     }
   };
 
-  const handleRetryDownload = async (job: Job, retry: (jobId: string) => void | Promise<void>) => {
-    if (job.subtitleTrack && !job.subtitleTrack.isChinese && settings && !settings.deepseek.hasApiKey) {
-      setJobActionErrors((prev) => ({
-        ...prev,
-        [job.id]:
-          '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
-      }));
-      return;
-    }
-    await runJobAction(job.id, 'retry-download', '重试下载失败', () => retry(job.id));
-  };
-
-  const handleRetryTranslation = async (
-    job: Job,
-    retry: (jobId: string) => void | Promise<void>,
-  ) => {
-    if (settings && !settings.deepseek.hasApiKey) {
-      setJobActionErrors((prev) => ({
-        ...prev,
-        [job.id]:
-          '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。',
-      }));
-      return;
-    }
-    await runJobAction(job.id, 'retry-translation', '重试翻译失败', () => retry(job.id));
-  };
+  const translationConfigured = settings?.deepseek.hasApiKey ?? true;
 
   return (
     <section className="card" aria-label="任务列表">
@@ -118,15 +93,26 @@ export function JobList({
                 onCancelJob &&
                 (() => void runJobAction(job.id, 'cancel', '取消任务失败', () => onCancelJob(job.id)))
               }
-              onRetryDownload={onRetryDownload && (() => void handleRetryDownload(job, onRetryDownload))}
-              onRetryTranslation={
-                onRetryTranslation && (() => void handleRetryTranslation(job, onRetryTranslation))
+              onRetryDownload={
+                onRetryDownload &&
+                (() =>
+                  void runJobAction(job.id, 'retry-download', '重试下载失败', () =>
+                    onRetryDownload(job.id),
+                  ))
               }
+              onRetryTranslation={
+                onRetryTranslation &&
+                (() =>
+                  void runJobAction(job.id, 'retry-translation', '重试翻译失败', () =>
+                    onRetryTranslation(job.id),
+                  ))
+              }
+              translationConfigured={translationConfigured}
               onOpenFolder={
-                onOpenJobFolder &&
+                onOpenVideoFolder &&
                 (() =>
                   void runJobAction(job.id, 'open-folder', '打开所在文件夹失败', () =>
-                    onOpenJobFolder(job.id),
+                    onOpenVideoFolder(job.id),
                   ))
               }
               onDelete={

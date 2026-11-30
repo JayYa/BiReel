@@ -19,7 +19,7 @@ import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 describe('Job lifecycle: retry-download and retry-translation (integration)', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
 
-  it('retries download for download_failed and cancelled jobs, overwrites existing output, enforces API key guard, and rejects invalid states', async () => {
+  it('retries download for download_failed and cancelled jobs and overwrites existing output', async () => {
     let attemptsForFailVid = 0;
     const cancelRet02Started = createDeferred<void>();
 
@@ -103,12 +103,6 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       expect(videoContent).toBe('fresh-recovered-video');
       expect(attemptsForFailVid).toBe(2);
 
-      const retryCompletedRes = await fetch(
-        `${harness.baseUrl}/api/jobs/${failedJob.id}/retry-download`,
-        { method: 'POST' },
-      );
-      expect(retryCompletedRes.status).toBe(409);
-
       const stubServer = http.createServer((req, res) => {
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
@@ -157,26 +151,6 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
 
       await fetch(`${harness.baseUrl}/api/jobs/${cancelJob.id}/cancel`, { method: 'POST' });
 
-      await fetch(`${harness.baseUrl}/api/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deepseek: { apiKey: '' } }),
-      });
-
-      const blockedRetryRes = await fetch(
-        `${harness.baseUrl}/api/jobs/${cancelJob.id}/retry-download`,
-        { method: 'POST' },
-      );
-      expect(blockedRetryRes.status).toBe(400);
-      const blockedErr = (await blockedRetryRes.json()) as { error: string; code?: string };
-      expect(blockedErr.code).toBe('MISSING_DEEPSEEK_API_KEY');
-
-      await fetch(`${harness.baseUrl}/api/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deepseek: { apiKey: 'sk-restored' } }),
-      });
-
       const retryCancelRes = await fetch(
         `${harness.baseUrl}/api/jobs/${cancelJob.id}/retry-download`,
         { method: 'POST' },
@@ -199,7 +173,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     }
   });
 
-  it('retries translation only without re-downloading video, enforces API key and source subtitle guards, and overwrites existing .ass cleanly', async () => {
+  it('retries translation only without re-downloading video, enforces the source subtitle guard, and overwrites existing .ass cleanly', async () => {
     let stubMode: 'fail_402' | 'v1' | 'v2' = 'fail_402';
 
     const stubServer = http.createServer((req, res) => {
@@ -276,24 +250,6 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
 
     expect(fakeYtDlp.calls).toHaveLength(1);
 
-    await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: '' } }),
-    });
-    const noKeyRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, {
-      method: 'POST',
-    });
-    expect(noKeyRes.status).toBe(400);
-    const noKeyBody = (await noKeyRes.json()) as { error: string; code?: string };
-    expect(noKeyBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
-    expect(noKeyBody.error).toContain('设置');
-
-    await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: 'sk-trans-retry' } }),
-    });
     stubMode = 'v1';
 
     const retry1Res = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, {

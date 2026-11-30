@@ -11,7 +11,7 @@ import type {
   Job,
   JobsListResponse,
   OpenCompanionExtensionFolderResponse,
-  OpenJobFolderResponse,
+  OpenVideoFolderResponse,
   PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
@@ -43,20 +43,20 @@ export interface BiReelApiClient {
   retryJobDownload(jobId: string): Promise<Job>;
   retryJobTranslation(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
-  openJobFolder(jobId: string): Promise<OpenJobFolderResponse>;
+  openVideoFolder(jobId: string): Promise<OpenVideoFolderResponse>;
   openCompanionExtensionFolder(): Promise<OpenCompanionExtensionFolderResponse>;
   getEventsUrl(): string;
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
-  const data = text ? (JSON.parse(text) as T & Partial<ApiErrorResponse>) : ({} as T);
+  const data: unknown = text ? JSON.parse(text) : {};
   if (!response.ok) {
     const { error, failure } = data as Partial<ApiErrorResponse>;
     const errorMessage = typeof error === 'string' ? error : `请求失败（HTTP ${response.status}）`;
     throw new ApiRequestError(errorMessage, failure);
   }
-  return data;
+  return data as T;
 }
 
 export function createApiClient(baseUrl = ''): BiReelApiClient {
@@ -169,11 +169,11 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
       return parseJsonResponse<DeleteJobResponse>(res);
     },
 
-    async openJobFolder(jobId) {
+    async openVideoFolder(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/open-folder`, {
         method: 'POST',
       });
-      return parseJsonResponse<OpenJobFolderResponse>(res);
+      return parseJsonResponse<OpenVideoFolderResponse>(res);
     },
 
     async openCompanionExtensionFolder() {

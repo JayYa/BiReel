@@ -340,7 +340,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
         deepseek: { apiKey: 'sk-seed', baseUrl: failStubUrl },
       }),
     });
-    const created = (await (
+    const createdBody: unknown = await (
       await fetch(`${backend.baseUrl}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -378,12 +378,16 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
           },
         }),
       })
-    ).json()) as { id: string };
+    ).json();
+    if (typeof createdBody !== 'object' || createdBody === null || !('id' in createdBody)) {
+      throw new Error('expected the created Job in the response');
+    }
+    const createdId = createdBody.id;
 
     await waitFor(async () => {
       const res = await fetch(`${backend.baseUrl}/api/jobs`);
       const data = (await res.json()) as JobsListResponse;
-      expect(data.jobs.find((j) => j.id === created.id)?.status).toBe('translation_failed');
+      expect(data.jobs.find((j) => j.id === createdId)?.status).toBe('translation_failed');
     });
 
     await fetch(`${backend.baseUrl}/api/settings`, {
@@ -407,11 +411,9 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(within(jobList).getByText('No Key Retry Guard')).toBeInTheDocument();
 
-    await user.click(within(jobList).getByRole('button', { name: '仅重试翻译' }));
     const jobCard = within(jobList).getByRole('article', { name: '任务 No Key Retry Guard' });
-    await waitFor(() => {
-      expect(within(jobCard).getByText(/尚未配置 DeepSeek API Key/)).toBeInTheDocument();
-    });
+    expect(within(jobCard).getByRole('button', { name: '仅重试翻译' })).toBeDisabled();
+    expect(within(jobCard).getByText(/尚未配置 DeepSeek API Key，无法重试翻译/)).toBeInTheDocument();
     await user.click(within(jobCard).getByRole('button', { name: /前往设置/ }));
     expect(await screen.findByLabelText(/DeepSeek API Key/)).toBeInTheDocument();
   });

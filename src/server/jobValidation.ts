@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
+import { isErrnoCode } from './errno.js';
 import {
   isChineseSubtitleLanguage,
   normalizeYouTubeUrl,
@@ -50,8 +51,7 @@ export async function validateDefaultDownloadDir(rawDir: string): Promise<string
     if (err instanceof JobValidationError) {
       throw err;
     }
-    const code = (err as { code?: string } | null)?.code;
-    if (code !== 'ENOENT') {
+    if (!isErrnoCode(err, 'ENOENT')) {
       throw new JobValidationError(
         `无法访问默认下载路径（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
         400,
@@ -147,15 +147,7 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
   };
 }
 
-export async function validateSourceSubtitleFile(sourceSubtitlePath: string | null): Promise<void> {
-  if (!sourceSubtitlePath) {
-    throw new JobValidationError(
-      '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
-      400,
-      'SOURCE_SUBTITLE_MISSING',
-    );
-  }
-
+export async function validateSourceSubtitleFile(sourceSubtitlePath: string): Promise<void> {
   try {
     const stat = await fs.stat(sourceSubtitlePath);
     if (!stat.isFile() || stat.size === 0) {

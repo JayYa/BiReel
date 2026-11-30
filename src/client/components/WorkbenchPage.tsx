@@ -16,6 +16,7 @@ import {
   type SourceVideo,
   type SubtitleTrack,
 } from '../../shared/types.js';
+import { translationKeyCheck } from '../../shared/jobLifecycle.js';
 import { ApiRequestError, type BiReelApiClient } from '../api.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
@@ -47,7 +48,7 @@ export interface WorkbenchPageProps {
   jobs?: Job[];
   onNavigateSettings: () => void;
   onStartDownload?: (selection: StartDownloadSelection) => void | Promise<void>;
-  onOpenJobFolder?: (jobId: string) => void | Promise<void>;
+  onOpenVideoFolder?: (jobId: string) => void | Promise<void>;
   onCancelJob?: (jobId: string) => void | Promise<void>;
   onRetryDownload?: (jobId: string) => void | Promise<void>;
   onRetryTranslation?: (jobId: string) => void | Promise<void>;
@@ -62,7 +63,7 @@ export function WorkbenchPage({
   jobs = [],
   onNavigateSettings,
   onStartDownload,
-  onOpenJobFolder,
+  onOpenVideoFolder,
   onCancelJob,
   onRetryDownload,
   onRetryTranslation,
@@ -132,10 +133,8 @@ export function WorkbenchPage({
     if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
       return;
     }
-    if (needsApiKey) {
-      setSubmitError(
-        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
-      );
+    if (missingApiKey) {
+      setSubmitError(missingApiKey.message);
       return;
     }
     setSubmitError(null);
@@ -159,7 +158,11 @@ export function WorkbenchPage({
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
-  const needsApiKey = Boolean(selectedTrack && !selectedTrack.isChinese && settings && !settings.deepseek.hasApiKey);
+  const missingApiKey = translationKeyCheck(
+    selectedTrack,
+    settings?.deepseek.hasApiKey ?? true,
+  );
+  const needsApiKey = missingApiKey !== null;
 
   return (
     <div className="page-stack">
@@ -266,7 +269,7 @@ export function WorkbenchPage({
         jobs={jobs}
         settings={settings}
         onNavigateSettings={onNavigateSettings}
-        onOpenJobFolder={onOpenJobFolder}
+        onOpenVideoFolder={onOpenVideoFolder}
         onCancelJob={onCancelJob}
         onRetryDownload={onRetryDownload}
         onRetryTranslation={onRetryTranslation}

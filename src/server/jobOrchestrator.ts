@@ -2,19 +2,32 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { Response } from 'express';
 import type {
+  AppConfig,
   CreateJobRequest,
   DeleteJobResponse,
   Job,
   JobSseEvent,
-  JobStatus,
 } from '../shared/types.js';
-import { emptyDownloadProgress, runDownloadJob } from './downloadJobRunner.js';
+import {
+  cancelTransition,
+  createJobTransition,
+  deleteTransition,
+  openVideoFolderTransition,
+  retryDownloadCheck,
+  retryDownloadTransition,
+  retryTranslationTransition,
+  translationKeyCheck,
+  type JobTransition,
+  type TranslationFacts,
+} from '../shared/jobLifecycle.js';
+import { runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
-import { deleteJobVideoFolder } from './jobFolderDeletion.js';
+import { jobLifecycleError } from './jobErrors.js';
+import { deleteJobVideoFolder } from './videoFolderDeletion.js';
 import type { JobStore } from './jobStore.js';
 import {
   JobValidationError,
@@ -42,12 +55,13 @@ export interface JobOrchestratorOptions {
   translationOptions?: TranslationPipelineOptions;
 }
 
-const ACTIVE_JOB_STATUSES = new Set<JobStatus>([
-  'queued_download',
-  'downloading',
-  'queued_translation',
-  'translating',
-]);
+function translationFactsOf(config: AppConfig): TranslationFacts {
+  return { translationConfigured: Boolean(config.deepseek.apiKey.trim()) };
+}
+
+function jobNotFoundError(): JobValidationError {
+  return new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+}
 
 export class JobOrchestrator {
   private readonly jobStore: JobStore;
@@ -168,11 +182,10 @@ export class JobOrchestrator {
     jobId: string,
     predicate: (current: Job) => boolean,
     updater: (current: Job) => Job,
-    options: { broadcast?: boolean; allowDuringCancel?: boolean } = {},
   ): Promise<{ job: Job | null; updated: boolean }> {
     let didUpdate = false;
     const job = await this.jobStore.update(jobId, (current) => {
-      if (!options.allowDuringCancel && this.cancellingJobIds.has(jobId)) {
+      if (this.cancellingJobIds.has(jobId)) {
         return current;
       }
       if (!predicate(current)) {
@@ -184,61 +197,66 @@ export class JobOrchestrator {
         updatedAt: isoNow(this.clock),
       };
     });
-    if (job && didUpdate && options.broadcast !== false) {
+    if (job && didUpdate) {
       this.broadcast({ type: 'job_updated', job });
     }
     return { job, updated: didUpdate };
   }
 
+  private async requireJob(jobId: string): Promise<Job> {
+    const job = await this.jobStore.getById(jobId);
+    if (!job) {
+      throw jobNotFoundError();
+    }
+    return job;
+  }
+
+  private async transitionJob(
+    jobId: string,
+    transition: (current: Job) => JobTransition,
+  ): Promise<Job> {
+    const result: { outcome: JobTransition | null } = { outcome: null };
+    const stored = await this.jobStore.update(jobId, (current) => {
+      const outcome = transition(current);
+      result.outcome = outcome;
+      return outcome.ok ? { ...outcome.job, updatedAt: isoNow(this.clock) } : current;
+    });
+    const { outcome } = result;
+    if (!stored || !outcome) {
+      throw jobNotFoundError();
+    }
+    if (!outcome.ok) {
+      throw jobLifecycleError(outcome);
+    }
+    this.broadcast({ type: 'job_updated', job: stored });
+    return stored;
+  }
+
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
     const config = await this.settingsStore.getConfig();
-
-    if (input.subtitleTrack && !input.subtitleTrack.isChinese && !config.deepseek.apiKey.trim()) {
-      throw new JobValidationError(
-        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
-        400,
-        'MISSING_DEEPSEEK_API_KEY',
-      );
+    const facts = translationFactsOf(config);
+    const missingKey = translationKeyCheck(input.subtitleTrack, facts.translationConfigured);
+    if (missingKey) {
+      throw jobLifecycleError(missingKey);
     }
-
     const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
-    const layout = resolveVideoFolderLayout(
-      downloadDir,
-      input.video.title,
-      input.video.videoId,
-      input.subtitleTrack,
-    );
-
-    const now = isoNow(this.clock);
-    const job: Job = {
+    const created = createJobTransition({
       id: crypto.randomUUID(),
-      videoId: input.video.videoId,
-      canonicalUrl: input.video.canonicalUrl,
-      title: input.video.title,
-      channel: input.video.channel ?? null,
-      thumbnailUrl: input.video.thumbnailUrl ?? null,
-      durationSeconds: input.video.durationSeconds ?? null,
-      durationText: input.video.durationText || '未知时长',
-      qualityHeight: input.qualityHeight,
-      qualityLabel: `${input.qualityHeight}p`,
-      subtitleTrack: input.subtitleTrack,
-      status: 'queued_download',
-      downloadProgress: emptyDownloadProgress(),
-      translationProgress: null,
-      output: {
-        videoFolder: layout.videoFolder,
-        baseFileName: layout.baseFileName,
-        videoFilePath: null,
-        chineseSubtitlePath: null,
-        sourceSubtitlePath: null,
-        bilingualSubtitlePath: null,
-      },
-      errorMessage: null,
-      createdAt: now,
-      updatedAt: now,
-      completedAt: null,
-    };
+      now: isoNow(this.clock),
+      request: input,
+      layout: resolveVideoFolderLayout(
+        downloadDir,
+        input.video.title,
+        input.video.videoId,
+        input.subtitleTrack,
+      ),
+      translationConfigured: facts.translationConfigured,
+    });
+    if (!created.ok) {
+      throw jobLifecycleError(created);
+    }
+    const { job } = created;
 
     const persisted = await this.jobStore.add(job);
     this.broadcast({ type: 'job_updated', job: persisted });
@@ -263,16 +281,10 @@ export class JobOrchestrator {
   }
 
   async cancelJob(jobId: string): Promise<Job> {
-    const existing = await this.jobStore.getById(jobId);
-    if (!existing) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (!ACTIVE_JOB_STATUSES.has(existing.status)) {
-      throw new JobValidationError(
-        '当前任务已结束，无法取消。',
-        409,
-        'JOB_NOT_CANCELLABLE',
-      );
+    const existing = await this.requireJob(jobId);
+    const preflight = cancelTransition(existing);
+    if (!preflight.ok) {
+      throw jobLifecycleError(preflight);
     }
 
     this.cancellingJobIds.add(jobId);
@@ -292,150 +304,47 @@ export class JobOrchestrator {
         await cleanupPartFiles(existing.output.videoFolder, this.clock);
       }
 
-      const { job: updated, updated: transitioned } = await this.updateJobIf(
-        jobId,
-        (current) => ACTIVE_JOB_STATUSES.has(current.status),
-        (current) => ({
-          ...current,
-          status: 'cancelled',
-          errorMessage: null,
-        }),
-        { allowDuringCancel: true },
-      );
-      if (!updated) {
-        throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-      }
-      if (!transitioned) {
-        throw new JobValidationError(
-          '当前任务已结束，无法取消。',
-          409,
-          'JOB_NOT_CANCELLABLE',
-        );
-      }
-
-      return updated;
+      return await this.transitionJob(jobId, cancelTransition);
     } finally {
       this.cancellingJobIds.delete(jobId);
     }
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (job.status !== 'download_failed' && job.status !== 'cancelled') {
-      throw new JobValidationError(
-        '仅支持对「下载失败」或「已取消」的任务重试下载。',
-        409,
-        'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
-      );
-    }
-
+    const job = await this.requireJob(jobId);
     const config = await this.settingsStore.getConfig();
-    if (job.subtitleTrack && !job.subtitleTrack.isChinese && !config.deepseek.apiKey.trim()) {
-      throw new JobValidationError(
-        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
-        400,
-        'MISSING_DEEPSEEK_API_KEY',
-      );
+    const facts = translationFactsOf(config);
+    const preflight = retryDownloadCheck(job, facts);
+    if (!preflight.ok) {
+      throw jobLifecycleError(preflight);
     }
-
     const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
-    const layout = resolveVideoFolderLayout(
-      downloadDir,
-      job.title,
-      job.videoId,
-      job.subtitleTrack,
-    );
+    const layout = resolveVideoFolderLayout(downloadDir, job.title, job.videoId, job.subtitleTrack);
 
-    const { job: updated, updated: transitioned } = await this.updateJobIf(
-      jobId,
-      (current) => current.status === 'download_failed' || current.status === 'cancelled',
-      (current) => ({
-        ...current,
-        status: 'queued_download',
-        errorMessage: null,
-        completedAt: null,
-        downloadProgress: emptyDownloadProgress(),
-        translationProgress: null,
-        output: {
-          videoFolder: layout.videoFolder,
-          baseFileName: layout.baseFileName,
-          videoFilePath: null,
-          chineseSubtitlePath: null,
-          sourceSubtitlePath: null,
-          bilingualSubtitlePath: null,
-        },
-      }),
+    const updated = await this.transitionJob(jobId, (current) =>
+      retryDownloadTransition(current, facts, layout),
     );
-    if (!updated) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (!transitioned) {
-      throw new JobValidationError(
-        '仅支持对「下载失败」或「已取消」的任务重试下载。',
-        409,
-        'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
-      );
-    }
-
     this.enqueueDownload(updated.id);
     return updated;
   }
 
   async retryTranslationJob(jobId: string): Promise<Job> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (ACTIVE_JOB_STATUSES.has(job.status)) {
-      throw new JobValidationError(
-        '任务正在进行中，无法重试翻译。',
-        409,
-        'JOB_IS_ACTIVE',
-      );
-    }
-    if (!job.subtitleTrack || job.subtitleTrack.isChinese) {
-      throw new JobValidationError(
-        '该任务未选择非中文字幕，无需执行翻译。',
-        400,
-        'TRANSLATION_NOT_APPLICABLE',
-      );
-    }
-
+    const job = await this.requireJob(jobId);
     const config = await this.settingsStore.getConfig();
-    if (!config.deepseek.apiKey.trim()) {
-      throw new JobValidationError(
-        '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。',
-        400,
-        'MISSING_DEEPSEEK_API_KEY',
-      );
+    const facts = translationFactsOf(config);
+    const preflight = retryTranslationTransition(job, facts);
+    if (!preflight.ok) {
+      throw jobLifecycleError(preflight);
     }
 
-    await validateSourceSubtitleFile(job.output.sourceSubtitlePath);
+    const { sourceSubtitlePath } = job.output;
+    if (sourceSubtitlePath) {
+      await validateSourceSubtitleFile(sourceSubtitlePath);
+    }
 
-    const { job: updated, updated: transitioned } = await this.updateJobIf(
-      jobId,
-      (current) => !ACTIVE_JOB_STATUSES.has(current.status),
-      (current) => ({
-        ...current,
-        status: 'queued_translation',
-        errorMessage: null,
-        completedAt: null,
-        translationProgress: null,
-      }),
+    const updated = await this.transitionJob(jobId, (current) =>
+      retryTranslationTransition(current, facts),
     );
-    if (!updated) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (!transitioned) {
-      throw new JobValidationError(
-        '任务正在进行中，无法重试翻译。',
-        409,
-        'JOB_IS_ACTIVE',
-      );
-    }
 
     if (!this.shuttingDown) {
       this.handOffToTranslation(updated);
@@ -448,16 +357,10 @@ export class JobOrchestrator {
     jobId: string,
     options: { deleteFiles?: boolean } = {},
   ): Promise<DeleteJobResponse> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (ACTIVE_JOB_STATUSES.has(job.status)) {
-      throw new JobValidationError(
-        '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',
-        409,
-        'JOB_IS_ACTIVE',
-      );
+    const job = await this.requireJob(jobId);
+    const deletion = deleteTransition(job);
+    if (!deletion.ok) {
+      throw jobLifecycleError(deletion);
     }
 
     let deletedFiles = false;
@@ -466,7 +369,6 @@ export class JobOrchestrator {
       deletedFiles = await deleteJobVideoFolder({
         job,
         loadAllJobs: () => this.jobStore.list(),
-        activeStatuses: ACTIVE_JOB_STATUSES,
         defaultDownloadDir: config.defaultDownloadDir,
         dataDir: this.jobStore.dataDir,
         hostPlatform: this.hostPlatform,
@@ -482,15 +384,12 @@ export class JobOrchestrator {
     };
   }
 
-  async openJobFolder(jobId: string): Promise<string> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+  async openVideoFolder(jobId: string): Promise<string> {
+    const opened = openVideoFolderTransition(await this.requireJob(jobId));
+    if (!opened.ok) {
+      throw jobLifecycleError(opened);
     }
-    const folderPath = job.output.videoFolder;
-    if (!folderPath) {
-      throw new JobValidationError('该任务尚未生成本地文件夹。', 404, 'VIDEO_FOLDER_NOT_FOUND');
-    }
+    const folderPath = opened.job.output.videoFolder;
     try {
       const stat = await fs.stat(folderPath);
       if (!stat.isDirectory()) {

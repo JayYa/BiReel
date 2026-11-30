@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
@@ -14,7 +13,7 @@ import type {
   InspectVideoResponse,
   Job,
   JobsListResponse,
-  OpenJobFolderResponse,
+  OpenVideoFolderResponse,
   PickFolderResponse,
   SettingsUpdateInput,
   YtDlpFailureKind,
@@ -361,9 +360,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   expressApp.post(
     '/api/jobs/:id/open-folder',
-    handleJobRoute<OpenJobFolderResponse>('打开所在文件夹失败', async (req, res) => {
+    handleJobRoute<OpenVideoFolderResponse>('打开所在文件夹失败', async (req, res) => {
       const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const folderPath = await jobOrchestrator.openJobFolder(jobId);
+      const folderPath = await jobOrchestrator.openVideoFolder(jobId);
       res.json({ ok: true, folderPath });
     }),
   );
@@ -415,7 +414,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       server.once('listening', onListening);
       server.listen(port, host);
     });
-    const addr = server.address() as AddressInfo;
+    const addr = server.address();
+    if (addr === null || typeof addr === 'string') {
+      throw new Error('Server is not listening on a TCP port');
+    }
     return {
       port: addr.port,
       url: `http://${host}:${addr.port}`,

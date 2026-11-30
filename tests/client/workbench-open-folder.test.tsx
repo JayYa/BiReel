@@ -1,0 +1,48 @@
+import fs from 'node:fs/promises';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../../src/client/App.js';
+import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { extractOutputBase, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
+import { createTestApp } from '../helpers/testEnv.js';
+
+describe('Workbench: open Video Folder', () => {
+  const { harnesses } = trackLifecycleResources();
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('offers an enabled open-folder button on a failed download that has a Video Folder', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        async download(call) {
+          await fs.writeFile(`${extractOutputBase(call.argv)}.f137.mp4.part`, 'partial', 'utf8');
+          return { exitCode: 1, stderr: 'ERROR: unable to download video data: HTTP Error 403: Forbidden' };
+        },
+      }),
+    });
+    harnesses.push(backend);
+
+    const created = await createDownloadJob(backend.baseUrl);
+    const failed = await waitForJob(backend.baseUrl, created.id, (job) => job.status === 'download_failed');
+
+    render(<App apiBaseUrl={backend.baseUrl} />);
+
+    const jobList = screen.getByRole('region', { name: '任务列表' });
+    await waitFor(() => {
+      expect(within(jobList).getByText('下载失败')).toBeInTheDocument();
+    });
+    const openBtn = within(jobList).getByRole('button', { name: '打开所在文件夹' });
+    expect(openBtn).toBeEnabled();
+
+    await user.click(openBtn);
+
+    await waitFor(() => {
+      expect(backend.hostCalls.openedFolders).toEqual([failed.output.videoFolder]);
+    });
+  });
+});

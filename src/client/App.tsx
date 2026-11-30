@@ -145,9 +145,9 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     [api],
   );
 
-  const handleOpenJobFolder = useCallback(
+  const handleOpenVideoFolder = useCallback(
     async (jobId: string) => {
-      await api.openJobFolder(jobId);
+      await api.openVideoFolder(jobId);
     },
     [api],
   );
@@ -268,7 +268,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             jobs={jobs}
             startingDownload={startingDownload}
             onStartDownload={handleStartDownload}
-            onOpenJobFolder={handleOpenJobFolder}
+            onOpenVideoFolder={handleOpenVideoFolder}
             onCancelJob={handleCancelJob}
             onRetryDownload={handleRetryDownload}
             onRetryTranslation={handleRetryTranslation}

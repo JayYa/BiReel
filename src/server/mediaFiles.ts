@@ -5,7 +5,6 @@ import { describeFsError, isErrnoCode } from './errno.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import path from 'node:path';
 import type { SubtitleTrack } from '../shared/types.js';
-import type { YtDlpDownloadProgress } from './hostAdapter.js';
 import { parseSubtitleCues } from './subtitlePipeline.js';
 
 const WINDOWS_LOCK_ERROR_CODES = ['EPERM', 'EBUSY', 'EACCES'];
@@ -192,34 +191,6 @@ export function normalizeSubtitleToSrt(rawContent: string): string {
         `${cue.index}\n${formatSrtTimestampFromMs(cue.startMs)} --> ${formatSrtTimestampFromMs(cue.endMs)}\n${cue.text}`,
     )
     .join('\n\n')}\n`;
-}
-
-const YT_DLP_PROGRESS_RE =
-  /^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+(~?\S+)(?:\s+in\s+\S+)?(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?/i;
-
-export function parseYtDlpProgressLine(rawLine: string): YtDlpDownloadProgress | null {
-  const trimmed = rawLine.trim();
-  const match = trimmed.match(YT_DLP_PROGRESS_RE);
-  if (!match) {
-    return null;
-  }
-
-  const percent = Number.parseFloat(match[1]!);
-  if (!Number.isFinite(percent)) {
-    return null;
-  }
-
-  const totalSizeText = match[2] && match[2] !== 'N/A' ? match[2] : undefined;
-  const speedText = match[3] && match[3] !== 'Unknown' && match[3] !== 'N/A' ? match[3] : undefined;
-  const etaText = match[4] && match[4] !== 'Unknown' && match[4] !== 'N/A' ? match[4] : undefined;
-
-  return {
-    percent: Math.min(100, Math.max(0, percent)),
-    ...(totalSizeText ? { totalSizeText } : {}),
-    ...(speedText ? { speedText } : {}),
-    ...(etaText ? { etaText } : {}),
-    rawLine: trimmed,
-  };
 }
 
 const YT_DLP_PART_FILE_RE = /\.part(?:-frag\d+)?$/i;

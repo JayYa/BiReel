@@ -8,26 +8,25 @@ import {
   removeIntermediateSubtitleFiles,
   resolveProducedVideoFile,
 } from './downloadArtifacts.js';
-import type { HostAdapter, YtDlpDownloadProgress } from './hostAdapter.js';
 import type { JobRunContext } from './jobRunContext.js';
 import { isoNow } from './clock.js';
 import { JobValidationError, validateDefaultDownloadDir } from './jobValidation.js';
-import { SyncedCookiesMissingError } from './syncedCookies.js';
-import {
-  cleanupPartFiles,
-  normalizeSubtitleToSrt,
-  parseYtDlpProgressLine,
-  resolveVideoFolderLayout,
-} from './mediaFiles.js';
-import {
-  buildDownloadArgs,
-  formatYtDlpDownloadError,
-  MP4_INCOMPATIBLE_PATTERNS,
-} from './ytDlpDownload.js';
+import { cleanupPartFiles, normalizeSubtitleToSrt, resolveVideoFolderLayout } from './mediaFiles.js';
+import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
 
 export interface DownloadJobContext extends JobRunContext {
-  hostAdapter: HostAdapter;
+  ytDlp: YtDlp;
   handOffToTranslation: (job: Job) => void;
+}
+
+export function emptyDownloadProgress(): JobDownloadProgress {
+  return {
+    percent: null,
+    speedText: null,
+    totalSizeText: null,
+    downloadedText: null,
+    etaText: null,
+  };
 }
 
 export async function runDownloadJob(
@@ -43,13 +42,7 @@ export async function runDownloadJob(
       ...current,
       status: 'downloading',
       errorMessage: null,
-      downloadProgress: {
-        percent: 0,
-        speedText: null,
-        totalSizeText: null,
-        downloadedText: null,
-        etaText: null,
-      },
+      downloadProgress: { ...emptyDownloadProgress(), percent: 0 },
     }),
   );
   if (!downloadingJob || !enteredDownloading || stopped()) {
@@ -59,35 +52,16 @@ export async function runDownloadJob(
   let lastBroadcastAt = 0;
   let currentProgress: JobDownloadProgress = structuredClone(downloadingJob.downloadProgress);
 
-  const handleProgress = (rawProgress: YtDlpDownloadProgress) => {
+  const handleProgress = (progress: YtDlpProgress) => {
     if (stopped()) {
       return;
     }
-    const parsedFromLine = rawProgress.rawLine
-      ? parseYtDlpProgressLine(rawProgress.rawLine)
-      : null;
-    const percent = rawProgress.percent ?? parsedFromLine?.percent;
-    const speedText = rawProgress.speedText ?? parsedFromLine?.speedText;
-    const totalSizeText = rawProgress.totalSizeText ?? parsedFromLine?.totalSizeText;
-    const downloadedText = rawProgress.downloadedText ?? parsedFromLine?.downloadedText;
-    const etaText = rawProgress.etaText ?? parsedFromLine?.etaText;
-
-    if (
-      percent === undefined &&
-      speedText === undefined &&
-      totalSizeText === undefined &&
-      downloadedText === undefined &&
-      etaText === undefined
-    ) {
-      return;
-    }
-
     currentProgress = {
-      percent: percent !== undefined ? Math.round(percent * 10) / 10 : currentProgress.percent,
-      speedText: speedText ?? currentProgress.speedText,
-      totalSizeText: totalSizeText ?? currentProgress.totalSizeText,
-      downloadedText: downloadedText ?? currentProgress.downloadedText,
-      etaText: etaText ?? currentProgress.etaText,
+      ...currentProgress,
+      percent: Math.round(progress.percent * 10) / 10,
+      speedText: progress.speedText ?? currentProgress.speedText,
+      totalSizeText: progress.totalSizeText ?? currentProgress.totalSizeText,
+      etaText: progress.etaText ?? currentProgress.etaText,
     };
 
     const now = ctx.clock.now();
@@ -125,67 +99,22 @@ export async function runDownloadJob(
       await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
     }
 
-    const outputTemplate = path.join(layout.videoFolder, `${layout.baseFileName}.%(ext)s`);
-    const primaryArgs = buildDownloadArgs({
-      canonicalUrl: initialJob.canonicalUrl,
-      qualityHeight: initialJob.qualityHeight,
-      subtitleTrack: initialJob.subtitleTrack,
-      outputTemplate,
-      mergeOutputFormat: 'mp4/mkv',
-    });
-
     if (stopped()) {
       return;
     }
 
-    let result = await ctx.hostAdapter.downloadWithYtDlp({
-      args: primaryArgs,
-      cwd: layout.videoFolder,
-      ytDlpPath: config.binaries.ytDlpPath || undefined,
-      ffmpegPath: config.binaries.ffmpegPath || undefined,
-      signal,
-      onProgress: handleProgress,
-    });
-
-    if (stopped()) {
-      return;
-    }
-
-    if (
-      result.exitCode !== 0 &&
-      MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(`${result.stderr}\n${result.stdout}`))
-    ) {
-      const mkvFallbackArgs = buildDownloadArgs({
-        canonicalUrl: initialJob.canonicalUrl,
+    await ctx.ytDlp.download(
+      {
+        url: initialJob.canonicalUrl,
         qualityHeight: initialJob.qualityHeight,
         subtitleTrack: initialJob.subtitleTrack,
-        outputTemplate,
-        mergeOutputFormat: 'mkv',
-      });
-      result = await ctx.hostAdapter.downloadWithYtDlp({
-        args: mkvFallbackArgs,
-        cwd: layout.videoFolder,
-        ytDlpPath: config.binaries.ytDlpPath || undefined,
-        ffmpegPath: config.binaries.ffmpegPath || undefined,
-        signal,
-        onProgress: handleProgress,
-      });
-    }
+        outputDir: layout.videoFolder,
+        baseFileName: layout.baseFileName,
+      },
+      { signal, onProgress: handleProgress },
+    );
 
     if (stopped()) {
-      return;
-    }
-
-    if (result.exitCode !== 0) {
-      await ctx.updateJobIf(
-        initialJob.id,
-        (current) => current.status === 'downloading',
-        (current) => ({
-          ...current,
-          status: 'download_failed',
-          errorMessage: formatYtDlpDownloadError(result.stderr, result.stdout),
-        }),
-      );
       return;
     }
 
@@ -242,10 +171,11 @@ export async function runDownloadJob(
       return;
     }
 
+    const { subtitleTrack } = initialJob;
     const downloadedSourceSubtitlePath = await findDownloadedSourceSubtitle(
       layout.videoFolder,
       layout.baseFileName,
-      initialJob.subtitleTrack.languageCode,
+      subtitleTrack.languageCode,
     );
     if (stopped()) {
       return;
@@ -263,7 +193,7 @@ export async function runDownloadJob(
             baseFileName: layout.baseFileName,
             videoFilePath,
           },
-          errorMessage: `未找到下载的字幕文件（${initialJob.subtitleTrack!.languageCode}），请重试或更换字幕轨道。`,
+          errorMessage: `未找到下载的字幕文件（${subtitleTrack.languageCode}），请重试或更换字幕轨道。`,
         }),
       );
       return;
@@ -349,9 +279,9 @@ export async function runDownloadJob(
       return;
     }
     const message =
-      err instanceof JobValidationError || err instanceof SyncedCookiesMissingError
+      err instanceof JobValidationError || err instanceof YtDlpError
         ? err.message
-        : formatYtDlpDownloadError('', '', err instanceof Error ? err.message : String(err));
+        : `下载失败：${err instanceof Error ? err.message : String(err)}`;
     await ctx.updateJobIf(
       initialJob.id,
       (current) => current.status === 'downloading',

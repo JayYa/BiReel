@@ -16,10 +16,23 @@ import {
   type SourceVideo,
   type SubtitleTrack,
 } from '../../shared/types.js';
-import type { BiReelApiClient } from '../api.js';
+import { ApiRequestError, type BiReelApiClient } from '../api.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { NO_SUBTITLE_VALUE, VideoPreviewCard } from './workbench/VideoPreviewCard.js';
+import './workbench/InspectFeedback.css';
+
+interface InspectErrorView {
+  message: string;
+  hint?: string;
+}
+
+function inspectErrorView(err: unknown): InspectErrorView {
+  if (err instanceof ApiRequestError && err.failure) {
+    return { message: err.failure.message, hint: err.failure.hint };
+  }
+  return { message: err instanceof Error ? err.message : '解析视频信息失败，请稍后重试' };
+}
 
 export interface StartDownloadSelection {
   video: SourceVideo;
@@ -58,7 +71,7 @@ export function WorkbenchPage({
 }: WorkbenchPageProps) {
   const [urlInput, setUrlInput] = useState('');
   const [inspecting, setInspecting] = useState(false);
-  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [inspectError, setInspectError] = useState<InspectErrorView | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
   const [video, setVideo] = useState<SourceVideo | null>(null);
@@ -92,7 +105,7 @@ export function WorkbenchPage({
 
     const trimmed = urlInput.trim();
     if (!trimmed) {
-      setInspectError('请输入 YouTube 视频链接');
+      setInspectError({ message: '请输入 YouTube 视频链接' });
       return;
     }
 
@@ -105,7 +118,7 @@ export function WorkbenchPage({
       );
       setSelectedSubtitleId(inspected.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
     } catch (err) {
-      setInspectError(err instanceof Error ? err.message : '解析视频信息失败，请稍后重试');
+      setInspectError(inspectErrorView(err));
     } finally {
       setInspecting(false);
     }
@@ -214,7 +227,10 @@ export function WorkbenchPage({
         {inspectError && (
           <div className="inline-feedback inline-feedback-error inspect-feedback" role="alert">
             <AlertTriangle size={16} />
-            <span>{inspectError}</span>
+            <div className="inspect-feedback-body">
+              <span>{inspectError.message}</span>
+              {inspectError.hint && <span className="inspect-feedback-hint">{inspectError.hint}</span>}
+            </div>
           </div>
         )}
       </section>

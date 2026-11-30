@@ -15,7 +15,18 @@ import type {
   PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
+  YtDlpFailure,
 } from '../shared/types.js';
+
+export class ApiRequestError extends Error {
+  readonly failure: YtDlpFailure | undefined;
+
+  constructor(message: string, failure?: YtDlpFailure) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.failure = failure;
+  }
+}
 
 export interface BiReelApiClient {
   fetchHealth(): Promise<HealthResponse>;
@@ -41,11 +52,9 @@ async function parseJsonResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
   const data = text ? (JSON.parse(text) as T & Partial<ApiErrorResponse>) : ({} as T);
   if (!response.ok) {
-    const errorMessage =
-      typeof (data as Partial<ApiErrorResponse>).error === 'string'
-        ? (data as Partial<ApiErrorResponse>).error!
-        : `请求失败（HTTP ${response.status}）`;
-    throw new Error(errorMessage);
+    const { error, failure } = data as Partial<ApiErrorResponse>;
+    const errorMessage = typeof error === 'string' ? error : `请求失败（HTTP ${response.status}）`;
+    throw new ApiRequestError(errorMessage, failure);
   }
   return data;
 }

@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeVideoMetadata(videoId: string, title: string) {
   return JSON.stringify({
@@ -31,7 +30,7 @@ function makeVideoMetadata(videoId: string, title: string) {
 
 function extractOutputBase(args: string[]): string {
   const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
+  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
 }
 
 function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
@@ -58,10 +57,11 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
     while (rawServers.length > 0) {
-      const srv = rawServers.pop()!;
+      const srv = rawServers.pop();
+      if (!srv) break;
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
@@ -70,12 +70,10 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
   it('blocks submitting a non-Chinese subtitle job when DeepSeek API Key is missing, navigates to Settings, and allows Chinese/no-subtitle without a key', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return makeVideoMetadata('guardUI0001', 'API Key Guard Demo');
-        },
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('guardUI0001', 'API Key Guard Demo') }),
+        async download(call) {
+          const outputBase = extractOutputBase(call.argv);
           await fs.writeFile(`${outputBase}.mp4`, 'video', 'utf8');
           await fs.writeFile(
             `${outputBase}.zh-Hans.vtt`,
@@ -84,7 +82,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
           );
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
-      },
+      }),
     });
     harnesses.push(backend);
 
@@ -107,7 +105,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     const alerts = await screen.findAllByRole('alert');
     expect(alerts.some((el) => /DeepSeek API Key/.test(el.textContent ?? ''))).toBe(true);
-    expect(backend.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
+    expect(backend.fakeYtDlp?.calls.filter((c) => c.action === 'download')).toHaveLength(0);
 
     const previewCard = screen.getByRole('region', { name: '视频解析预览' });
     const goSettingsBtns = within(previewCard).getAllByRole('button', { name: /前往设置/ });
@@ -187,7 +185,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
 
     const twentyFiveSrt = Array.from({ length: 25 }, (_, i) => {
       const s = String(i * 2).padStart(2, '0');
@@ -196,17 +194,15 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     }).join('\n\n');
 
     const backend = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return makeVideoMetadata('progUI00001', 'Live Translation Progress Demo');
-        },
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('progUI00001', 'Live Translation Progress Demo') }),
+        async download(call) {
+          const outputBase = extractOutputBase(call.argv);
           await fs.writeFile(`${outputBase}.mp4`, 'video', 'utf8');
           await fs.writeFile(`${outputBase}.en.srt`, twentyFiveSrt, 'utf8');
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
-      },
+      }),
     });
     harnesses.push(backend);
 

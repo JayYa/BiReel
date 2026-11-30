@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 function makeVideoMetadata(videoId: string, title: string, includeSubtitles = true) {
@@ -31,7 +31,7 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
 
 function extractOutputBase(args: string[]): string {
   const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
+  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
 }
 
 function createDeferred<T = void>() {
@@ -48,7 +48,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
@@ -58,23 +58,18 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     const firstStarted = createDeferred<void>();
 
     const backend = await createTestApp({
-      hostOverrides: {
-        async inspectVideo(options) {
-          if (options.url.includes('vidA1111111')) {
-            return makeVideoMetadata('vidA1111111', 'Alpha Video: Live Progress', true);
-          }
-          return makeVideoMetadata('vidB2222222', 'Beta Queued Video', false);
-        },
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          const urlArg = options.args[options.args.length - 1] ?? '';
+      fakeYtDlp: createFakeYtDlp({
+        inspect: ({ url = '' }) => ({
+          stdout: url.includes('vidA1111111')
+            ? makeVideoMetadata('vidA1111111', 'Alpha Video: Live Progress', true)
+            : makeVideoMetadata('vidB2222222', 'Beta Queued Video', false),
+        }),
+        async download(call, ctx) {
+          const outputBase = extractOutputBase(call.argv);
+          const urlArg = call.url ?? '';
           if (urlArg.includes('vidA1111111')) {
             firstStarted.resolve();
-            options.onProgress?.({
-              percent: 48.5,
-              speedText: '3.25MiB/s',
-              totalSizeText: '52.40MiB',
-            });
+            await ctx.print('[download]  48.5% of 52.40MiB at    3.25MiB/s ETA 00:09');
             await firstGate.promise;
             await fs.writeFile(`${outputBase}.mp4`, 'alpha-video', 'utf8');
             await fs.writeFile(
@@ -87,7 +82,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
           await fs.writeFile(`${outputBase}.mp4`, 'beta-video', 'utf8');
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
-      },
+      }),
     });
     harnesses.push(backend);
 
@@ -157,18 +152,10 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
   it('displays download_failed error details and shows guidance when defaultDownloadDir is invalid', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return makeVideoMetadata('failUI00001', 'Broken Stream Video', false);
-        },
-        async downloadWithYtDlp() {
-          return {
-            exitCode: 1,
-            stdout: '',
-            stderr: 'ERROR: Requested format is not available',
-          };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('failUI00001', 'Broken Stream Video', false) }),
+        download: () => ({ exitCode: 1, stderr: 'ERROR: Requested format is not available' }),
+      }),
     });
     harnesses.push(backend);
 

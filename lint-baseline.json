@@ -1,10 +1,6 @@
 {
   "src/client/api.ts": {
-    "consistent-type-assertions": 4,
-    "no-non-null-assertion": 1
-  },
-  "src/client/components/settings/CookieSourceSection.tsx": {
-    "consistent-type-assertions": 1
+    "consistent-type-assertions": 3
   },
   "src/client/main.tsx": {
     "no-non-null-assertion": 1
@@ -13,7 +9,7 @@
     "consistent-type-assertions": 8
   },
   "src/server/app.ts": {
-    "consistent-type-assertions": 7
+    "consistent-type-assertions": 6
   },
   "src/server/deepseek.ts": {
     "consistent-type-assertions": 2
@@ -23,7 +19,7 @@
     "no-non-null-assertion": 2
   },
   "src/server/downloadJobRunner.ts": {
-    "no-non-null-assertion": 2
+    "no-non-null-assertion": 1
   },
   "src/server/errno.ts": {
     "consistent-type-assertions": 1
@@ -32,8 +28,7 @@
     "consistent-type-assertions": 2
   },
   "src/server/hostAdapter.ts": {
-    "consistent-type-assertions": 1,
-    "no-non-null-assertion": 1
+    "consistent-type-assertions": 1
   },
   "src/server/jobFolderDeletion.ts": {
     "consistent-type-assertions": 1
@@ -44,9 +39,6 @@
   },
   "src/server/jobValidation.ts": {
     "consistent-type-assertions": 1
-  },
-  "src/server/mediaFiles.ts": {
-    "no-non-null-assertion": 1
   },
   "src/server/serialJobQueue.ts": {
     "no-non-null-assertion": 1
@@ -62,7 +54,7 @@
     "no-non-null-assertion": 2
   },
   "src/server/videoInspector.ts": {
-    "consistent-type-assertions": 6,
+    "consistent-type-assertions": 5,
     "no-non-null-assertion": 2
   },
   "tests/client/app.test.tsx": {
@@ -74,8 +66,7 @@
     "no-non-null-assertion": 1
   },
   "tests/client/cookies-settings.test.tsx": {
-    "consistent-type-assertions": 3,
-    "no-non-null-assertion": 1
+    "consistent-type-assertions": 3
   },
   "tests/client/copy-command-feedback.test.tsx": {
     "consistent-type-assertions": 2,
@@ -89,42 +80,37 @@
     "no-non-null-assertion": 1
   },
   "tests/client/workbench-download.test.tsx": {
-    "no-non-null-assertion": 3
-  },
-  "tests/client/workbench-inspect.test.tsx": {
-    "consistent-type-assertions": 5,
     "no-non-null-assertion": 1
   },
+  "tests/client/workbench-inspect.test.tsx": {
+    "consistent-type-assertions": 5
+  },
   "tests/client/workbench-lifecycle.test.tsx": {
-    "consistent-type-assertions": 9,
-    "no-non-null-assertion": 6
+    "consistent-type-assertions": 7,
+    "no-non-null-assertion": 3
   },
   "tests/client/workbench-translation.test.tsx": {
-    "consistent-type-assertions": 4,
-    "no-non-null-assertion": 4
+    "consistent-type-assertions": 3,
+    "no-non-null-assertion": 1
   },
   "tests/helpers/fakeHostPlatform.ts": {
-    "consistent-type-assertions": 4
+    "consistent-type-assertions": 3
   },
   "tests/helpers/fsFailure.ts": {
     "consistent-type-assertions": 2
   },
-  "tests/helpers/ports.ts": {
-    "consistent-type-assertions": 1
-  },
-  "tests/helpers/testEnv.ts": {
-    "consistent-type-assertions": 1
+  "tests/helpers/lifecycleJobs.ts": {
+    "consistent-type-assertions": 2
   },
   "tests/helpers/translationJobs.ts": {
     "consistent-type-assertions": 2,
     "no-non-null-assertion": 1
   },
   "tests/server/binary-lookup.test.ts": {
-    "no-non-null-assertion": 5
+    "no-non-null-assertion": 3
   },
   "tests/server/cookies.test.ts": {
-    "consistent-type-assertions": 5,
-    "no-non-null-assertion": 1
+    "consistent-type-assertions": 5
   },
   "tests/server/file-permissions.test.ts": {
     "no-non-null-assertion": 1
@@ -140,31 +126,34 @@
     "consistent-type-assertions": 10,
     "no-non-null-assertion": 3
   },
-  "tests/server/host-platform.test.ts": {
-    "no-non-null-assertion": 4
-  },
   "tests/server/jobs-download.test.ts": {
     "consistent-type-assertions": 21,
-    "no-non-null-assertion": 8
-  },
-  "tests/server/jobs-lifecycle.test.ts": {
-    "consistent-type-assertions": 46,
     "no-non-null-assertion": 5
   },
+  "tests/server/jobs-lifecycle-cancel.test.ts": {
+    "consistent-type-assertions": 13
+  },
+  "tests/server/jobs-lifecycle-delete.test.ts": {
+    "consistent-type-assertions": 13
+  },
+  "tests/server/jobs-lifecycle-retry.test.ts": {
+    "consistent-type-assertions": 15,
+    "no-non-null-assertion": 2
+  },
   "tests/server/jobs-translation-queue.test.ts": {
-    "consistent-type-assertions": 11,
+    "consistent-type-assertions": 10,
     "no-non-null-assertion": 1
   },
   "tests/server/jobs-translation.test.ts": {
     "consistent-type-assertions": 7,
-    "no-non-null-assertion": 4
+    "no-non-null-assertion": 1
   },
   "tests/server/media-files.test.ts": {
-    "no-non-null-assertion": 3
+    "no-non-null-assertion": 2
   },
   "tests/server/review-fixes.test.ts": {
-    "consistent-type-assertions": 9,
-    "no-non-null-assertion": 4
+    "consistent-type-assertions": 8,
+    "no-non-null-assertion": 1
   },
   "tests/server/settings.test.ts": {
     "consistent-type-assertions": 5,
@@ -181,8 +170,7 @@
     "no-non-null-assertion": 7
   },
   "tests/server/video-inspect-api.test.ts": {
-    "consistent-type-assertions": 3,
-    "no-non-null-assertion": 3
+    "consistent-type-assertions": 3
   },
   "tests/server/video-metadata.test.ts": {
     "no-non-null-assertion": 5

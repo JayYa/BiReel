@@ -25,12 +25,11 @@ export type JsChallengeContext = keyof typeof JS_CHALLENGE_CONSEQUENCE;
 export interface JsChallengeGuidance {
   message: string;
   hint: string;
-  text: string;
 }
 
 export function jsChallengeGuidance(context: JsChallengeContext): JsChallengeGuidance {
   const message = `${JS_CHALLENGE_FAILURE_SUMMARY}${JS_CHALLENGE_CONSEQUENCE[context]}`;
-  return { message, hint: JS_CHALLENGE_UPGRADE_HINT, text: `${message}${JS_CHALLENGE_UPGRADE_HINT}` };
+  return { message, hint: JS_CHALLENGE_UPGRADE_HINT };
 }
 
 function mentionsJsChallenge(line: string): boolean {

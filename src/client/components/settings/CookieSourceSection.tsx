@@ -67,7 +67,10 @@ export function CookieSourceSection({
       setCookieTestResult({
         ok: false,
         mode: cookieMode,
-        message: err instanceof Error ? err.message : 'Cookies 有效性检测失败',
+        failure: {
+          kind: 'unknown',
+          message: err instanceof Error ? err.message : 'Cookies 有效性检测失败',
+        },
         latencyMs: 0,
       });
     } finally {
@@ -194,7 +197,9 @@ export function CookieSourceSection({
               className="input"
               value={cookieBrowser}
               onChange={(e) => {
-                onSelectCookieBrowser(e.target.value as SupportedBrowser);
+                const browser = SUPPORTED_BROWSER_OPTIONS.find((option) => option.value === e.target.value)?.value;
+                if (!browser) return;
+                onSelectCookieBrowser(browser);
                 setCookieTestResult(null);
               }}
             >

@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 const RICH_VIDEO_JSON = JSON.stringify({
@@ -48,18 +49,14 @@ describe('Workbench video inspect & preview card UI', () => {
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
   it('inspects a URL with list=, renders preview card with 1080p default, distinguishes manual/auto tracks, and updates live translation mode hints', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return RICH_VIDEO_JSON;
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: RICH_VIDEO_JSON }) }),
     });
     harnesses.push(backend);
 
@@ -113,11 +110,7 @@ describe('Workbench video inspect & preview card UI', () => {
   it('defaults subtitle selection to 不下载字幕 when the video has no subtitles and shows Chinese errors for invalid URLs', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return NO_SUBTITLE_VIDEO_JSON;
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: NO_SUBTITLE_VIDEO_JSON }) }),
     });
     harnesses.push(backend);
 
@@ -148,5 +141,32 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent(
       /仅下载视频/,
     );
+  });
+
+  it('shows the failure message and the next-step hint separately when yt-dlp hits a bot check', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({
+          stderr: "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot.\n",
+          exitCode: 1,
+        }),
+      }),
+    });
+    harnesses.push(backend);
+    await backend.app.settingsStore.syncedCookies.save([
+      { domain: '.youtube.com', path: '/', name: 'SID', value: 'expired', secure: true, httpOnly: true },
+    ]);
+    await backend.app.settingsStore.update({ cookieSource: { mode: 'extension' } });
+
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/dQw4w9WgXcQ');
+    await user.click(screen.getByRole('button', { name: '解析' }));
+
+    const alert = await screen.findByRole('alert');
+    const message = within(alert).getByText(/登录或人机验证/);
+    const hint = within(alert).getByText(/重新登录 YouTube.*「立即同步」/);
+    expect(message).not.toBe(hint);
+    expect(message).not.toHaveTextContent('立即同步');
   });
 });

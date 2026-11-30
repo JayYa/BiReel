@@ -18,15 +18,20 @@ export interface RecordedCommand {
 export interface FakeChildProcess extends ChildProcess {
   readonly killSignals: Array<NodeJS.Signals | number | undefined>;
   finish(code: number): void;
+  writeStdout(text: string): void;
+  writeStderr(text: string): void;
 }
 
-export function createFakeChildProcess(pid = 4242): FakeChildProcess {
+export function createFakeChildProcess(
+  pid = 4242,
+  hooks: { onKill?: (signal?: NodeJS.Signals | number) => void } = {},
+): FakeChildProcess {
   const emitter = new EventEmitter() as FakeChildProcess & {
     killSignals: Array<NodeJS.Signals | number | undefined>;
   };
   const stdout = new PassThrough();
   const stderr = new PassThrough();
-  const state = { exitCode: null as number | null, killed: false };
+  const state: { exitCode: number | null; killed: boolean } = { exitCode: null, killed: false };
   Object.assign(emitter, {
     pid,
     stdout,
@@ -35,7 +40,14 @@ export function createFakeChildProcess(pid = 4242): FakeChildProcess {
     kill(signal?: NodeJS.Signals | number) {
       emitter.killSignals.push(signal);
       state.killed = true;
+      hooks.onKill?.(signal);
       return true;
+    },
+    writeStdout(text: string) {
+      stdout.write(text);
+    },
+    writeStderr(text: string) {
+      stderr.write(text);
     },
     unref() {},
     finish(code: number) {

@@ -2,17 +2,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, SubtitleTrack } from '../../src/shared/types.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
-import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
+import { createDeferred, waitForCondition } from '../helpers/translationJobs.js';
 
 describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and restart recovery', () => {
   const harnesses: TestAppHarness[] = [];
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
@@ -52,36 +52,29 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     let attemptCount = 0;
 
     const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
+      fakeYtDlp: createFakeYtDlp({
+        download(call, ctx) {
           attemptCount += 1;
-          const outputBase = extractOutputBase(options.args);
-          const urlArg = options.args[options.args.length - 1] ?? '';
-
-          if (urlArg.includes('zhVid000001')) {
-            await fs.writeFile(`${outputBase}.mkv`, 'mkv-video-v1', 'utf8');
-            await fs.writeFile(
-              `${outputBase}.zh-Hant.vtt`,
-              'WEBVTT\n\n00:00:01.000 --> 00:00:03.500\n繁體中文字幕\n',
-              'utf8',
-            );
-            return { exitCode: 0, stdout: 'ok', stderr: '' };
+          if (call.url?.includes('zhVid000001')) {
+            return {
+              files: {
+                [ctx.outputPath('mkv')]: 'mkv-video-v1',
+                [ctx.outputPath('zh-Hant.vtt')]: 'WEBVTT\n\n00:00:01.000 --> 00:00:03.500\n繁體中文字幕\n',
+              },
+            };
           }
-
-          if (urlArg.includes('enVid000002')) {
-            await fs.writeFile(`${outputBase}.mp4`, 'mp4-video-en', 'utf8');
-            await fs.writeFile(
-              `${outputBase}.en.vtt`,
-              'WEBVTT\nKind: captions\n\n00:02.000 --> 00:05.250 align:start\n<c>Hello</c> world\n',
-              'utf8',
-            );
-            return { exitCode: 0, stdout: 'ok', stderr: '' };
+          if (call.url?.includes('enVid000002')) {
+            return {
+              files: {
+                [ctx.outputPath('mp4')]: 'mp4-video-en',
+                [ctx.outputPath('en.vtt')]:
+                  'WEBVTT\nKind: captions\n\n00:02.000 --> 00:05.250 align:start\n<c>Hello</c> world\n',
+              },
+            };
           }
-
-          await fs.writeFile(`${outputBase}.mp4`, 'mp4-video-v2', 'utf8');
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
+          return { files: { [ctx.outputPath('mp4')]: 'mp4-video-v2' } };
         },
-      },
+      }),
     });
     harnesses.push(harness);
 
@@ -210,18 +203,14 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
   it('overwrites existing video container cleanly when re-running a video with a new container (.mkv -> .mp4)', async () => {
     let run = 0;
     const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
+      fakeYtDlp: createFakeYtDlp({
+        download(_call, ctx) {
           run += 1;
-          const outputBase = extractOutputBase(options.args);
-          if (run === 1) {
-            await fs.writeFile(`${outputBase}.mkv`, 'old-mkv', 'utf8');
-          } else {
-            await fs.writeFile(`${outputBase}.mp4`, 'new-mp4', 'utf8');
-          }
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
+          return {
+            files: run === 1 ? { [ctx.outputPath('mkv')]: 'old-mkv' } : { [ctx.outputPath('mp4')]: 'new-mp4' },
+          };
         },
-      },
+      }),
     });
     harnesses.push(harness);
 
@@ -259,29 +248,19 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     const hangStarted = createDeferred<void>();
 
     const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const urlArg = options.args[options.args.length - 1] ?? '';
-          if (urlArg.includes('failVid0001')) {
-            return {
-              exitCode: 1,
-              stdout: '',
-              stderr: 'ERROR: HTTP Error 403: Forbidden',
-            };
+      fakeYtDlp: createFakeYtDlp({
+        async download(call, ctx) {
+          if (call.url?.includes('failVid0001')) {
+            return { exitCode: 1, stderr: 'ERROR: HTTP Error 403: Forbidden' };
           }
-          if (urlArg.includes('doneVid0002')) {
-            const outputBase = extractOutputBase(options.args);
-            await fs.writeFile(`${outputBase}.mp4`, 'done-video', 'utf8');
-            return { exitCode: 0, stdout: 'ok', stderr: '' };
+          if (call.url?.includes('doneVid0002')) {
+            return { files: { [ctx.outputPath('mp4')]: 'done-video' } };
           }
           hangStarted.resolve();
-          await new Promise<void>((resolve) => {
-            options.signal?.addEventListener('abort', () => resolve(), { once: true });
-            void hangGate.promise.then(resolve);
-          });
-          return { exitCode: 1, stdout: '', stderr: 'terminated' };
+          await Promise.race([ctx.waitForAbort(), hangGate.promise]);
+          return { exitCode: 1, stderr: 'terminated' };
         },
-      },
+      }),
     });
     harnesses.push(harness);
 
@@ -359,44 +338,32 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
   });
 
   it('retries with mkv on mp4 codec incompatibility, handles Simplified Chinese auto subtitles, recovers queued_translation on restart, and returns 404 for missing open-folder targets', async () => {
-    const observedCalls: YtDlpDownloadOptions[] = [];
-
-    const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          observedCalls.push(options);
-          const outputBase = extractOutputBase(options.args);
-          const urlArg = options.args[options.args.length - 1] ?? '';
-          const mergeIdx = options.args.indexOf('--merge-output-format');
-          const mergeFormat = mergeIdx !== -1 ? options.args[mergeIdx + 1] : '';
-
-          if (urlArg.includes('mkvRetry001')) {
-            if (mergeFormat === 'mp4/mkv') {
-              return {
-                exitCode: 1,
-                stdout: '',
-                stderr: 'ERROR: Postprocessing: Could not write header for output file #0 (codec not currently supported in container)',
-              };
-            }
-            await fs.writeFile(`${outputBase}.mkv`, 'fallback-mkv-bytes', 'utf8');
-            await fs.writeFile(
-              `${outputBase}.zh-Hans.vtt`,
-              'WEBVTT\n\n00:00:00.500 --> 00:00:02.000\n简体中文自动字幕\n',
-              'utf8',
-            );
-            return { exitCode: 0, stdout: 'ok', stderr: '' };
+    const fakeYtDlp = createFakeYtDlp({
+      download(call, ctx) {
+        if (call.url?.includes('mkvRetry001')) {
+          if (call.mergeOutputFormat === 'mp4/mkv') {
+            return {
+              exitCode: 1,
+              stderr:
+                'ERROR: Postprocessing: Could not write header for output file #0 (codec not currently supported in container)',
+            };
           }
-
-          await fs.writeFile(`${outputBase}.mp4`, 'en-video-bytes', 'utf8');
-          await fs.writeFile(
-            `${outputBase}.ja.srt`,
-            '1\n00:00:01,000 --> 00:00:03,000\nこんにちは\n',
-            'utf8',
-          );
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+          return {
+            files: {
+              [ctx.outputPath('mkv')]: 'fallback-mkv-bytes',
+              [ctx.outputPath('zh-Hans.vtt')]: 'WEBVTT\n\n00:00:00.500 --> 00:00:02.000\n简体中文自动字幕\n',
+            },
+          };
+        }
+        return {
+          files: {
+            [ctx.outputPath('mp4')]: 'en-video-bytes',
+            [ctx.outputPath('ja.srt')]: '1\n00:00:01,000 --> 00:00:03,000\nこんにちは\n',
+          },
+        };
       },
     });
+    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
     harness.app.jobOrchestrator.registerTranslationHandler(() => {});
@@ -449,10 +416,12 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       return j1?.status === 'completed' && j2?.status === 'queued_translation';
     });
 
-    const mkvCalls = observedCalls.filter((c) => c.args.some((a) => a.includes('mkvRetry001')));
-    expect(mkvCalls).toHaveLength(2);
-    expect(mkvCalls[0]!.args).toContain('--write-auto-subs');
-    expect(mkvCalls[1]!.args).toContain('mkv');
+    const mkvCalls = fakeYtDlp.calls.filter((c) => c.url?.includes('mkvRetry001'));
+    expect(mkvCalls.map((c) => c.mergeOutputFormat)).toEqual(['mp4/mkv', 'mkv']);
+    expect(mkvCalls.map((c) => c.subtitles)).toEqual([
+      { origin: 'auto', langs: 'zh-Hans', format: 'srt/vtt/best' },
+      { origin: 'auto', langs: 'zh-Hans', format: 'srt/vtt/best' },
+    ]);
 
     const zhAutoFolder = path.join(harness.defaultDownloadDir, 'Codec Fallback Demo [mkvRetry001]');
     expect((await fs.readdir(zhAutoFolder)).sort()).toEqual([

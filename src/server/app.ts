@@ -11,15 +11,14 @@ import type {
   DeleteJobResponse,
   FolderPickerHealth,
   HealthResponse,
-  InspectVideoRequest,
   InspectVideoResponse,
   Job,
   JobsListResponse,
   OpenJobFolderResponse,
   PickFolderResponse,
   SettingsUpdateInput,
+  YtDlpFailureKind,
 } from '../shared/types.js';
-import { resolveYtDlpCookieArgs, wrapHostAdapterWithCookieSource } from './cookies.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
@@ -41,10 +40,11 @@ import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import {
-  formatYtDlpInspectError,
   normalizeYouTubeUrl,
   parseYtDlpMetadata,
+  VideoInspectError,
 } from './videoInspector.js';
+import { createYtDlp, YtDlpError } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
   dataDir?: string;
@@ -95,6 +95,30 @@ function handleJobRoute<T>(
   };
 }
 
+const INSPECT_FAILURE_STATUS: Record<YtDlpFailureKind, number> = {
+  yt_dlp_missing: 502,
+  synced_cookies_missing: 409,
+  login_required: 502,
+  browser_locked_or_encrypted: 502,
+  browser_not_found: 502,
+  video_unavailable: 502,
+  ffmpeg_missing: 502,
+  js_challenge_unsolved: 502,
+  unknown: 502,
+};
+
+function sendInspectError(res: Response<ApiErrorResponse>, err: unknown): void {
+  if (err instanceof YtDlpError) {
+    res.status(INSPECT_FAILURE_STATUS[err.failure.kind]).json({ error: err.message, failure: err.failure });
+    return;
+  }
+  if (err instanceof VideoInspectError) {
+    res.status(err.statusCode).json({ error: err.message });
+    return;
+  }
+  res.status(500).json({ error: err instanceof Error ? err.message : '解析视频失败' });
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -129,18 +153,14 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
   });
 
-  const resolveActiveCookieArgs = async (): Promise<string[]> => {
-    const config = await settingsStore.getConfig();
-    return resolveYtDlpCookieArgs(config.cookieSource, settingsStore.syncedCookies);
-  };
-
-  const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
-  const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
+  const hostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
+  const ytDlp = createYtDlp({ hostPlatform, settingsStore });
   const jobStore = new JobStore(settingsStore.dataDir, hostPlatform.clock);
   const jobOrchestrator = new JobOrchestrator({
     jobStore,
     settingsStore,
     hostAdapter,
+    ytDlp,
     hostPlatform,
     onJobQueuedForTranslation: options.onJobQueuedForTranslation,
     translationOptions: options.translationOptions,
@@ -264,43 +284,23 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     req: Request,
     res: Response<InspectVideoResponse | ApiErrorResponse>,
   ) => {
-    const body = (req.body ?? {}) as Partial<InspectVideoRequest>;
-    const rawUrl = typeof body.url === 'string' ? body.url : '';
-
-    let normalized;
-    try {
-      normalized = normalizeYouTubeUrl(rawUrl);
-    } catch (err) {
-      const inspectErr = formatYtDlpInspectError(err);
-      res.status(inspectErr.statusCode).json({
-        error: inspectErr.message,
-        code: inspectErr.code,
-      });
-      return;
-    }
-
-    const config = await settingsStore.getConfig();
+    const body: unknown = req.body;
+    const rawUrl =
+      typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
 
     try {
-      const rawStdout = await hostAdapter.inspectVideo({
-        url: normalized.canonicalUrl,
-        ytDlpPath: config.binaries.ytDlpPath || undefined,
-      });
-      const video = parseYtDlpMetadata(rawStdout, normalized);
-      res.json(video);
+      const normalized = normalizeYouTubeUrl(rawUrl);
+      const rawStdout = await ytDlp.inspect(normalized.canonicalUrl);
+      res.json(parseYtDlpMetadata(rawStdout, normalized));
     } catch (err) {
-      const inspectErr = formatYtDlpInspectError(err);
-      res.status(inspectErr.statusCode).json({
-        error: inspectErr.message,
-        code: inspectErr.code,
-      });
+      sendInspectError(res, err);
     }
   };
 
   expressApp.post('/api/inspect', handleInspectVideo);
   expressApp.post('/api/videos/inspect', handleInspectVideo);
 
-  registerCookieRoutes(expressApp, { settingsStore, hostAdapter, clock: hostPlatform.clock });
+  registerCookieRoutes(expressApp, { settingsStore, ytDlp });
   registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, hostAdapter);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {

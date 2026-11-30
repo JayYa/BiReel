@@ -6,13 +6,15 @@ import { createSystemHostAdapter, fallbackBinaryCandidates } from '../../src/ser
 import type { HostPlatform, HostPlatformName } from '../../src/server/hostPlatform.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
+import { createYtDlpModuleHarness } from '../helpers/ytDlpModule.js';
 
 const tempRoots: string[] = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
   while (tempRoots.length > 0) {
-    await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
+    const root = tempRoots.pop();
+    if (root) await fs.rm(root, { recursive: true, force: true });
   }
 });
 
@@ -112,16 +114,21 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
 });
 
 describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () => {
-  async function spawnedDownloadArgs(host: ReturnType<typeof hostWithOffPathInstalls>, ytDlpPath: string) {
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-    const download = adapter.downloadWithYtDlp({
-      args: ['https://www.youtube.com/watch?v=abc12345678'],
-      ytDlpPath,
-    });
-    await expect.poll(() => host.commands.children.length).toBe(1);
-    host.commands.children[0]!.finish(0);
-    await download;
-    return host.commands.commands.find((c) => c.kind === 'spawn')!.args;
+  async function spawnedDownloadArgs(host: HostPlatform, ytDlpPath: string) {
+    const h = await createYtDlpModuleHarness({ download: () => ({}) }, { hostPlatform: host });
+    try {
+      await h.settingsStore.update({ binaries: { ytDlpPath } });
+      await h.ytDlp.download({
+        url: 'https://www.youtube.com/watch?v=abc12345678',
+        qualityHeight: 720,
+        subtitleTrack: null,
+        outputDir: h.settingsStore.dataDir,
+        baseFileName: 'clip',
+      }, { signal: new AbortController().signal, onProgress: () => {} });
+      return h.fake.calls[0]!.argv;
+    } finally {
+      await h.cleanup();
+    }
   }
 
   it('passes the WinGet ffmpeg.exe on win32', async () => {
@@ -155,6 +162,20 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
     const args = await spawnedDownloadArgs(host, '/usr/bin/yt-dlp');
 
     expect(args[args.indexOf('--ffmpeg-location') + 1]).toBe(ffmpeg);
+  });
+
+  it('omits --ffmpeg-location when ffmpeg is on PATH, leaving yt-dlp to find it', async () => {
+    const commands = createFakeCommandRunner({
+      async execFile(command, args) {
+        if (command === 'which' && args[0] === 'ffmpeg') return { stdout: '/usr/bin/ffmpeg\n', stderr: '' };
+        throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
+      },
+    });
+    const host = createFakeHostPlatform('linux', { commands });
+
+    const args = await spawnedDownloadArgs(host, '/usr/bin/yt-dlp');
+
+    expect(args).not.toContain('--ffmpeg-location');
   });
 
   it.each(['win32', 'darwin', 'linux'] as const)(

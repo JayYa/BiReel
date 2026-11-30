@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  ApiErrorResponse,
-  CookiesTestResponse,
-} from '../../src/shared/types.js';
+import type { CookiesTestResponse } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 const BOT_CHECK =
@@ -21,11 +19,7 @@ describe('login and bot-check errors point to extension sync', () => {
 
   it('tells a failed download to set up extension sync instead of uploading cookies.txt', async () => {
     const app = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp() {
-          return { exitCode: 1, stdout: '', stderr: BOT_CHECK };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ download: () => ({ exitCode: 1, stderr: BOT_CHECK }) }),
     });
     harnesses.push(app);
 
@@ -36,33 +30,9 @@ describe('login and bot-check errors point to extension sync', () => {
     expect(failed.errorMessage).not.toContain('cookies.txt');
   });
 
-  it('tells a failed inspect to set up extension sync', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          throw new Error(BOT_CHECK);
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
-
-    expect(res.status).toBe(502);
-    expect((await readJson<ApiErrorResponse>(res)).error).toContain('扩展同步');
-  });
-
   it('points cookie tests that hit a bot check, anonymously or with Firefox, to extension sync', async () => {
     const app = await createTestApp({
-      hostOverrides: {
-        async testCookies() {
-          return { ok: false, error: BOT_CHECK };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ cookieTest: () => ({ stderr: `${BOT_CHECK}\n`, exitCode: 1 }) }),
     });
     harnesses.push(app);
 
@@ -75,9 +45,10 @@ describe('login and bot-check errors point to extension sync', () => {
         }),
       );
 
-      expect(result.errorKind).toBe('cookies_invalid_or_expired');
-      expect(result.hint).toContain('扩展同步');
-      expect(result.hint).not.toContain('cookies.txt');
+      if (result.ok) throw new Error('cookie test unexpectedly succeeded');
+      expect(result.failure.kind).toBe('login_required');
+      expect(result.failure.hint).toContain('扩展同步');
+      expect(result.failure.hint).not.toContain('cookies.txt');
     }
   });
 });

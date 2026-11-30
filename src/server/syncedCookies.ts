@@ -21,14 +21,6 @@ export interface PushedCookie {
 
 export class SyncedCookiesInputError extends Error {}
 
-export class SyncedCookiesMissingError extends Error {
-  constructor() {
-    super(
-      '尚未从配套扩展同步 YouTube Cookies。请在「设置」页按指引加载配套扩展（Companion Extension），在浏览器中登录 YouTube 并完成一次同步后重试。',
-    );
-  }
-}
-
 const FIELD_SEPARATORS = /[\t\r\n]/;
 
 function isCookieText(value: unknown): value is string {

@@ -8,9 +8,10 @@ import type {
   JobSseEvent,
   JobStatus,
 } from '../shared/types.js';
-import { runDownloadJob } from './downloadJobRunner.js';
+import { emptyDownloadProgress, runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
+import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
 import { deleteJobVideoFolder } from './jobFolderDeletion.js';
@@ -26,7 +27,6 @@ import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import { runTranslationJob } from './translationJobRunner.js';
-import { emptyDownloadProgress } from './ytDlpDownload.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -36,6 +36,7 @@ export interface JobOrchestratorOptions {
   jobStore: JobStore;
   settingsStore: SettingsStore;
   hostAdapter: HostAdapter;
+  ytDlp: YtDlp;
   hostPlatform?: HostPlatform;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
@@ -52,6 +53,7 @@ export class JobOrchestrator {
   private readonly jobStore: JobStore;
   private readonly settingsStore: SettingsStore;
   private readonly hostAdapter: HostAdapter;
+  private readonly ytDlp: YtDlp;
   private readonly hostPlatform: HostPlatform;
   private readonly translationOptions: TranslationPipelineOptions;
   private translationHandler: JobQueuedForTranslationHandler | null;
@@ -69,6 +71,7 @@ export class JobOrchestrator {
     this.jobStore = options.jobStore;
     this.settingsStore = options.settingsStore;
     this.hostAdapter = options.hostAdapter;
+    this.ytDlp = options.ytDlp;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
     this.events = new JobEventStream(this.clock);
@@ -83,7 +86,7 @@ export class JobOrchestrator {
         runDownloadJob(
           {
             ...this.runContext(),
-            hostAdapter: this.hostAdapter,
+            ytDlp: this.ytDlp,
             handOffToTranslation: (queued) => this.handOffToTranslation(queued),
           },
           job,

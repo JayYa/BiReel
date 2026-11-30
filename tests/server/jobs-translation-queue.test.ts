@@ -1,17 +1,16 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, SubtitleTrack } from '../../src/shared/types.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
   createDeepSeekStubServer,
   createTestApp,
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createDeferred, extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
@@ -76,23 +75,22 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
 
-    const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          const urlArg = options.args[options.args.length - 1] ?? '';
-          await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-          if (urlArg.includes('vidA0000001')) {
-            await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nVideoA line\n', 'utf8');
-          } else if (urlArg.includes('vidC0000003')) {
-            await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nVideoC line\n', 'utf8');
-          }
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        const urlArg = call.url ?? '';
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        if (urlArg.includes('vidA0000001')) {
+          await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nVideoA line\n', 'utf8');
+        } else if (urlArg.includes('vidC0000003')) {
+          await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nVideoC line\n', 'utf8');
+        }
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
+    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
     await fetch(`${harness.baseUrl}/api/settings`, {
@@ -210,27 +208,16 @@ describe('DeepSeek translation queue and retries (integration)', () => {
 
     const harness = await createTestApp({
       hostPlatform: createHostPlatform({ platform: 'linux', clock }),
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          const urlArg = options.args[options.args.length - 1] ?? '';
-          await fs.writeFile(`${outputBase}.mp4`, 'precious-video-data', 'utf8');
-          if (urlArg.includes('retryOk0001')) {
-            await fs.writeFile(
-              `${outputBase}.en.srt`,
-              '1\n00:00:01,000 --> 00:00:03,000\nTransientRetryLine\n',
-              'utf8',
-            );
-          } else {
-            await fs.writeFile(
-              `${outputBase}.en.srt`,
-              '1\n00:00:01,000 --> 00:00:03,000\nFailPermanently\n',
-              'utf8',
-            );
-          }
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({
+        download: (call, ctx) => ({
+          files: {
+            [ctx.outputPath('mp4')]: 'precious-video-data',
+            [ctx.outputPath('en.srt')]: call.url?.includes('retryOk0001')
+              ? '1\n00:00:01,000 --> 00:00:03,000\nTransientRetryLine\n'
+              : '1\n00:00:01,000 --> 00:00:03,000\nFailPermanently\n',
+          },
+        }),
+      }),
     });
     harnesses.push(harness);
 

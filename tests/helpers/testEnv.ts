@@ -3,15 +3,12 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
-import type {
-  HostAdapter,
-  YtDlpCookiesTestOptions,
-  YtDlpDownloadOptions,
-  YtDlpInspectOptions,
-} from '../../src/server/hostAdapter.js';
+import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
+import { createFakeHostPlatform } from './fakeHostPlatform.js';
+import type { FakeYtDlp } from './fakeYtDlp.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
 
 export interface RecordedHostCalls {
@@ -20,9 +17,6 @@ export interface RecordedHostCalls {
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
-  inspectVideoCalls: YtDlpInspectOptions[];
-  testCookiesCalls: YtDlpCookiesTestOptions[];
-  downloadWithYtDlpCalls: YtDlpDownloadOptions[];
 }
 
 export interface FakeHostAdapterBundle {
@@ -40,9 +34,6 @@ export function createFakeHostAdapter(
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
-    inspectVideoCalls: [],
-    testCookiesCalls: [],
-    downloadWithYtDlpCalls: [],
   };
 
   const adapter: HostAdapter = {
@@ -111,39 +102,13 @@ export function createFakeHostAdapter(
         return base.openBrowser(url);
       }
     },
-    async inspectVideo(options) {
-      calls.inspectVideoCalls.push(options);
-      if (overrides.inspectVideo) {
-        return overrides.inspectVideo(options);
-      }
-      if (base) {
-        return base.inspectVideo(options);
-      }
-      throw new Error('inspectVideo stub not configured');
-    },
-    async testCookies(options) {
-      calls.testCookiesCalls.push(options);
-      if (overrides.testCookies) {
-        return overrides.testCookies(options);
-      }
-      if (base) {
-        return base.testCookies(options);
-      }
-      return { ok: true };
-    },
-    async downloadWithYtDlp(options) {
-      calls.downloadWithYtDlpCalls.push(options);
-      if (overrides.downloadWithYtDlp) {
-        return overrides.downloadWithYtDlp(options);
-      }
-      if (base) {
-        return base.downloadWithYtDlp(options);
-      }
-      throw new Error('downloadWithYtDlp stub not configured');
-    },
   };
 
   return { adapter, calls };
+}
+
+function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp): HostPlatform {
+  return { ...host, commands: fakeYtDlp.wrap(host.commands) };
 }
 
 export interface TestAppHarness {
@@ -151,6 +116,7 @@ export interface TestAppHarness {
   dataDir: string;
   defaultDownloadDir: string;
   hostCalls: RecordedHostCalls;
+  fakeYtDlp: FakeYtDlp | undefined;
   app: BiReelApp;
   restart: (overrides?: Partial<HostAdapter>) => Promise<void>;
   cleanup: () => Promise<void>;
@@ -163,12 +129,18 @@ export async function createTestApp(options?: {
   translationOptions?: TranslationPipelineOptions;
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
+  fakeYtDlp?: FakeYtDlp;
 }): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
   const defaultDownloadDir = path.join(rootTempDir, 'downloads');
-  const hostPlatform = options?.hostPlatform ?? createHostPlatform({ platform: 'linux' });
-  let hostBundle = createFakeHostAdapter(options?.hostOverrides, options?.baseHostAdapter);
+  const fakeYtDlp = options?.fakeYtDlp;
+  const hostPlatform = fakeYtDlp
+    ? withFakeYtDlp(options?.hostPlatform ?? createFakeHostPlatform('linux'), fakeYtDlp)
+    : (options?.hostPlatform ?? createHostPlatform({ platform: 'linux' }));
+  const makeHostBundle = (overrides?: Partial<HostAdapter>) =>
+    createFakeHostAdapter(overrides, options?.baseHostAdapter);
+  let hostBundle = makeHostBundle(options?.hostOverrides);
 
   let instance = createApp({
     dataDir,
@@ -192,15 +164,13 @@ export async function createTestApp(options?: {
     get hostCalls() {
       return hostBundle.calls;
     },
+    fakeYtDlp,
     get app() {
       return instance;
     },
     async restart(overrides) {
       await instance.stop();
-      hostBundle = createFakeHostAdapter(
-        overrides ?? options?.hostOverrides,
-        options?.baseHostAdapter,
-      );
+      hostBundle = makeHostBundle(overrides ?? options?.hostOverrides);
       instance = createApp({
         dataDir,
         defaultDownloadDir,
@@ -300,6 +270,15 @@ export async function createDeepSeekStubServer(
   };
 }
 
+function isJobSseEvent(value: unknown): value is JobSseEvent {
+  if (typeof value !== 'object' || value === null || !('type' in value)) return false;
+  return (
+    (value.type === 'snapshot' && 'jobs' in value) ||
+    (value.type === 'job_updated' && 'job' in value) ||
+    (value.type === 'job_deleted' && 'jobId' in value)
+  );
+}
+
 export interface SseTestClient {
   events: JobSseEvent[];
   close: () => void;
@@ -332,7 +311,8 @@ export function connectSse(url: string): SseTestClient {
           .filter((line) => line.startsWith('data:'))
           .map((line) => line.slice(5).trim());
         if (dataLines.length > 0) {
-          const event = JSON.parse(dataLines.join('\n')) as JobSseEvent;
+          const event: unknown = JSON.parse(dataLines.join('\n'));
+          if (!isJobSseEvent(event)) throw new Error(`unexpected SSE event: ${dataLines.join('\n')}`);
           events.push(event);
           if (!settled && event.type === 'snapshot') {
             settled = true;

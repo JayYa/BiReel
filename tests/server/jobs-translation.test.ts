@@ -3,7 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, SubtitleTrack } from '../../src/shared/types.js';
-import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
   connectSse,
   createDeepSeekStubServer,
@@ -35,23 +35,22 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     const stub = await createDeepSeekStubServer();
     stubs.push(stub);
 
-    const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          const urlArg = options.args[options.args.length - 1] ?? '';
-          await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-          if (urlArg.includes('zhOnly00001')) {
-            await fs.writeFile(
-              `${outputBase}.zh-Hans.vtt`,
-              'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n中文字幕原文\n',
-              'utf8',
-            );
-          }
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        const urlArg = call.url ?? '';
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        if (urlArg.includes('zhOnly00001')) {
+          await fs.writeFile(
+            `${outputBase}.zh-Hans.vtt`,
+            'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n中文字幕原文\n',
+            'utf8',
+          );
+        }
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
+    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
     await fetch(`${harness.baseUrl}/api/settings`, {
@@ -82,7 +81,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     expect(errBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
     expect(errBody.error).toContain('DeepSeek API Key');
     expect(errBody.error).toContain('设置');
-    expect(harness.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
+    expect(fakeYtDlp.calls).toHaveLength(0);
 
     const zhRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
@@ -167,16 +166,15 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       '',
     ].join('\n');
 
-    const harness = await createTestApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options: YtDlpDownloadOptions) {
-          const outputBase = extractOutputBase(options.args);
-          await fs.writeFile(`${outputBase}.mp4`, 'mp4-video-bytes', 'utf8');
-          await fs.writeFile(`${outputBase}.en.vtt`, rollingVtt, 'utf8');
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        },
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'mp4-video-bytes', 'utf8');
+        await fs.writeFile(`${outputBase}.en.vtt`, rollingVtt, 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
+    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
     await fetch(`${harness.baseUrl}/api/settings`, {
@@ -224,9 +222,9 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       const doneJob = finalJobs.find((j) => j.id === created.id)!;
 
       expect(stub.requests).toHaveLength(1);
-      expect(stub.requests[0]!.url).toBe('/chat/completions');
-      expect(stub.requests[0]!.headers.authorization).toBe('Bearer sk-valid-key');
-      expect(stub.requests[0]!.bodyJson).toMatchObject({
+      expect(stub.requests[0]?.url).toBe('/chat/completions');
+      expect(stub.requests[0]?.headers.authorization).toBe('Bearer sk-valid-key');
+      expect(stub.requests[0]?.bodyJson).toMatchObject({
         model: 'deepseek-flash',
         thinking: { type: 'disabled' },
       });

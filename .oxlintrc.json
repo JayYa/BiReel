@@ -67,6 +67,12 @@
               { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
               { "name": "node:timers", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
               { "name": "node:timers/promises", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." }
+            ],
+            "patterns": [
+              {
+                "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
+                "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
+              }
             ]
           }
         ],
@@ -78,6 +84,18 @@
           { "name": "clearInterval", "message": "Cancel the ClockTimer the Clock returned." }
         ],
         "bireel/no-argless-date": "error"
+      }
+    },
+    {
+      "files": ["src/server/**/*.ts"],
+      "rules": {
+        "bireel/no-ytdlp-flags-outside-module": "error"
+      }
+    },
+    {
+      "files": ["src/server/ytDlp/**/*.ts"],
+      "rules": {
+        "bireel/no-ytdlp-flags-outside-module": "off"
       }
     },
     {
@@ -112,8 +130,8 @@
         "vitest/require-to-throw-message": "off",
         "no-restricted-properties": [
           "error",
-          { "object": "vi", "property": "mock", "message": "Mock only at a system boundary: pass a fake through createTestApp hostOverrides or createFakeHostPlatform." },
-          { "object": "vi", "property": "doMock", "message": "Mock only at a system boundary: pass a fake through createTestApp hostOverrides or createFakeHostPlatform." }
+          { "object": "vi", "property": "mock", "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)." },
+          { "object": "vi", "property": "doMock", "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)." }
         ]
       }
     }

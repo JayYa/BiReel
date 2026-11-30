@@ -128,33 +128,37 @@ export interface CookiesTestRequest {
   ytDlpPath?: string;
 }
 
-export type CookieErrorKind =
-  | 'browser_locked_or_encrypted'
-  | 'browser_not_found'
-  | 'synced_cookies_missing'
-  | 'cookies_invalid_or_expired'
-  | 'yt_dlp_missing'
-  | 'js_challenge_unsolved'
-  | 'network_or_unknown';
-
-export interface CookiesTestResponse {
-  ok: boolean;
-  mode: CookieSource['mode'];
-  message: string;
-  hint?: string;
-  errorKind?: CookieErrorKind;
-  detail?: string;
-  latencyMs: number;
-}
+export type CookiesTestResponse =
+  | { ok: true; mode: CookieSource['mode']; message: string; latencyMs: number }
+  | { ok: false; mode: CookieSource['mode']; failure: YtDlpFailure; latencyMs: number };
 
 export interface CompanionExtensionIdentity {
   app: 'BiReel';
   protocol: 1;
 }
 
+export type YtDlpFailureKind =
+  | 'yt_dlp_missing'
+  | 'synced_cookies_missing'
+  | 'login_required'
+  | 'browser_locked_or_encrypted'
+  | 'browser_not_found'
+  | 'video_unavailable'
+  | 'ffmpeg_missing'
+  | 'js_challenge_unsolved'
+  | 'unknown';
+
+export interface YtDlpFailure {
+  kind: YtDlpFailureKind;
+  message: string;
+  hint?: string;
+  detail?: string;
+}
+
 export interface ApiErrorResponse {
   error: string;
   code?: string;
+  failure?: YtDlpFailure;
 }
 
 export type SubtitleOrigin = 'manual' | 'auto';

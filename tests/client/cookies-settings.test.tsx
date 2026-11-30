@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('SettingsPage Cookie Source UI integration (against real backend)', () => {
@@ -12,19 +13,16 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
   it('offers none, extension sync, and Firefox only, points browser failures to extension sync, and persists Firefox', async () => {
     const user = userEvent.setup();
-    const backend = await createTestApp({
-      hostOverrides: {
-        async testCookies() {
-          return { ok: false, error: 'ERROR: database is locked' };
-        },
-      },
+    const ytDlp = createFakeYtDlp({
+      cookieTest: () => ({ stderr: 'ERROR: database is locked\n', exitCode: 1 }),
     });
+    const backend = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(backend);
 
     const { unmount } = render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
@@ -45,6 +43,12 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     expect([...browserSelect.options].map((option) => option.value)).toEqual(['firefox']);
 
     await user.click(screen.getByRole('button', { name: '检测 Cookies' }));
+    const feedback = await screen.findByRole('status');
+    await waitFor(() => {
+      expect(feedback).toHaveTextContent(/无法读取 .*Firefox 的 Cookies/);
+    });
+    expect(feedback).toHaveTextContent('完全关闭该浏览器');
+    expect(ytDlp.calls.at(-1)?.cookies).toEqual({ kind: 'browser', browser: 'firefox' });
     await user.click(await screen.findByRole('button', { name: /切换到扩展同步/ }));
     expect(screen.getByRole('radio', { name: /扩展同步/ })).toBeChecked();
 

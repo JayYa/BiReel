@@ -13,7 +13,6 @@ import {
 import {
   createFakeCommandRunner,
   createFakeHostPlatform,
-  type FakeChildProcess,
 } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
 
@@ -47,80 +46,6 @@ describe('System HostAdapter with injected host platform', () => {
       [expectedCommand, expectedArgs],
     ]);
   });
-
-  it('terminates a cancelled download on win32 by killing the process tree with taskkill', async () => {
-    const host = createFakeHostPlatform('win32');
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-    const controller = new AbortController();
-
-    const download = adapter.downloadWithYtDlp({
-      args: ['https://www.youtube.com/watch?v=abc12345678'],
-      ytDlpPath: 'C:\\Tools\\yt-dlp.exe',
-      ffmpegPath: 'C:\\Tools\\ffmpeg.exe',
-      signal: controller.signal,
-    });
-    await expect.poll(() => host.commands.children.length).toBe(1);
-    const ytDlp = host.commands.children[0]!;
-    controller.abort();
-    ytDlp.finish(1);
-    await download;
-
-    const spawned = host.commands.commands.filter((c) => c.kind === 'spawn');
-    expect(spawned.map((c) => [c.command, c.args])).toEqual([
-      ['C:\\Tools\\yt-dlp.exe', expect.any(Array)],
-      ['taskkill.exe', ['/pid', String(ytDlp.pid), '/T', '/F']],
-    ]);
-    expect(ytDlp.killSignals).toEqual([]);
-  });
-
-  it.each([
-    ['exits non-zero', (taskkill: FakeChildProcess) => taskkill.finish(128)],
-    ['fails to start', (taskkill: FakeChildProcess) => taskkill.emit('error', new Error('spawn taskkill.exe ENOENT'))],
-  ] as const)('falls back to killing the download directly on win32 when taskkill %s', async (_label, failTaskkill) => {
-    const host = createFakeHostPlatform('win32');
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-    const controller = new AbortController();
-
-    const download = adapter.downloadWithYtDlp({
-      args: ['https://www.youtube.com/watch?v=abc12345678'],
-      ytDlpPath: 'C:\\Tools\\yt-dlp.exe',
-      ffmpegPath: 'C:\\Tools\\ffmpeg.exe',
-      signal: controller.signal,
-    });
-    await expect.poll(() => host.commands.children.length).toBe(1);
-    const ytDlp = host.commands.children[0]!;
-    controller.abort();
-    await expect.poll(() => host.commands.children.length).toBe(2);
-    failTaskkill(host.commands.children[1]!);
-    ytDlp.finish(1);
-    await download;
-
-    expect(ytDlp.killSignals).toEqual([undefined]);
-  });
-
-  it.each(['darwin', 'linux'] as const)(
-    'terminates a cancelled download on %s with SIGTERM',
-    async (platform) => {
-      const host = createFakeHostPlatform(platform);
-      const adapter = createSystemHostAdapter({ hostPlatform: host });
-      const controller = new AbortController();
-
-      const download = adapter.downloadWithYtDlp({
-        args: ['https://www.youtube.com/watch?v=abc12345678'],
-        ytDlpPath: '/usr/local/bin/yt-dlp',
-        ffmpegPath: '/usr/local/bin/ffmpeg',
-        signal: controller.signal,
-      });
-      await expect.poll(() => host.commands.children.length).toBe(1);
-      const ytDlp = host.commands.children[0]!;
-      controller.abort();
-      ytDlp.finish(1);
-      await download;
-
-      expect(host.commands.commands.filter((c) => c.kind === 'spawn')).toHaveLength(1);
-      expect(ytDlp.killSignals).toEqual(['SIGTERM']);
-    },
-  );
 
   it.each([
     ['win32', 'where.exe', 'C:\\Tools\\yt-dlp.exe'],

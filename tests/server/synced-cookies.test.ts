@@ -16,6 +16,7 @@ import {
 import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('Synced Cookies pushed by the Companion Extension', () => {
@@ -163,13 +164,10 @@ describe('extension Cookie Source', () => {
   });
 
   it('passes the Synced Cookies file to yt-dlp when inspecting and testing cookies', async () => {
-    const app = await startExtensionModeApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return JSON.stringify({ id: 'dQw4w9WgXcQ', title: 'Logged-in video' });
-        },
-      },
+    const ytDlp = createFakeYtDlp({
+      inspect: () => ({ json: { id: 'dQw4w9WgXcQ', title: 'Logged-in video' } }),
     });
+    const app = await startExtensionModeApp({ fakeYtDlp: ytDlp });
     await pushCookies(app.baseUrl, LOGIN_COOKIES, await companionExtensionOrigin());
     const syncedFile = path.join(app.dataDir, 'synced-cookies.txt');
 
@@ -187,13 +185,20 @@ describe('extension Cookie Source', () => {
     );
 
     expect(inspect.status).toBe(200);
-    expect(app.hostCalls.inspectVideoCalls.at(-1)?.cookieArgs).toEqual(['--cookies', syncedFile]);
+    expect(ytDlp.calls.find((call) => call.action === 'inspect')?.cookies).toMatchObject({
+      kind: 'file',
+      path: syncedFile,
+    });
     expect(test).toMatchObject({ ok: true, mode: 'extension' });
-    expect(app.hostCalls.testCookiesCalls.at(-1)?.cookieArgs).toEqual(['--cookies', syncedFile]);
+    expect(ytDlp.calls.find((call) => call.action === 'cookieTest')?.cookies).toMatchObject({
+      kind: 'file',
+      path: syncedFile,
+    });
   });
 
   it('fails inspect, download, and cookie test with install guidance instead of running without cookies before the first sync', async () => {
-    const app = await startExtensionModeApp();
+    const ytDlp = createFakeYtDlp({ inspect: () => ({ json: { id: 'dQw4w9WgXcQ' } }) });
+    const app = await startExtensionModeApp({ fakeYtDlp: ytDlp });
 
     const inspect = await fetch(`${app.baseUrl}/api/videos/inspect`, {
       method: 'POST',
@@ -212,30 +217,30 @@ describe('extension Cookie Source', () => {
 
     expect(inspect.status).toBe(409);
     expect((await readJson<ApiErrorResponse>(inspect)).error).toContain('配套扩展');
-    expect(test).toMatchObject({ ok: false, mode: 'extension', errorKind: 'synced_cookies_missing' });
-    expect(test.message).toContain('配套扩展');
-    expect(test.hint).toContain('立即同步');
+    expect(test).toMatchObject({ ok: false, mode: 'extension', failure: { kind: 'synced_cookies_missing' } });
+    if (test.ok) throw new Error('cookie test unexpectedly succeeded');
+    expect(test.failure.message).toContain('配套扩展');
+    expect(test.failure.hint).toContain('立即同步');
     expect(failed.errorMessage).toContain('配套扩展');
-    expect(app.hostCalls.inspectVideoCalls).toHaveLength(0);
-    expect(app.hostCalls.testCookiesCalls).toHaveLength(0);
-    expect(app.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
+    expect(ytDlp.calls.filter((call) => call.action === 'inspect' || call.action === 'cookieTest')).toHaveLength(0);
+    expect(ytDlp.calls.filter((call) => call.action === 'download')).toHaveLength(0);
   });
 
   it('downloads a retried Job with the cookies synced since the first attempt', async () => {
     const cookiesSeenByYtDlp: string[] = [];
     const app = await startExtensionModeApp({
-      hostOverrides: {
-        async downloadWithYtDlp(options) {
-          const fileIndex = (options.cookieArgs ?? []).indexOf('--cookies') + 1;
-          cookiesSeenByYtDlp.push(await fs.readFile(options.cookieArgs?.[fileIndex] ?? '', 'utf8'));
-          return { exitCode: 1, stdout: '', stderr: "ERROR: Sign in to confirm you're not a bot" };
+      fakeYtDlp: createFakeYtDlp({
+        download(call) {
+          cookiesSeenByYtDlp.push(call.cookies?.kind === 'file' ? (call.cookies.content ?? '') : '');
+          return { exitCode: 1, stderr: "ERROR: Sign in to confirm you're not a bot" };
         },
-      },
+      }),
     });
     const origin = await companionExtensionOrigin();
     await pushCookies(app.baseUrl, LOGIN_COOKIES, origin);
     const job = await createDownloadJob(app.baseUrl);
-    await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
+    const expired = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
+    expect(expired.errorMessage).toMatch(/重新登录 YouTube.*「立即同步」/);
 
     await pushCookies(app.baseUrl, [{ ...LOGIN_COOKIES[0], value: 'sid-v2' }], origin);
     const retry = await fetch(`${app.baseUrl}/api/jobs/${job.id}/retry-download`, { method: 'POST' });

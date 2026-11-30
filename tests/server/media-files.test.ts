@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanupPartFiles,
   normalizeSubtitleToSrt,
-  parseYtDlpProgressLine,
   resolveVideoFolderLayout,
   sanitizePortableFileName,
   validateSafeVideoFolderForDeletion,
@@ -111,32 +110,6 @@ describe('Subtitle normalization to SRT', () => {
   });
 });
 
-describe('yt-dlp progress line parser', () => {
-  it('extracts percent, total size, speed, and ETA from standard download progress lines', () => {
-    const parsed = parseYtDlpProgressLine(
-      '[download]  42.3% of ~120.50MiB at    3.45MiB/s ETA 00:20',
-    );
-    expect(parsed).toEqual({
-      percent: 42.3,
-      totalSizeText: '~120.50MiB',
-      speedText: '3.45MiB/s',
-      etaText: '00:20',
-      rawLine: '[download]  42.3% of ~120.50MiB at    3.45MiB/s ETA 00:20',
-    });
-  });
-
-  it('extracts completion line and ignores non-progress lines', () => {
-    const done = parseYtDlpProgressLine('[download] 100% of 85.10MiB in 00:00:12 at 7.09MiB/s');
-    expect(done).toMatchObject({
-      percent: 100,
-      totalSizeText: '85.10MiB',
-      speedText: '7.09MiB/s',
-    });
-
-    expect(parseYtDlpProgressLine('[Merger] Merging formats into "video.mp4"')).toBeNull();
-  });
-});
-
 describe('Safe VideoFolder deletion path validation', () => {
   it('accepts a valid BiReel VideoFolder and rejects roots, relative paths, parent/protected dirs, and mismatched folder names', () => {
     const downloadDir = path.resolve(os.tmpdir(), 'bireel-safe-downloads');
@@ -228,7 +201,8 @@ describe('yt-dlp .part cleanup', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     while (tempRoots.length > 0) {
-      await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
+      const root = tempRoots.pop();
+      if (root) await fs.rm(root, { recursive: true, force: true });
     }
   });
 

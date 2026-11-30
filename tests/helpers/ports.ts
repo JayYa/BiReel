@@ -1,4 +1,4 @@
-import { createServer, type AddressInfo, type Server } from 'node:net';
+import { createServer, type Server } from 'node:net';
 import type { BiReelApp } from '../../src/server/app.js';
 
 const FETCH_BAD_PORTS = new Set([
@@ -10,6 +10,12 @@ const FETCH_BAD_PORTS = new Set([
 ]);
 
 const HOST = '127.0.0.1';
+
+export function boundPort(server: Server): number {
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('server is not listening on a TCP port');
+  return address.port;
+}
 
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
@@ -33,7 +39,7 @@ export async function listenOnFetchSafePort(server: Server): Promise<number> {
         server.once('error', reject);
         server.listen(0, HOST, () => {
           server.off('error', reject);
-          resolve({ port: (server.address() as AddressInfo).port });
+          resolve({ port: boundPort(server) });
         });
       }),
     () => closeServer(server),

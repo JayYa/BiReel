@@ -87,6 +87,18 @@
       }
     },
     {
+      "files": ["src/server/**/*.ts"],
+      "rules": {
+        "bireel/no-ytdlp-flags-outside-module": "error"
+      }
+    },
+    {
+      "files": ["src/server/ytDlp/**/*.ts"],
+      "rules": {
+        "bireel/no-ytdlp-flags-outside-module": "off"
+      }
+    },
+    {
       "files": ["src/server/hostPlatform.ts"],
       "rules": {
         "no-restricted-properties": "off",
@@ -118,8 +130,8 @@
         "vitest/require-to-throw-message": "off",
         "no-restricted-properties": [
           "error",
-          { "object": "vi", "property": "mock", "message": "Mock only at a system boundary: pass a fake through createTestApp hostOverrides or createFakeHostPlatform." },
-          { "object": "vi", "property": "doMock", "message": "Mock only at a system boundary: pass a fake through createTestApp hostOverrides or createFakeHostPlatform." }
+          { "object": "vi", "property": "mock", "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)." },
+          { "object": "vi", "property": "doMock", "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)." }
         ]
       }
     }

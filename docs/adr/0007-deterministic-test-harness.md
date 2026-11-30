@@ -10,4 +10,6 @@ Test servers listen on an OS-assigned `127.0.0.1` port. Node's `fetch` refuses p
 
 jsdom has no `EventSource`, so `tests/setup.ts` installs the `eventsource` package's implementation as the global `EventSource` in the `client` project only. Client tests then receive SSE from the real test server through the same `EventSource` code path that browsers run, and the client needs no test-only transport. Undici's `EventSource` is not used because it extends Node's `EventTarget` but dispatches jsdom's `Event`, which Node rejects.
 
+Integration tests fake yt-dlp at the `CommandRunner` seam, never the server's internal modules. `createFakeYtDlp()` from `tests/helpers/fakeYtDlp.ts` wraps the host's `CommandRunner`, recognises yt-dlp invocations, parses their argv into a `YtDlpCall`, and answers with scripted stdout, stderr, output files and exit codes. The real yt-dlp module, settings store and routes therefore run unchanged in tests, so a test exercises argv construction and failure classification through the same path as production. A test passes it to `createTestApp({ fakeYtDlp })`. `tests/helpers/ytDlpModule.ts` drives the module on its own. `.oxlintrc.json` bans `vi.mock` and `vi.doMock` in tests and points to the fake yt-dlp and the fake host platform instead.
+
 ADR-0004 covers how tests pin the host platform.

@@ -1,6 +1,9 @@
 import type { Job, JobStatus } from './types.js';
 
-export type JobLifecycleErrorCode = 'JOB_NOT_CANCELLABLE' | 'JOB_IS_ACTIVE';
+export type JobLifecycleErrorCode =
+  | 'JOB_NOT_CANCELLABLE'
+  | 'JOB_IS_ACTIVE'
+  | 'VIDEO_FOLDER_NOT_FOUND';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -38,6 +41,17 @@ export function deleteTransition(job: Job): JobTransition {
       'JOB_IS_ACTIVE',
       '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',
     );
+  }
+  return { ok: true, job };
+}
+
+export function canOpenJobFolder(job: Job): boolean {
+  return job.output.videoFolder !== '';
+}
+
+export function openFolderTransition(job: Job): JobTransition {
+  if (!canOpenJobFolder(job)) {
+    return reject('VIDEO_FOLDER_NOT_FOUND', '该任务尚未生成本地文件夹。');
   }
   return { ok: true, job };
 }

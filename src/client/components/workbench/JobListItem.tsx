@@ -11,14 +11,23 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  canOpenJobFolder,
-  canRetryDownload,
   cancelTransition,
   deleteTransition,
+  type JobCheck,
+  openVideoFolderTransition,
+  retryDownloadCheck,
   retryTranslationTransition,
 } from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
 import { formatJobSubtitleSummary, JOB_STATUS_META } from './jobDisplay.js';
+
+function blockedOnlyByMissingKey(check: JobCheck): boolean {
+  return check.ok || check.code === 'MISSING_DEEPSEEK_API_KEY';
+}
+
+function blockedMessage(shown: boolean, check: JobCheck): string | undefined {
+  return shown && !check.ok ? check.message : undefined;
+}
 
 export interface JobListItemProps {
   job: Job;
@@ -49,14 +58,16 @@ export function JobListItem({
   const percent = job.downloadProgress.percent;
   const showProgressBar = job.status === 'downloading';
   const showCancel = cancelTransition(job).ok && Boolean(onCancel);
-  const showRetryDownload = canRetryDownload(job) && Boolean(onRetryDownload);
-  const retryTranslation = retryTranslationTransition(job, { translationConfigured });
-  const showRetryTranslation =
-    Boolean(onRetryTranslation) &&
-    (retryTranslation.ok || retryTranslation.code === 'MISSING_DEEPSEEK_API_KEY');
+  const facts = { translationConfigured };
+  const retryDownload = retryDownloadCheck(job, facts);
+  const showRetryDownload = Boolean(onRetryDownload) && blockedOnlyByMissingKey(retryDownload);
+  const retryTranslation = retryTranslationTransition(job, facts);
+  const showRetryTranslation = Boolean(onRetryTranslation) && blockedOnlyByMissingKey(retryTranslation);
   const notice =
     actionError ??
-    (showRetryTranslation && !retryTranslation.ok ? retryTranslation.message : undefined);
+    blockedMessage(showRetryDownload, retryDownload) ??
+    blockedMessage(showRetryTranslation, retryTranslation);
+  const showOpenFolder = openVideoFolderTransition(job).ok && Boolean(onOpenFolder);
   const showDelete = deleteTransition(job).ok && Boolean(onDelete);
 
   return (
@@ -104,7 +115,7 @@ export function JobListItem({
             <button
               type="button"
               className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction)}
+              disabled={Boolean(busyAction) || !retryDownload.ok}
               onClick={onRetryDownload}
             >
               {busyAction === 'retry-download' ? (
@@ -130,7 +141,7 @@ export function JobListItem({
               仅重试翻译
             </button>
           )}
-          {canOpenJobFolder(job) && onOpenFolder && (
+          {showOpenFolder && (
             <button
               type="button"
               className="btn btn-secondary btn-xs"

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translationOutcomeTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
+import { statusesExcept } from '../helpers/jobStatuses.js';
 
 const NOW = '2026-02-02T12:00:00.000Z';
 const FOLDER = '/downloads/Translated Video [trVid000001]';
@@ -48,16 +49,6 @@ function makeJob(status: JobStatus): Job {
   };
 }
 
-const ALL: JobStatus[] = [
-  'queued_download',
-  'downloading',
-  'queued_translation',
-  'translating',
-  'completed',
-  'download_failed',
-  'translation_failed',
-  'cancelled',
-];
 
 const completed = {
   kind: 'completed',
@@ -65,27 +56,35 @@ const completed = {
   totalCues: 10,
 } as const;
 const failed = { kind: 'failed', errorMessage: 'DeepSeek 请求失败' } as const;
+const NOT_TRANSLATING = {
+  ok: false,
+  code: 'JOB_NOT_TRANSLATING',
+  message: '任务已不在翻译中，翻译结果不再写入。',
+};
 
 describe('translation stage outcome', () => {
   it('a completed translation finishes the Job with the Bilingual Subtitle and full progress', () => {
     expect(translationOutcomeTransition(makeJob('translating'), completed, NOW)).toEqual({
-      ...makeJob('translating'),
-      status: 'completed',
-      translationProgress: { completedCues: 10, totalCues: 10 },
-      output: {
-        ...makeJob('translating').output,
-        chineseSubtitlePath: null,
-        bilingualSubtitlePath: `${FOLDER}/Translated Video [trVid000001].ass`,
+      ok: true,
+      job: {
+        ...makeJob('translating'),
+        status: 'completed',
+        translationProgress: { completedCues: 10, totalCues: 10 },
+        output: {
+          ...makeJob('translating').output,
+          chineseSubtitlePath: null,
+          bilingualSubtitlePath: `${FOLDER}/Translated Video [trVid000001].ass`,
+        },
+        errorMessage: null,
+        completedAt: NOW,
       },
-      errorMessage: null,
-      completedAt: NOW,
     });
   });
 
-  it.each(ALL.filter((status) => status !== 'translating'))(
+  it.each(statusesExcept('translating'))(
     'a completed translation is refused for a %s Job',
     (status) => {
-      expect(translationOutcomeTransition(makeJob(status), completed, NOW)).toBeNull();
+      expect(translationOutcomeTransition(makeJob(status), completed, NOW)).toEqual(NOT_TRANSLATING);
     },
   );
 
@@ -93,17 +92,16 @@ describe('translation stage outcome', () => {
     'a failed translation marks a %s Job translation_failed with the error',
     (status) => {
       expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toEqual({
-        ...makeJob(status),
-        status: 'translation_failed',
-        errorMessage: 'DeepSeek 请求失败',
+        ok: true,
+        job: { ...makeJob(status), status: 'translation_failed', errorMessage: 'DeepSeek 请求失败' },
       });
     },
   );
 
-  it.each(ALL.filter((status) => status !== 'queued_translation' && status !== 'translating'))(
+  it.each(statusesExcept('queued_translation', 'translating'))(
     'a failed translation is refused for a %s Job',
     (status) => {
-      expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toBeNull();
+      expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toEqual(NOT_TRANSLATING);
     },
   );
 });

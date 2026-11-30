@@ -160,7 +160,7 @@ export function WorkbenchPage({
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
   const missingApiKey = translationKeyCheck(
     selectedTrack,
-    settings ? settings.deepseek.hasApiKey : true,
+    settings?.deepseek.hasApiKey ?? true,
   );
   const needsApiKey = missingApiKey !== null;
 

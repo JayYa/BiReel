@@ -1,3 +1,4 @@
+import type { JobTransition } from '../shared/jobLifecycle.js';
 import type { Job } from '../shared/types.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { Clock } from './clock.js';
@@ -13,4 +14,19 @@ export interface JobRunContext {
   updateJobIf: ConditionalJobUpdate;
   isShuttingDown: () => boolean;
   clock: Clock;
+}
+
+export function applyJobTransition(
+  ctx: JobRunContext,
+  jobId: string,
+  transition: (current: Job) => JobTransition,
+): Promise<{ job: Job | null; updated: boolean }> {
+  return ctx.updateJobIf(
+    jobId,
+    (current) => transition(current).ok,
+    (current) => {
+      const result = transition(current);
+      return result.ok ? result.job : current;
+    },
+  );
 }

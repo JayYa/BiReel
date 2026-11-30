@@ -11,10 +11,12 @@ export type JobLifecycleErrorCode =
   | 'JOB_NOT_CANCELLABLE'
   | 'JOB_IS_ACTIVE'
   | 'JOB_NOT_DOWNLOADING'
+  | 'JOB_NOT_TRANSLATING'
   | 'VIDEO_FOLDER_NOT_FOUND'
   | 'TRANSLATION_NOT_APPLICABLE'
   | 'MISSING_DEEPSEEK_API_KEY'
-  | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED';
+  | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
+  | 'SOURCE_SUBTITLE_MISSING';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -23,6 +25,12 @@ export interface JobLifecycleRejection {
 }
 
 export type JobTransition = { ok: true; job: Job } | JobLifecycleRejection;
+
+export type JobCheck = { ok: true } | JobLifecycleRejection;
+
+export interface TranslationFacts {
+  translationConfigured: boolean;
+}
 
 export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'queued_download',
@@ -63,12 +71,12 @@ function missingDeepSeekKey(blockedAction: string): JobLifecycleRejection {
   );
 }
 
-export interface JobFolderLayout {
+export interface VideoFolderLocation {
   videoFolder: string;
   baseFileName: string;
 }
 
-export function emptyJobOutput(layout: JobFolderLayout): JobOutputFiles {
+export function emptyJobOutput(layout: VideoFolderLocation): JobOutputFiles {
   return {
     videoFolder: layout.videoFolder,
     baseFileName: layout.baseFileName,
@@ -103,7 +111,7 @@ export interface NewJobInput {
   id: string;
   now: string;
   request: CreateJobRequest;
-  layout: JobFolderLayout;
+  layout: VideoFolderLocation;
   translationConfigured: boolean;
 }
 
@@ -140,20 +148,21 @@ export function createJobTransition(input: NewJobInput): JobTransition {
   };
 }
 
-export function canRetryDownload(job: Job): boolean {
-  return job.status === 'download_failed' || job.status === 'cancelled';
+export function retryDownloadCheck(job: Job, facts: TranslationFacts): JobCheck {
+  if (job.status !== 'download_failed' && job.status !== 'cancelled') {
+    return reject('JOB_RETRY_DOWNLOAD_NOT_ALLOWED', '仅支持对「下载失败」或「已取消」的任务重试下载。');
+  }
+  return translationKeyCheck(job.subtitleTrack, facts.translationConfigured) ?? { ok: true };
 }
 
 export function retryDownloadTransition(
   job: Job,
-  options: { layout: JobFolderLayout; translationConfigured: boolean },
+  facts: TranslationFacts,
+  layout: VideoFolderLocation,
 ): JobTransition {
-  if (!canRetryDownload(job)) {
-    return reject('JOB_RETRY_DOWNLOAD_NOT_ALLOWED', '仅支持对「下载失败」或「已取消」的任务重试下载。');
-  }
-  const missingKey = translationKeyCheck(job.subtitleTrack, options.translationConfigured);
-  if (missingKey) {
-    return missingKey;
+  const check = retryDownloadCheck(job, facts);
+  if (!check.ok) {
+    return check;
   }
   return {
     ok: true,
@@ -164,16 +173,12 @@ export function retryDownloadTransition(
       completedAt: null,
       downloadProgress: emptyDownloadProgress(),
       translationProgress: null,
-      output: emptyJobOutput(options.layout),
+      output: emptyJobOutput(layout),
     },
   };
 }
 
-export interface RetryTranslationFacts {
-  translationConfigured: boolean;
-}
-
-export function retryTranslationTransition(job: Job, facts: RetryTranslationFacts): JobTransition {
+export function retryTranslationTransition(job: Job, facts: TranslationFacts): JobTransition {
   if (isActiveJob(job)) {
     return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   }
@@ -182,6 +187,12 @@ export function retryTranslationTransition(job: Job, facts: RetryTranslationFact
   }
   if (!facts.translationConfigured) {
     return missingDeepSeekKey('无法重试翻译');
+  }
+  if (!job.output.sourceSubtitlePath) {
+    return reject(
+      'SOURCE_SUBTITLE_MISSING',
+      '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
+    );
   }
   return {
     ok: true,
@@ -195,9 +206,7 @@ export function retryTranslationTransition(job: Job, facts: RetryTranslationFact
   };
 }
 
-export interface DownloadedFiles {
-  videoFolder: string;
-  baseFileName: string;
+export interface DownloadedFiles extends VideoFolderLocation {
   videoFilePath: string;
 }
 
@@ -205,7 +214,7 @@ export type DownloadOutcome =
   | ({ kind: 'no_subtitle' } & DownloadedFiles)
   | ({ kind: 'chinese'; chineseSubtitlePath: string } & DownloadedFiles)
   | ({ kind: 'source_subtitle'; sourceSubtitlePath: string } & DownloadedFiles)
-  | { kind: 'failed'; errorMessage: string; produced?: DownloadedFiles };
+  | { kind: 'failed'; errorMessage: string; produced: DownloadedFiles | null };
 
 export function downloadOutcomeTransition(
   job: Job,
@@ -221,7 +230,7 @@ export function downloadOutcomeTransition(
       job: {
         ...job,
         status: 'download_failed',
-        output: outcome.produced ? { ...job.output, ...outcome.produced } : job.output,
+        output: { ...job.output, ...outcome.produced },
         errorMessage: outcome.errorMessage,
       },
     };
@@ -248,12 +257,8 @@ export function downloadOutcomeTransition(
   };
 }
 
-export function canOpenJobFolder(job: Job): boolean {
-  return job.output.videoFolder !== '';
-}
-
-export function openFolderTransition(job: Job): JobTransition {
-  if (!canOpenJobFolder(job)) {
+export function openVideoFolderTransition(job: Job): JobTransition {
+  if (job.output.videoFolder === '') {
     return reject('VIDEO_FOLDER_NOT_FOUND', '该任务尚未生成本地文件夹。');
   }
   return { ok: true, job };
@@ -267,26 +272,36 @@ export function translationOutcomeTransition(
   job: Job,
   outcome: TranslationOutcome,
   now: string,
-): Job | null {
+): JobTransition {
   if (outcome.kind === 'failed') {
     if (job.status !== 'queued_translation' && job.status !== 'translating') {
-      return null;
+      return notTranslating();
     }
-    return { ...job, status: 'translation_failed', errorMessage: outcome.errorMessage };
+    return {
+      ok: true,
+      job: { ...job, status: 'translation_failed', errorMessage: outcome.errorMessage },
+    };
   }
   if (job.status !== 'translating') {
-    return null;
+    return notTranslating();
   }
   return {
-    ...job,
-    status: 'completed',
-    translationProgress: { completedCues: outcome.totalCues, totalCues: outcome.totalCues },
-    output: {
-      ...job.output,
-      chineseSubtitlePath: null,
-      bilingualSubtitlePath: outcome.bilingualSubtitlePath,
+    ok: true,
+    job: {
+      ...job,
+      status: 'completed',
+      translationProgress: { completedCues: outcome.totalCues, totalCues: outcome.totalCues },
+      output: {
+        ...job.output,
+        chineseSubtitlePath: null,
+        bilingualSubtitlePath: outcome.bilingualSubtitlePath,
+      },
+      errorMessage: null,
+      completedAt: now,
     },
-    errorMessage: null,
-    completedAt: now,
   };
+}
+
+function notTranslating(): JobLifecycleRejection {
+  return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译结果不再写入。');
 }

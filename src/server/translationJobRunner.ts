@@ -5,7 +5,7 @@ import {
   translationOutcomeTransition,
   type TranslationOutcome,
 } from '../shared/jobLifecycle.js';
-import type { JobRunContext } from './jobRunContext.js';
+import { applyJobTransition, type JobRunContext } from './jobRunContext.js';
 import { isoNow } from './clock.js';
 import {
   parseSubtitleCues,
@@ -27,10 +27,8 @@ async function settleTranslation(
   outcome: TranslationOutcome,
 ): Promise<void> {
   const now = isoNow(ctx.clock);
-  await ctx.updateJobIf(
-    jobId,
-    (current) => translationOutcomeTransition(current, outcome, now) !== null,
-    (current) => translationOutcomeTransition(current, outcome, now) ?? current,
+  await applyJobTransition(ctx, jobId, (current) =>
+    translationOutcomeTransition(current, outcome, now),
   );
 }
 

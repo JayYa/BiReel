@@ -1,6 +1,5 @@
 import { ListVideo } from 'lucide-react';
 import { useState } from 'react';
-import { translationKeyCheck } from '../../../shared/jobLifecycle.js';
 import type { Job, PublicSettings } from '../../../shared/types.js';
 import { JobListItem } from './JobListItem.js';
 
@@ -60,17 +59,7 @@ export function JobList({
     }
   };
 
-  const handleRetryDownload = async (job: Job, retry: (jobId: string) => void | Promise<void>) => {
-    const missingKey = translationKeyCheck(
-      job.subtitleTrack,
-      settings ? settings.deepseek.hasApiKey : true,
-    );
-    if (missingKey) {
-      setJobActionErrors((prev) => ({ ...prev, [job.id]: missingKey.message }));
-      return;
-    }
-    await runJobAction(job.id, 'retry-download', '重试下载失败', () => retry(job.id));
-  };
+  const translationConfigured = settings?.deepseek.hasApiKey ?? true;
 
   return (
     <section className="card" aria-label="任务列表">
@@ -104,7 +93,13 @@ export function JobList({
                 onCancelJob &&
                 (() => void runJobAction(job.id, 'cancel', '取消任务失败', () => onCancelJob(job.id)))
               }
-              onRetryDownload={onRetryDownload && (() => void handleRetryDownload(job, onRetryDownload))}
+              onRetryDownload={
+                onRetryDownload &&
+                (() =>
+                  void runJobAction(job.id, 'retry-download', '重试下载失败', () =>
+                    onRetryDownload(job.id),
+                  ))
+              }
               onRetryTranslation={
                 onRetryTranslation &&
                 (() =>
@@ -112,7 +107,7 @@ export function JobList({
                     onRetryTranslation(job.id),
                   ))
               }
-              translationConfigured={settings?.deepseek.hasApiKey ?? true}
+              translationConfigured={translationConfigured}
               onOpenFolder={
                 onOpenJobFolder &&
                 (() =>

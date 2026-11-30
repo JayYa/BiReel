@@ -5,6 +5,7 @@ import {
   isActiveJob,
 } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
+import { ACTIVE_JOB_STATUSES, FINISHED_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
 function makeJob(status: JobStatus): Job {
   return {
@@ -43,26 +44,24 @@ function makeJob(status: JobStatus): Job {
   };
 }
 
-const ACTIVE: JobStatus[] = ['queued_download', 'downloading', 'queued_translation', 'translating'];
-const FINISHED: JobStatus[] = ['completed', 'download_failed', 'translation_failed', 'cancelled'];
 
 describe('Job lifecycle', () => {
-  it.each(ACTIVE)('a %s Job is active', (status) => {
+  it.each(ACTIVE_JOB_STATUSES)('a %s Job is active', (status) => {
     expect(isActiveJob(makeJob(status))).toBe(true);
   });
 
-  it.each(FINISHED)('a %s Job is not active', (status) => {
+  it.each(FINISHED_JOB_STATUSES)('a %s Job is not active', (status) => {
     expect(isActiveJob(makeJob(status))).toBe(false);
   });
 
-  it.each(ACTIVE)('cancelling a %s Job yields a cancelled Job with the error cleared', (status) => {
+  it.each(ACTIVE_JOB_STATUSES)('cancelling a %s Job yields a cancelled Job with the error cleared', (status) => {
     expect(cancelTransition(makeJob(status))).toEqual({
       ok: true,
       job: { ...makeJob(status), status: 'cancelled', errorMessage: null },
     });
   });
 
-  it.each(FINISHED)('cancelling a %s Job is refused as already finished', (status) => {
+  it.each(FINISHED_JOB_STATUSES)('cancelling a %s Job is refused as already finished', (status) => {
     expect(cancelTransition(makeJob(status))).toEqual({
       ok: false,
       code: 'JOB_NOT_CANCELLABLE',
@@ -70,11 +69,11 @@ describe('Job lifecycle', () => {
     });
   });
 
-  it.each(FINISHED)('deleting a %s Job is allowed and leaves the Job unchanged', (status) => {
+  it.each(FINISHED_JOB_STATUSES)('deleting a %s Job is allowed and leaves the Job unchanged', (status) => {
     expect(deleteTransition(makeJob(status))).toEqual({ ok: true, job: makeJob(status) });
   });
 
-  it.each(ACTIVE)('deleting a %s Job is refused until it is cancelled', (status) => {
+  it.each(ACTIVE_JOB_STATUSES)('deleting a %s Job is refused until it is cancelled', (status) => {
     expect(deleteTransition(makeJob(status))).toEqual({
       ok: false,
       code: 'JOB_IS_ACTIVE',

@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { downloadOutcomeTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
+import { statusesExcept } from '../helpers/jobStatuses.js';
 
-const NOT_DOWNLOADING: JobStatus[] = [
-  'queued_download',
-  'queued_translation',
-  'translating',
-  'completed',
-  'download_failed',
-  'translation_failed',
-  'cancelled',
-];
+const NOT_DOWNLOADING = statusesExcept('downloading');
 
 const NOW = '2026-02-02T12:00:00.000Z';
 const FOLDER = { videoFolder: '/downloads/Clip [dlVid000001]', baseFileName: 'Clip [dlVid000001]' };
@@ -142,7 +135,7 @@ describe('Download stage outcome', () => {
   it('a failed download records the error and leaves output and progress untouched', () => {
     const result = downloadOutcomeTransition(
       makeJob(),
-      { kind: 'failed', errorMessage: '下载失败：boom' },
+      { kind: 'failed', errorMessage: '下载失败：boom', produced: null },
       NOW,
     );
     expect(result).toEqual({

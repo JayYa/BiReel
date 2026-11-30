@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { canOpenJobFolder, openFolderTransition } from '../../src/shared/jobLifecycle.js';
+import { openVideoFolderTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
+import { ALL_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
 function makeJob(status: JobStatus, videoFolder: string): Job {
   return {
@@ -39,30 +40,18 @@ function makeJob(status: JobStatus, videoFolder: string): Job {
   };
 }
 
-const ALL_STATUSES: JobStatus[] = [
-  'queued_download',
-  'downloading',
-  'queued_translation',
-  'translating',
-  'completed',
-  'download_failed',
-  'translation_failed',
-  'cancelled',
-];
 
 const FOLDER = '/downloads/Lifecycle Video [lcVid000001]';
 
 describe('Job lifecycle: opening the Video Folder', () => {
-  it.each(ALL_STATUSES)('a %s Job with a Video Folder can open it', (status) => {
+  it.each(ALL_JOB_STATUSES)('a %s Job with a Video Folder can open it', (status) => {
     const job = makeJob(status, FOLDER);
-    expect(canOpenJobFolder(job)).toBe(true);
-    expect(openFolderTransition(job)).toEqual({ ok: true, job });
+    expect(openVideoFolderTransition(job)).toEqual({ ok: true, job });
   });
 
-  it.each(ALL_STATUSES)('a %s Job without a Video Folder cannot open one', (status) => {
+  it.each(ALL_JOB_STATUSES)('a %s Job without a Video Folder cannot open one', (status) => {
     const job = makeJob(status, '');
-    expect(canOpenJobFolder(job)).toBe(false);
-    expect(openFolderTransition(job)).toEqual({
+    expect(openVideoFolderTransition(job)).toEqual({
       ok: false,
       code: 'VIDEO_FOLDER_NOT_FOUND',
       message: '该任务尚未生成本地文件夹。',

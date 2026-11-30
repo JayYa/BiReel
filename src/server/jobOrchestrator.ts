@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { Response } from 'express';
 import type {
+  AppConfig,
   CreateJobRequest,
   DeleteJobResponse,
   Job,
@@ -9,11 +10,15 @@ import type {
 } from '../shared/types.js';
 import {
   cancelTransition,
-  deleteTransition,
-  type JobTransition,
   createJobTransition,
+  deleteTransition,
+  openVideoFolderTransition,
+  retryDownloadCheck,
   retryDownloadTransition,
   retryTranslationTransition,
+  translationKeyCheck,
+  type JobTransition,
+  type TranslationFacts,
 } from '../shared/jobLifecycle.js';
 import { runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
@@ -22,7 +27,6 @@ import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
 import { jobLifecycleError } from './jobErrors.js';
-import { openFolderTransition } from '../shared/jobLifecycle.js';
 import { deleteJobVideoFolder } from './jobFolderDeletion.js';
 import type { JobStore } from './jobStore.js';
 import {
@@ -49,6 +53,10 @@ export interface JobOrchestratorOptions {
   hostPlatform?: HostPlatform;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
+}
+
+function translationFactsOf(config: AppConfig): TranslationFacts {
+  return { translationConfigured: Boolean(config.deepseek.apiKey.trim()) };
 }
 
 function jobNotFoundError(): JobValidationError {
@@ -227,6 +235,11 @@ export class JobOrchestrator {
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
     const config = await this.settingsStore.getConfig();
+    const facts = translationFactsOf(config);
+    const missingKey = translationKeyCheck(input.subtitleTrack, facts.translationConfigured);
+    if (missingKey) {
+      throw jobLifecycleError(missingKey);
+    }
     const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
     const created = createJobTransition({
       id: crypto.randomUUID(),
@@ -238,7 +251,7 @@ export class JobOrchestrator {
         input.video.videoId,
         input.subtitleTrack,
       ),
-      translationConfigured: Boolean(config.deepseek.apiKey.trim()),
+      translationConfigured: facts.translationConfigured,
     });
     if (!created.ok) {
       throw jobLifecycleError(created);
@@ -300,18 +313,16 @@ export class JobOrchestrator {
   async retryDownloadJob(jobId: string): Promise<Job> {
     const job = await this.requireJob(jobId);
     const config = await this.settingsStore.getConfig();
-    const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
-    const retryOptions = {
-      layout: resolveVideoFolderLayout(downloadDir, job.title, job.videoId, job.subtitleTrack),
-      translationConfigured: Boolean(config.deepseek.apiKey.trim()),
-    };
-    const preflight = retryDownloadTransition(job, retryOptions);
+    const facts = translationFactsOf(config);
+    const preflight = retryDownloadCheck(job, facts);
     if (!preflight.ok) {
       throw jobLifecycleError(preflight);
     }
+    const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
+    const layout = resolveVideoFolderLayout(downloadDir, job.title, job.videoId, job.subtitleTrack);
 
     const updated = await this.transitionJob(jobId, (current) =>
-      retryDownloadTransition(current, retryOptions),
+      retryDownloadTransition(current, facts, layout),
     );
     this.enqueueDownload(updated.id);
     return updated;
@@ -320,7 +331,7 @@ export class JobOrchestrator {
   async retryTranslationJob(jobId: string): Promise<Job> {
     const job = await this.requireJob(jobId);
     const config = await this.settingsStore.getConfig();
-    const facts = { translationConfigured: Boolean(config.deepseek.apiKey.trim()) };
+    const facts = translationFactsOf(config);
     const preflight = retryTranslationTransition(job, facts);
     if (!preflight.ok) {
       throw jobLifecycleError(preflight);
@@ -371,7 +382,7 @@ export class JobOrchestrator {
   }
 
   async openJobFolder(jobId: string): Promise<string> {
-    const opened = openFolderTransition(await this.requireJob(jobId));
+    const opened = openVideoFolderTransition(await this.requireJob(jobId));
     if (!opened.ok) {
       throw jobLifecycleError(opened);
     }

@@ -13,7 +13,7 @@ import {
   removeIntermediateSubtitleFiles,
   resolveProducedVideoFile,
 } from './downloadArtifacts.js';
-import type { JobRunContext } from './jobRunContext.js';
+import { applyJobTransition, type JobRunContext } from './jobRunContext.js';
 import { isoNow } from './clock.js';
 import { JobValidationError, validateDefaultDownloadDir } from './jobValidation.js';
 import { cleanupPartFiles, normalizeSubtitleToSrt, resolveVideoFolderLayout } from './mediaFiles.js';
@@ -122,6 +122,7 @@ export async function runDownloadJob(
       await applyDownloadOutcome(ctx, initialJob.id, {
         kind: 'failed',
         errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
+        produced: null,
       });
       return;
     }
@@ -213,7 +214,11 @@ export async function runDownloadJob(
       err instanceof JobValidationError || err instanceof YtDlpError
         ? err.message
         : `下载失败：${err instanceof Error ? err.message : String(err)}`;
-    await applyDownloadOutcome(ctx, initialJob.id, { kind: 'failed', errorMessage: message });
+    await applyDownloadOutcome(ctx, initialJob.id, {
+      kind: 'failed',
+      errorMessage: message,
+      produced: null,
+    });
   } finally {
     if (signal.aborted && !ctx.isShuttingDown() && activeVideoFolder) {
       await cleanupPartFiles(activeVideoFolder, ctx.clock);
@@ -227,13 +232,5 @@ function applyDownloadOutcome(
   outcome: DownloadOutcome,
 ): Promise<{ job: Job | null; updated: boolean }> {
   const now = isoNow(ctx.clock);
-  const transition = (current: Job) => downloadOutcomeTransition(current, outcome, now);
-  return ctx.updateJobIf(
-    jobId,
-    (current) => transition(current).ok,
-    (current) => {
-      const result = transition(current);
-      return result.ok ? result.job : current;
-    },
-  );
+  return applyJobTransition(ctx, jobId, (current) => downloadOutcomeTransition(current, outcome, now));
 }

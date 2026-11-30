@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { retryTranslationTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
+import { ACTIVE_JOB_STATUSES, FINISHED_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
 const ENGLISH: SubtitleTrack = {
   id: 'manual:en',
@@ -55,8 +56,6 @@ function makeJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Job {
   };
 }
 
-const ACTIVE: JobStatus[] = ['queued_download', 'downloading', 'queued_translation', 'translating'];
-const FINISHED: JobStatus[] = ['completed', 'download_failed', 'translation_failed', 'cancelled'];
 const TRACKS: [string, SubtitleTrack | null][] = [
   ['no Subtitle Track', null],
   ['a Chinese Subtitle', CHINESE],
@@ -68,9 +67,9 @@ const MISSING_KEY_MESSAGE =
   '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。';
 
 describe('Job lifecycle: retry translation', () => {
-  describe.each(ACTIVE)('a %s Job', (status) => {
+  describe.each(ACTIVE_JOB_STATUSES)('a %s Job', (status) => {
     it.each(TRACKS.flatMap(([label, track]) => CONFIGURED.map((c) => [label, track, c] as const)))(
-      'with %s (translationConfigured=%s) is refused as active',
+      'with %s is refused while it is still running (DeepSeek configured: %s)',
       (_label, track, translationConfigured) => {
         expect(retryTranslationTransition(makeJob(status, track), { translationConfigured })).toEqual({
           ok: false,
@@ -81,10 +80,10 @@ describe('Job lifecycle: retry translation', () => {
     );
   });
 
-  describe.each(FINISHED)('a %s Job', (status) => {
+  describe.each(FINISHED_JOB_STATUSES)('a %s Job', (status) => {
     it.each(
       TRACKS.slice(0, 2).flatMap(([label, track]) => CONFIGURED.map((c) => [label, track, c] as const)),
-    )('with %s (translationConfigured=%s) has nothing to translate', (_label, track, translationConfigured) => {
+    )('with %s is refused as having nothing to translate (DeepSeek configured: %s)', (_label, track, translationConfigured) => {
       expect(retryTranslationTransition(makeJob(status, track), { translationConfigured })).toEqual({
         ok: false,
         code: 'TRANSLATION_NOT_APPLICABLE',
@@ -96,6 +95,16 @@ describe('Job lifecycle: retry translation', () => {
       expect(
         retryTranslationTransition(makeJob(status, ENGLISH), { translationConfigured: false }),
       ).toEqual({ ok: false, code: 'MISSING_DEEPSEEK_API_KEY', message: MISSING_KEY_MESSAGE });
+    });
+
+    it('with a non-Chinese Subtitle Track but no Source Subtitle is refused until the download is retried', () => {
+      const job = makeJob(status, ENGLISH);
+      job.output.sourceSubtitlePath = null;
+      expect(retryTranslationTransition(job, { translationConfigured: true })).toEqual({
+        ok: false,
+        code: 'SOURCE_SUBTITLE_MISSING',
+        message: '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
+      });
     });
 
     it('with a non-Chinese Subtitle Track is re-queued for translation, keeping video and Source Subtitle', () => {

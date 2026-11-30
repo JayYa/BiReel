@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canRetryDownload,
   createJobTransition,
+  retryDownloadCheck,
   retryDownloadTransition,
   translationKeyCheck,
 } from '../../src/shared/jobLifecycle.js';
@@ -11,6 +11,7 @@ import type {
   JobStatus,
   SubtitleTrack,
 } from '../../src/shared/types.js';
+import { statusesExcept } from '../helpers/jobStatuses.js';
 
 const MISSING_KEY = {
   ok: false,
@@ -116,121 +117,131 @@ function existingJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Jo
   };
 }
 
-const ALL_STATUSES: JobStatus[] = [
-  'queued_download',
-  'downloading',
-  'queued_translation',
-  'translating',
-  'completed',
-  'download_failed',
-  'translation_failed',
-  'cancelled',
-];
 const RETRYABLE: JobStatus[] = ['download_failed', 'cancelled'];
-const NOT_RETRYABLE = ALL_STATUSES.filter((status) => !RETRYABLE.includes(status));
+const NOT_RETRYABLE = statusesExcept(...RETRYABLE);
 
-function needsKey(subtitleTrack: SubtitleTrack | null, translationConfigured: boolean): boolean {
-  return subtitleTrack?.isChinese === false && !translationConfigured;
+const NO_TRANSLATION_TRACKS = TRACKS.filter(([, subtitleTrack]) => !subtitleTrack || subtitleTrack.isChinese);
+const NON_CHINESE = track(false);
+
+function newJob(subtitleTrack: SubtitleTrack | null, translationConfigured: boolean) {
+  return createJobTransition({
+    id: 'new-job',
+    now: '2026-02-02T00:00:00.000Z',
+    request: request(subtitleTrack),
+    layout: LAYOUT,
+    translationConfigured,
+  });
 }
 
-const CREATE_CASES = TRACKS.flatMap(([label, subtitleTrack]) =>
-  [true, false].map((translationConfigured) => ({ label, subtitleTrack, translationConfigured })),
-);
+function queuedNewJob(subtitleTrack: SubtitleTrack | null): Job {
+  return {
+    id: 'new-job',
+    videoId: 'lcVid000001',
+    canonicalUrl: 'https://www.youtube.com/watch?v=lcVid000001',
+    title: 'New Title',
+    channel: 'Channel',
+    thumbnailUrl: null,
+    durationSeconds: null,
+    durationText: '未知时长',
+    qualityHeight: 720,
+    qualityLabel: '720p',
+    subtitleTrack,
+    status: 'queued_download',
+    downloadProgress: EMPTY_PROGRESS,
+    translationProgress: null,
+    output: EMPTY_OUTPUT,
+    errorMessage: null,
+    createdAt: '2026-02-02T00:00:00.000Z',
+    updatedAt: '2026-02-02T00:00:00.000Z',
+    completedAt: null,
+  };
+}
 
 describe('Creating a Job', () => {
-  it.each(CREATE_CASES)(
-    'with $label and translationConfigured=$translationConfigured',
-    ({ subtitleTrack, translationConfigured }) => {
-      const result = createJobTransition({
-        id: 'new-job',
-        now: '2026-02-02T00:00:00.000Z',
-        request: request(subtitleTrack),
-        layout: LAYOUT,
-        translationConfigured,
-      });
-
-      if (needsKey(subtitleTrack, translationConfigured)) {
-        expect(result).toEqual(MISSING_KEY);
-        return;
+  it.each(NO_TRANSLATION_TRACKS)(
+    'with %s is queued for download whether or not DeepSeek is configured',
+    (_label, subtitleTrack) => {
+      for (const translationConfigured of [true, false]) {
+        expect(newJob(subtitleTrack, translationConfigured)).toEqual({
+          ok: true,
+          job: queuedNewJob(subtitleTrack),
+        });
       }
-      expect(result).toEqual({
-        ok: true,
-        job: {
-          id: 'new-job',
-          videoId: 'lcVid000001',
-          canonicalUrl: 'https://www.youtube.com/watch?v=lcVid000001',
-          title: 'New Title',
-          channel: 'Channel',
-          thumbnailUrl: null,
-          durationSeconds: null,
-          durationText: '未知时长',
-          qualityHeight: 720,
-          qualityLabel: '720p',
-          subtitleTrack,
-          status: 'queued_download',
-          downloadProgress: EMPTY_PROGRESS,
-          translationProgress: null,
-          output: EMPTY_OUTPUT,
-          errorMessage: null,
-          createdAt: '2026-02-02T00:00:00.000Z',
-          updatedAt: '2026-02-02T00:00:00.000Z',
-          completedAt: null,
-        },
-      });
     },
   );
+
+  it('with a non-Chinese subtitle is queued for download once DeepSeek is configured', () => {
+    expect(newJob(NON_CHINESE, true)).toEqual({ ok: true, job: queuedNewJob(NON_CHINESE) });
+  });
+
+  it('with a non-Chinese subtitle is refused while no DeepSeek key is configured', () => {
+    expect(newJob(NON_CHINESE, false)).toEqual(MISSING_KEY);
+  });
 });
 
-const RETRY_CASES = ALL_STATUSES.flatMap((status) =>
-  CREATE_CASES.map((c) => ({ status, ...c })),
-);
+function requeuedForDownload(job: Job): Job {
+  return {
+    ...job,
+    status: 'queued_download',
+    errorMessage: null,
+    completedAt: null,
+    downloadProgress: EMPTY_PROGRESS,
+    translationProgress: null,
+    output: EMPTY_OUTPUT,
+  };
+}
 
 describe('Retrying a download', () => {
-  it.each(RETRY_CASES)(
-    'of a $status Job with $label and translationConfigured=$translationConfigured',
-    ({ status, subtitleTrack, translationConfigured }) => {
-      const job = existingJob(status, subtitleTrack);
-      const result = retryDownloadTransition(job, { layout: LAYOUT, translationConfigured });
-
-      if (!RETRYABLE.includes(status)) {
-        expect(result).toEqual(RETRY_NOT_ALLOWED);
-        return;
+  it.each(RETRYABLE)(
+    'of a %s Job re-queues it with a fresh Video Folder output and no leftover progress',
+    (status) => {
+      for (const [, subtitleTrack] of NO_TRANSLATION_TRACKS) {
+        const job = existingJob(status, subtitleTrack);
+        expect(retryDownloadCheck(job, { translationConfigured: false })).toEqual({ ok: true });
+        expect(retryDownloadTransition(job, { translationConfigured: false }, LAYOUT)).toEqual({
+          ok: true,
+          job: requeuedForDownload(job),
+        });
       }
-      if (needsKey(subtitleTrack, translationConfigured)) {
-        expect(result).toEqual(MISSING_KEY);
-        return;
-      }
-      expect(result).toEqual({
+      const nonChinese = existingJob(status, NON_CHINESE);
+      expect(retryDownloadTransition(nonChinese, { translationConfigured: true }, LAYOUT)).toEqual({
         ok: true,
-        job: {
-          ...job,
-          status: 'queued_download',
-          errorMessage: null,
-          completedAt: null,
-          downloadProgress: EMPTY_PROGRESS,
-          translationProgress: null,
-          output: EMPTY_OUTPUT,
-        },
+        job: requeuedForDownload(nonChinese),
       });
     },
   );
 
-  it.each(RETRYABLE)('is offered for a %s Job', (status) => {
-    expect(canRetryDownload(existingJob(status, null))).toBe(true);
-  });
+  it.each(RETRYABLE)(
+    'of a %s Job with a non-Chinese subtitle is refused while no DeepSeek key is configured',
+    (status) => {
+      const job = existingJob(status, NON_CHINESE);
+      expect(retryDownloadCheck(job, { translationConfigured: false })).toEqual(MISSING_KEY);
+      expect(retryDownloadTransition(job, { translationConfigured: false }, LAYOUT)).toEqual(MISSING_KEY);
+    },
+  );
 
-  it.each(NOT_RETRYABLE)('is not offered for a %s Job', (status) => {
-    expect(canRetryDownload(existingJob(status, null))).toBe(false);
-  });
-});
-
-describe('Translation key check', () => {
-  it.each(CREATE_CASES)(
-    'for $label with translationConfigured=$translationConfigured',
-    ({ subtitleTrack, translationConfigured }) => {
-      expect(translationKeyCheck(subtitleTrack, translationConfigured)).toEqual(
-        needsKey(subtitleTrack, translationConfigured) ? MISSING_KEY : null,
+  it.each(NOT_RETRYABLE)(
+    'of a %s Job is refused as not retryable, even before the missing DeepSeek key',
+    (status) => {
+      const job = existingJob(status, NON_CHINESE);
+      expect(retryDownloadCheck(job, { translationConfigured: false })).toEqual(RETRY_NOT_ALLOWED);
+      expect(retryDownloadTransition(job, { translationConfigured: true }, LAYOUT)).toEqual(
+        RETRY_NOT_ALLOWED,
       );
     },
   );
+});
+
+describe('Translation key check', () => {
+  it.each(NO_TRANSLATION_TRACKS)('lets a Job with %s through without a DeepSeek key', (_label, subtitleTrack) => {
+    expect(translationKeyCheck(subtitleTrack, false)).toBeNull();
+  });
+
+  it('lets a non-Chinese subtitle through once DeepSeek is configured', () => {
+    expect(translationKeyCheck(NON_CHINESE, true)).toBeNull();
+  });
+
+  it('refuses a non-Chinese subtitle while no DeepSeek key is configured', () => {
+    expect(translationKeyCheck(NON_CHINESE, false)).toEqual(MISSING_KEY);
+  });
 });

@@ -10,12 +10,15 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { cancelTransition, deleteTransition } from '../../../shared/jobLifecycle.js';
+import {
+  cancelTransition,
+  deleteTransition,
+  retryTranslationTransition,
+} from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
 import {
   canOpenJobFolder,
   canRetryDownload,
-  canRetryTranslation,
   formatJobSubtitleSummary,
   JOB_STATUS_META,
 } from './jobDisplay.js';
@@ -30,6 +33,7 @@ export interface JobListItemProps {
   onOpenFolder?: () => void;
   onDelete?: () => void;
   onNavigateSettings: () => void;
+  translationConfigured: boolean;
 }
 
 export function JobListItem({
@@ -42,13 +46,20 @@ export function JobListItem({
   onOpenFolder,
   onDelete,
   onNavigateSettings,
+  translationConfigured,
 }: JobListItemProps) {
   const statusMeta = JOB_STATUS_META[job.status];
   const percent = job.downloadProgress.percent;
   const showProgressBar = job.status === 'downloading';
   const showCancel = cancelTransition(job).ok && Boolean(onCancel);
   const showRetryDownload = canRetryDownload(job) && Boolean(onRetryDownload);
-  const showRetryTranslation = canRetryTranslation(job) && Boolean(onRetryTranslation);
+  const retryTranslation = retryTranslationTransition(job, { translationConfigured });
+  const showRetryTranslation =
+    Boolean(onRetryTranslation) &&
+    (retryTranslation.ok || retryTranslation.code === 'MISSING_DEEPSEEK_API_KEY');
+  const notice =
+    actionError ??
+    (showRetryTranslation && !retryTranslation.ok ? retryTranslation.message : undefined);
   const showDelete = deleteTransition(job).ok && Boolean(onDelete);
 
   return (
@@ -111,7 +122,7 @@ export function JobListItem({
             <button
               type="button"
               className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction)}
+              disabled={Boolean(busyAction) || !retryTranslation.ok}
               onClick={onRetryTranslation}
             >
               {busyAction === 'retry-translation' ? (
@@ -269,13 +280,13 @@ export function JobListItem({
         </div>
       )}
 
-      {actionError && (
+      {notice && (
         <div className="job-error-box job-error-box-with-action" role="alert">
           <div className="job-error-box-main">
             <AlertTriangle size={14} className="job-error-icon" />
-            <span>{actionError}</span>
+            <span>{notice}</span>
           </div>
-          {actionError.includes('设置') && (
+          {notice.includes('设置') && (
             <button
               type="button"
               className="btn btn-secondary btn-xs"

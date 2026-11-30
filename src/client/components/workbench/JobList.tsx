@@ -71,21 +71,6 @@ export function JobList({
     await runJobAction(job.id, 'retry-download', '重试下载失败', () => retry(job.id));
   };
 
-  const handleRetryTranslation = async (
-    job: Job,
-    retry: (jobId: string) => void | Promise<void>,
-  ) => {
-    if (settings && !settings.deepseek.hasApiKey) {
-      setJobActionErrors((prev) => ({
-        ...prev,
-        [job.id]:
-          '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。',
-      }));
-      return;
-    }
-    await runJobAction(job.id, 'retry-translation', '重试翻译失败', () => retry(job.id));
-  };
-
   return (
     <section className="card" aria-label="任务列表">
       <div className="card-header">
@@ -120,8 +105,13 @@ export function JobList({
               }
               onRetryDownload={onRetryDownload && (() => void handleRetryDownload(job, onRetryDownload))}
               onRetryTranslation={
-                onRetryTranslation && (() => void handleRetryTranslation(job, onRetryTranslation))
+                onRetryTranslation &&
+                (() =>
+                  void runJobAction(job.id, 'retry-translation', '重试翻译失败', () =>
+                    onRetryTranslation(job.id),
+                  ))
               }
+              translationConfigured={settings?.deepseek.hasApiKey ?? true}
               onOpenFolder={
                 onOpenJobFolder &&
                 (() =>

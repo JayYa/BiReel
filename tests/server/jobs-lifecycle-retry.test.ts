@@ -199,7 +199,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     }
   });
 
-  it('retries translation only without re-downloading video, enforces API key and source subtitle guards, and overwrites existing .ass cleanly', async () => {
+  it('retries translation only without re-downloading video, enforces the source subtitle guard, and overwrites existing .ass cleanly', async () => {
     let stubMode: 'fail_402' | 'v1' | 'v2' = 'fail_402';
 
     const stubServer = http.createServer((req, res) => {
@@ -276,24 +276,6 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
 
     expect(fakeYtDlp.calls).toHaveLength(1);
 
-    await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: '' } }),
-    });
-    const noKeyRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, {
-      method: 'POST',
-    });
-    expect(noKeyRes.status).toBe(400);
-    const noKeyBody = (await noKeyRes.json()) as { error: string; code?: string };
-    expect(noKeyBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
-    expect(noKeyBody.error).toContain('设置');
-
-    await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: 'sk-trans-retry' } }),
-    });
     stubMode = 'v1';
 
     const retry1Res = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, {

@@ -1,6 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { downloadOutcomeTransition, type DownloadOutcome } from '../shared/jobLifecycle.js';
+import {
+  downloadOutcomeTransition,
+  emptyDownloadProgress,
+  type DownloadOutcome,
+} from '../shared/jobLifecycle.js';
 import type { Job, JobDownloadProgress } from '../shared/types.js';
 import {
   findDownloadedSourceSubtitle,
@@ -18,16 +22,6 @@ import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
 export interface DownloadJobContext extends JobRunContext {
   ytDlp: YtDlp;
   handOffToTranslation: (job: Job) => void;
-}
-
-export function emptyDownloadProgress(): JobDownloadProgress {
-  return {
-    percent: null,
-    speedText: null,
-    totalSizeText: null,
-    downloadedText: null,
-    etaText: null,
-  };
 }
 
 export async function runDownloadJob(

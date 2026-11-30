@@ -11,9 +11,11 @@ import {
   cancelTransition,
   deleteTransition,
   type JobTransition,
+  createJobTransition,
+  retryDownloadTransition,
   retryTranslationTransition,
 } from '../shared/jobLifecycle.js';
-import { emptyDownloadProgress, runDownloadJob } from './downloadJobRunner.js';
+import { runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
@@ -225,52 +227,23 @@ export class JobOrchestrator {
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
     const config = await this.settingsStore.getConfig();
-
-    if (input.subtitleTrack && !input.subtitleTrack.isChinese && !config.deepseek.apiKey.trim()) {
-      throw new JobValidationError(
-        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
-        400,
-        'MISSING_DEEPSEEK_API_KEY',
-      );
-    }
-
     const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
-    const layout = resolveVideoFolderLayout(
-      downloadDir,
-      input.video.title,
-      input.video.videoId,
-      input.subtitleTrack,
-    );
-
-    const now = isoNow(this.clock);
-    const job: Job = {
+    const created = createJobTransition({
       id: crypto.randomUUID(),
-      videoId: input.video.videoId,
-      canonicalUrl: input.video.canonicalUrl,
-      title: input.video.title,
-      channel: input.video.channel ?? null,
-      thumbnailUrl: input.video.thumbnailUrl ?? null,
-      durationSeconds: input.video.durationSeconds ?? null,
-      durationText: input.video.durationText || '未知时长',
-      qualityHeight: input.qualityHeight,
-      qualityLabel: `${input.qualityHeight}p`,
-      subtitleTrack: input.subtitleTrack,
-      status: 'queued_download',
-      downloadProgress: emptyDownloadProgress(),
-      translationProgress: null,
-      output: {
-        videoFolder: layout.videoFolder,
-        baseFileName: layout.baseFileName,
-        videoFilePath: null,
-        chineseSubtitlePath: null,
-        sourceSubtitlePath: null,
-        bilingualSubtitlePath: null,
-      },
-      errorMessage: null,
-      createdAt: now,
-      updatedAt: now,
-      completedAt: null,
-    };
+      now: isoNow(this.clock),
+      request: input,
+      layout: resolveVideoFolderLayout(
+        downloadDir,
+        input.video.title,
+        input.video.videoId,
+        input.subtitleTrack,
+      ),
+      translationConfigured: Boolean(config.deepseek.apiKey.trim()),
+    });
+    if (!created.ok) {
+      throw jobLifecycleError(created);
+    }
+    const { job } = created;
 
     const persisted = await this.jobStore.add(job);
     this.broadcast({ type: 'job_updated', job: persisted });
@@ -326,62 +299,20 @@ export class JobOrchestrator {
 
   async retryDownloadJob(jobId: string): Promise<Job> {
     const job = await this.requireJob(jobId);
-    if (job.status !== 'download_failed' && job.status !== 'cancelled') {
-      throw new JobValidationError(
-        '仅支持对「下载失败」或「已取消」的任务重试下载。',
-        409,
-        'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
-      );
-    }
-
     const config = await this.settingsStore.getConfig();
-    if (job.subtitleTrack && !job.subtitleTrack.isChinese && !config.deepseek.apiKey.trim()) {
-      throw new JobValidationError(
-        '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
-        400,
-        'MISSING_DEEPSEEK_API_KEY',
-      );
-    }
-
     const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
-    const layout = resolveVideoFolderLayout(
-      downloadDir,
-      job.title,
-      job.videoId,
-      job.subtitleTrack,
-    );
-
-    const { job: updated, updated: transitioned } = await this.updateJobIf(
-      jobId,
-      (current) => current.status === 'download_failed' || current.status === 'cancelled',
-      (current) => ({
-        ...current,
-        status: 'queued_download',
-        errorMessage: null,
-        completedAt: null,
-        downloadProgress: emptyDownloadProgress(),
-        translationProgress: null,
-        output: {
-          videoFolder: layout.videoFolder,
-          baseFileName: layout.baseFileName,
-          videoFilePath: null,
-          chineseSubtitlePath: null,
-          sourceSubtitlePath: null,
-          bilingualSubtitlePath: null,
-        },
-      }),
-    );
-    if (!updated) {
-      throw jobNotFoundError();
-    }
-    if (!transitioned) {
-      throw new JobValidationError(
-        '仅支持对「下载失败」或「已取消」的任务重试下载。',
-        409,
-        'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
-      );
+    const retryOptions = {
+      layout: resolveVideoFolderLayout(downloadDir, job.title, job.videoId, job.subtitleTrack),
+      translationConfigured: Boolean(config.deepseek.apiKey.trim()),
+    };
+    const preflight = retryDownloadTransition(job, retryOptions);
+    if (!preflight.ok) {
+      throw jobLifecycleError(preflight);
     }
 
+    const updated = await this.transitionJob(jobId, (current) =>
+      retryDownloadTransition(current, retryOptions),
+    );
     this.enqueueDownload(updated.id);
     return updated;
   }

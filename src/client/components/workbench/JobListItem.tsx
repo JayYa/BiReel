@@ -11,17 +11,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  canOpenJobFolder,
+  canRetryDownload,
   cancelTransition,
   deleteTransition,
   retryTranslationTransition,
 } from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
-import {
-  canRetryDownload,
-  formatJobSubtitleSummary,
-  JOB_STATUS_META,
-} from './jobDisplay.js';
-import { canOpenJobFolder } from '../../../shared/jobLifecycle.js';
+import { formatJobSubtitleSummary, JOB_STATUS_META } from './jobDisplay.js';
 
 export interface JobListItemProps {
   job: Job;

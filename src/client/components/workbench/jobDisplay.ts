@@ -1,4 +1,4 @@
-import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
+import type { JobStatus, SubtitleTrack } from '../../../shared/types.js';
 
 export const JOB_STATUS_META: Record<JobStatus, { label: string; pillClass: string }> = {
   queued_download: { label: '排队下载中', pillClass: 'pill-neutral' },
@@ -20,8 +20,4 @@ export function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
     return `中文字幕（${originTag} · ${track.languageCode}）`;
   }
   return `双语翻译（${originTag} · ${track.languageCode}）`;
-}
-
-export function canRetryDownload(job: Job): boolean {
-  return job.status === 'download_failed' || job.status === 'cancelled';
 }

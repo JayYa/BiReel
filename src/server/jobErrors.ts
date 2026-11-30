@@ -8,6 +8,7 @@ const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
   VIDEO_FOLDER_NOT_FOUND: 404,
   TRANSLATION_NOT_APPLICABLE: 400,
   MISSING_DEEPSEEK_API_KEY: 400,
+  JOB_RETRY_DOWNLOAD_NOT_ALLOWED: 409,
 };
 
 export function jobLifecycleError(rejection: JobLifecycleRejection): JobValidationError {

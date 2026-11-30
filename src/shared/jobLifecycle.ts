@@ -74,3 +74,35 @@ export function retryTranslationTransition(job: Job, facts: RetryTranslationFact
     },
   };
 }
+
+export type TranslationOutcome =
+  | { kind: 'completed'; bilingualSubtitlePath: string; totalCues: number }
+  | { kind: 'failed'; errorMessage: string };
+
+export function translationOutcomeTransition(
+  job: Job,
+  outcome: TranslationOutcome,
+  now: string,
+): Job | null {
+  if (outcome.kind === 'failed') {
+    if (job.status !== 'queued_translation' && job.status !== 'translating') {
+      return null;
+    }
+    return { ...job, status: 'translation_failed', errorMessage: outcome.errorMessage };
+  }
+  if (job.status !== 'translating') {
+    return null;
+  }
+  return {
+    ...job,
+    status: 'completed',
+    translationProgress: { completedCues: outcome.totalCues, totalCues: outcome.totalCues },
+    output: {
+      ...job.output,
+      chineseSubtitlePath: null,
+      bilingualSubtitlePath: outcome.bilingualSubtitlePath,
+    },
+    errorMessage: null,
+    completedAt: now,
+  };
+}

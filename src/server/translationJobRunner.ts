@@ -1,6 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Job } from '../shared/types.js';
+import {
+  translationOutcomeTransition,
+  type TranslationOutcome,
+} from '../shared/jobLifecycle.js';
 import type { JobRunContext } from './jobRunContext.js';
 import { isoNow } from './clock.js';
 import {
@@ -17,6 +21,19 @@ export interface TranslationJobContext extends JobRunContext {
   translationOptions: TranslationPipelineOptions;
 }
 
+async function settleTranslation(
+  ctx: TranslationJobContext,
+  jobId: string,
+  outcome: TranslationOutcome,
+): Promise<void> {
+  const now = isoNow(ctx.clock);
+  await ctx.updateJobIf(
+    jobId,
+    (current) => translationOutcomeTransition(current, outcome, now) !== null,
+    (current) => translationOutcomeTransition(current, outcome, now) ?? current,
+  );
+}
+
 export async function runTranslationJob(
   ctx: TranslationJobContext,
   initialJob: Job,
@@ -31,16 +48,10 @@ export async function runTranslationJob(
   }
 
   if (!sourceSubtitlePath) {
-    await ctx.updateJobIf(
-      initialJob.id,
-      (current) =>
-        current.status === 'queued_translation' || current.status === 'translating',
-      (current) => ({
-        ...current,
-        status: 'translation_failed',
-        errorMessage: '未找到原始 Source Subtitle 文件，请重新下载后再试。',
-      }),
-    );
+    await settleTranslation(ctx, initialJob.id, {
+      kind: 'failed',
+      errorMessage: '未找到原始 Source Subtitle 文件，请重新下载后再试。',
+    });
     return;
   }
 
@@ -122,26 +133,11 @@ export async function runTranslationJob(
       return;
     }
 
-    const completedAt = isoNow(ctx.clock);
-    await ctx.updateJobIf(
-      initialJob.id,
-      (current) => current.status === 'translating',
-      (current) => ({
-        ...current,
-        status: 'completed',
-        translationProgress: {
-          completedCues: preparedCues.length,
-          totalCues: preparedCues.length,
-        },
-        output: {
-          ...current.output,
-          chineseSubtitlePath: null,
-          bilingualSubtitlePath,
-        },
-        errorMessage: null,
-        completedAt,
-      }),
-    );
+    await settleTranslation(ctx, initialJob.id, {
+      kind: 'completed',
+      bilingualSubtitlePath,
+      totalCues: preparedCues.length,
+    });
   } catch (err) {
     if (stopped() || (err instanceof Error && err.name === 'AbortError')) {
       return;
@@ -150,15 +146,6 @@ export async function runTranslationJob(
       err instanceof Error && err.message.trim()
         ? err.message.trim()
         : '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
-    await ctx.updateJobIf(
-      initialJob.id,
-      (current) =>
-        current.status === 'queued_translation' || current.status === 'translating',
-      (current) => ({
-        ...current,
-        status: 'translation_failed',
-        errorMessage: message,
-      }),
-    );
+    await settleTranslation(ctx, initialJob.id, { kind: 'failed', errorMessage: message });
   }
 }

@@ -23,10 +23,6 @@ export function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
   return `双语翻译（${originTag} · ${track.languageCode}）`;
 }
 
-export function canRetryDownload(job: Job): boolean {
-  return job.status === 'download_failed' || job.status === 'cancelled';
-}
-
 export function canRetryTranslation(job: Job): boolean {
   if (isActiveJob(job)) {
     return false;

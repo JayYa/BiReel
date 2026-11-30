@@ -1,5 +1,6 @@
 import { ListVideo } from 'lucide-react';
 import { useState } from 'react';
+import { translationKeyCheck } from '../../../shared/jobLifecycle.js';
 import type { Job, PublicSettings } from '../../../shared/types.js';
 import { JobListItem } from './JobListItem.js';
 
@@ -60,12 +61,12 @@ export function JobList({
   };
 
   const handleRetryDownload = async (job: Job, retry: (jobId: string) => void | Promise<void>) => {
-    if (job.subtitleTrack && !job.subtitleTrack.isChinese && settings && !settings.deepseek.hasApiKey) {
-      setJobActionErrors((prev) => ({
-        ...prev,
-        [job.id]:
-          '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
-      }));
+    const missingKey = translationKeyCheck(
+      job.subtitleTrack,
+      settings ? settings.deepseek.hasApiKey : true,
+    );
+    if (missingKey) {
+      setJobActionErrors((prev) => ({ ...prev, [job.id]: missingKey.message }));
       return;
     }
     await runJobAction(job.id, 'retry-download', '重试下载失败', () => retry(job.id));

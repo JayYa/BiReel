@@ -10,11 +10,14 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { cancelTransition, deleteTransition } from '../../../shared/jobLifecycle.js';
+import {
+  canRetryDownload,
+  cancelTransition,
+  deleteTransition,
+} from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
 import {
   canOpenJobFolder,
-  canRetryDownload,
   canRetryTranslation,
   formatJobSubtitleSummary,
   JOB_STATUS_META,

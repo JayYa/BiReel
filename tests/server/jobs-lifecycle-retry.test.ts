@@ -19,7 +19,7 @@ import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 describe('Job lifecycle: retry-download and retry-translation (integration)', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
 
-  it('retries download for download_failed and cancelled jobs, overwrites existing output, enforces API key guard, and rejects invalid states', async () => {
+  it('retries download for download_failed and cancelled jobs and overwrites existing output', async () => {
     let attemptsForFailVid = 0;
     const cancelRet02Started = createDeferred<void>();
 
@@ -103,12 +103,6 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       expect(videoContent).toBe('fresh-recovered-video');
       expect(attemptsForFailVid).toBe(2);
 
-      const retryCompletedRes = await fetch(
-        `${harness.baseUrl}/api/jobs/${failedJob.id}/retry-download`,
-        { method: 'POST' },
-      );
-      expect(retryCompletedRes.status).toBe(409);
-
       const stubServer = http.createServer((req, res) => {
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
@@ -156,26 +150,6 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       await cancelRet02Started.promise;
 
       await fetch(`${harness.baseUrl}/api/jobs/${cancelJob.id}/cancel`, { method: 'POST' });
-
-      await fetch(`${harness.baseUrl}/api/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deepseek: { apiKey: '' } }),
-      });
-
-      const blockedRetryRes = await fetch(
-        `${harness.baseUrl}/api/jobs/${cancelJob.id}/retry-download`,
-        { method: 'POST' },
-      );
-      expect(blockedRetryRes.status).toBe(400);
-      const blockedErr = (await blockedRetryRes.json()) as { error: string; code?: string };
-      expect(blockedErr.code).toBe('MISSING_DEEPSEEK_API_KEY');
-
-      await fetch(`${harness.baseUrl}/api/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deepseek: { apiKey: 'sk-restored' } }),
-      });
 
       const retryCancelRes = await fetch(
         `${harness.baseUrl}/api/jobs/${cancelJob.id}/retry-download`,

@@ -18,7 +18,7 @@ The judgement calls no check makes. Everything mechanical is a check in `pnpm ch
 
 ## Types
 
-- **Narrow instead of asserting**: An `as` or `!` assertion is a hidden `any`. Narrow with a type guard, `in`, or `instanceof`, and validate outside input (`req.body`, `JSON.parse`, subprocess output) once, at the edge where it enters. `as const` and `satisfies` are fine. `lint-baseline.json` holds the assertions that predate this rule and only shrinks: a touched file leaves review with fewer, and `node scripts/check-lint-baseline.mjs --update` locks the drop in.
+- **Narrow instead of asserting**: An `as` or `!` assertion is a hidden `any`. Narrow with a type guard, `in`, or `instanceof`, and validate outside input (`req.body`, `JSON.parse`, subprocess output) once, at the edge where it enters. `as const` and `satisfies` are fine. `lint-baseline.json` holds the assertions that predate this rule; `pnpm check` makes every touched file leave with fewer.
 
 ## Async State & Concurrency
 
@@ -34,7 +34,7 @@ The judgement calls no check makes. Everything mechanical is a check in `pnpm ch
 ## Integration & UI Tests
 
 - **Cover public surfaces**: Exercise lifecycle flows through HTTP, SSE, and UI boundaries; delete hook-only tests once the user-facing flow covers the same behavior.
-- **Fake only system boundaries**: Fake the host through `createFakeHostPlatform` or `createTestApp` `hostOverrides`, outside services through local stub servers, and `console` or `fs` failures through spies; run every module under `src/` for real. When a module is hard to test without faking one of its internal collaborators, change its interface.
+- **Fake only system boundaries**: Fake yt-dlp through `createTestApp({ fakeYtDlp: createFakeYtDlp(...) })` at the `CommandRunner` seam (ADR-0007), other host calls through `createFakeHostPlatform` or `createTestApp` `hostOverrides`, outside services through local stub servers, and `console` or `fs` failures through spies; run every module under `src/` for real. When a module is hard to test without faking one of its internal collaborators, change its interface.
 - **Every test can go red**: A test fails for a plausible bug a user or caller would see. Name that bug before writing the test; when none exists, the test does not earn its place.
 - **Synchronize UI readiness**: Wait for initial `App` hydration to settle before mutating state, and assert `toBeEnabled()` on action buttons before clicking (SSE text can render while `busy` flags are still clearing).
 - **Synchronize server side effects**: Wait for the observable post-persist side effect (SSE event, disk artifact, callback) or coordinate intermediate states with an explicit `Deferred` gate.

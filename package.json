@@ -21,7 +21,7 @@
     "typecheck": "tsc --noEmit && tsc -p extension/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run test"
+    "check": "pnpm run lint && node scripts/check-touched-assertions.mjs && pnpm run typecheck && pnpm run test"
   },
   "dependencies": {
     "express": "5.3.0",

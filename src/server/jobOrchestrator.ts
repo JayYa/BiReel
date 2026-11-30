@@ -27,7 +27,7 @@ import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
 import { jobLifecycleError } from './jobErrors.js';
-import { deleteJobVideoFolder } from './jobFolderDeletion.js';
+import { deleteJobVideoFolder } from './videoFolderDeletion.js';
 import type { JobStore } from './jobStore.js';
 import {
   JobValidationError,
@@ -337,7 +337,10 @@ export class JobOrchestrator {
       throw jobLifecycleError(preflight);
     }
 
-    await validateSourceSubtitleFile(job.output.sourceSubtitlePath);
+    const { sourceSubtitlePath } = job.output;
+    if (sourceSubtitlePath) {
+      await validateSourceSubtitleFile(sourceSubtitlePath);
+    }
 
     const updated = await this.transitionJob(jobId, (current) =>
       retryTranslationTransition(current, facts),
@@ -381,7 +384,7 @@ export class JobOrchestrator {
     };
   }
 
-  async openJobFolder(jobId: string): Promise<string> {
+  async openVideoFolder(jobId: string): Promise<string> {
     const opened = openVideoFolderTransition(await this.requireJob(jobId));
     if (!opened.ok) {
       throw jobLifecycleError(opened);

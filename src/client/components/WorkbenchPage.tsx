@@ -48,7 +48,7 @@ export interface WorkbenchPageProps {
   jobs?: Job[];
   onNavigateSettings: () => void;
   onStartDownload?: (selection: StartDownloadSelection) => void | Promise<void>;
-  onOpenJobFolder?: (jobId: string) => void | Promise<void>;
+  onOpenVideoFolder?: (jobId: string) => void | Promise<void>;
   onCancelJob?: (jobId: string) => void | Promise<void>;
   onRetryDownload?: (jobId: string) => void | Promise<void>;
   onRetryTranslation?: (jobId: string) => void | Promise<void>;
@@ -63,7 +63,7 @@ export function WorkbenchPage({
   jobs = [],
   onNavigateSettings,
   onStartDownload,
-  onOpenJobFolder,
+  onOpenVideoFolder,
   onCancelJob,
   onRetryDownload,
   onRetryTranslation,
@@ -269,7 +269,7 @@ export function WorkbenchPage({
         jobs={jobs}
         settings={settings}
         onNavigateSettings={onNavigateSettings}
-        onOpenJobFolder={onOpenJobFolder}
+        onOpenVideoFolder={onOpenVideoFolder}
         onCancelJob={onCancelJob}
         onRetryDownload={onRetryDownload}
         onRetryTranslation={onRetryTranslation}

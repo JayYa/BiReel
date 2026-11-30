@@ -265,7 +265,7 @@ export interface JobsListResponse {
   jobs: Job[];
 }
 
-export interface OpenJobFolderResponse {
+export interface OpenVideoFolderResponse {
   ok: true;
   folderPath: string;
 }

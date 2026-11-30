@@ -7,7 +7,7 @@ export interface JobListProps {
   jobs: Job[];
   settings: PublicSettings | null;
   onNavigateSettings: () => void;
-  onOpenJobFolder?: (jobId: string) => void | Promise<void>;
+  onOpenVideoFolder?: (jobId: string) => void | Promise<void>;
   onCancelJob?: (jobId: string) => void | Promise<void>;
   onRetryDownload?: (jobId: string) => void | Promise<void>;
   onRetryTranslation?: (jobId: string) => void | Promise<void>;
@@ -18,7 +18,7 @@ export function JobList({
   jobs,
   settings,
   onNavigateSettings,
-  onOpenJobFolder,
+  onOpenVideoFolder,
   onCancelJob,
   onRetryDownload,
   onRetryTranslation,
@@ -109,10 +109,10 @@ export function JobList({
               }
               translationConfigured={translationConfigured}
               onOpenFolder={
-                onOpenJobFolder &&
+                onOpenVideoFolder &&
                 (() =>
                   void runJobAction(job.id, 'open-folder', '打开所在文件夹失败', () =>
-                    onOpenJobFolder(job.id),
+                    onOpenVideoFolder(job.id),
                   ))
               }
               onDelete={

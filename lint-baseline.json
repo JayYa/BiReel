@@ -1,6 +1,6 @@
 {
   "src/client/api.ts": {
-    "consistent-type-assertions": 3
+    "consistent-type-assertions": 2
   },
   "src/client/main.tsx": {
     "no-non-null-assertion": 1
@@ -9,7 +9,7 @@
     "consistent-type-assertions": 8
   },
   "src/server/app.ts": {
-    "consistent-type-assertions": 6
+    "consistent-type-assertions": 5
   },
   "src/server/deepseek.ts": {
     "consistent-type-assertions": 2
@@ -30,9 +30,6 @@
   "src/server/jobStore.ts": {
     "consistent-type-assertions": 2,
     "no-non-null-assertion": 2
-  },
-  "src/server/jobValidation.ts": {
-    "consistent-type-assertions": 1
   },
   "src/server/serialJobQueue.ts": {
     "no-non-null-assertion": 1

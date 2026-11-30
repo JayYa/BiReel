@@ -1,0 +1,61 @@
+import type { NextFunction, Request, Response } from 'express';
+import type { ApiErrorResponse } from '../shared/types.js';
+import { COMPANION_EXTENSION_ORIGIN } from './syncedCookies.js';
+
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+function parseHttpAuthority(value: string): URL | null {
+  try {
+    return new URL(`http://${value}`);
+  } catch {
+    return null;
+  }
+}
+
+function portOf(url: URL): string {
+  return url.port || '80';
+}
+
+function isLoopbackHost(hostHeader: string | undefined, localPort: number | undefined): boolean {
+  if (!hostHeader || localPort === undefined) {
+    return false;
+  }
+  const parsed = parseHttpAuthority(hostHeader);
+  return (
+    parsed !== null &&
+    LOOPBACK_HOSTNAMES.has(parsed.hostname) &&
+    portOf(parsed) === String(localPort)
+  );
+}
+
+function isTrustedOrigin(originHeader: string | undefined): boolean {
+  if (originHeader === undefined) {
+    return true;
+  }
+  if (originHeader === COMPANION_EXTENSION_ORIGIN) {
+    return true;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(originHeader);
+  } catch {
+    return false;
+  }
+  return parsed.protocol === 'http:' && LOOPBACK_HOSTNAMES.has(parsed.hostname);
+}
+
+export function loopbackGuard(
+  req: Request,
+  res: Response<ApiErrorResponse>,
+  next: NextFunction,
+): void {
+  if (!isLoopbackHost(req.get('host'), req.socket.localPort)) {
+    res.status(403).json({ error: '只接受通过 127.0.0.1 或 localhost 访问 BiReel 的请求' });
+    return;
+  }
+  if (!isTrustedOrigin(req.get('origin'))) {
+    res.status(403).json({ error: '拒绝来自其他网站的跨站请求' });
+    return;
+  }
+  next();
+}

@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +7,7 @@ import { App } from '../../src/client/App.js';
 import type { JobsListResponse } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeVideoMetadata(videoId: string, title: string, includeSubtitles = true) {
   return JSON.stringify({
@@ -33,7 +32,7 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
 
 function extractOutputBase(args: string[]): string {
   const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
+  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
 }
 
 function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
@@ -55,10 +54,11 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
     while (rawServers.length > 0) {
-      const srv = rawServers.pop()!;
+      const srv = rawServers.pop();
+      if (!srv) break;
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
@@ -177,7 +177,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     });
     rawServers.push(stubServer);
     await listenOnFetchSafePort(stubServer);
-    const stubUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}`;
+    const stubUrl = `http://127.0.0.1:${boundPort(stubServer)}`;
 
     let inspectCounter = 0;
     const backend = await createTestApp({
@@ -331,7 +331,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     });
     rawServers.push(failStub);
     await listenOnFetchSafePort(failStub);
-    const failStubUrl = `http://127.0.0.1:${(failStub.address() as AddressInfo).port}`;
+    const failStubUrl = `http://127.0.0.1:${boundPort(failStub)}`;
 
     await fetch(`${backend.baseUrl}/api/settings`, {
       method: 'PUT',

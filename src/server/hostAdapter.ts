@@ -169,6 +169,17 @@ export async function resolveManagedBinary(
   return (await findFallbackBinary(binaryName, host)) ?? binaryName;
 }
 
+export async function resolveFfmpegLocation(host: HostPlatform, customPath: string): Promise<string | undefined> {
+  const explicit = customPath.trim();
+  if (explicit) {
+    return explicit;
+  }
+  if ((await resolveExecutablePath(host, 'ffmpeg')) !== 'ffmpeg') {
+    return undefined;
+  }
+  return (await findFallbackBinary('ffmpeg', host)) ?? undefined;
+}
+
 async function probeManagedBinary(
   host: HostPlatform,
   binaryName: ManagedBinaryName,

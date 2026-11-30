@@ -19,6 +19,16 @@ export interface DownloadJobContext extends JobRunContext {
   handOffToTranslation: (job: Job) => void;
 }
 
+export function emptyDownloadProgress(): JobDownloadProgress {
+  return {
+    percent: null,
+    speedText: null,
+    totalSizeText: null,
+    downloadedText: null,
+    etaText: null,
+  };
+}
+
 export async function runDownloadJob(
   ctx: DownloadJobContext,
   initialJob: Job,
@@ -32,13 +42,7 @@ export async function runDownloadJob(
       ...current,
       status: 'downloading',
       errorMessage: null,
-      downloadProgress: {
-        percent: 0,
-        speedText: null,
-        totalSizeText: null,
-        downloadedText: null,
-        etaText: null,
-      },
+      downloadProgress: { ...emptyDownloadProgress(), percent: 0 },
     }),
   );
   if (!downloadingJob || !enteredDownloading || stopped()) {
@@ -167,10 +171,11 @@ export async function runDownloadJob(
       return;
     }
 
+    const { subtitleTrack } = initialJob;
     const downloadedSourceSubtitlePath = await findDownloadedSourceSubtitle(
       layout.videoFolder,
       layout.baseFileName,
-      initialJob.subtitleTrack.languageCode,
+      subtitleTrack.languageCode,
     );
     if (stopped()) {
       return;
@@ -188,7 +193,7 @@ export async function runDownloadJob(
             baseFileName: layout.baseFileName,
             videoFilePath,
           },
-          errorMessage: `未找到下载的字幕文件（${initialJob.subtitleTrack!.languageCode}），请重试或更换字幕轨道。`,
+          errorMessage: `未找到下载的字幕文件（${subtitleTrack.languageCode}），请重试或更换字幕轨道。`,
         }),
       );
       return;

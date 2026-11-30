@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeVideoMetadata(videoId: string, title: string) {
   return JSON.stringify({
@@ -31,7 +30,7 @@ function makeVideoMetadata(videoId: string, title: string) {
 
 function extractOutputBase(args: string[]): string {
   const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
+  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
 }
 
 function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
@@ -58,10 +57,11 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
     while (rawServers.length > 0) {
-      const srv = rawServers.pop()!;
+      const srv = rawServers.pop();
+      if (!srv) break;
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
@@ -185,7 +185,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
 
     const twentyFiveSrt = Array.from({ length: 25 }, (_, i) => {
       const s = String(i * 2).padStart(2, '0');

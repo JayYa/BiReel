@@ -270,6 +270,15 @@ export async function createDeepSeekStubServer(
   };
 }
 
+function isJobSseEvent(value: unknown): value is JobSseEvent {
+  if (typeof value !== 'object' || value === null || !('type' in value)) return false;
+  return (
+    (value.type === 'snapshot' && 'jobs' in value) ||
+    (value.type === 'job_updated' && 'job' in value) ||
+    (value.type === 'job_deleted' && 'jobId' in value)
+  );
+}
+
 export interface SseTestClient {
   events: JobSseEvent[];
   close: () => void;
@@ -302,7 +311,8 @@ export function connectSse(url: string): SseTestClient {
           .filter((line) => line.startsWith('data:'))
           .map((line) => line.slice(5).trim());
         if (dataLines.length > 0) {
-          const event = JSON.parse(dataLines.join('\n')) as JobSseEvent;
+          const event: unknown = JSON.parse(dataLines.join('\n'));
+          if (!isJobSseEvent(event)) throw new Error(`unexpected SSE event: ${dataLines.join('\n')}`);
           events.push(event);
           if (!settled && event.type === 'snapshot') {
             settled = true;

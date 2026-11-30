@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, SubtitleTrack } from '../../src/shared/types.js';
@@ -11,7 +10,7 @@ import {
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createDeferred, extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
@@ -76,7 +75,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
 
     const fakeYtDlp = createFakeYtDlp({
       async download(call) {

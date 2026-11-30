@@ -12,7 +12,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 

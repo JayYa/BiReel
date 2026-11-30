@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
 import { postDeepSeekJson } from '../../src/server/deepseek.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
@@ -44,13 +43,14 @@ describe('Code review regression tests (Standards + Spec)', () => {
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
     while (stubs.length > 0) {
-      await stubs.pop()!.close();
+      await stubs.pop()?.close();
     }
     while (rawServers.length > 0) {
-      const srv = rawServers.pop()!;
+      const srv = rawServers.pop();
+      if (!srv) break;
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
@@ -443,7 +443,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const port = (server.address() as AddressInfo).port;
+    const port = boundPort(server);
 
     await expect(
       postDeepSeekJson({

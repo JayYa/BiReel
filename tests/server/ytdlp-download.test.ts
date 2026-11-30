@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
-import type { YtDlpDownloadRequest } from '../../src/server/ytDlp/index.js';
+import type { YtDlpDownloadOptions, YtDlpDownloadRequest } from '../../src/server/ytDlp/index.js';
 import {
   createFakeChildProcess,
   createFakeHostPlatform,
@@ -11,6 +11,10 @@ import {
 import { createYtDlpModuleHarness, type YtDlpModuleHarness } from '../helpers/ytDlpModule.js';
 
 const URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+
+function runOptions(overrides: Partial<YtDlpDownloadOptions> = {}): YtDlpDownloadOptions {
+  return { signal: new AbortController().signal, onProgress: () => {}, ...overrides };
+}
 
 describe('yt-dlp module download', () => {
   const harnesses: YtDlpModuleHarness[] = [];
@@ -41,7 +45,7 @@ describe('yt-dlp module download', () => {
     const h = await harness({ download: (_call, ctx) => ({ files: { [ctx.outputPath('mp4')]: 'video' } }) });
     const req = request(h);
 
-    const result = await h.ytDlp.download(req);
+    const result = await h.ytDlp.download(req, runOptions());
 
     expect(result).toEqual({ container: 'mp4' });
     expect(h.fake.calls).toHaveLength(1);
@@ -69,7 +73,7 @@ describe('yt-dlp module download', () => {
     });
     const req = request(h);
 
-    const result = await h.ytDlp.download(req);
+    const result = await h.ytDlp.download(req, runOptions());
 
     expect(result).toEqual({ container: 'mkv' });
     expect(h.fake.calls.map((c) => c.mergeOutputFormat)).toEqual(['mp4/mkv', 'mkv']);
@@ -84,7 +88,7 @@ describe('yt-dlp module download', () => {
       download: () => ({ stderr: 'ERROR: [youtube] dQw4w9WgXcQ: Video unavailable\n', exitCode: 1 }),
     });
 
-    await expect(h.ytDlp.download(request(h))).rejects.toMatchObject({
+    await expect(h.ytDlp.download(request(h), runOptions())).rejects.toMatchObject({
       name: 'YtDlpError',
       failure: { kind: 'video_unavailable' },
     });
@@ -105,7 +109,7 @@ describe('yt-dlp module download', () => {
     });
     const progress: unknown[] = [];
 
-    await h.ytDlp.download(request(h), { onProgress: (p) => progress.push(p) });
+    await h.ytDlp.download(request(h), runOptions({ onProgress: (p) => progress.push(p) }));
 
     expect(progress).toEqual([
       { percent: 42.5, totalSizeText: '~100.00MiB', speedText: '3.20MiB/s', etaText: '00:12' },
@@ -121,7 +125,7 @@ describe('yt-dlp module download', () => {
       }),
     });
 
-    await expect(h.ytDlp.download(request(h))).resolves.toEqual({ container: 'mkv' });
+    await expect(h.ytDlp.download(request(h), runOptions())).resolves.toEqual({ container: 'mkv' });
     expect(h.fake.calls).toHaveLength(1);
   });
 
@@ -134,7 +138,7 @@ describe('yt-dlp module download', () => {
     });
     const controller = new AbortController();
 
-    const pending = h.ytDlp.download(request(h), { signal: controller.signal }).catch((err: unknown) => err);
+    const pending = h.ytDlp.download(request(h), runOptions({ signal: controller.signal })).catch((err: unknown) => err);
     await expect.poll(() => h.fake.calls.length).toBe(1);
     controller.abort();
     const error = await pending;
@@ -148,7 +152,7 @@ describe('yt-dlp module download', () => {
     const controller = new AbortController();
     controller.abort();
 
-    await expect(h.ytDlp.download(request(h), { signal: controller.signal })).rejects.toMatchObject({
+    await expect(h.ytDlp.download(request(h), runOptions({ signal: controller.signal }))).rejects.toMatchObject({
       name: 'AbortError',
     });
     expect(h.fake.calls).toHaveLength(0);
@@ -172,7 +176,7 @@ describe('yt-dlp module download', () => {
     const h = await harness({}, { hostPlatform: spawnFails });
     await h.settingsStore.update({ binaries: { ytDlpPath: '/opt/missing' } });
 
-    await expect(h.ytDlp.download(request(h))).rejects.toMatchObject({
+    await expect(h.ytDlp.download(request(h), runOptions())).rejects.toMatchObject({
       name: 'YtDlpError',
       failure: { kind: 'yt_dlp_missing', message: expect.stringContaining('无法下载') },
     });
@@ -184,7 +188,7 @@ describe('yt-dlp module download', () => {
       binaries: { ytDlpPath: String.raw`C:\Tools\yt-dlp.exe`, ffmpegPath: String.raw`D:\ffmpeg\bin\ffmpeg.exe` },
     });
 
-    await h.ytDlp.download(request(h));
+    await h.ytDlp.download(request(h), runOptions());
 
     expect(h.fake.calls[0]?.command).toBe(String.raw`C:\Tools\yt-dlp.exe`);
     expect(h.fake.calls[0]?.ffmpegLocation).toBe(String.raw`D:\ffmpeg\bin\ffmpeg.exe`);
@@ -197,6 +201,7 @@ describe('yt-dlp module download', () => {
       request(h, {
         subtitleTrack: { id: 'en-auto', languageCode: 'en', languageName: 'English', origin: 'auto', isChinese: false },
       }),
+      runOptions(),
     );
 
     expect(h.fake.calls[0]?.subtitles).toEqual({ origin: 'auto', langs: 'en', format: 'srt/vtt/best' });
@@ -207,20 +212,33 @@ describe('yt-dlp module download', () => {
     await h.useCookieSource({ mode: 'extension' });
     await h.syncCookies();
 
-    await h.ytDlp.download(request(h));
+    await h.ytDlp.download(request(h), runOptions());
 
     expect(h.fake.calls[0]?.cookies).toMatchObject({ kind: 'file', path: h.settingsStore.syncedCookies.filePath });
   });
 
-  it('fails with setup guidance and runs nothing when Synced Cookies were never synced', async () => {
+  it('fails with setup guidance and never downloads when Synced Cookies were never synced', async () => {
     const h = await harness({ download: () => ({}) });
     await h.useCookieSource({ mode: 'extension' });
 
-    await expect(h.ytDlp.download(request(h))).rejects.toMatchObject({
+    await expect(h.ytDlp.download(request(h), runOptions())).rejects.toMatchObject({
       name: 'YtDlpError',
       failure: { kind: 'synced_cookies_missing' },
     });
-    expect(h.fake.calls).toHaveLength(0);
+    expect(h.fake.calls.filter((call) => call.action === 'download')).toHaveLength(0);
+  });
+
+  it('reports a missing yt-dlp before never-synced Synced Cookies', async () => {
+    const missing = () => {
+      throw Object.assign(new Error('spawn yt-dlp ENOENT'), { code: 'ENOENT' });
+    };
+    const h = await harness({ download: missing, version: missing });
+    await h.useCookieSource({ mode: 'extension' });
+
+    await expect(h.ytDlp.download(request(h), runOptions())).rejects.toMatchObject({
+      name: 'YtDlpError',
+      failure: { kind: 'yt_dlp_missing' },
+    });
   });
 });
 
@@ -257,7 +275,7 @@ describe('yt-dlp module download process handling', () => {
     const { h, commands } = await rawHarness('linux');
     const progress: unknown[] = [];
 
-    const download = h.ytDlp.download(downloadRequest(h), { onProgress: (p) => progress.push(p) });
+    const download = h.ytDlp.download(downloadRequest(h), runOptions({ onProgress: (p) => progress.push(p) }));
     await expect.poll(() => commands.children.length).toBe(1);
     const child = childAt(commands, 0);
     child.stdout?.emit('data', Buffer.from('[download]  42.'));
@@ -274,7 +292,7 @@ describe('yt-dlp module download process handling', () => {
     const { h, commands } = await rawHarness('win32');
     const controller = new AbortController();
 
-    const download = h.ytDlp.download(downloadRequest(h), { signal: controller.signal }).catch((e: unknown) => e);
+    const download = h.ytDlp.download(downloadRequest(h), runOptions({ signal: controller.signal })).catch((e: unknown) => e);
     await expect.poll(() => commands.children.length).toBe(1);
     const ytDlp = childAt(commands, 0);
     controller.abort();
@@ -296,7 +314,7 @@ describe('yt-dlp module download process handling', () => {
     const { h, commands } = await rawHarness('win32');
     const controller = new AbortController();
 
-    const download = h.ytDlp.download(downloadRequest(h), { signal: controller.signal }).catch((e: unknown) => e);
+    const download = h.ytDlp.download(downloadRequest(h), runOptions({ signal: controller.signal })).catch((e: unknown) => e);
     await expect.poll(() => commands.children.length).toBe(1);
     const ytDlp = childAt(commands, 0);
     controller.abort();
@@ -312,7 +330,7 @@ describe('yt-dlp module download process handling', () => {
     const { h, commands } = await rawHarness(platform);
     const controller = new AbortController();
 
-    const download = h.ytDlp.download(downloadRequest(h), { signal: controller.signal }).catch((e: unknown) => e);
+    const download = h.ytDlp.download(downloadRequest(h), runOptions({ signal: controller.signal })).catch((e: unknown) => e);
     await expect.poll(() => commands.children.length).toBe(1);
     const ytDlp = childAt(commands, 0);
     controller.abort();

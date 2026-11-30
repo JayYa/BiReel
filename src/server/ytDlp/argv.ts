@@ -1,4 +1,4 @@
-import type { CookieSource, SubtitleTrack } from '../../shared/types.js';
+import type { SubtitleTrack } from '../../shared/types.js';
 
 export function jsRuntimeArgs(nodeExecutable: string): string[] {
   return ['--js-runtimes', `node:${nodeExecutable}`];
@@ -39,14 +39,8 @@ export function cookieTestArgv(options: {
   ];
 }
 
-export function cookieArgs(cookieSource: CookieSource, syncedCookiesFile: string): string[] {
-  if (cookieSource.mode === 'browser') {
-    return ['--cookies-from-browser', cookieSource.browser];
-  }
-  if (cookieSource.mode === 'extension') {
-    return ['--cookies', syncedCookiesFile];
-  }
-  return [];
+export function versionArgv(): string[] {
+  return ['--version'];
 }
 
 export function downloadArgv(options: {

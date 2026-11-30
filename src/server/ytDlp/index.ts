@@ -1,11 +1,11 @@
 import path from 'node:path';
 import type { CookieSource, CookiesTestResponse, SubtitleTrack, YtDlpFailure } from '../../shared/types.js';
-import { getBrowserDisplayLabel } from '../cookies.js';
-import { resolveManagedBinary } from '../hostAdapter.js';
+import { resolveFfmpegLocation, resolveManagedBinary } from '../hostAdapter.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import type { SettingsStore } from '../settingsStore.js';
-import { cookieArgs, cookieTestArgv, downloadArgv, inspectArgv } from './argv.js';
-import { classifyFailure, processOutput, type YtDlpScenario } from './failures.js';
+import { cookieTestArgv, downloadArgv, inspectArgv, versionArgv } from './argv.js';
+import { cookieSourceProfile } from './cookieSource.js';
+import { classifyFailure, syncedCookiesMissingFailure, type YtDlpScenario } from './failures.js';
 import { runStreamed, type StreamedRun } from './process.js';
 import { parseProgressLine, type YtDlpProgress } from './progress.js';
 
@@ -37,32 +37,19 @@ export type YtDlpContainer = 'mp4' | 'mkv';
 export type { YtDlpProgress } from './progress.js';
 
 export interface YtDlpDownloadOptions {
-  signal?: AbortSignal;
-  onProgress?: (progress: YtDlpProgress) => void;
+  signal: AbortSignal;
+  onProgress: (progress: YtDlpProgress) => void;
 }
 
 export interface CookieTestOverrides {
   cookieSource?: CookieSource;
   ytDlpPath?: string;
-  signal?: AbortSignal;
 }
-
-export type CookieTestResult = CookiesTestResponse;
 
 export interface YtDlp {
   inspect(url: string, options?: { signal?: AbortSignal }): Promise<string>;
-  testCookies(overrides?: CookieTestOverrides): Promise<CookieTestResult>;
-  download(request: YtDlpDownloadRequest, options?: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
-}
-
-function cookieTestSuccessMessage(cookieSource: CookieSource): string {
-  if (cookieSource.mode === 'browser') {
-    return `已成功从 ${getBrowserDisplayLabel(cookieSource.browser)} 读取 Cookies 并通过 YouTube 访问验证。`;
-  }
-  if (cookieSource.mode === 'extension') {
-    return '已使用配套扩展同步的 Cookies 通过 YouTube 访问验证。';
-  }
-  return '当前未使用 Cookies，已验证可直接访问 YouTube。';
+  testCookies(overrides?: CookieTestOverrides): Promise<CookiesTestResponse>;
+  download(request: YtDlpDownloadRequest, options: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
 }
 
 const MERGED_CONTAINER_RE = /^\[Merger\] Merging formats into ".*\.(mp4|mkv)"$/i;
@@ -75,46 +62,45 @@ const MP4_INCOMPATIBLE_PATTERNS: readonly RegExp[] = [
   /muxer does not support/i,
 ];
 
-function abortError(): DOMException {
-  return new DOMException('The operation was aborted', 'AbortError');
-}
-
-async function resolveFfmpegLocation(host: HostPlatform, customPath: string): Promise<string | undefined> {
-  const resolved = await resolveManagedBinary(host, 'ffmpeg', customPath);
-  return resolved === 'ffmpeg' ? undefined : resolved;
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
 }
 
 export function createYtDlp(deps: YtDlpDeps): YtDlp {
   const { hostPlatform: host, settingsStore } = deps;
 
-  async function resolveCookieArgs(scenario: YtDlpScenario, cookieSource: CookieSource) {
-    if (cookieSource.mode === 'extension' && !(await settingsStore.syncedCookies.isSynced())) {
-      throw new YtDlpError(
-        classifyFailure({
-          scenario,
-          cookieSource,
-          syncedCookiesMissing: true,
-          errorCode: undefined,
-          output: '',
-        }),
-      );
+  async function cookieArgsOrFail(
+    scenario: YtDlpScenario,
+    cookieSource: CookieSource,
+    binary: string,
+    signal: AbortSignal | undefined,
+  ): Promise<string[]> {
+    if (cookieSource.mode !== 'extension' || (await settingsStore.syncedCookies.isSynced())) {
+      return cookieSourceProfile(cookieSource).args(settingsStore.syncedCookies.filePath);
     }
-    return cookieArgs(cookieSource, settingsStore.syncedCookies.filePath);
+    try {
+      await host.commands.execFile(binary, versionArgv(), { signal, timeout: 10_000, windowsHide: true });
+    } catch (error) {
+      throwIfAborted(signal);
+      const failure = classifyFailure(scenario, cookieSource, { error });
+      if (failure.kind === 'yt_dlp_missing') throw new YtDlpError(failure);
+    }
+    throw new YtDlpError(syncedCookiesMissingFailure());
   }
 
   return {
     async inspect(url, options = {}) {
       const { signal } = options;
-      if (signal?.aborted) throw abortError();
+      throwIfAborted(signal);
       const config = await settingsStore.getConfig();
       const { cookieSource } = config;
+      const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);
       const argv = inspectArgv({
         url,
         nodeExecutable: host.nodeExecutable,
-        cookieArgs: await resolveCookieArgs('inspect', cookieSource),
+        cookieArgs: await cookieArgsOrFail('inspect', cookieSource, binary, signal),
       });
       try {
-        const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);
         const { stdout } = await host.commands.execFile(binary, argv, {
           signal,
           timeout: 60_000,
@@ -122,18 +108,14 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
           windowsHide: true,
         });
         return stdout;
-      } catch (err) {
-        if (signal?.aborted) throw abortError();
-        const { errorCode, output } = processOutput(err);
-        throw new YtDlpError(
-          classifyFailure({ scenario: 'inspect', cookieSource, syncedCookiesMissing: false, errorCode, output }),
-        );
+      } catch (error) {
+        throwIfAborted(signal);
+        throw new YtDlpError(classifyFailure('inspect', cookieSource, { error }));
       }
     },
 
-    async download(request, options = {}) {
-      const { signal } = options;
-      if (signal?.aborted) throw abortError();
+    async download(request, { signal, onProgress }) {
+      throwIfAborted(signal);
       const config = await settingsStore.getConfig();
       const { cookieSource } = config;
       const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);
@@ -144,13 +126,13 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         outputTemplate: path.join(request.outputDir, `${request.baseFileName}.%(ext)s`),
         nodeExecutable: host.nodeExecutable,
         ffmpegLocation: await resolveFfmpegLocation(host, config.binaries.ffmpegPath),
-        cookieArgs: await resolveCookieArgs('download', cookieSource),
+        cookieArgs: await cookieArgsOrFail('download', cookieSource, binary, signal),
       };
       let merged: YtDlpContainer | undefined;
       const onLine = (line: string) => {
         const progress = parseProgressLine(line);
         if (progress) {
-          options.onProgress?.(progress);
+          onProgress(progress);
           return;
         }
         const container = MERGED_CONTAINER_RE.exec(line.trim())?.[1]?.toLowerCase();
@@ -163,42 +145,38 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
           onLine,
         });
 
-      const fail = (errorCode: unknown, output: string) =>
-        new YtDlpError(
-          classifyFailure({ scenario: 'download', cookieSource, syncedCookiesMissing: false, errorCode, output }),
-        );
-
       let requested: YtDlpContainer = 'mp4';
       let run: StreamedRun;
       try {
         run = await attempt('mp4/mkv');
-        if (run.exitCode !== 0 && !signal?.aborted && MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(run.output))) {
+        if (run.exitCode !== 0 && !signal.aborted && MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(run.output))) {
           requested = 'mkv';
           merged = undefined;
           run = await attempt('mkv');
         }
-      } catch (err) {
-        if (signal?.aborted) throw abortError();
-        const { errorCode, output } = processOutput(err);
-        throw fail(errorCode, output);
+      } catch (error) {
+        throwIfAborted(signal);
+        throw new YtDlpError(classifyFailure('download', cookieSource, { error }));
       }
-      if (signal?.aborted) throw abortError();
-      if (run.exitCode !== 0) throw fail(undefined, run.output);
+      throwIfAborted(signal);
+      if (run.exitCode !== 0) {
+        throw new YtDlpError(classifyFailure('download', cookieSource, { exitOutput: run.output }));
+      }
       return { container: merged ?? requested };
     },
 
     async testCookies(overrides = {}) {
-      const { signal } = overrides;
       const config = await settingsStore.getConfig();
       const cookieSource = overrides.cookieSource ?? config.cookieSource;
       const ytDlpPath = overrides.ytDlpPath?.trim() || config.binaries.ytDlpPath;
       const { mode } = cookieSource;
+      const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
 
       let args: string[];
       try {
         args = cookieTestArgv({
           nodeExecutable: host.nodeExecutable,
-          cookieArgs: await resolveCookieArgs('cookieTest', cookieSource),
+          cookieArgs: await cookieArgsOrFail('cookieTest', cookieSource, binary, undefined),
         });
       } catch (err) {
         if (err instanceof YtDlpError) return { ok: false, mode, failure: err.failure, latencyMs: 0 };
@@ -207,27 +185,18 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
 
       const startedAt = host.clock.now();
       try {
-        const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
-        await host.commands.execFile(binary, args, { signal, timeout: 30_000, windowsHide: true });
+        await host.commands.execFile(binary, args, { timeout: 30_000, windowsHide: true });
         return {
           ok: true,
           mode,
-          message: cookieTestSuccessMessage(cookieSource),
+          message: cookieSourceProfile(cookieSource).cookieTestSuccessMessage,
           latencyMs: host.clock.now() - startedAt,
         };
-      } catch (err) {
-        if (signal?.aborted) throw abortError();
-        const { errorCode, output } = processOutput(err);
+      } catch (error) {
         return {
           ok: false,
           mode,
-          failure: classifyFailure({
-            scenario: 'cookieTest',
-            cookieSource,
-            syncedCookiesMissing: false,
-            errorCode,
-            output,
-          }),
+          failure: classifyFailure('cookieTest', cookieSource, { error }),
           latencyMs: host.clock.now() - startedAt,
         };
       }

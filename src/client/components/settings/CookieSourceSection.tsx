@@ -197,7 +197,9 @@ export function CookieSourceSection({
               className="input"
               value={cookieBrowser}
               onChange={(e) => {
-                onSelectCookieBrowser(e.target.value as SupportedBrowser);
+                const browser = SUPPORTED_BROWSER_OPTIONS.find((option) => option.value === e.target.value)?.value;
+                if (!browser) return;
+                onSelectCookieBrowser(browser);
                 setCookieTestResult(null);
               }}
             >

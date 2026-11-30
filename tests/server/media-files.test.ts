@@ -201,7 +201,8 @@ describe('yt-dlp .part cleanup', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     while (tempRoots.length > 0) {
-      await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
+      const root = tempRoots.pop();
+      if (root) await fs.rm(root, { recursive: true, force: true });
     }
   });
 

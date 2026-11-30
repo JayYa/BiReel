@@ -11,7 +11,6 @@ import type {
   DeleteJobResponse,
   FolderPickerHealth,
   HealthResponse,
-  InspectVideoRequest,
   InspectVideoResponse,
   Job,
   JobsListResponse,
@@ -96,13 +95,21 @@ function handleJobRoute<T>(
   };
 }
 
-function inspectFailureStatus(kind: YtDlpFailureKind): number {
-  return kind === 'synced_cookies_missing' ? 409 : 502;
-}
+const INSPECT_FAILURE_STATUS: Record<YtDlpFailureKind, number> = {
+  yt_dlp_missing: 502,
+  synced_cookies_missing: 409,
+  login_required: 502,
+  browser_locked_or_encrypted: 502,
+  browser_not_found: 502,
+  video_unavailable: 502,
+  ffmpeg_missing: 502,
+  js_challenge_unsolved: 502,
+  unknown: 502,
+};
 
 function sendInspectError(res: Response<ApiErrorResponse>, err: unknown): void {
   if (err instanceof YtDlpError) {
-    res.status(inspectFailureStatus(err.failure.kind)).json({ error: err.message, failure: err.failure });
+    res.status(INSPECT_FAILURE_STATUS[err.failure.kind]).json({ error: err.message, failure: err.failure });
     return;
   }
   if (err instanceof VideoInspectError) {
@@ -277,8 +284,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     req: Request,
     res: Response<InspectVideoResponse | ApiErrorResponse>,
   ) => {
-    const body = (req.body ?? {}) as Partial<InspectVideoRequest>;
-    const rawUrl = typeof body.url === 'string' ? body.url : '';
+    const body: unknown = req.body;
+    const rawUrl =
+      typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
 
     try {
       const normalized = normalizeYouTubeUrl(rawUrl);

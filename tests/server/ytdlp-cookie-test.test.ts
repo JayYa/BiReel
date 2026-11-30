@@ -83,7 +83,7 @@ describe('yt-dlp module testCookies', () => {
     expect(typeof result.latencyMs).toBe('number');
   });
 
-  it('fails with install and sync guidance and runs nothing when Synced Cookies were never synced', async () => {
+  it('fails with install and sync guidance and never tests cookies when Synced Cookies were never synced', async () => {
     const h = await harness();
 
     const result = await h.ytDlp.testCookies({ cookieSource: { mode: 'extension' } });
@@ -96,6 +96,17 @@ describe('yt-dlp module testCookies', () => {
     if (result.ok) throw new Error('expected a failed cookie test');
     expect(result.failure.message).toContain('配套扩展');
     expect(result.failure.hint).toMatch(/配套扩展.*立即同步/);
-    expect(h.fake.calls).toHaveLength(0);
+    expect(h.fake.calls.filter((call) => call.action === 'cookieTest')).toHaveLength(0);
+  });
+
+  it('reports a missing yt-dlp before never-synced Synced Cookies', async () => {
+    const missing = () => {
+      throw Object.assign(new Error('spawn yt-dlp ENOENT'), { code: 'ENOENT' });
+    };
+    const h = await harness({ cookieTest: missing, version: missing });
+
+    const result = await h.ytDlp.testCookies({ cookieSource: { mode: 'extension' } });
+
+    expect(result).toMatchObject({ ok: false, failure: { kind: 'yt_dlp_missing' } });
   });
 });

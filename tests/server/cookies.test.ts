@@ -18,7 +18,7 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 

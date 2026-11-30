@@ -31,7 +31,7 @@ describe('POST /api/videos/inspect', () => {
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 

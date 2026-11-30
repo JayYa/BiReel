@@ -42,7 +42,7 @@ export function runStreamed(
   host: HostPlatform,
   command: string,
   argv: readonly string[],
-  options: { cwd?: string; signal?: AbortSignal; onLine: (line: string) => void },
+  options: { cwd: string; signal: AbortSignal; onLine: (line: string) => void },
 ): Promise<StreamedRun> {
   const { signal, onLine } = options;
   return new Promise<StreamedRun>((resolve, reject) => {
@@ -65,19 +65,19 @@ export function runStreamed(
     };
 
     const onAbort = () => terminateTree(host, child);
-    if (signal?.aborted) onAbort();
-    else signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
 
     child.stdout?.on('data', (chunk: Buffer) => handleText('stdout', streams.stdout.decoder.write(chunk)));
     child.stderr?.on('data', (chunk: Buffer) => handleText('stderr', streams.stderr.decoder.write(chunk)));
 
     child.on('error', (err) => {
-      signal?.removeEventListener('abort', onAbort);
+      signal.removeEventListener('abort', onAbort);
       reject(err);
     });
 
     child.on('close', (code: number | null) => {
-      signal?.removeEventListener('abort', onAbort);
+      signal.removeEventListener('abort', onAbort);
       for (const state of Object.values(streams)) {
         const flushed = state.decoder.end();
         if (flushed) output = appendBounded(output, flushed);

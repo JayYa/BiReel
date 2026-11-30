@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse } from '../../src/shared/types.js';
@@ -15,7 +14,7 @@ import {
   waitForCondition,
 } from '../helpers/lifecycleJobs.js';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 describe('Job lifecycle: cancel (integration)', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
@@ -213,7 +212,7 @@ describe('Job lifecycle: cancel (integration)', () => {
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const stubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
 
     const fakeYtDlp = createFakeYtDlp({
       async download(call) {

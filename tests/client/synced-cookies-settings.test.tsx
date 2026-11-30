@@ -62,6 +62,6 @@ describe('Settings page extension sync Cookie Source (against real backend)', ()
       expect(screen.getByText(/尚未从配套扩展同步 YouTube Cookies/)).toBeInTheDocument();
     });
     expect(screen.getByRole('status')).toHaveTextContent('立即同步');
-    expect(ytDlp.calls).toHaveLength(0);
+    expect(ytDlp.calls.filter((call) => call.action === 'cookieTest')).toHaveLength(0);
   });
 });

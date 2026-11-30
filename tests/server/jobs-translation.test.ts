@@ -222,9 +222,9 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       const doneJob = finalJobs.find((j) => j.id === created.id)!;
 
       expect(stub.requests).toHaveLength(1);
-      expect(stub.requests[0]!.url).toBe('/chat/completions');
-      expect(stub.requests[0]!.headers.authorization).toBe('Bearer sk-valid-key');
-      expect(stub.requests[0]!.bodyJson).toMatchObject({
+      expect(stub.requests[0]?.url).toBe('/chat/completions');
+      expect(stub.requests[0]?.headers.authorization).toBe('Bearer sk-valid-key');
+      expect(stub.requests[0]?.bodyJson).toMatchObject({
         model: 'deepseek-flash',
         thinking: { type: 'disabled' },
       });

@@ -8,7 +8,7 @@ import type {
   JobSseEvent,
   JobStatus,
 } from '../shared/types.js';
-import { runDownloadJob } from './downloadJobRunner.js';
+import { emptyDownloadProgress, runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
@@ -27,7 +27,6 @@ import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import { runTranslationJob } from './translationJobRunner.js';
-import { emptyDownloadProgress } from './ytDlpDownload.js';
 
 export { JobValidationError } from './jobValidation.js';
 

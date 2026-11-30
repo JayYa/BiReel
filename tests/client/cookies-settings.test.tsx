@@ -13,7 +13,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 

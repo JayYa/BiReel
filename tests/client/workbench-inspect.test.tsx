@@ -49,7 +49,7 @@ describe('Workbench video inspect & preview card UI', () => {
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 

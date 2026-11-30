@@ -1,6 +1,6 @@
 import type { CookieSource, YtDlpFailure, YtDlpFailureKind } from '../../shared/types.js';
-import { getBrowserDisplayLabel } from '../cookies.js';
 import { isJsChallengeFailure, jsChallengeGuidance } from '../jsChallenge.js';
+import { cookieSourceProfile, type CookieSourceProfile } from './cookieSource.js';
 
 const SCENARIOS = {
   inspect: { failedPrefix: '解析视频失败', consequence: '无法解析视频' },
@@ -10,10 +10,9 @@ const SCENARIOS = {
 
 export type YtDlpScenario = keyof typeof SCENARIOS;
 
-export interface FailureContext {
+interface FailureContext {
   scenario: YtDlpScenario;
-  cookieSource: CookieSource;
-  syncedCookiesMissing: boolean;
+  cookieSource: CookieSourceProfile;
   errorCode: unknown;
   output: string;
 }
@@ -84,17 +83,6 @@ function anyMatch(patterns: readonly RegExp[], text: string): boolean {
   return patterns.some((re) => re.test(text));
 }
 
-function loginHint(cookieSource: CookieSource): string {
-  if (cookieSource.mode === 'extension') {
-    return '请在浏览器中重新登录 YouTube，再在配套扩展弹窗中点击「立即同步」后重试。';
-  }
-  if (cookieSource.mode === 'browser') {
-    const browser = getBrowserDisplayLabel(cookieSource.browser);
-    return `请确认 ${browser} 已登录 YouTube，或在「设置」页改用「扩展同步」。`;
-  }
-  return '请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试。';
-}
-
 function errorSummary(output: string): string {
   const lines = output
     .split(/\r?\n/)
@@ -114,45 +102,30 @@ const RULES: readonly FailureRule[] = [
     }),
   },
   {
-    kind: 'synced_cookies_missing',
-    matches: (ctx) => ctx.syncedCookiesMissing,
-    describe: () => ({
-      message: '尚未从配套扩展同步 YouTube Cookies。',
-      hint: '请在「设置」页按指引加载配套扩展（Companion Extension），在浏览器中登录 YouTube，并在扩展弹窗中点击「立即同步」后重试。',
-    }),
-  },
-  {
     kind: 'login_required',
-    matches: (ctx) => anyMatch(LOGIN_PATTERNS, ctx.output),
+    matches: (ctx) =>
+      anyMatch(LOGIN_PATTERNS, ctx.output) ||
+      (ctx.scenario === 'cookieTest' && anyMatch(COOKIE_TEST_AUTH_PATTERNS, ctx.output)),
     describe: (ctx) => ({
       message: `YouTube 触发了登录或人机验证，${SCENARIOS[ctx.scenario].consequence}。`,
-      hint: loginHint(ctx.cookieSource),
-    }),
-  },
-  {
-    kind: 'login_required',
-    scenarios: ['cookieTest'],
-    matches: (ctx) => anyMatch(COOKIE_TEST_AUTH_PATTERNS, ctx.output),
-    describe: (ctx) => ({
-      message: `YouTube 触发了登录或人机验证，${SCENARIOS[ctx.scenario].consequence}。`,
-      hint: loginHint(ctx.cookieSource),
+      hint: ctx.cookieSource.loginHint,
     }),
   },
   {
     kind: 'browser_locked_or_encrypted',
     matches: (ctx) =>
-      ctx.cookieSource.mode === 'browser' && anyMatch(BROWSER_LOCK_OR_ENCRYPTION_PATTERNS, ctx.output),
+      ctx.cookieSource.browserLabel !== undefined && anyMatch(BROWSER_LOCK_OR_ENCRYPTION_PATTERNS, ctx.output),
     describe: (ctx) => ({
-      message: `无法读取 ${ctx.cookieSource.mode === 'browser' ? getBrowserDisplayLabel(ctx.cookieSource.browser) : '浏览器'} 的 Cookies（浏览器文件占用或加密限制）。`,
+      message: `无法读取 ${ctx.cookieSource.browserLabel ?? '浏览器'} 的 Cookies（浏览器文件占用或加密限制）。`,
       hint: '浏览器运行时可能锁定 Cookie 数据库，导致 yt-dlp 无法直接读取。建议完全关闭该浏览器后重试，或切换到「扩展同步」模式。',
     }),
   },
   {
     kind: 'browser_not_found',
     scenarios: ['cookieTest'],
-    matches: (ctx) => ctx.cookieSource.mode === 'browser' && anyMatch(BROWSER_NOT_FOUND_PATTERNS, ctx.output),
+    matches: (ctx) => ctx.cookieSource.browserLabel !== undefined && anyMatch(BROWSER_NOT_FOUND_PATTERNS, ctx.output),
     describe: (ctx) => ({
-      message: `未找到 ${ctx.cookieSource.mode === 'browser' ? getBrowserDisplayLabel(ctx.cookieSource.browser) : '浏览器'} 的本地 Cookies 数据。`,
+      message: `未找到 ${ctx.cookieSource.browserLabel ?? '浏览器'} 的本地 Cookies 数据。`,
       hint: '请确认本机已安装该浏览器并登录过 YouTube，或切换到「扩展同步」模式。',
     }),
   },
@@ -192,7 +165,21 @@ const FALLBACK_RULE: FailureRule = {
   }),
 };
 
-export function classifyFailure(ctx: FailureContext): YtDlpFailure {
+export function syncedCookiesMissingFailure(): YtDlpFailure {
+  return {
+    kind: 'synced_cookies_missing',
+    message: '尚未从配套扩展同步 YouTube Cookies。',
+    hint: '请在「设置」页按指引加载配套扩展（Companion Extension），在浏览器中登录 YouTube，并在扩展弹窗中点击「立即同步」后重试。',
+  };
+}
+
+export function classifyFailure(
+  scenario: YtDlpScenario,
+  cookieSource: CookieSource,
+  failed: { exitOutput: string } | { error: unknown },
+): YtDlpFailure {
+  const { errorCode, output } = 'error' in failed ? processOutput(failed.error) : { errorCode: undefined, output: failed.exitOutput };
+  const ctx: FailureContext = { scenario, cookieSource: cookieSourceProfile(cookieSource), errorCode, output };
   const rule =
     RULES.find(
       (candidate) =>
@@ -209,7 +196,7 @@ export function classifyFailure(ctx: FailureContext): YtDlpFailure {
   };
 }
 
-export function processOutput(err: unknown): { errorCode: unknown; output: string } {
+function processOutput(err: unknown): { errorCode: unknown; output: string } {
   if (!err || typeof err !== 'object') {
     return { errorCode: undefined, output: String(err) };
   }

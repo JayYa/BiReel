@@ -31,7 +31,7 @@ export function createFakeChildProcess(
   };
   const stdout = new PassThrough();
   const stderr = new PassThrough();
-  const state = { exitCode: null as number | null, killed: false };
+  const state: { exitCode: number | null; killed: boolean } = { exitCode: null, killed: false };
   Object.assign(emitter, {
     pid,
     stdout,

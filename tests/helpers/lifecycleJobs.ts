@@ -42,7 +42,7 @@ export function makeEnglishTrack(origin: 'manual' | 'auto' = 'manual'): Subtitle
 
 export function extractOutputBase(args: string[]): string {
   const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
+  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
 }
 
 export function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
@@ -83,10 +83,11 @@ export function trackLifecycleResources(): { harnesses: TestAppHarness[]; rawSer
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
     while (rawServers.length > 0) {
-      const srv = rawServers.pop()!;
+      const srv = rawServers.pop();
+      if (!srv) break;
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

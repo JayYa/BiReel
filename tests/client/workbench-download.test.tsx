@@ -31,7 +31,7 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
 
 function extractOutputBase(args: string[]): string {
   const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
+  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
 }
 
 function createDeferred<T = void>() {
@@ -48,7 +48,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 

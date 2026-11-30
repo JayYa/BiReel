@@ -206,7 +206,7 @@ describe('yt-dlp failure rules for inspect', () => {
     expect(failure.detail).toContain(BOT_CHECK);
   });
 
-  it('fails with install guidance and runs nothing when Synced Cookies were never synced', async () => {
+  it('fails with install guidance and never inspects when Synced Cookies were never synced', async () => {
     const h = await createYtDlpModuleHarness({ inspect: failsWith(BOT_CHECK) });
     harnesses.push(h);
     await h.useCookieSource(EXTENSION);
@@ -218,7 +218,18 @@ describe('yt-dlp failure rules for inspect', () => {
     expect(failure.kind).toBe('synced_cookies_missing');
     expect(failure.message).toContain('配套扩展');
     expect(failure.hint).toContain('立即同步');
-    expect(h.fake.calls).toHaveLength(0);
+    expect(h.fake.calls.filter((call) => call.action === 'inspect')).toHaveLength(0);
+  });
+
+  it('reports a missing yt-dlp before never-synced Synced Cookies', async () => {
+    const h = await createYtDlpModuleHarness({ inspect: missingExecutable, version: missingExecutable });
+    harnesses.push(h);
+    await h.useCookieSource(EXTENSION);
+
+    const error: unknown = await h.ytDlp.inspect(URL).catch((err: unknown) => err);
+
+    if (!(error instanceof YtDlpError)) throw new Error(`expected a YtDlpError, got ${String(error)}`);
+    expect(error.failure.kind).toBe('yt_dlp_missing');
   });
 
   it('rejects with an AbortError, not a yt-dlp failure, when the signal is aborted', async () => {
@@ -407,7 +418,10 @@ describe('yt-dlp failure rules for download', () => {
     await h.useCookieSource(cookieSource);
 
     const error: unknown = await h.ytDlp
-      .download({ url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip' })
+      .download(
+        { url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip' },
+        { signal: new AbortController().signal, onProgress: () => {} },
+      )
       .then(
         () => new Error('download unexpectedly succeeded'),
         (err: unknown) => err,

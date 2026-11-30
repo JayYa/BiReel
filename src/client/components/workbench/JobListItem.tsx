@@ -10,13 +10,13 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { cancelTransition, deleteTransition } from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
 import {
   canOpenJobFolder,
   canRetryDownload,
   canRetryTranslation,
   formatJobSubtitleSummary,
-  isActiveJob,
   JOB_STATUS_META,
 } from './jobDisplay.js';
 
@@ -46,10 +46,10 @@ export function JobListItem({
   const statusMeta = JOB_STATUS_META[job.status];
   const percent = job.downloadProgress.percent;
   const showProgressBar = job.status === 'downloading';
-  const active = isActiveJob(job);
+  const showCancel = cancelTransition(job).ok && Boolean(onCancel);
   const showRetryDownload = canRetryDownload(job) && Boolean(onRetryDownload);
   const showRetryTranslation = canRetryTranslation(job) && Boolean(onRetryTranslation);
-  const showDelete = !active && Boolean(onDelete);
+  const showDelete = deleteTransition(job).ok && Boolean(onDelete);
 
   return (
     <article key={job.id} className="job-item" aria-label={`任务 ${job.title}`}>
@@ -77,7 +77,7 @@ export function JobListItem({
         </div>
 
         <div className="job-item-actions">
-          {active && onCancel && (
+          {showCancel && (
             <button
               type="button"
               className="btn btn-secondary btn-xs"

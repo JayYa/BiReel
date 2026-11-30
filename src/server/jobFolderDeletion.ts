@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
-import type { Job, JobStatus } from '../shared/types.js';
+import { isActiveJob } from '../shared/jobLifecycle.js';
+import type { Job } from '../shared/types.js';
+import { isErrnoCode } from './errno.js';
 import type { HostPlatform } from './hostPlatform.js';
 import { isSameVideoFolderPath, validateSafeVideoFolderForDeletion } from './mediaFiles.js';
 import { JobValidationError } from './jobValidation.js';
@@ -7,12 +9,11 @@ import { JobValidationError } from './jobValidation.js';
 export async function deleteJobVideoFolder(params: {
   job: Job;
   loadAllJobs: () => Promise<Job[]>;
-  activeStatuses: ReadonlySet<JobStatus>;
   defaultDownloadDir: string;
   dataDir: string;
   hostPlatform: HostPlatform;
 }): Promise<boolean> {
-  const { job, activeStatuses } = params;
+  const { job } = params;
   const validation = validateSafeVideoFolderForDeletion(job.output.videoFolder, {
     videoId: job.videoId,
     defaultDownloadDir: params.defaultDownloadDir,
@@ -30,7 +31,7 @@ export async function deleteJobVideoFolder(params: {
   const targetResolved = validation.resolvedPath;
   const allJobs = await params.loadAllJobs();
   const sharedWithActiveJob = allJobs.some((other) => {
-    if (other.id === job.id || !activeStatuses.has(other.status)) {
+    if (other.id === job.id || !isActiveJob(other)) {
       return false;
     }
     const otherFolder = other.output.videoFolder?.trim();
@@ -60,8 +61,7 @@ export async function deleteJobVideoFolder(params: {
     if (err instanceof JobValidationError) {
       throw err;
     }
-    const code = (err as { code?: string } | null)?.code;
-    if (code !== 'ENOENT') {
+    if (!isErrnoCode(err, 'ENOENT')) {
       throw new JobValidationError(
         `删除本地文件夹失败：${err instanceof Error ? err.message : String(err)}`,
         500,

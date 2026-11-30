@@ -6,14 +6,20 @@ import type {
   DeleteJobResponse,
   Job,
   JobSseEvent,
-  JobStatus,
 } from '../shared/types.js';
+import {
+  cancelTransition,
+  deleteTransition,
+  isActiveJob,
+  type JobTransition,
+} from '../shared/jobLifecycle.js';
 import { emptyDownloadProgress, runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
+import { jobLifecycleError } from './jobErrors.js';
 import { deleteJobVideoFolder } from './jobFolderDeletion.js';
 import type { JobStore } from './jobStore.js';
 import {
@@ -42,12 +48,9 @@ export interface JobOrchestratorOptions {
   translationOptions?: TranslationPipelineOptions;
 }
 
-const ACTIVE_JOB_STATUSES = new Set<JobStatus>([
-  'queued_download',
-  'downloading',
-  'queued_translation',
-  'translating',
-]);
+function jobNotFoundError(): JobValidationError {
+  return new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+}
 
 export class JobOrchestrator {
   private readonly jobStore: JobStore;
@@ -168,11 +171,10 @@ export class JobOrchestrator {
     jobId: string,
     predicate: (current: Job) => boolean,
     updater: (current: Job) => Job,
-    options: { broadcast?: boolean; allowDuringCancel?: boolean } = {},
   ): Promise<{ job: Job | null; updated: boolean }> {
     let didUpdate = false;
     const job = await this.jobStore.update(jobId, (current) => {
-      if (!options.allowDuringCancel && this.cancellingJobIds.has(jobId)) {
+      if (this.cancellingJobIds.has(jobId)) {
         return current;
       }
       if (!predicate(current)) {
@@ -184,10 +186,39 @@ export class JobOrchestrator {
         updatedAt: isoNow(this.clock),
       };
     });
-    if (job && didUpdate && options.broadcast !== false) {
+    if (job && didUpdate) {
       this.broadcast({ type: 'job_updated', job });
     }
     return { job, updated: didUpdate };
+  }
+
+  private async requireJob(jobId: string): Promise<Job> {
+    const job = await this.jobStore.getById(jobId);
+    if (!job) {
+      throw jobNotFoundError();
+    }
+    return job;
+  }
+
+  private async transitionJob(
+    jobId: string,
+    transition: (current: Job) => JobTransition,
+  ): Promise<Job> {
+    const result: { outcome: JobTransition | null } = { outcome: null };
+    const stored = await this.jobStore.update(jobId, (current) => {
+      const outcome = transition(current);
+      result.outcome = outcome;
+      return outcome.ok ? { ...outcome.job, updatedAt: isoNow(this.clock) } : current;
+    });
+    const { outcome } = result;
+    if (!stored || !outcome) {
+      throw jobNotFoundError();
+    }
+    if (!outcome.ok) {
+      throw jobLifecycleError(outcome);
+    }
+    this.broadcast({ type: 'job_updated', job: stored });
+    return stored;
   }
 
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
@@ -263,16 +294,10 @@ export class JobOrchestrator {
   }
 
   async cancelJob(jobId: string): Promise<Job> {
-    const existing = await this.jobStore.getById(jobId);
-    if (!existing) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (!ACTIVE_JOB_STATUSES.has(existing.status)) {
-      throw new JobValidationError(
-        '当前任务已结束，无法取消。',
-        409,
-        'JOB_NOT_CANCELLABLE',
-      );
+    const existing = await this.requireJob(jobId);
+    const preflight = cancelTransition(existing);
+    if (!preflight.ok) {
+      throw jobLifecycleError(preflight);
     }
 
     this.cancellingJobIds.add(jobId);
@@ -292,38 +317,14 @@ export class JobOrchestrator {
         await cleanupPartFiles(existing.output.videoFolder, this.clock);
       }
 
-      const { job: updated, updated: transitioned } = await this.updateJobIf(
-        jobId,
-        (current) => ACTIVE_JOB_STATUSES.has(current.status),
-        (current) => ({
-          ...current,
-          status: 'cancelled',
-          errorMessage: null,
-        }),
-        { allowDuringCancel: true },
-      );
-      if (!updated) {
-        throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-      }
-      if (!transitioned) {
-        throw new JobValidationError(
-          '当前任务已结束，无法取消。',
-          409,
-          'JOB_NOT_CANCELLABLE',
-        );
-      }
-
-      return updated;
+      return await this.transitionJob(jobId, cancelTransition);
     } finally {
       this.cancellingJobIds.delete(jobId);
     }
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
+    const job = await this.requireJob(jobId);
     if (job.status !== 'download_failed' && job.status !== 'cancelled') {
       throw new JobValidationError(
         '仅支持对「下载失败」或「已取消」的任务重试下载。',
@@ -370,7 +371,7 @@ export class JobOrchestrator {
       }),
     );
     if (!updated) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+      throw jobNotFoundError();
     }
     if (!transitioned) {
       throw new JobValidationError(
@@ -385,11 +386,8 @@ export class JobOrchestrator {
   }
 
   async retryTranslationJob(jobId: string): Promise<Job> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (ACTIVE_JOB_STATUSES.has(job.status)) {
+    const job = await this.requireJob(jobId);
+    if (isActiveJob(job)) {
       throw new JobValidationError(
         '任务正在进行中，无法重试翻译。',
         409,
@@ -417,7 +415,7 @@ export class JobOrchestrator {
 
     const { job: updated, updated: transitioned } = await this.updateJobIf(
       jobId,
-      (current) => !ACTIVE_JOB_STATUSES.has(current.status),
+      (current) => !isActiveJob(current),
       (current) => ({
         ...current,
         status: 'queued_translation',
@@ -427,7 +425,7 @@ export class JobOrchestrator {
       }),
     );
     if (!updated) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
+      throw jobNotFoundError();
     }
     if (!transitioned) {
       throw new JobValidationError(
@@ -448,16 +446,10 @@ export class JobOrchestrator {
     jobId: string,
     options: { deleteFiles?: boolean } = {},
   ): Promise<DeleteJobResponse> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
-    if (ACTIVE_JOB_STATUSES.has(job.status)) {
-      throw new JobValidationError(
-        '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',
-        409,
-        'JOB_IS_ACTIVE',
-      );
+    const job = await this.requireJob(jobId);
+    const deletion = deleteTransition(job);
+    if (!deletion.ok) {
+      throw jobLifecycleError(deletion);
     }
 
     let deletedFiles = false;
@@ -466,7 +458,6 @@ export class JobOrchestrator {
       deletedFiles = await deleteJobVideoFolder({
         job,
         loadAllJobs: () => this.jobStore.list(),
-        activeStatuses: ACTIVE_JOB_STATUSES,
         defaultDownloadDir: config.defaultDownloadDir,
         dataDir: this.jobStore.dataDir,
         hostPlatform: this.hostPlatform,
@@ -483,10 +474,7 @@ export class JobOrchestrator {
   }
 
   async openJobFolder(jobId: string): Promise<string> {
-    const job = await this.jobStore.getById(jobId);
-    if (!job) {
-      throw new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-    }
+    const job = await this.requireJob(jobId);
     const folderPath = job.output.videoFolder;
     if (!folderPath) {
       throw new JobValidationError('该任务尚未生成本地文件夹。', 404, 'VIDEO_FOLDER_NOT_FOUND');

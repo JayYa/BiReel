@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import {
+  cancelTransition,
+  deleteTransition,
+  isActiveJob,
+} from '../../src/shared/jobLifecycle.js';
+import type { Job, JobStatus } from '../../src/shared/types.js';
+
+function makeJob(status: JobStatus): Job {
+  return {
+    id: 'job-1',
+    videoId: 'lcVid000001',
+    canonicalUrl: 'https://www.youtube.com/watch?v=lcVid000001',
+    title: 'Lifecycle Video',
+    channel: null,
+    thumbnailUrl: null,
+    durationSeconds: 180,
+    durationText: '03:00',
+    qualityHeight: 1080,
+    qualityLabel: '1080p',
+    subtitleTrack: null,
+    status,
+    downloadProgress: {
+      percent: 42,
+      speedText: null,
+      totalSizeText: null,
+      downloadedText: null,
+      etaText: null,
+    },
+    translationProgress: null,
+    output: {
+      videoFolder: '/downloads/Lifecycle Video [lcVid000001]',
+      baseFileName: 'Lifecycle Video [lcVid000001]',
+      videoFilePath: null,
+      chineseSubtitlePath: null,
+      sourceSubtitlePath: null,
+      bilingualSubtitlePath: null,
+    },
+    errorMessage: 'previous error',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    completedAt: null,
+  };
+}
+
+const ACTIVE: JobStatus[] = ['queued_download', 'downloading', 'queued_translation', 'translating'];
+const FINISHED: JobStatus[] = ['completed', 'download_failed', 'translation_failed', 'cancelled'];
+
+describe('Job lifecycle', () => {
+  it.each(ACTIVE)('a %s Job is active', (status) => {
+    expect(isActiveJob(makeJob(status))).toBe(true);
+  });
+
+  it.each(FINISHED)('a %s Job is not active', (status) => {
+    expect(isActiveJob(makeJob(status))).toBe(false);
+  });
+
+  it.each(ACTIVE)('cancelling a %s Job yields a cancelled Job with the error cleared', (status) => {
+    expect(cancelTransition(makeJob(status))).toEqual({
+      ok: true,
+      job: { ...makeJob(status), status: 'cancelled', errorMessage: null },
+    });
+  });
+
+  it.each(FINISHED)('cancelling a %s Job is refused as already finished', (status) => {
+    expect(cancelTransition(makeJob(status))).toEqual({
+      ok: false,
+      code: 'JOB_NOT_CANCELLABLE',
+      message: '当前任务已结束，无法取消。',
+    });
+  });
+
+  it.each(FINISHED)('deleting a %s Job is allowed and leaves the Job unchanged', (status) => {
+    expect(deleteTransition(makeJob(status))).toEqual({ ok: true, job: makeJob(status) });
+  });
+
+  it.each(ACTIVE)('deleting a %s Job is refused until it is cancelled', (status) => {
+    expect(deleteTransition(makeJob(status))).toEqual({
+      ok: false,
+      code: 'JOB_IS_ACTIVE',
+      message: '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',
+    });
+  });
+});

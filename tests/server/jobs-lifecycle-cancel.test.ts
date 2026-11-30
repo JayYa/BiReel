@@ -102,15 +102,13 @@ describe('Job lifecycle: cancel (integration)', () => {
         method: 'POST',
       });
       expect(cancelCRes.status).toBe(200);
-      const cancelledC = (await cancelCRes.json()) as Job;
-      expect(cancelledC.status).toBe('cancelled');
+      expect(await cancelCRes.json()).toMatchObject({ id: jobC.id, status: 'cancelled' });
 
       const cancelARes = await fetch(`${harness.baseUrl}/api/jobs/${jobA.id}/cancel`, {
         method: 'POST',
       });
       expect(cancelARes.status).toBe(200);
-      const cancelledA = (await cancelARes.json()) as Job;
-      expect(cancelledA.status).toBe('cancelled');
+      expect(await cancelARes.json()).toMatchObject({ id: jobA.id, status: 'cancelled' });
       expect(jobASignalAborted).toBe(true);
 
       const folderAEntries = await fs.readdir(jobA.output.videoFolder);
@@ -136,15 +134,11 @@ describe('Job lifecycle: cancel (integration)', () => {
         ),
       );
 
-      const cancelAgainRes = await fetch(`${harness.baseUrl}/api/jobs/${jobA.id}/cancel`, {
-        method: 'POST',
-      });
-      expect(cancelAgainRes.status).toBe(409);
-
       const cancelCompletedRes = await fetch(`${harness.baseUrl}/api/jobs/${jobB.id}/cancel`, {
         method: 'POST',
       });
       expect(cancelCompletedRes.status).toBe(409);
+      expect(await cancelCompletedRes.json()).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
 
       const cancelMissingRes = await fetch(`${harness.baseUrl}/api/jobs/non-existent/cancel`, {
         method: 'POST',

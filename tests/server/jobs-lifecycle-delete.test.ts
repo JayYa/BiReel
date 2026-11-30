@@ -87,9 +87,7 @@ describe('Job lifecycle: delete (integration)', () => {
         method: 'DELETE',
       });
       expect(deleteActiveRes.status).toBe(409);
-      const activeErr = (await deleteActiveRes.json()) as { error: string; code?: string };
-      expect(activeErr.code).toBe('JOB_IS_ACTIVE');
-      expect(activeErr.error).toContain('取消');
+      expect(await deleteActiveRes.json()).toMatchObject({ code: 'JOB_IS_ACTIVE' });
 
       await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
 

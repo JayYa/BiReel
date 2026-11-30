@@ -30,9 +30,6 @@
   "src/server/hostAdapter.ts": {
     "consistent-type-assertions": 1
   },
-  "src/server/jobFolderDeletion.ts": {
-    "consistent-type-assertions": 1
-  },
   "src/server/jobStore.ts": {
     "consistent-type-assertions": 2,
     "no-non-null-assertion": 2
@@ -131,10 +128,10 @@
     "no-non-null-assertion": 5
   },
   "tests/server/jobs-lifecycle-cancel.test.ts": {
-    "consistent-type-assertions": 13
+    "consistent-type-assertions": 11
   },
   "tests/server/jobs-lifecycle-delete.test.ts": {
-    "consistent-type-assertions": 13
+    "consistent-type-assertions": 12
   },
   "tests/server/jobs-lifecycle-retry.test.ts": {
     "consistent-type-assertions": 15,

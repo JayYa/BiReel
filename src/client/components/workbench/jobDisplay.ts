@@ -1,3 +1,4 @@
+import { isActiveJob } from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 
 export const JOB_STATUS_META: Record<JobStatus, { label: string; pillClass: string }> = {
@@ -20,15 +21,6 @@ export function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
     return `中文字幕（${originTag} · ${track.languageCode}）`;
   }
   return `双语翻译（${originTag} · ${track.languageCode}）`;
-}
-
-export function isActiveJob(job: Job): boolean {
-  return (
-    job.status === 'queued_download' ||
-    job.status === 'downloading' ||
-    job.status === 'queued_translation' ||
-    job.status === 'translating'
-  );
 }
 
 export function canRetryDownload(job: Job): boolean {

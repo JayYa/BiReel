@@ -1,6 +1,6 @@
 import type { Job, JobStatus } from './types.js';
 
-export type JobLifecycleErrorCode = 'JOB_NOT_CANCELLABLE' | 'JOB_IS_ACTIVE';
+export type JobLifecycleErrorCode = 'JOB_NOT_CANCELLABLE' | 'JOB_IS_ACTIVE' | 'JOB_NOT_DOWNLOADING';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -40,4 +40,57 @@ export function deleteTransition(job: Job): JobTransition {
     );
   }
   return { ok: true, job };
+}
+
+export interface DownloadedFiles {
+  videoFolder: string;
+  baseFileName: string;
+  videoFilePath: string;
+}
+
+export type DownloadOutcome =
+  | ({ kind: 'no_subtitle' } & DownloadedFiles)
+  | ({ kind: 'chinese'; chineseSubtitlePath: string } & DownloadedFiles)
+  | ({ kind: 'source_subtitle'; sourceSubtitlePath: string } & DownloadedFiles)
+  | { kind: 'failed'; errorMessage: string; produced?: DownloadedFiles };
+
+export function downloadOutcomeTransition(
+  job: Job,
+  outcome: DownloadOutcome,
+  now: string,
+): JobTransition {
+  if (job.status !== 'downloading') {
+    return reject('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载结果不再写入。');
+  }
+  if (outcome.kind === 'failed') {
+    return {
+      ok: true,
+      job: {
+        ...job,
+        status: 'download_failed',
+        output: outcome.produced ? { ...job.output, ...outcome.produced } : job.output,
+        errorMessage: outcome.errorMessage,
+      },
+    };
+  }
+  const { videoFolder, baseFileName, videoFilePath } = outcome;
+  const queuesTranslation = outcome.kind === 'source_subtitle';
+  return {
+    ok: true,
+    job: {
+      ...job,
+      status: queuesTranslation ? 'queued_translation' : 'completed',
+      downloadProgress: { ...job.downloadProgress, percent: 100 },
+      output: {
+        videoFolder,
+        baseFileName,
+        videoFilePath,
+        chineseSubtitlePath: outcome.kind === 'chinese' ? outcome.chineseSubtitlePath : null,
+        sourceSubtitlePath: queuesTranslation ? outcome.sourceSubtitlePath : null,
+        bilingualSubtitlePath: null,
+      },
+      errorMessage: null,
+      ...(queuesTranslation ? {} : { completedAt: now }),
+    },
+  };
 }

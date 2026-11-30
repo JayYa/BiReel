@@ -18,9 +18,6 @@
     "consistent-type-assertions": 3,
     "no-non-null-assertion": 2
   },
-  "src/server/downloadJobRunner.ts": {
-    "no-non-null-assertion": 1
-  },
   "src/server/errno.ts": {
     "consistent-type-assertions": 1
   },

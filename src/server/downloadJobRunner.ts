@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { downloadOutcomeTransition, type DownloadOutcome } from '../shared/jobLifecycle.js';
 import type { Job, JobDownloadProgress } from '../shared/types.js';
 import {
   findDownloadedSourceSubtitle,
@@ -124,21 +125,17 @@ export async function runDownloadJob(
       beforeVideoFiles,
     );
     if (!videoFilePath) {
-      await ctx.updateJobIf(
-        initialJob.id,
-        (current) => current.status === 'downloading',
-        (current) => ({
-          ...current,
-          status: 'download_failed',
-          errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
-        }),
-      );
+      await applyDownloadOutcome(ctx, initialJob.id, {
+        kind: 'failed',
+        errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
+      });
       return;
     }
 
-    const finishedProgress: JobDownloadProgress = {
-      ...currentProgress,
-      percent: 100,
+    const files = {
+      videoFolder: layout.videoFolder,
+      baseFileName: layout.baseFileName,
+      videoFilePath,
     };
 
     if (!initialJob.subtitleTrack) {
@@ -147,27 +144,7 @@ export async function runDownloadJob(
       if (stopped()) {
         return;
       }
-      const completedAt = isoNow(ctx.clock);
-      await ctx.updateJobIf(
-        initialJob.id,
-        (current) => current.status === 'downloading',
-        (current) => ({
-          ...current,
-          status: 'completed',
-          downloadProgress: finishedProgress,
-          output: {
-            ...current.output,
-            videoFolder: layout.videoFolder,
-            baseFileName: layout.baseFileName,
-            videoFilePath,
-            chineseSubtitlePath: null,
-            sourceSubtitlePath: null,
-            bilingualSubtitlePath: null,
-          },
-          errorMessage: null,
-          completedAt,
-        }),
-      );
+      await applyDownloadOutcome(ctx, initialJob.id, { kind: 'no_subtitle', ...files });
       return;
     }
 
@@ -181,21 +158,11 @@ export async function runDownloadJob(
       return;
     }
     if (!downloadedSourceSubtitlePath) {
-      await ctx.updateJobIf(
-        initialJob.id,
-        (current) => current.status === 'downloading',
-        (current) => ({
-          ...current,
-          status: 'download_failed',
-          output: {
-            ...current.output,
-            videoFolder: layout.videoFolder,
-            baseFileName: layout.baseFileName,
-            videoFilePath,
-          },
-          errorMessage: `未找到下载的字幕文件（${subtitleTrack.languageCode}），请重试或更换字幕轨道。`,
-        }),
-      );
+      await applyDownloadOutcome(ctx, initialJob.id, {
+        kind: 'failed',
+        errorMessage: `未找到下载的字幕文件（${subtitleTrack.languageCode}），请重试或更换字幕轨道。`,
+        produced: files,
+      });
       return;
     }
 
@@ -205,7 +172,8 @@ export async function runDownloadJob(
     }
     const normalizedSrt = normalizeSubtitleToSrt(sourceSubtitleContent);
 
-    if (initialJob.subtitleTrack.isChinese) {
+    const { sourceSubtitlePath } = layout;
+    if (!sourceSubtitlePath) {
       await fs.writeFile(layout.chineseSubtitlePath, normalizedSrt, 'utf8');
       if (path.resolve(downloadedSourceSubtitlePath) !== path.resolve(layout.chineseSubtitlePath)) {
         await fs.rm(downloadedSourceSubtitlePath, { force: true }).catch(() => {});
@@ -216,31 +184,14 @@ export async function runDownloadJob(
         return;
       }
 
-      const completedAt = isoNow(ctx.clock);
-      await ctx.updateJobIf(
-        initialJob.id,
-        (current) => current.status === 'downloading',
-        (current) => ({
-          ...current,
-          status: 'completed',
-          downloadProgress: finishedProgress,
-          output: {
-            ...current.output,
-            videoFolder: layout.videoFolder,
-            baseFileName: layout.baseFileName,
-            videoFilePath,
-            chineseSubtitlePath: layout.chineseSubtitlePath,
-            sourceSubtitlePath: null,
-            bilingualSubtitlePath: null,
-          },
-          errorMessage: null,
-          completedAt,
-        }),
-      );
+      await applyDownloadOutcome(ctx, initialJob.id, {
+        kind: 'chinese',
+        ...files,
+        chineseSubtitlePath: layout.chineseSubtitlePath,
+      });
       return;
     }
 
-    const sourceSubtitlePath = layout.sourceSubtitlePath!;
     await fs.mkdir(layout.sourceSubtitlesDir, { recursive: true });
     await fs.writeFile(sourceSubtitlePath, normalizedSrt, 'utf8');
     await fs.rm(downloadedSourceSubtitlePath, { force: true }).catch(() => {});
@@ -251,25 +202,11 @@ export async function runDownloadJob(
     }
 
     const { job: queuedForTranslationJob, updated: queuedForTranslation } =
-      await ctx.updateJobIf(
-        initialJob.id,
-        (current) => current.status === 'downloading',
-        (current) => ({
-          ...current,
-          status: 'queued_translation',
-          downloadProgress: finishedProgress,
-          output: {
-            ...current.output,
-            videoFolder: layout.videoFolder,
-            baseFileName: layout.baseFileName,
-            videoFilePath,
-            chineseSubtitlePath: null,
-            sourceSubtitlePath,
-            bilingualSubtitlePath: null,
-          },
-          errorMessage: null,
-        }),
-      );
+      await applyDownloadOutcome(ctx, initialJob.id, {
+        kind: 'source_subtitle',
+        ...files,
+        sourceSubtitlePath,
+      });
 
     if (queuedForTranslationJob && queuedForTranslation && !ctx.isShuttingDown()) {
       ctx.handOffToTranslation(queuedForTranslationJob);
@@ -282,18 +219,27 @@ export async function runDownloadJob(
       err instanceof JobValidationError || err instanceof YtDlpError
         ? err.message
         : `下载失败：${err instanceof Error ? err.message : String(err)}`;
-    await ctx.updateJobIf(
-      initialJob.id,
-      (current) => current.status === 'downloading',
-      (current) => ({
-        ...current,
-        status: 'download_failed',
-        errorMessage: message,
-      }),
-    );
+    await applyDownloadOutcome(ctx, initialJob.id, { kind: 'failed', errorMessage: message });
   } finally {
     if (signal.aborted && !ctx.isShuttingDown() && activeVideoFolder) {
       await cleanupPartFiles(activeVideoFolder, ctx.clock);
     }
   }
+}
+
+function applyDownloadOutcome(
+  ctx: JobRunContext,
+  jobId: string,
+  outcome: DownloadOutcome,
+): Promise<{ job: Job | null; updated: boolean }> {
+  const now = isoNow(ctx.clock);
+  const transition = (current: Job) => downloadOutcomeTransition(current, outcome, now);
+  return ctx.updateJobIf(
+    jobId,
+    (current) => transition(current).ok,
+    (current) => {
+      const result = transition(current);
+      return result.ok ? result.job : current;
+    },
+  );
 }

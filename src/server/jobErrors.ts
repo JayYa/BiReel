@@ -5,6 +5,7 @@ const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
   JOB_NOT_CANCELLABLE: 409,
   JOB_IS_ACTIVE: 409,
   JOB_NOT_DOWNLOADING: 409,
+  VIDEO_FOLDER_NOT_FOUND: 404,
 };
 
 export function jobLifecycleError(rejection: JobLifecycleRejection): JobValidationError {

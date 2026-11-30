@@ -13,12 +13,12 @@ import {
 import { cancelTransition, deleteTransition } from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
 import {
-  canOpenJobFolder,
   canRetryDownload,
   canRetryTranslation,
   formatJobSubtitleSummary,
   JOB_STATUS_META,
 } from './jobDisplay.js';
+import { canOpenJobFolder } from '../../../shared/jobLifecycle.js';
 
 export interface JobListItemProps {
   job: Job;

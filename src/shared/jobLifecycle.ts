@@ -1,6 +1,10 @@
 import type { Job, JobStatus } from './types.js';
 
-export type JobLifecycleErrorCode = 'JOB_NOT_CANCELLABLE' | 'JOB_IS_ACTIVE' | 'JOB_NOT_DOWNLOADING';
+export type JobLifecycleErrorCode =
+  | 'JOB_NOT_CANCELLABLE'
+  | 'JOB_IS_ACTIVE'
+  | 'JOB_NOT_DOWNLOADING'
+  | 'VIDEO_FOLDER_NOT_FOUND';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -93,6 +97,17 @@ export function downloadOutcomeTransition(
       ...(queuesTranslation ? {} : { completedAt: now }),
     },
   };
+}
+
+export function canOpenJobFolder(job: Job): boolean {
+  return job.output.videoFolder !== '';
+}
+
+export function openFolderTransition(job: Job): JobTransition {
+  if (!canOpenJobFolder(job)) {
+    return reject('VIDEO_FOLDER_NOT_FOUND', '该任务尚未生成本地文件夹。');
+  }
+  return { ok: true, job };
 }
 
 export type TranslationOutcome =

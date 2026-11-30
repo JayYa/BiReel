@@ -38,16 +38,3 @@ export function canRetryTranslation(job: Job): boolean {
     job.subtitleTrack && !job.subtitleTrack.isChinese && job.output.sourceSubtitlePath,
   );
 }
-
-export function canOpenJobFolder(job: Job): boolean {
-  if (!job.output.videoFolder) {
-    return false;
-  }
-  return (
-    job.status === 'completed' ||
-    job.status === 'queued_translation' ||
-    job.status === 'translating' ||
-    job.status === 'translation_failed' ||
-    job.output.videoFilePath !== null
-  );
-}

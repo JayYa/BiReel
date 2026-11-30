@@ -20,6 +20,7 @@ import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
 import { jobLifecycleError } from './jobErrors.js';
+import { openFolderTransition } from '../shared/jobLifecycle.js';
 import { deleteJobVideoFolder } from './jobFolderDeletion.js';
 import type { JobStore } from './jobStore.js';
 import {
@@ -474,11 +475,11 @@ export class JobOrchestrator {
   }
 
   async openJobFolder(jobId: string): Promise<string> {
-    const job = await this.requireJob(jobId);
-    const folderPath = job.output.videoFolder;
-    if (!folderPath) {
-      throw new JobValidationError('该任务尚未生成本地文件夹。', 404, 'VIDEO_FOLDER_NOT_FOUND');
+    const opened = openFolderTransition(await this.requireJob(jobId));
+    if (!opened.ok) {
+      throw jobLifecycleError(opened);
     }
+    const folderPath = opened.job.output.videoFolder;
     try {
       const stat = await fs.stat(folderPath);
       if (!stat.isDirectory()) {

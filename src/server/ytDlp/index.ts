@@ -1,9 +1,10 @@
 import path from 'node:path';
-import type { CookieSource, SubtitleTrack, YtDlpFailure } from '../../shared/types.js';
+import type { CookieSource, CookiesTestResponse, SubtitleTrack, YtDlpFailure } from '../../shared/types.js';
+import { getBrowserDisplayLabel } from '../cookies.js';
 import { resolveManagedBinary } from '../hostAdapter.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import type { SettingsStore } from '../settingsStore.js';
-import { cookieArgs, downloadArgv, inspectArgv } from './argv.js';
+import { cookieArgs, cookieTestArgv, downloadArgv, inspectArgv } from './argv.js';
 import { classifyFailure, processOutput, type YtDlpScenario } from './failures.js';
 import { runStreamed, type StreamedRun } from './process.js';
 import { parseProgressLine, type YtDlpProgress } from './progress.js';
@@ -40,9 +41,28 @@ export interface YtDlpDownloadOptions {
   onProgress?: (progress: YtDlpProgress) => void;
 }
 
+export interface CookieTestOverrides {
+  cookieSource?: CookieSource;
+  ytDlpPath?: string;
+  signal?: AbortSignal;
+}
+
+export type CookieTestResult = CookiesTestResponse;
+
 export interface YtDlp {
   inspect(url: string, options?: { signal?: AbortSignal }): Promise<string>;
+  testCookies(overrides?: CookieTestOverrides): Promise<CookieTestResult>;
   download(request: YtDlpDownloadRequest, options?: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
+}
+
+function cookieTestSuccessMessage(cookieSource: CookieSource): string {
+  if (cookieSource.mode === 'browser') {
+    return `已成功从 ${getBrowserDisplayLabel(cookieSource.browser)} 读取 Cookies 并通过 YouTube 访问验证。`;
+  }
+  if (cookieSource.mode === 'extension') {
+    return '已使用配套扩展同步的 Cookies 通过 YouTube 访问验证。';
+  }
+  return '当前未使用 Cookies，已验证可直接访问 YouTube。';
 }
 
 const MERGED_CONTAINER_RE = /^\[Merger\] Merging formats into ".*\.(mp4|mkv)"$/i;
@@ -165,6 +185,52 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       if (signal?.aborted) throw abortError();
       if (run.exitCode !== 0) throw fail(undefined, run.output);
       return { container: merged ?? requested };
+    },
+
+    async testCookies(overrides = {}) {
+      const { signal } = overrides;
+      const config = await settingsStore.getConfig();
+      const cookieSource = overrides.cookieSource ?? config.cookieSource;
+      const ytDlpPath = overrides.ytDlpPath?.trim() || config.binaries.ytDlpPath;
+      const { mode } = cookieSource;
+
+      let args: string[];
+      try {
+        args = cookieTestArgv({
+          nodeExecutable: host.nodeExecutable,
+          cookieArgs: await resolveCookieArgs('cookieTest', cookieSource),
+        });
+      } catch (err) {
+        if (err instanceof YtDlpError) return { ok: false, mode, failure: err.failure, latencyMs: 0 };
+        throw err;
+      }
+
+      const startedAt = host.clock.now();
+      try {
+        const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
+        await host.commands.execFile(binary, args, { signal, timeout: 30_000, windowsHide: true });
+        return {
+          ok: true,
+          mode,
+          message: cookieTestSuccessMessage(cookieSource),
+          latencyMs: host.clock.now() - startedAt,
+        };
+      } catch (err) {
+        if (signal?.aborted) throw abortError();
+        const { errorCode, output } = processOutput(err);
+        return {
+          ok: false,
+          mode,
+          failure: classifyFailure({
+            scenario: 'cookieTest',
+            cookieSource,
+            syncedCookiesMissing: false,
+            errorCode,
+            output,
+          }),
+          latencyMs: host.clock.now() - startedAt,
+        };
+      }
     },
   };
 }

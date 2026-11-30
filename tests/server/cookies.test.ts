@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CookiesTestResponse, PublicSettings } from '../../src/shared/types.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+
+async function postCookieTest(app: TestAppHarness, body: unknown): Promise<CookiesTestResponse> {
+  const res = await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as CookiesTestResponse;
+}
 
 describe('CookieSource management API, persistence, testing, and yt-dlp wiring', () => {
   const harnesses: TestAppHarness[] = [];
@@ -48,47 +59,59 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     expect(((await noneRes.json()) as PublicSettings).cookieSource).toEqual({ mode: 'none' });
   });
 
-  it('tests CookieSource validity via hostAdapter and returns clear Chinese diagnostics on failure', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async testCookies(options) {
-          if (options.cookieArgs.includes('firefox')) {
-            return { ok: false, error: 'ERROR: database is locked' };
-          }
-          return { ok: true };
-        },
-      },
+  it('runs the cookie test with the draft Cookie Source and yt-dlp path and answers with a discriminated result', async () => {
+    const ytDlp = createFakeYtDlp({
+      cookieTest: (call) =>
+        call.cookies?.kind === 'browser'
+          ? { stderr: 'ERROR: database is locked\n', exitCode: 1 }
+          : { stdout: 'jNQXAC9IVRw\n' },
     });
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
-    const noneTest = (await (
-      await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      })
-    ).json()) as CookiesTestResponse;
-    expect(noneTest.ok).toBe(true);
-    expect(noneTest.mode).toBe('none');
-    expect(app.hostCalls.testCookiesCalls.at(-1)?.cookieArgs).toEqual([]);
-
-    const firefoxTest = (await (
-      await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cookieSource: { mode: 'browser', browser: 'firefox' },
-          ytDlpPath: 'D:\\Bin\\yt-dlp.exe',
-        }),
-      })
-    ).json()) as CookiesTestResponse;
-    expect(firefoxTest.ok).toBe(false);
-    expect(firefoxTest.mode).toBe('browser');
-    expect(firefoxTest.errorKind).toBe('browser_locked_or_encrypted');
-    expect(firefoxTest.hint).toContain('扩展同步');
-    expect(app.hostCalls.testCookiesCalls.at(-1)).toMatchObject({
-      ytDlpPath: 'D:\\Bin\\yt-dlp.exe',
-      cookieArgs: ['--cookies-from-browser', 'firefox'],
+    const noneTest = await postCookieTest(app, {});
+    expect(noneTest).toEqual({
+      ok: true,
+      mode: 'none',
+      message: expect.stringContaining('直接访问 YouTube'),
+      latencyMs: expect.any(Number),
     });
+    expect(ytDlp.calls.at(-1)).toMatchObject({ action: 'cookieTest', command: 'yt-dlp', cookies: undefined });
+
+    const firefoxTest = await postCookieTest(app, {
+      cookieSource: { mode: 'browser', browser: 'firefox' },
+      ytDlpPath: String.raw`  D:\Bin\yt-dlp.exe  `,
+    });
+    expect(firefoxTest).toEqual({
+      ok: false,
+      mode: 'browser',
+      failure: expect.objectContaining({
+        kind: 'browser_locked_or_encrypted',
+        hint: expect.stringContaining('扩展同步'),
+        detail: 'ERROR: database is locked',
+      }),
+      latencyMs: expect.any(Number),
+    });
+    expect(ytDlp.calls.at(-1)).toMatchObject({
+      command: String.raw`D:\Bin\yt-dlp.exe`,
+      cookies: { kind: 'browser', browser: 'firefox' },
+    });
+    const saved = (await (await fetch(`${app.baseUrl}/api/settings`)).json()) as PublicSettings;
+    expect(saved.cookieSource).toEqual({ mode: 'none' });
+  });
+
+  it('rejects an invalid draft Cookie Source without running yt-dlp', async () => {
+    const ytDlp = createFakeYtDlp();
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'chrome' } }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(ytDlp.calls).toHaveLength(0);
   });
 });

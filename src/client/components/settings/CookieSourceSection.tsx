@@ -67,7 +67,10 @@ export function CookieSourceSection({
       setCookieTestResult({
         ok: false,
         mode: cookieMode,
-        message: err instanceof Error ? err.message : 'Cookies 有效性检测失败',
+        failure: {
+          kind: 'unknown',
+          message: err instanceof Error ? err.message : 'Cookies 有效性检测失败',
+        },
         latencyMs: 0,
       });
     } finally {

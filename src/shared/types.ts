@@ -128,24 +128,9 @@ export interface CookiesTestRequest {
   ytDlpPath?: string;
 }
 
-export type CookieErrorKind =
-  | 'browser_locked_or_encrypted'
-  | 'browser_not_found'
-  | 'synced_cookies_missing'
-  | 'cookies_invalid_or_expired'
-  | 'yt_dlp_missing'
-  | 'js_challenge_unsolved'
-  | 'network_or_unknown';
-
-export interface CookiesTestResponse {
-  ok: boolean;
-  mode: CookieSource['mode'];
-  message: string;
-  hint?: string;
-  errorKind?: CookieErrorKind;
-  detail?: string;
-  latencyMs: number;
-}
+export type CookiesTestResponse =
+  | { ok: true; mode: CookieSource['mode']; message: string; latencyMs: number }
+  | { ok: false; mode: CookieSource['mode']; failure: YtDlpFailure; latencyMs: number };
 
 export interface CompanionExtensionIdentity {
   app: 'BiReel';

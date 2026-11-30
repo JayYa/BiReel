@@ -13,12 +13,6 @@ export interface BinaryVersionResult {
   error?: string;
 }
 
-export interface YtDlpCookiesTestOptions {
-  ytDlpPath?: string;
-  cookieArgs: string[];
-  signal?: AbortSignal;
-}
-
 export interface HostAdapter {
   checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
   checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
@@ -26,7 +20,6 @@ export interface HostAdapter {
   checkFolderPicker(): Promise<FolderPickerHealth>;
   openFolder(folderPath: string): Promise<void>;
   openBrowser(url: string): Promise<void>;
-  testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }>;
 }
 
 export function parseFfmpegVersion(output: string): string | null {
@@ -221,32 +214,6 @@ function formatExecError(err: unknown): string {
   return String(err);
 }
 
-export const YOUTUBE_COOKIE_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
-
-type YtDlpArgsInput<Options, Keys extends keyof Options> = Pick<Options, Keys> & {
-  nodeExecutable: string;
-};
-
-function jsRuntimeArgs(nodeExecutable: string): string[] {
-  return ['--js-runtimes', `node:${nodeExecutable}`];
-}
-
-export function buildYtDlpCookiesTestArgs(
-  options: YtDlpArgsInput<YtDlpCookiesTestOptions, 'cookieArgs'>,
-): string[] {
-  return [
-    ...jsRuntimeArgs(options.nodeExecutable),
-    '--no-playlist',
-    '--skip-download',
-    '--no-warnings',
-    '--print',
-    'id',
-    ...options.cookieArgs,
-    '--',
-    YOUTUBE_COOKIE_TEST_URL,
-  ];
-}
-
 function spawnDetached(
   host: HostPlatform,
   command: string,
@@ -323,24 +290,6 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       }
       const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
       await spawnDetached(host, cmd, [parsed.toString()]);
-    },
-
-    async testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }> {
-      const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
-      const args = buildYtDlpCookiesTestArgs({
-        cookieArgs: options.cookieArgs,
-        nodeExecutable: host.nodeExecutable,
-      });
-      try {
-        await host.commands.execFile(target, args, {
-          signal: options.signal,
-          timeout: 30_000,
-          windowsHide: true,
-        });
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: formatExecError(err) };
-      }
     },
   };
 }

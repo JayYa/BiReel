@@ -190,7 +190,10 @@ describe('extension Cookie Source', () => {
       path: syncedFile,
     });
     expect(test).toMatchObject({ ok: true, mode: 'extension' });
-    expect(app.hostCalls.testCookiesCalls.at(-1)?.cookieArgs).toEqual(['--cookies', syncedFile]);
+    expect(ytDlp.calls.find((call) => call.action === 'cookieTest')?.cookies).toMatchObject({
+      kind: 'file',
+      path: syncedFile,
+    });
   });
 
   it('fails inspect, download, and cookie test with install guidance instead of running without cookies before the first sync', async () => {
@@ -214,12 +217,12 @@ describe('extension Cookie Source', () => {
 
     expect(inspect.status).toBe(409);
     expect((await readJson<ApiErrorResponse>(inspect)).error).toContain('配套扩展');
-    expect(test).toMatchObject({ ok: false, mode: 'extension', errorKind: 'synced_cookies_missing' });
-    expect(test.message).toContain('配套扩展');
-    expect(test.hint).toContain('立即同步');
+    expect(test).toMatchObject({ ok: false, mode: 'extension', failure: { kind: 'synced_cookies_missing' } });
+    if (test.ok) throw new Error('cookie test unexpectedly succeeded');
+    expect(test.failure.message).toContain('配套扩展');
+    expect(test.failure.hint).toContain('立即同步');
     expect(failed.errorMessage).toContain('配套扩展');
-    expect(ytDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(0);
-    expect(app.hostCalls.testCookiesCalls).toHaveLength(0);
+    expect(ytDlp.calls.filter((call) => call.action === 'inspect' || call.action === 'cookieTest')).toHaveLength(0);
     expect(ytDlp.calls.filter((call) => call.action === 'download')).toHaveLength(0);
   });
 

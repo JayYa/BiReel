@@ -3,11 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
-import {
-  createSystemHostAdapter,
-  type HostAdapter,
-  type YtDlpCookiesTestOptions,
-} from '../../src/server/hostAdapter.js';
+import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
@@ -21,7 +17,6 @@ export interface RecordedHostCalls {
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
-  testCookiesCalls: YtDlpCookiesTestOptions[];
 }
 
 export interface FakeHostAdapterBundle {
@@ -39,7 +34,6 @@ export function createFakeHostAdapter(
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
-    testCookiesCalls: [],
   };
 
   const adapter: HostAdapter = {
@@ -108,16 +102,6 @@ export function createFakeHostAdapter(
         return base.openBrowser(url);
       }
     },
-    async testCookies(options) {
-      calls.testCookiesCalls.push(options);
-      if (overrides.testCookies) {
-        return overrides.testCookies(options);
-      }
-      if (base) {
-        return base.testCookies(options);
-      }
-      return { ok: true };
-    },
   };
 
   return { adapter, calls };
@@ -125,15 +109,6 @@ export function createFakeHostAdapter(
 
 function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp): HostPlatform {
   return { ...host, commands: fakeYtDlp.wrap(host.commands) };
-}
-
-function realYtDlpMethods(
-  host: HostPlatform,
-): Pick<HostAdapter, 'testCookies'> {
-  const real = createSystemHostAdapter({ hostPlatform: host });
-  return {
-    testCookies: (o) => real.testCookies(o),
-  };
 }
 
 export interface TestAppHarness {
@@ -164,10 +139,7 @@ export async function createTestApp(options?: {
     ? withFakeYtDlp(options?.hostPlatform ?? createFakeHostPlatform('linux'), fakeYtDlp)
     : (options?.hostPlatform ?? createHostPlatform({ platform: 'linux' }));
   const makeHostBundle = (overrides?: Partial<HostAdapter>) =>
-    createFakeHostAdapter(
-      fakeYtDlp ? { ...realYtDlpMethods(hostPlatform), ...overrides } : overrides,
-      options?.baseHostAdapter,
-    );
+    createFakeHostAdapter(overrides, options?.baseHostAdapter);
   let hostBundle = makeHostBundle(options?.hostOverrides);
 
   let instance = createApp({

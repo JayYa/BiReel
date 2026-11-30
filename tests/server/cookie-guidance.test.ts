@@ -32,11 +32,7 @@ describe('login and bot-check errors point to extension sync', () => {
 
   it('points cookie tests that hit a bot check, anonymously or with Firefox, to extension sync', async () => {
     const app = await createTestApp({
-      hostOverrides: {
-        async testCookies() {
-          return { ok: false, error: BOT_CHECK };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ cookieTest: () => ({ stderr: `${BOT_CHECK}\n`, exitCode: 1 }) }),
     });
     harnesses.push(app);
 
@@ -49,9 +45,10 @@ describe('login and bot-check errors point to extension sync', () => {
         }),
       );
 
-      expect(result.errorKind).toBe('cookies_invalid_or_expired');
-      expect(result.hint).toContain('扩展同步');
-      expect(result.hint).not.toContain('cookies.txt');
+      if (result.ok) throw new Error('cookie test unexpectedly succeeded');
+      expect(result.failure.kind).toBe('login_required');
+      expect(result.failure.hint).toContain('扩展同步');
+      expect(result.failure.hint).not.toContain('cookies.txt');
     }
   });
 });

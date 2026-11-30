@@ -53,11 +53,7 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
 
   it.each(JS_CHALLENGE_FAILURES)('the cookie test tells the user to upgrade yt-dlp when %s', async (_name, stderr) => {
     const app = await createTestApp({
-      hostOverrides: {
-        async testCookies() {
-          return { ok: false, error: stderr };
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ cookieTest: () => ({ stderr: `${stderr}\n`, exitCode: 1 }) }),
     });
     harnesses.push(app);
 
@@ -69,9 +65,9 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
       }),
     );
 
-    expect(result.ok).toBe(false);
-    expect(result.errorKind).toBe('js_challenge_unsolved');
-    expect(result.hint).toContain(UPGRADE_COMMAND);
+    if (result.ok) throw new Error('cookie test unexpectedly succeeded');
+    expect(result.failure.kind).toBe('js_challenge_unsolved');
+    expect(result.failure.hint).toContain(UPGRADE_COMMAND);
   });
 
   async function failedDownloadMessage(stderr: string): Promise<string | null> {

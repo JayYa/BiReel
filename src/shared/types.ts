@@ -152,9 +152,28 @@ export interface CompanionExtensionIdentity {
   protocol: 1;
 }
 
+export type YtDlpFailureKind =
+  | 'yt_dlp_missing'
+  | 'synced_cookies_missing'
+  | 'login_required'
+  | 'browser_locked_or_encrypted'
+  | 'browser_not_found'
+  | 'video_unavailable'
+  | 'ffmpeg_missing'
+  | 'js_challenge_unsolved'
+  | 'unknown';
+
+export interface YtDlpFailure {
+  kind: YtDlpFailureKind;
+  message: string;
+  hint?: string;
+  detail?: string;
+}
+
 export interface ApiErrorResponse {
   error: string;
   code?: string;
+  failure?: YtDlpFailure;
 }
 
 export type SubtitleOrigin = 'manual' | 'auto';

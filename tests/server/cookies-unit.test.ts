@@ -3,33 +3,13 @@ import { diagnoseCookieTestError } from '../../src/server/cookies.js';
 import {
   buildYtDlpCookiesTestArgs,
   buildYtDlpDownloadArgs,
-  buildYtDlpInspectArgs,
 } from '../../src/server/hostAdapter.js';
 
 const NODE = '/usr/local/bin/node';
 
 describe('CookieSource pure helpers', () => {
-  it('wires cookieArgs into inspect, testCookies, and download yt-dlp command builders', () => {
-    const browserArgs = ['--cookies-from-browser', 'firefox'];
+  it('wires cookieArgs into testCookies and download yt-dlp command builders', () => {
     const fileArgs = ['--cookies', 'D:\\data\\synced-cookies.txt'];
-
-    expect(
-      buildYtDlpInspectArgs({
-        url: 'https://www.youtube.com/watch?v=abc123',
-        cookieArgs: browserArgs,
-        nodeExecutable: NODE,
-      }),
-    ).toEqual([
-      '--js-runtimes',
-      `node:${NODE}`,
-      '--no-playlist',
-      '--dump-single-json',
-      '--no-warnings',
-      '--cookies-from-browser',
-      'firefox',
-      '--',
-      'https://www.youtube.com/watch?v=abc123',
-    ]);
 
     expect(
       buildYtDlpCookiesTestArgs({

@@ -16,6 +16,7 @@ import {
 import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('Synced Cookies pushed by the Companion Extension', () => {
@@ -163,13 +164,10 @@ describe('extension Cookie Source', () => {
   });
 
   it('passes the Synced Cookies file to yt-dlp when inspecting and testing cookies', async () => {
-    const app = await startExtensionModeApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return JSON.stringify({ id: 'dQw4w9WgXcQ', title: 'Logged-in video' });
-        },
-      },
+    const ytDlp = createFakeYtDlp({
+      inspect: () => ({ json: { id: 'dQw4w9WgXcQ', title: 'Logged-in video' } }),
     });
+    const app = await startExtensionModeApp({ fakeYtDlp: ytDlp });
     await pushCookies(app.baseUrl, LOGIN_COOKIES, await companionExtensionOrigin());
     const syncedFile = path.join(app.dataDir, 'synced-cookies.txt');
 
@@ -187,13 +185,17 @@ describe('extension Cookie Source', () => {
     );
 
     expect(inspect.status).toBe(200);
-    expect(app.hostCalls.inspectVideoCalls.at(-1)?.cookieArgs).toEqual(['--cookies', syncedFile]);
+    expect(ytDlp.calls.find((call) => call.action === 'inspect')?.cookies).toMatchObject({
+      kind: 'file',
+      path: syncedFile,
+    });
     expect(test).toMatchObject({ ok: true, mode: 'extension' });
     expect(app.hostCalls.testCookiesCalls.at(-1)?.cookieArgs).toEqual(['--cookies', syncedFile]);
   });
 
   it('fails inspect, download, and cookie test with install guidance instead of running without cookies before the first sync', async () => {
-    const app = await startExtensionModeApp();
+    const ytDlp = createFakeYtDlp({ inspect: () => ({ json: { id: 'dQw4w9WgXcQ' } }) });
+    const app = await startExtensionModeApp({ fakeYtDlp: ytDlp });
 
     const inspect = await fetch(`${app.baseUrl}/api/videos/inspect`, {
       method: 'POST',
@@ -216,7 +218,7 @@ describe('extension Cookie Source', () => {
     expect(test.message).toContain('配套扩展');
     expect(test.hint).toContain('立即同步');
     expect(failed.errorMessage).toContain('配套扩展');
-    expect(app.hostCalls.inspectVideoCalls).toHaveLength(0);
+    expect(ytDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(0);
     expect(app.hostCalls.testCookiesCalls).toHaveLength(0);
     expect(app.hostCalls.downloadWithYtDlpCalls).toHaveLength(0);
   });

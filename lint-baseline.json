@@ -1,7 +1,6 @@
 {
   "src/client/api.ts": {
-    "consistent-type-assertions": 4,
-    "no-non-null-assertion": 1
+    "consistent-type-assertions": 3
   },
   "src/client/components/settings/CookieSourceSection.tsx": {
     "consistent-type-assertions": 1
@@ -62,7 +61,7 @@
     "no-non-null-assertion": 2
   },
   "src/server/videoInspector.ts": {
-    "consistent-type-assertions": 6,
+    "consistent-type-assertions": 5,
     "no-non-null-assertion": 2
   },
   "tests/client/app.test.tsx": {
@@ -182,7 +181,7 @@
   },
   "tests/server/video-inspect-api.test.ts": {
     "consistent-type-assertions": 3,
-    "no-non-null-assertion": 3
+    "no-non-null-assertion": 1
   },
   "tests/server/video-metadata.test.ts": {
     "no-non-null-assertion": 5

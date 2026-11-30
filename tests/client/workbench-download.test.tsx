@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 function makeVideoMetadata(videoId: string, title: string, includeSubtitles = true) {
@@ -58,13 +59,14 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     const firstStarted = createDeferred<void>();
 
     const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: ({ url = '' }) => ({
+          stdout: url.includes('vidA1111111')
+            ? makeVideoMetadata('vidA1111111', 'Alpha Video: Live Progress', true)
+            : makeVideoMetadata('vidB2222222', 'Beta Queued Video', false),
+        }),
+      }),
       hostOverrides: {
-        async inspectVideo(options) {
-          if (options.url.includes('vidA1111111')) {
-            return makeVideoMetadata('vidA1111111', 'Alpha Video: Live Progress', true);
-          }
-          return makeVideoMetadata('vidB2222222', 'Beta Queued Video', false);
-        },
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
           const urlArg = options.args[options.args.length - 1] ?? '';
@@ -157,10 +159,10 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
   it('displays download_failed error details and shows guidance when defaultDownloadDir is invalid', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('failUI00001', 'Broken Stream Video', false) }),
+      }),
       hostOverrides: {
-        async inspectVideo() {
-          return makeVideoMetadata('failUI00001', 'Broken Stream Video', false);
-        },
         async downloadWithYtDlp() {
           return {
             exitCode: 1,

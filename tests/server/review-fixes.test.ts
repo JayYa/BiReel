@@ -7,7 +7,6 @@ import type { Job, JobsListResponse, SourceVideo, SubtitleTrack } from '../../sr
 import { postDeepSeekJson } from '../../src/server/deepseek.js';
 import {
   buildYtDlpDownloadArgs,
-  buildYtDlpInspectArgs,
   type YtDlpDownloadOptions,
 } from '../../src/server/hostAdapter.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
@@ -136,13 +135,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
 
     const args = app.hostCalls.downloadWithYtDlpCalls[0]!.args;
     expect(args.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=safeUrl0001']);
-
-    const inspectArgs = buildYtDlpInspectArgs({
-      url: 'https://www.youtube.com/watch?v=safeUrl0001',
-      cookieArgs: ['--cookies-from-browser', 'edge'],
-      nodeExecutable: '/usr/local/bin/node',
-    });
-    expect(inspectArgs.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=safeUrl0001']);
 
     const downloadArgsFromRaw = buildYtDlpDownloadArgs({
       args: ['-f', 'best', 'https://www.youtube.com/watch?v=safeUrl0001'],

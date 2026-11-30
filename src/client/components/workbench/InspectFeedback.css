@@ -1,0 +1,13 @@
+.inspect-feedback {
+  display: flex;
+}
+
+.inspect-feedback-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inspect-feedback-hint {
+  opacity: 0.85;
+}

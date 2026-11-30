@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  ApiErrorResponse,
-  CookiesTestResponse,
-} from '../../src/shared/types.js';
+import type { CookiesTestResponse } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -34,26 +31,6 @@ describe('login and bot-check errors point to extension sync', () => {
 
     expect(failed.errorMessage).toContain('扩展同步');
     expect(failed.errorMessage).not.toContain('cookies.txt');
-  });
-
-  it('tells a failed inspect to set up extension sync', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          throw new Error(BOT_CHECK);
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
-
-    expect(res.status).toBe(502);
-    expect((await readJson<ApiErrorResponse>(res)).error).toContain('扩展同步');
   });
 
   it('points cookie tests that hit a bot check, anonymously or with Firefox, to extension sync', async () => {

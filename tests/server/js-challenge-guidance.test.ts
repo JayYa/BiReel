@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  ApiErrorResponse,
-  CookiesTestResponse,
-} from '../../src/shared/types.js';
+import type { CookiesTestResponse } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -27,7 +24,6 @@ const FFMPEG_MISSING_AFTER_JS_WARNING = `${JS_WARNING}\nERROR: Postprocessing: f
 const NETWORK_FAILURE_AFTER_JS_WARNING = `${JS_WARNING}\nERROR: [youtube] dQw4w9WgXcQ: Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>`;
 const DEBUG_EJS_VERSION =
   '[debug] Optional libraries: yt-dlp-ejs-0.3.1\nERROR: [youtube] dQw4w9WgXcQ: Unable to download webpage: <urlopen error timed out>';
-const PRIVATE_VIDEO_AFTER_JS_WARNING = `${JS_WARNING}\nERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if you've been granted access to this video`;
 
 describe('a failed JS challenge tells the user to install yt-dlp with EJS', () => {
   const harnesses: TestAppHarness[] = [];
@@ -36,28 +32,6 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
     while (harnesses.length > 0) {
       await harnesses.pop()?.cleanup();
     }
-  });
-
-  it.each(JS_CHALLENGE_FAILURES)('inspect tells the user to upgrade yt-dlp when %s', async (_name, stderr) => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          throw Object.assign(new Error('Command failed: yt-dlp'), { stderr });
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      }),
-    });
-
-    expect(res.status).toBe(502);
-    expect((await readJson<ApiErrorResponse>(res)).error).toContain(UPGRADE_COMMAND);
   });
 
   it.each(JS_CHALLENGE_FAILURES)('a failed download tells the user to upgrade yt-dlp when %s', async (_name, stderr) => {
@@ -141,26 +115,4 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
     expect(message).not.toContain(UPGRADE_COMMAND);
   });
 
-  it('inspect reports a private video even after a JS challenge warning', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          throw Object.assign(new Error('Command failed: yt-dlp'), {
-            stderr: PRIVATE_VIDEO_AFTER_JS_WARNING,
-          });
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
-
-    const { error } = await readJson<ApiErrorResponse>(res);
-    expect(error).toContain('私享视频');
-    expect(error).not.toContain(UPGRADE_COMMAND);
-  });
 });

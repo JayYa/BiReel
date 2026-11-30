@@ -8,7 +8,6 @@ import {
   type HostAdapter,
   type YtDlpCookiesTestOptions,
   type YtDlpDownloadOptions,
-  type YtDlpInspectOptions,
 } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
@@ -23,7 +22,6 @@ export interface RecordedHostCalls {
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
-  inspectVideoCalls: YtDlpInspectOptions[];
   testCookiesCalls: YtDlpCookiesTestOptions[];
   downloadWithYtDlpCalls: YtDlpDownloadOptions[];
 }
@@ -43,7 +41,6 @@ export function createFakeHostAdapter(
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
-    inspectVideoCalls: [],
     testCookiesCalls: [],
     downloadWithYtDlpCalls: [],
   };
@@ -114,16 +111,6 @@ export function createFakeHostAdapter(
         return base.openBrowser(url);
       }
     },
-    async inspectVideo(options) {
-      calls.inspectVideoCalls.push(options);
-      if (overrides.inspectVideo) {
-        return overrides.inspectVideo(options);
-      }
-      if (base) {
-        return base.inspectVideo(options);
-      }
-      throw new Error('inspectVideo stub not configured');
-    },
     async testCookies(options) {
       calls.testCookiesCalls.push(options);
       if (overrides.testCookies) {
@@ -155,10 +142,9 @@ function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp): HostPlatform {
 
 function realYtDlpMethods(
   host: HostPlatform,
-): Pick<HostAdapter, 'inspectVideo' | 'testCookies' | 'downloadWithYtDlp'> {
+): Pick<HostAdapter, 'testCookies' | 'downloadWithYtDlp'> {
   const real = createSystemHostAdapter({ hostPlatform: host });
   return {
-    inspectVideo: (o) => real.inspectVideo(o),
     testCookies: (o) => real.testCookies(o),
     downloadWithYtDlp: (o) => real.downloadWithYtDlp(o),
   };

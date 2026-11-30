@@ -184,13 +184,6 @@ export function wrapHostAdapterWithCookieSource(
     openFolder: (folderPath) => baseAdapter.openFolder(folderPath),
     openBrowser: (url) => baseAdapter.openBrowser(url),
     testCookies: (options) => baseAdapter.testCookies(options),
-    async inspectVideo(options) {
-      const cookieArgs = options.cookieArgs ?? (await resolveCookieArgs());
-      return baseAdapter.inspectVideo({
-        ...options,
-        cookieArgs,
-      });
-    },
     async downloadWithYtDlp(options) {
       const cookieArgs = options.cookieArgs ?? (await resolveCookieArgs());
       return baseAdapter.downloadWithYtDlp({

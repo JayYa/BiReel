@@ -6,6 +6,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 
@@ -70,10 +71,10 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
   it('blocks submitting a non-Chinese subtitle job when DeepSeek API Key is missing, navigates to Settings, and allows Chinese/no-subtitle without a key', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('guardUI0001', 'API Key Guard Demo') }),
+      }),
       hostOverrides: {
-        async inspectVideo() {
-          return makeVideoMetadata('guardUI0001', 'API Key Guard Demo');
-        },
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
           await fs.writeFile(`${outputBase}.mp4`, 'video', 'utf8');
@@ -196,10 +197,10 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     }).join('\n\n');
 
     const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('progUI00001', 'Live Translation Progress Demo') }),
+      }),
       hostOverrides: {
-        async inspectVideo() {
-          return makeVideoMetadata('progUI00001', 'Live Translation Progress Demo');
-        },
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
           await fs.writeFile(`${outputBase}.mp4`, 'video', 'utf8');

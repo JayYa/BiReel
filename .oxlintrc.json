@@ -67,6 +67,12 @@
               { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
               { "name": "node:timers", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
               { "name": "node:timers/promises", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." }
+            ],
+            "patterns": [
+              {
+                "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
+                "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
+              }
             ]
           }
         ],

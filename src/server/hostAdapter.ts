@@ -18,13 +18,6 @@ export interface BinaryVersionResult {
   error?: string;
 }
 
-export interface YtDlpInspectOptions {
-  url: string;
-  ytDlpPath?: string;
-  cookieArgs?: string[];
-  signal?: AbortSignal;
-}
-
 export interface YtDlpCookiesTestOptions {
   ytDlpPath?: string;
   cookieArgs: string[];
@@ -63,7 +56,6 @@ export interface HostAdapter {
   checkFolderPicker(): Promise<FolderPickerHealth>;
   openFolder(folderPath: string): Promise<void>;
   openBrowser(url: string): Promise<void>;
-  inspectVideo(options: YtDlpInspectOptions): Promise<string>;
   testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }>;
   downloadWithYtDlp(options: YtDlpDownloadOptions): Promise<YtDlpDownloadResult>;
 }
@@ -199,7 +191,7 @@ async function resolveExecutablePath(host: HostPlatform, binary: string): Promis
   }
 }
 
-async function resolveManagedBinary(
+export async function resolveManagedBinary(
   host: HostPlatform,
   binaryName: ManagedBinaryName,
   customPath?: string,
@@ -278,20 +270,6 @@ type YtDlpArgsInput<Options, Keys extends keyof Options> = Pick<Options, Keys> &
 
 function jsRuntimeArgs(nodeExecutable: string): string[] {
   return ['--js-runtimes', `node:${nodeExecutable}`];
-}
-
-export function buildYtDlpInspectArgs(
-  options: YtDlpArgsInput<YtDlpInspectOptions, 'url' | 'cookieArgs'>,
-): string[] {
-  return [
-    ...jsRuntimeArgs(options.nodeExecutable),
-    '--no-playlist',
-    '--dump-single-json',
-    '--no-warnings',
-    ...(options.cookieArgs ?? []),
-    '--',
-    options.url,
-  ];
 }
 
 export function buildYtDlpCookiesTestArgs(
@@ -437,22 +415,6 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       }
       const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
       await spawnDetached(host, cmd, [parsed.toString()]);
-    },
-
-    async inspectVideo(options: YtDlpInspectOptions): Promise<string> {
-      const target = await resolveManagedBinary(host, 'yt-dlp', options.ytDlpPath);
-      const args = buildYtDlpInspectArgs({
-        url: options.url,
-        cookieArgs: options.cookieArgs ?? [],
-        nodeExecutable: host.nodeExecutable,
-      });
-      const { stdout } = await host.commands.execFile(target, args, {
-        signal: options.signal,
-        timeout: 60_000,
-        maxBuffer: 32 * 1024 * 1024,
-        windowsHide: true,
-      });
-      return stdout;
     },
 
     async testCookies(options: YtDlpCookiesTestOptions): Promise<{ ok: boolean; error?: string }> {

@@ -92,12 +92,9 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     });
   });
 
-  it('automatically attaches active CookieSource args to inspectVideo and downloadWithYtDlp calls', async () => {
+  it('automatically attaches active CookieSource args to downloadWithYtDlp calls', async () => {
     const app = await createTestApp({
       hostOverrides: {
-        async inspectVideo() {
-          return JSON.stringify({ id: 'abc123', title: 'Test Video' });
-        },
         async downloadWithYtDlp() {
           return { exitCode: 0, stdout: 'done', stderr: '' };
         },
@@ -105,11 +102,9 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     });
     harnesses.push(app);
 
-    await app.app.hostAdapter.inspectVideo({ url: 'https://www.youtube.com/watch?v=abc123' });
     await app.app.hostAdapter.downloadWithYtDlp({
       args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
     });
-    expect(app.hostCalls.inspectVideoCalls.at(-1)?.cookieArgs).toEqual([]);
     expect(app.hostCalls.downloadWithYtDlpCalls.at(-1)?.cookieArgs).toEqual([]);
 
     await fetch(`${app.baseUrl}/api/settings`, {
@@ -117,14 +112,9 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'firefox' } }),
     });
-    await app.app.hostAdapter.inspectVideo({ url: 'https://www.youtube.com/watch?v=abc123' });
     await app.app.hostAdapter.downloadWithYtDlp({
       args: ['-f', 'best', 'https://www.youtube.com/watch?v=abc123'],
     });
-    expect(app.hostCalls.inspectVideoCalls.at(-1)?.cookieArgs).toEqual([
-      '--cookies-from-browser',
-      'firefox',
-    ]);
     expect(app.hostCalls.downloadWithYtDlpCalls.at(-1)?.cookieArgs).toEqual([
       '--cookies-from-browser',
       'firefox',

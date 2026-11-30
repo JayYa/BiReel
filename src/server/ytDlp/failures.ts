@@ -1,0 +1,179 @@
+import type { CookieSource, YtDlpFailure, YtDlpFailureKind } from '../../shared/types.js';
+import { getBrowserDisplayLabel } from '../cookies.js';
+import { isJsChallengeFailure, jsChallengeGuidance } from '../jsChallenge.js';
+
+const SCENARIOS = {
+  inspect: { failedPrefix: '解析视频失败', consequence: '无法解析视频' },
+} as const;
+
+export type YtDlpScenario = keyof typeof SCENARIOS;
+
+export interface FailureContext {
+  scenario: YtDlpScenario;
+  cookieSource: CookieSource;
+  syncedCookiesMissing: boolean;
+  errorCode: unknown;
+  output: string;
+}
+
+interface FailureRule {
+  kind: YtDlpFailureKind;
+  scenarios?: readonly YtDlpScenario[];
+  matches(ctx: FailureContext): boolean;
+  describe(ctx: FailureContext): { message: string; hint?: string };
+}
+
+const MAX_DETAIL_CHARS = 800;
+
+const MISSING_EXECUTABLE_PATTERNS: readonly RegExp[] = [
+  /\benoent\b/i,
+  /未找到可执行文件/,
+  /is not recognized as an internal or external command/i,
+];
+
+const LOGIN_PATTERNS: readonly RegExp[] = [
+  /sign in to confirm/i,
+  /not a bot/i,
+  /use --cookies/i,
+  /cookies are no longer valid/i,
+];
+
+const BROWSER_LOCK_OR_ENCRYPTION_PATTERNS: readonly RegExp[] = [
+  /could not copy .*cookie database/i,
+  /failed to decrypt with dpapi/i,
+  /app-bound encryption/i,
+  /app_bound_encrypted_key/i,
+  /cannot decrypt/i,
+  /decryption failed/i,
+  /database is locked/i,
+  /unable to open database file/i,
+  /permissionerror/i,
+  /permission denied/i,
+  /errno 13/i,
+  /being used by another process/i,
+  /access is denied/i,
+  /winerror 32/i,
+  /winerror 5/i,
+  /v20.*cookie/i,
+];
+
+const VIDEO_UNAVAILABLE_PATTERNS: readonly RegExp[] = [
+  /private video/i,
+  /video unavailable/i,
+  /this video has been removed/i,
+  /members-only/i,
+];
+
+function anyMatch(patterns: readonly RegExp[], text: string): boolean {
+  return patterns.some((re) => re.test(text));
+}
+
+function loginHint(cookieSource: CookieSource): string {
+  if (cookieSource.mode === 'extension') {
+    return '请在浏览器中重新登录 YouTube，再在配套扩展弹窗中点击「立即同步」后重试。';
+  }
+  if (cookieSource.mode === 'browser') {
+    const browser = getBrowserDisplayLabel(cookieSource.browser);
+    return `请确认 ${browser} 已登录 YouTube，或在「设置」页改用「扩展同步」。`;
+  }
+  return '请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试。';
+}
+
+function errorSummary(output: string): string {
+  const lines = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !/^\[debug\]/i.test(line));
+  const errors = lines.filter((line) => /^error:/i.test(line));
+  return errors.at(-1) ?? lines.at(-1) ?? 'yt-dlp 未返回错误信息';
+}
+
+const RULES: readonly FailureRule[] = [
+  {
+    kind: 'yt_dlp_missing',
+    matches: (ctx) => ctx.errorCode === 'ENOENT' || anyMatch(MISSING_EXECUTABLE_PATTERNS, ctx.output),
+    describe: (ctx) => ({
+      message: `未检测到 yt-dlp，${SCENARIOS[ctx.scenario].consequence}。`,
+      hint: '请先前往「设置」页检查环境，或填写自定义 yt-dlp 路径。',
+    }),
+  },
+  {
+    kind: 'synced_cookies_missing',
+    matches: (ctx) => ctx.syncedCookiesMissing,
+    describe: () => ({
+      message: '尚未从配套扩展同步 YouTube Cookies。',
+      hint: '请在「设置」页按指引加载配套扩展（Companion Extension），在浏览器中登录 YouTube，并在扩展弹窗中点击「立即同步」后重试。',
+    }),
+  },
+  {
+    kind: 'login_required',
+    matches: (ctx) => anyMatch(LOGIN_PATTERNS, ctx.output),
+    describe: (ctx) => ({
+      message: `YouTube 触发了登录或人机验证，${SCENARIOS[ctx.scenario].consequence}。`,
+      hint: loginHint(ctx.cookieSource),
+    }),
+  },
+  {
+    kind: 'browser_locked_or_encrypted',
+    matches: (ctx) =>
+      ctx.cookieSource.mode === 'browser' && anyMatch(BROWSER_LOCK_OR_ENCRYPTION_PATTERNS, ctx.output),
+    describe: (ctx) => ({
+      message: `无法读取 ${ctx.cookieSource.mode === 'browser' ? getBrowserDisplayLabel(ctx.cookieSource.browser) : '浏览器'} 的 Cookies（浏览器文件占用或加密限制）。`,
+      hint: '浏览器运行时可能锁定 Cookie 数据库，导致 yt-dlp 无法直接读取。建议完全关闭该浏览器后重试，或切换到「扩展同步」模式。',
+    }),
+  },
+  {
+    kind: 'video_unavailable',
+    matches: (ctx) => anyMatch(VIDEO_UNAVAILABLE_PATTERNS, ctx.output),
+    describe: () => ({
+      message: '无法访问该视频（可能为私享视频、会员专享、已删除或受地区限制）。',
+    }),
+  },
+  {
+    kind: 'js_challenge_unsolved',
+    matches: (ctx) => isJsChallengeFailure(ctx.output),
+    describe: (ctx) => {
+      const { message, hint } = jsChallengeGuidance(ctx.scenario);
+      return { message, hint };
+    },
+  },
+];
+
+const FALLBACK_RULE: FailureRule = {
+  kind: 'unknown',
+  matches: () => true,
+  describe: (ctx) => ({
+    message: `${SCENARIOS[ctx.scenario].failedPrefix}：${errorSummary(ctx.output)}`,
+  }),
+};
+
+export function classifyFailure(ctx: FailureContext): YtDlpFailure {
+  const rule =
+    RULES.find(
+      (candidate) =>
+        (!candidate.scenarios || candidate.scenarios.includes(ctx.scenario)) &&
+        candidate.matches(ctx),
+    ) ?? FALLBACK_RULE;
+  const { message, hint } = rule.describe(ctx);
+  const detail = ctx.output.trim().slice(-MAX_DETAIL_CHARS);
+  return {
+    kind: rule.kind,
+    message,
+    ...(hint ? { hint } : {}),
+    ...(detail ? { detail } : {}),
+  };
+}
+
+export function processOutput(err: unknown): { errorCode: unknown; output: string } {
+  if (!err || typeof err !== 'object') {
+    return { errorCode: undefined, output: String(err) };
+  }
+  const code: unknown = Reflect.get(err, 'code');
+  const stderr: unknown = Reflect.get(err, 'stderr');
+  const message: unknown = Reflect.get(err, 'message');
+  const output =
+    (typeof stderr === 'string' && stderr.trim()) ||
+    (typeof message === 'string' && message.trim()) ||
+    '';
+  return { errorCode: code, output };
+}

@@ -36,13 +36,8 @@ describe('POST /api/videos/inspect', () => {
   });
 
   it('normalizes URL, strips list= playlist semantics, and returns deduplicated VideoQuality and SubtitleTrack list', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return SAMPLE_YTDLP_JSON;
-        },
-      },
-    });
+    const ytDlp = createFakeYtDlp({ inspect: () => ({ json: JSON.parse(SAMPLE_YTDLP_JSON) }) });
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
     const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
@@ -56,11 +51,12 @@ describe('POST /api/videos/inspect', () => {
     expect(res.status).toBe(200);
     const video = (await res.json()) as SourceVideo;
 
-    expect(app.hostCalls.inspectVideoCalls).toHaveLength(1);
-    expect(app.hostCalls.inspectVideoCalls[0]!.url).toBe(
-      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-    );
-    expect(app.hostCalls.inspectVideoCalls[0]!.cookieArgs).toEqual([]);
+    expect(ytDlp.calls).toHaveLength(1);
+    expect(ytDlp.calls[0]).toMatchObject({
+      action: 'inspect',
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      cookies: undefined,
+    });
 
     expect(video.videoId).toBe('dQw4w9WgXcQ');
     expect(video.strippedPlaylist).toBe(true);
@@ -136,13 +132,8 @@ describe('POST /api/videos/inspect', () => {
   });
 
   it('returns 400 with Chinese error for invalid or non-YouTube URLs without invoking yt-dlp', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return SAMPLE_YTDLP_JSON;
-        },
-      },
-    });
+    const ytDlp = createFakeYtDlp({ inspect: () => ({ json: JSON.parse(SAMPLE_YTDLP_JSON) }) });
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
     const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
@@ -154,19 +145,19 @@ describe('POST /api/videos/inspect', () => {
     expect(res.status).toBe(400);
     const body = (await res.json()) as ApiErrorResponse;
     expect(body.error).toMatch(/仅支持 YouTube/);
-    expect(app.hostCalls.inspectVideoCalls).toHaveLength(0);
+    expect(body.failure).toBeUndefined();
+    expect(ytDlp.calls).toHaveLength(0);
   });
 
-  it('returns 502 with clear Chinese guidance when yt-dlp fails due to YouTube cookies/bot check', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          throw new Error(
-            "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.",
-          );
-        },
-      },
+  it('returns 502 with the structured failure when yt-dlp hits a YouTube bot check', async () => {
+    const ytDlp = createFakeYtDlp({
+      inspect: () => ({
+        stderr:
+          "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.\n",
+        exitCode: 1,
+      }),
     });
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
     const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
@@ -177,7 +168,11 @@ describe('POST /api/videos/inspect', () => {
 
     expect(res.status).toBe(502);
     const body = (await res.json()) as ApiErrorResponse;
-    expect(body.error).toContain('Cookie Source');
+    expect(body.code).toBeUndefined();
+    expect(body.failure).toMatchObject({ kind: 'login_required' });
+    expect(body.failure?.hint).toContain('将 Cookie Source 设为「扩展同步」');
+    expect(body.error).toBe(`${body.failure?.message}${body.failure?.hint}`);
+    expect(body.failure?.detail).toContain('Sign in to confirm');
   });
 
   it('serves POST /api/inspect (Spec path) identically to POST /api/videos/inspect', async () => {
@@ -189,11 +184,7 @@ describe('POST /api/videos/inspect', () => {
     });
 
     const app = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
-          return sampleJson;
-        },
-      },
+      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: sampleJson }) }),
     });
     harnesses.push(app);
 

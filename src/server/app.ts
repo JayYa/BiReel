@@ -18,6 +18,7 @@ import type {
   OpenJobFolderResponse,
   PickFolderResponse,
   SettingsUpdateInput,
+  YtDlpFailureKind,
 } from '../shared/types.js';
 import { resolveYtDlpCookieArgs, wrapHostAdapterWithCookieSource } from './cookies.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
@@ -41,10 +42,11 @@ import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import {
-  formatYtDlpInspectError,
   normalizeYouTubeUrl,
   parseYtDlpMetadata,
+  VideoInspectError,
 } from './videoInspector.js';
+import { createYtDlp, YtDlpError } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
   dataDir?: string;
@@ -95,6 +97,22 @@ function handleJobRoute<T>(
   };
 }
 
+function inspectFailureStatus(kind: YtDlpFailureKind): number {
+  return kind === 'synced_cookies_missing' ? 409 : 502;
+}
+
+function sendInspectError(res: Response<ApiErrorResponse>, err: unknown): void {
+  if (err instanceof YtDlpError) {
+    res.status(inspectFailureStatus(err.failure.kind)).json({ error: err.message, failure: err.failure });
+    return;
+  }
+  if (err instanceof VideoInspectError) {
+    res.status(err.statusCode).json({ error: err.message });
+    return;
+  }
+  res.status(500).json({ error: err instanceof Error ? err.message : '解析视频失败' });
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -136,6 +154,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const rawHostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
   const hostAdapter = wrapHostAdapterWithCookieSource(rawHostAdapter, resolveActiveCookieArgs);
+  const ytDlp = createYtDlp({ hostPlatform, settingsStore });
   const jobStore = new JobStore(settingsStore.dataDir, hostPlatform.clock);
   const jobOrchestrator = new JobOrchestrator({
     jobStore,
@@ -267,33 +286,12 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     const body = (req.body ?? {}) as Partial<InspectVideoRequest>;
     const rawUrl = typeof body.url === 'string' ? body.url : '';
 
-    let normalized;
     try {
-      normalized = normalizeYouTubeUrl(rawUrl);
+      const normalized = normalizeYouTubeUrl(rawUrl);
+      const rawStdout = await ytDlp.inspect(normalized.canonicalUrl);
+      res.json(parseYtDlpMetadata(rawStdout, normalized));
     } catch (err) {
-      const inspectErr = formatYtDlpInspectError(err);
-      res.status(inspectErr.statusCode).json({
-        error: inspectErr.message,
-        code: inspectErr.code,
-      });
-      return;
-    }
-
-    const config = await settingsStore.getConfig();
-
-    try {
-      const rawStdout = await hostAdapter.inspectVideo({
-        url: normalized.canonicalUrl,
-        ytDlpPath: config.binaries.ytDlpPath || undefined,
-      });
-      const video = parseYtDlpMetadata(rawStdout, normalized);
-      res.json(video);
-    } catch (err) {
-      const inspectErr = formatYtDlpInspectError(err);
-      res.status(inspectErr.statusCode).json({
-        error: inspectErr.message,
-        code: inspectErr.code,
-      });
+      sendInspectError(res, err);
     }
   };
 

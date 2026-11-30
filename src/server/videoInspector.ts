@@ -4,8 +4,6 @@ import type {
   SubtitleTrack,
   VideoQuality,
 } from '../shared/types.js';
-import { isJsChallengeFailure, jsChallengeGuidance } from './jsChallenge.js';
-import { SyncedCookiesMissingError } from './syncedCookies.js';
 
 export interface NormalizedYouTubeUrl {
   videoId: string;
@@ -16,13 +14,11 @@ export interface NormalizedYouTubeUrl {
 
 export class VideoInspectError extends Error {
   readonly statusCode: number;
-  readonly code: string;
 
-  constructor(message: string, statusCode = 400, code = 'VIDEO_INSPECT_ERROR') {
+  constructor(message: string, statusCode = 400) {
     super(message);
     this.name = 'VideoInspectError';
     this.statusCode = statusCode;
-    this.code = code;
   }
 }
 
@@ -117,7 +113,7 @@ interface RawYtDlpMetadata {
 export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
   const trimmed = rawInput.trim();
   if (!trimmed) {
-    throw new VideoInspectError('请输入 YouTube 视频链接', 400, 'EMPTY_URL');
+    throw new VideoInspectError('请输入 YouTube 视频链接', 400);
   }
 
   const candidate = SCHEMELESS_YOUTUBE_RE.test(trimmed) ? `https://${trimmed}` : trimmed;
@@ -129,7 +125,6 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
     throw new VideoInspectError(
       '链接格式无效，请输入有效的 YouTube 单个视频链接',
       400,
-      'INVALID_URL',
     );
   }
 
@@ -137,7 +132,6 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
     throw new VideoInspectError(
       '仅支持 http:// 或 https:// 协议的 YouTube 视频链接',
       400,
-      'INVALID_PROTOCOL',
     );
   }
 
@@ -149,7 +143,6 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
     throw new VideoInspectError(
       '仅支持 YouTube 单个视频链接（支持 youtube.com/watch、youtu.be 与 Shorts）',
       400,
-      'UNSUPPORTED_HOST',
     );
   }
 
@@ -165,7 +158,6 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
       throw new VideoInspectError(
         '暂不支持播放列表链接，请粘贴单个 YouTube 视频链接',
         400,
-        'PLAYLIST_NOT_SUPPORTED',
       );
     }
     if (first === 'watch') {
@@ -179,7 +171,6 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
     throw new VideoInspectError(
       '未在链接中找到有效的 YouTube 视频 ID，请粘贴单个视频链接（watch、youtu.be 或 Shorts）',
       400,
-      'INVALID_VIDEO_ID',
     );
   }
 
@@ -517,7 +508,6 @@ export function parseYtDlpMetadata(
     throw new VideoInspectError(
       '解析 yt-dlp 返回的视频信息失败，请稍后重试或升级 yt-dlp',
       502,
-      'INVALID_METADATA',
     );
   }
 
@@ -525,7 +515,6 @@ export function parseYtDlpMetadata(
     throw new VideoInspectError(
       'yt-dlp 返回的视频元数据格式异常，请稍后重试',
       502,
-      'INVALID_METADATA',
     );
   }
 
@@ -571,59 +560,4 @@ export function parseYtDlpMetadata(
     subtitleTracks,
     defaultSubtitleTrackId,
   };
-}
-
-export function formatYtDlpInspectError(err: unknown): VideoInspectError {
-  if (err instanceof VideoInspectError) {
-    return err;
-  }
-  if (err instanceof SyncedCookiesMissingError) {
-    return new VideoInspectError(err.message, 409, 'SYNCED_COOKIES_MISSING');
-  }
-  const record =
-    err && typeof err === 'object'
-      ? (err as { code?: unknown; stderr?: unknown; message?: unknown })
-      : null;
-  const rawDetail =
-    (typeof record?.stderr === 'string' && record.stderr.trim()) ||
-    (typeof record?.message === 'string' && record.message.trim()) ||
-    String(err);
-  const lower = rawDetail.toLowerCase();
-
-  if (record?.code === 'ENOENT' || lower.includes('enoent')) {
-    return new VideoInspectError(
-      '未检测到 yt-dlp，请先前往「设置」页检查环境或填写自定义 yt-dlp 路径',
-      502,
-      'YTDLP_NOT_FOUND',
-    );
-  }
-  if (
-    lower.includes('sign in to confirm') ||
-    lower.includes('not a bot') ||
-    lower.includes('use --cookies') ||
-    lower.includes('cookies-from-browser') ||
-    lower.includes('could not copy chrome cookie database')
-  ) {
-    return new VideoInspectError(
-      'YouTube 需要登录态校验（或浏览器 Cookie 文件被占用），请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试',
-      502,
-      'COOKIES_REQUIRED',
-    );
-  }
-  if (
-    lower.includes('private video') ||
-    lower.includes('video unavailable') ||
-    lower.includes('this video has been removed') ||
-    lower.includes('members-only')
-  ) {
-    return new VideoInspectError(
-      '无法访问该视频（可能为私享视频、会员专享、已删除或受地区限制）',
-      502,
-      'VIDEO_UNAVAILABLE',
-    );
-  }
-  if (isJsChallengeFailure(rawDetail)) {
-    return new VideoInspectError(jsChallengeGuidance('inspect').text, 502, 'JS_CHALLENGE_UNSOLVED');
-  }
-  return new VideoInspectError(`解析视频失败：${rawDetail}`, 502, 'YTDLP_INSPECT_FAILED');
 }

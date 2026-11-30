@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import type { YtDlpDownloadOptions } from '../../src/server/hostAdapter.js';
 import type { JobsListResponse } from '../../src/shared/types.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 
@@ -69,10 +70,10 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     let downloadAttempt = 0;
 
     const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('uiCancel001', 'UI Cancel & Retry Video', false) }),
+      }),
       hostOverrides: {
-        async inspectVideo() {
-          return makeVideoMetadata('uiCancel001', 'UI Cancel & Retry Video', false);
-        },
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           downloadAttempt += 1;
           const outputBase = extractOutputBase(options.args);
@@ -183,14 +184,18 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     let inspectCounter = 0;
     const backend = await createTestApp({
-      hostOverrides: {
-        async inspectVideo() {
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => {
           inspectCounter += 1;
-          if (inspectCounter === 1) {
-            return makeVideoMetadata('uiTrans0001', 'UI Retry Translation Video', true);
-          }
-          return makeVideoMetadata('uiPurge0002', 'UI Delete Files Video', false);
+          return {
+            stdout:
+              inspectCounter === 1
+                ? makeVideoMetadata('uiTrans0001', 'UI Retry Translation Video', true)
+                : makeVideoMetadata('uiPurge0002', 'UI Delete Files Video', false),
+          };
         },
+      }),
+      hostOverrides: {
         async downloadWithYtDlp(options: YtDlpDownloadOptions) {
           const outputBase = extractOutputBase(options.args);
           const url = options.args[options.args.length - 1] ?? '';

@@ -18,7 +18,7 @@ The judgement calls no check makes. Everything mechanical is a check in `pnpm ch
 
 ## Types
 
-- **Narrow instead of asserting**: An `as` or `!` assertion is a hidden `any`. Narrow with a type guard, `in`, or `instanceof`, and validate outside input (`req.body`, `JSON.parse`, subprocess output) once, at the edge where it enters. `as const` and `satisfies` are fine. `lint-baseline.json` holds the assertions that predate this rule and only shrinks: a touched file leaves review with fewer, and `node scripts/check-lint-baseline.mjs --update` locks the drop in.
+- **Narrow instead of asserting**: An `as` or `!` assertion is a hidden `any`. Narrow with a type guard, `in`, or `instanceof`, and validate outside input (`req.body`, `JSON.parse`, subprocess output) once, at the edge where it enters. `as const` and `satisfies` are fine. `lint-baseline.json` holds the assertions that predate this rule; `pnpm check` makes every touched file leave with fewer.
 
 ## Async State & Concurrency
 

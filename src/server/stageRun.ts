@@ -3,10 +3,12 @@ import type { Job } from '../shared/types.js';
 import { isoNow, type Clock } from './clock.js';
 
 export interface StageRun<BeginArgs extends unknown[], Progress, Outcome> {
+  readonly signal: AbortSignal;
   begin(...args: BeginArgs): Promise<Job | null>;
   progress(progress: Progress): void;
   settle(outcome: Outcome): Promise<void>;
   stopped(): boolean;
+  cancelled(): boolean;
 }
 
 export interface StageTransitions<BeginArgs extends unknown[], Progress, Outcome> {
@@ -28,7 +30,7 @@ export interface StageRunOptions<BeginArgs extends unknown[], Progress, Outcome>
   clock: Clock;
   commit: StageCommit;
   transitions: StageTransitions<BeginArgs, Progress, Outcome>;
-  onSettled?: (job: Job) => void;
+  onSettled: (job: Job) => void;
 }
 
 export function createStageRun<BeginArgs extends unknown[], Progress, Outcome>(
@@ -38,6 +40,7 @@ export function createStageRun<BeginArgs extends unknown[], Progress, Outcome>(
   const stopped = () => isShuttingDown() || signal.aborted;
 
   return {
+    signal,
     begin: (...args) => commit(jobId, stopped, (current) => transitions.begin(current, ...args)),
     progress: (progress) => {
       void commit(jobId, stopped, (current) => transitions.progress(current, progress));
@@ -47,10 +50,11 @@ export function createStageRun<BeginArgs extends unknown[], Progress, Outcome>(
       const settled = await commit(jobId, stopped, (current) =>
         transitions.settle(current, outcome, now),
       );
-      if (settled && onSettled) {
+      if (settled) {
         onSettled(settled);
       }
     },
     stopped,
+    cancelled: () => signal.aborted && !isShuttingDown(),
   };
 }

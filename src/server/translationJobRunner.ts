@@ -29,7 +29,6 @@ export type TranslationStageRun = StageRun<[totalCues: number], JobTranslationPr
 export async function runTranslationJob(
   ctx: TranslationJobContext,
   initialJob: Job,
-  signal: AbortSignal,
   run: TranslationStageRun,
 ): Promise<void> {
   const subtitleTrack = initialJob.subtitleTrack;
@@ -73,7 +72,7 @@ export async function runTranslationJob(
       sourceLanguage: `${subtitleTrack.languageName} (${subtitleTrack.languageCode})`,
       videoTitle: initialJob.title,
       config: config.deepseek,
-      signal,
+      signal: run.signal,
       ...ctx.translationOptions,
       onProgress: (progress) => {
         run.progress({ ...progress });

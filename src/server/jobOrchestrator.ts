@@ -24,7 +24,7 @@ import {
   type JobTransition,
   type TranslationFacts,
 } from '../shared/jobLifecycle.js';
-import { runDownloadJob, type DownloadStageRun } from './downloadJobRunner.js';
+import { runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
@@ -42,10 +42,10 @@ import {
 } from './jobValidation.js';
 import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
-import { createStageRun } from './stageRun.js';
+import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
-import { runTranslationJob, type TranslationStageRun } from './translationJobRunner.js';
+import { runTranslationJob } from './translationJobRunner.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -109,15 +109,20 @@ export class JobOrchestrator {
       loadJob: (jobId) => this.jobStore.getById(jobId),
       runJob: (job, signal) =>
         runDownloadJob(
-          {
-            settingsStore: this.settingsStore,
-            ytDlp: this.ytDlp,
-            clock: this.clock,
-            isShuttingDown: () => this.shuttingDown,
-          },
+          { settingsStore: this.settingsStore, ytDlp: this.ytDlp, clock: this.clock },
           job,
-          signal,
-          this.downloadStageRun(job.id, signal),
+          this.stageRun(job.id, signal, {
+            transitions: {
+              begin: beginDownloadTransition,
+              progress: downloadProgressTransition,
+              settle: downloadOutcomeTransition,
+            },
+            onSettled: (settled) => {
+              if (settled.status === 'queued_translation' && !this.shuttingDown) {
+                this.handOffToTranslation(settled);
+              }
+            },
+          }),
         ),
     });
 
@@ -132,44 +137,30 @@ export class JobOrchestrator {
             translationOptions: this.translationOptions,
           },
           job,
-          signal,
-          this.translationStageRun(job.id, signal),
+          this.stageRun(job.id, signal, {
+            transitions: {
+              begin: beginTranslationTransition,
+              progress: translationProgressTransition,
+              settle: translationOutcomeTransition,
+            },
+            onSettled: () => {},
+          }),
         ),
     });
   }
 
-  private downloadStageRun(jobId: string, signal: AbortSignal): DownloadStageRun {
+  private stageRun<BeginArgs extends unknown[], Progress, Outcome>(
+    jobId: string,
+    signal: AbortSignal,
+    stage: Pick<StageRunOptions<BeginArgs, Progress, Outcome>, 'transitions' | 'onSettled'>,
+  ): StageRun<BeginArgs, Progress, Outcome> {
     return createStageRun({
+      ...stage,
       jobId,
       signal,
       isShuttingDown: () => this.shuttingDown,
       clock: this.clock,
       commit: (id, isStopped, transition) => this.commitStageWrite(id, isStopped, transition),
-      transitions: {
-        begin: beginDownloadTransition,
-        progress: downloadProgressTransition,
-        settle: downloadOutcomeTransition,
-      },
-      onSettled: (settled) => {
-        if (settled.status === 'queued_translation' && !this.shuttingDown) {
-          this.handOffToTranslation(settled);
-        }
-      },
-    });
-  }
-
-  private translationStageRun(jobId: string, signal: AbortSignal): TranslationStageRun {
-    return createStageRun({
-      jobId,
-      signal,
-      isShuttingDown: () => this.shuttingDown,
-      clock: this.clock,
-      commit: (id, isStopped, transition) => this.commitStageWrite(id, isStopped, transition),
-      transitions: {
-        begin: beginTranslationTransition,
-        progress: translationProgressTransition,
-        settle: translationOutcomeTransition,
-      },
     });
   }
 
@@ -320,7 +311,14 @@ export class JobOrchestrator {
       await cleanupPartFiles(existing.output.videoFolder, this.clock);
     }
 
-    return this.transitionJob(jobId, cancelTransition);
+    return this.transitionJob(jobId, (current) => {
+      const cancelled = cancelTransition(current);
+      if (cancelled.ok) {
+        this.abortActiveDownload(jobId);
+        this.abortActiveTranslation(jobId);
+      }
+      return cancelled;
+    });
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
@@ -336,15 +334,16 @@ export class JobOrchestrator {
   }
 
   async retryTranslationJob(jobId: string): Promise<Job> {
-    const job = await this.requireJob(jobId);
-    const config = await this.settingsStore.getConfig();
-    const facts = {
-      ...translationFactsOf(config),
-      sourceSubtitleOnDisk: await isSourceSubtitleOnDisk(job.output.sourceSubtitlePath),
-    };
+    const snapshot = await this.requireJob(jobId);
+    const checkedPath = snapshot.output.sourceSubtitlePath;
+    const checkedOnDisk = await isSourceSubtitleOnDisk(checkedPath);
+    const translationFacts = translationFactsOf(await this.settingsStore.getConfig());
 
     const updated = await this.transitionJob(jobId, (current) =>
-      retryTranslationTransition(current, facts),
+      retryTranslationTransition(current, {
+        ...translationFacts,
+        sourceSubtitleOnDisk: checkedOnDisk && current.output.sourceSubtitlePath === checkedPath,
+      }),
     );
 
     if (!this.shuttingDown) {

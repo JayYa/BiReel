@@ -13,17 +13,13 @@ const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
   MISSING_DEEPSEEK_API_KEY: 400,
   JOB_RETRY_DOWNLOAD_NOT_ALLOWED: 409,
   SOURCE_SUBTITLE_MISSING: 400,
-  DOWNLOAD_DIR_INVALID: 400,
-};
-
-const JOB_LIFECYCLE_WIRE_CODE: Partial<Record<JobLifecycleErrorCode, string>> = {
-  DOWNLOAD_DIR_INVALID: 'INVALID_DOWNLOAD_DIR',
+  INVALID_DOWNLOAD_DIR: 400,
 };
 
 export function jobLifecycleError(rejection: JobLifecycleRejection): JobValidationError {
   return new JobValidationError(
     rejection.message,
     JOB_LIFECYCLE_HTTP_STATUS[rejection.code],
-    JOB_LIFECYCLE_WIRE_CODE[rejection.code] ?? rejection.code,
+    rejection.code,
   );
 }

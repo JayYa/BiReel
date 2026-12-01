@@ -20,7 +20,6 @@ export interface DownloadJobContext {
   settingsStore: SettingsStore;
   ytDlp: YtDlp;
   clock: Clock;
-  isShuttingDown: () => boolean;
 }
 
 export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome>;
@@ -28,7 +27,6 @@ export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome
 export async function runDownloadJob(
   ctx: DownloadJobContext,
   initialJob: Job,
-  signal: AbortSignal,
   run: DownloadStageRun,
 ): Promise<void> {
   const downloadingJob = await run.begin();
@@ -94,7 +92,7 @@ export async function runDownloadJob(
         outputDir: layout.videoFolder,
         baseFileName: layout.baseFileName,
       },
-      { signal, onProgress: handleProgress },
+      { signal: run.signal, onProgress: handleProgress },
     );
 
     if (run.stopped()) {
@@ -179,7 +177,7 @@ export async function runDownloadJob(
       produced: null,
     });
   } finally {
-    if (signal.aborted && !ctx.isShuttingDown() && activeVideoFolder) {
+    if (run.cancelled() && activeVideoFolder) {
       await cleanupPartFiles(activeVideoFolder, ctx.clock);
     }
   }

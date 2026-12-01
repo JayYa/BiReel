@@ -181,4 +181,22 @@ describe('Job list reducer: ordering', () => {
 
     expect(selectJobs(state)).toEqual([newest, middle, oldest]);
   });
+
+  it('orders Jobs created in the same millisecond the same way whatever order they arrived in', () => {
+    const createdAt = '2026-01-05T00:00:00.000Z';
+    const first = makeJob('job-x', 'queued_download', 1, createdAt);
+    const second = makeJob('job-y', 'queued_download', 2, createdAt);
+
+    const arrivedXY = [first, second].reduce(
+      (state, job) => reduceJobList(state, { type: 'job', job }),
+      initialJobListState,
+    );
+    const arrivedYX = [second, first].reduce(
+      (state, job) => reduceJobList(state, { type: 'job', job }),
+      initialJobListState,
+    );
+
+    expect(selectJobs(arrivedXY)).toEqual([second, first]);
+    expect(selectJobs(arrivedYX)).toEqual([second, first]);
+  });
 });

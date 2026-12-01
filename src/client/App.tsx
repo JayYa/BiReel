@@ -128,7 +128,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           qualityHeight: selection.qualityHeight,
           subtitleTrack: selection.subtitleTrack,
         });
-          dispatchJobList({ type: 'job', job: created });
+        dispatchJobList({ type: 'job', job: created });
       } finally {
         setStartingDownload(false);
       }

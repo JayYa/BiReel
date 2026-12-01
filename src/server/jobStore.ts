@@ -50,34 +50,37 @@ export class JobStore {
         const parsed = JSON.parse(raw) as Partial<PersistedJobsFile>;
         const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
         const now = isoNow(this.clock);
-        this.revision = revisionOrZero(parsed.revision);
-
-        this.jobs = rawJobs
+        const storedJobs = rawJobs
           .filter((item): item is Job => Boolean(item) && typeof item === 'object' && typeof item.id === 'string')
-          .map((stored) => {
-            const job: Job = { ...stored, revision: revisionOrZero(stored.revision) };
-            if (IN_FLIGHT_DOWNLOAD_STATUSES.has(job.status)) {
-              recoveredAny = true;
-              return {
-                ...job,
-                revision: this.nextRevision(),
-                status: 'download_failed' as const,
-                errorMessage: '服务重启导致下载中断，可重试下载',
-                updatedAt: now,
-              };
-            }
-            if (IN_FLIGHT_TRANSLATION_STATUSES.has(job.status)) {
-              recoveredAny = true;
-              return {
-                ...job,
-                revision: this.nextRevision(),
-                status: 'translation_failed' as const,
-                errorMessage: '服务重启导致翻译中断，可仅重试翻译',
-                updatedAt: now,
-              };
-            }
-            return job;
-          });
+          .map((stored): Job => ({ ...stored, revision: revisionOrZero(stored.revision) }));
+        this.revision = storedJobs.reduce(
+          (max, job) => Math.max(max, job.revision),
+          revisionOrZero(parsed.revision),
+        );
+
+        this.jobs = storedJobs.map((job) => {
+          if (IN_FLIGHT_DOWNLOAD_STATUSES.has(job.status)) {
+            recoveredAny = true;
+            return {
+              ...job,
+              revision: this.nextRevision(),
+              status: 'download_failed' as const,
+              errorMessage: '服务重启导致下载中断，可重试下载',
+              updatedAt: now,
+            };
+          }
+          if (IN_FLIGHT_TRANSLATION_STATUSES.has(job.status)) {
+            recoveredAny = true;
+            return {
+              ...job,
+              revision: this.nextRevision(),
+              status: 'translation_failed' as const,
+              errorMessage: '服务重启导致翻译中断，可仅重试翻译',
+              updatedAt: now,
+            };
+          }
+          return job;
+        });
       } catch (err) {
         if (!isErrnoCode(err, 'ENOENT')) {
           throw err;
@@ -149,7 +152,7 @@ export class JobStore {
       return null;
     }
     const [removed] = this.jobs.splice(index, 1);
-    this.nextRevision();
+    this.advanceListCutoff();
     await this.persist();
     return removed ? structuredClone(removed) : null;
   }
@@ -161,6 +164,10 @@ export class JobStore {
   private nextRevision(): number {
     this.revision += 1;
     return this.revision;
+  }
+
+  private advanceListCutoff(): void {
+    this.revision += 1;
   }
 
   private async persist(): Promise<void> {

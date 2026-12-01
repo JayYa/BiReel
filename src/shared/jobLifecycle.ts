@@ -93,6 +93,16 @@ export function cancelTransition(job: Job): JobTransition {
   return { ok: true, job: { ...job, status: 'cancelled', errorMessage: null } };
 }
 
+export function interruptedRecoveryTransition(job: Job): Job {
+  if (!isActiveJob(job)) {
+    return job;
+  }
+  if (job.status === 'queued_download' || job.status === 'downloading') {
+    return { ...job, status: 'download_failed', errorMessage: '服务重启导致下载中断，可重试下载' };
+  }
+  return { ...job, status: 'translation_failed', errorMessage: '服务重启导致翻译中断，可仅重试翻译' };
+}
+
 export function deleteTransition(job: Job): JobTransition {
   if (isActiveJob(job)) {
     return reject(

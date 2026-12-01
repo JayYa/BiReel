@@ -20,9 +20,6 @@
   "src/server/hostAdapter.ts": {
     "consistent-type-assertions": 1
   },
-  "src/server/jobStore.ts": {
-    "consistent-type-assertions": 1
-  },
   "src/server/subtitlePipeline.ts": {
     "no-non-null-assertion": 8
   },

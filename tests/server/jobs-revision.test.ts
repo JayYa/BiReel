@@ -203,6 +203,49 @@ describe('Job revision (integration)', () => {
     expect(second.revision).toBeGreaterThan(beforeRestart.revision);
   });
 
+  it('fails Jobs interrupted mid-Stage on restart and advances their revisions', async () => {
+    const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
+    harnesses.push(harness);
+    const created = await createJob(harness.baseUrl, 'revRecover1');
+    await waitForStatus(harness.baseUrl, created.id, 'download_failed');
+    const [template] = (await listJobs(harness.baseUrl)).jobs;
+    if (!template) throw new Error('expected a Job to copy');
+
+    await harness.app.jobStore.flush();
+    const interrupted: Job['status'][] = ['queued_download', 'downloading', 'queued_translation', 'translating'];
+    const seeded = interrupted.map((status, i) => ({
+      ...template,
+      id: `recover-${status}`,
+      status,
+      errorMessage: null,
+      revision: 10 + i,
+    }));
+    const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
+    await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, revision: 13, jobs: seeded }), 'utf8');
+    await harness.restart();
+
+    const loaded = await listJobs(harness.baseUrl);
+    const byId = new Map(loaded.jobs.map((job) => [job.id, job]));
+    expect(
+      interrupted.map((status) => {
+        const job = byId.get(`recover-${status}`);
+        return [status, job?.status, job?.errorMessage];
+      }),
+    ).toEqual([
+      ['queued_download', 'download_failed', '服务重启导致下载中断，可重试下载'],
+      ['downloading', 'download_failed', '服务重启导致下载中断，可重试下载'],
+      ['queued_translation', 'translation_failed', '服务重启导致翻译中断，可仅重试翻译'],
+      ['translating', 'translation_failed', '服务重启导致翻译中断，可仅重试翻译'],
+    ]);
+    for (const job of loaded.jobs) {
+      expect(job.revision).toBeGreaterThan(13);
+    }
+    expect(loaded.revision).toBe(17);
+
+    await harness.restart();
+    expect(await listJobs(harness.baseUrl)).toEqual(loaded);
+  });
+
   it('loads a jobs.json written before revisions existed', async () => {
     const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
     harnesses.push(harness);

@@ -6,6 +6,12 @@ import { removeVideoFolder, type RemoveOptions } from './deletion.js';
 import { receiveDownload, type DownloadRun, type ReceivedDownload } from './download.js';
 import { locateVideoFolder, pathsOf, type VideoIdentity } from './naming.js';
 import { cleanupPartials } from './partials.js';
+import {
+  folderExists,
+  hasSourceSubtitle,
+  readSourceSubtitle,
+  writeBilingual,
+} from './subtitles.js';
 
 export { isSameVideoFolderPath, type RemoveOptions } from './deletion.js';
 export { VideoFolderError, type VideoFolderErrorKind } from './errors.js';
@@ -21,12 +27,20 @@ export interface VideoFoldersOptions {
 export interface VideoFolder {
   receiveDownload(track: SubtitleTrack | null, download: DownloadRun): Promise<ReceivedDownload>;
   cleanupPartials(): Promise<number>;
+  writeBilingual(ass: string): Promise<string>;
+  readSourceSubtitle(): Promise<string>;
+  hasSourceSubtitle(): Promise<boolean>;
+  exists(): Promise<boolean>;
   remove(options: RemoveOptions): Promise<boolean>;
+}
+
+export interface VideoFolderAddress extends VideoFolderLocation {
+  sourceSubtitlePath?: string | null;
 }
 
 export interface VideoFolders {
   locate(downloadDir: string, video: VideoIdentity): VideoFolderLocation;
-  at(location: VideoFolderLocation): VideoFolder;
+  at(location: VideoFolderAddress): VideoFolder;
 }
 
 export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
@@ -39,6 +53,10 @@ export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
       return {
         receiveDownload: (track, download) => receiveDownload(paths, track, download, clock),
         cleanupPartials: () => cleanupPartials(paths, clock),
+        writeBilingual: (ass) => writeBilingual(paths, ass, clock),
+        readSourceSubtitle: () => readSourceSubtitle(location.sourceSubtitlePath ?? null),
+        hasSourceSubtitle: () => hasSourceSubtitle(location.sourceSubtitlePath ?? null),
+        exists: () => folderExists(paths),
         remove: (removeOptions) => removeVideoFolder(paths, removeOptions, deletion),
       };
     },

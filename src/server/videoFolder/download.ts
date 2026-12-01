@@ -6,7 +6,7 @@ import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
 import { normalizeSubtitleToSrt } from '../subtitlePipeline.js';
 import { sourceSubtitlePathOf, type FolderPaths } from './naming.js';
-import { removeWithRetry } from './removal.js';
+import { overwrite, removeWithRetry } from './removal.js';
 
 const VIDEO_CONTAINER_EXTS: readonly string[] = ['.mp4', '.mkv', '.webm', '.mov'];
 const SUBTITLE_EXTS: readonly string[] = ['.vtt', '.srt'];
@@ -127,11 +127,6 @@ async function findDownloadedSubtitle(paths: FolderPaths, languageCode: string):
     return srtA - srtB || a.localeCompare(b);
   });
   return best === undefined ? null : path.join(paths.videoFolder, best);
-}
-
-async function overwrite(filePath: string, content: string, clock: Clock): Promise<void> {
-  await removeWithRetry(filePath, clock);
-  await fs.writeFile(filePath, content, 'utf8');
 }
 
 async function removeConflictingRootSubtitles(

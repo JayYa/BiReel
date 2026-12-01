@@ -1,41 +1,21 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SubtitleTrack } from '../../src/shared/types.js';
-import {
-  createVideoFolders,
-  type VideoFolder,
-  type VideoFolders,
-} from '../../src/server/videoFolder/index.js';
-import { systemClock, type Clock } from '../../src/server/clock.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
-import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
-
-const tempRoots: string[] = [];
+import {
+  EN_TRACK,
+  makeFixture,
+  makeVideoFolders,
+  removeTempRoots,
+  writingInto,
+  ZH_TRACK,
+} from '../helpers/videoFolderFixture.js';
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  while (tempRoots.length > 0) {
-    const root = tempRoots.pop();
-    if (root) await fs.rm(root, { recursive: true, force: true });
-  }
+  await removeTempRoots();
 });
-
-async function makeDownloadDir(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-video-folder-'));
-  tempRoots.push(root);
-  return root;
-}
-
-function makeVideoFolders(clock = systemClock): VideoFolders {
-  return createVideoFolders({
-    clock,
-    host: createFakeHostPlatform(process.platform === 'win32' ? 'win32' : 'linux'),
-    dataDir: path.join(os.tmpdir(), 'bireel-video-folder-data'),
-  });
-}
 
 describe('locate', () => {
   it('names the Video Folder `<title> [<videoId>]` under the download dir with a portable base file name', () => {
@@ -85,65 +65,6 @@ describe('locate', () => {
     );
   });
 });
-
-const ZH_TRACK: SubtitleTrack = {
-  id: 'manual:zh-Hans',
-  languageCode: 'zh-Hans',
-  languageName: '中文（简体）',
-  origin: 'manual',
-  isChinese: true,
-};
-
-const EN_TRACK: SubtitleTrack = {
-  id: 'manual:en',
-  languageCode: 'en',
-  languageName: '英语',
-  origin: 'manual',
-  isChinese: false,
-};
-
-interface Fixture {
-  videos: VideoFolders;
-  folder: VideoFolder;
-  dir: string;
-  base: string;
-  file(name: string): string;
-  write(name: string, content?: string): Promise<void>;
-  listing(): Promise<string[]>;
-}
-
-async function makeFixture(clock: Clock = systemClock): Promise<Fixture> {
-  const downloadDir = await makeDownloadDir();
-  const videos = makeVideoFolders(clock);
-  const location = videos.locate(downloadDir, { title: 'Demo Video', videoId: 'abc12345678' });
-  const file = (name: string) => path.join(location.videoFolder, name);
-  return {
-    videos,
-    folder: videos.at(location),
-    dir: location.videoFolder,
-    base: location.baseFileName,
-    file,
-    async write(name, content = name) {
-      await fs.mkdir(path.dirname(file(name)), { recursive: true });
-      await fs.writeFile(file(name), content, 'utf8');
-    },
-    async listing() {
-      const entries = await fs.readdir(location.videoFolder, { recursive: true });
-      return entries.map((entry) => entry.split(path.sep).join('/')).sort();
-    },
-  };
-}
-
-function writingInto(
-  files: Record<string, string>,
-): (target: { outputDir: string; baseFileName: string }) => Promise<'downloaded'> {
-  return async ({ outputDir }) => {
-    for (const [name, content] of Object.entries(files)) {
-      await fs.writeFile(path.join(outputDir, name), content, 'utf8');
-    }
-    return 'downloaded';
-  };
-}
 
 describe('receiveDownload', () => {
   it('without a Subtitle Track keeps only the video and clears stale root subtitles', async () => {

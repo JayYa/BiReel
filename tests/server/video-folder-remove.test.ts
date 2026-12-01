@@ -7,22 +7,12 @@ import { systemClock, type Clock } from '../../src/server/clock.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
-
-const tempRoots: string[] = [];
+import { makeDownloadDir, removeTempRoots } from '../helpers/videoFolderFixture.js';
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  while (tempRoots.length > 0) {
-    const root = tempRoots.pop();
-    if (root) await fs.rm(root, { recursive: true, force: true });
-  }
+  await removeTempRoots();
 });
-
-async function makeDownloadDir(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-video-folder-'));
-  tempRoots.push(root);
-  return root;
-}
 
 describe('remove', () => {
   const VIDEO_ID = 'abc12345678';

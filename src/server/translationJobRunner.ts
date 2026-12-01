@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { Job, JobTranslationProgress } from '../shared/types.js';
 import {
   missingTranslationKeyOutcome,
@@ -8,6 +6,7 @@ import {
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { Clock } from './clock.js';
 import type { StageRun } from './stageRun.js';
+import type { VideoFolders } from './videoFolder/index.js';
 import {
   parseSubtitleCues,
   preprocessSubtitleCues,
@@ -21,6 +20,7 @@ import {
 export interface TranslationJobContext {
   settingsStore: SettingsStore;
   clock: Clock;
+  videoFolders: VideoFolders;
   translationOptions: TranslationPipelineOptions;
 }
 
@@ -47,7 +47,8 @@ export async function runTranslationJob(
   }
 
   try {
-    const sourceSubtitleContent = await fs.readFile(sourceSubtitlePath, 'utf8');
+    const folder = ctx.videoFolders.at(initialJob.output);
+    const sourceSubtitleContent = await folder.readSourceSubtitle();
 
     const parsedCues = parseSubtitleCues(sourceSubtitleContent);
     const preparedCues = preprocessSubtitleCues(parsedCues, subtitleTrack.origin);
@@ -84,17 +85,7 @@ export async function runTranslationJob(
     }
 
     const assContent = renderBilingualAss(bilingualCues, { title: initialJob.title });
-    const bilingualSubtitlePath = path.join(
-      initialJob.output.videoFolder,
-      `${initialJob.output.baseFileName}.ass`,
-    );
-    await fs.mkdir(initialJob.output.videoFolder, { recursive: true });
-    await fs.writeFile(bilingualSubtitlePath, assContent, 'utf8');
-    await fs
-      .rm(path.join(initialJob.output.videoFolder, `${initialJob.output.baseFileName}.srt`), {
-        force: true,
-      })
-      .catch(() => {});
+    const bilingualSubtitlePath = await folder.writeBilingual(assContent);
 
     await run.settle({
       kind: 'completed',

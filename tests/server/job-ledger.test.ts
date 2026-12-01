@@ -88,7 +88,8 @@ describe('Job Ledger (HTTP + SSE)', () => {
       const retry = await fetch(`${harness.baseUrl}/api/jobs/ledger-done/retry-translation`, {
         method: 'POST',
       });
-      expect(retry.status).toBeGreaterThanOrEqual(400);
+      expect(retry.status).toBe(400);
+      expect(await readJson<{ code: string }>(retry)).toMatchObject({ code: 'TRANSLATION_NOT_APPLICABLE' });
 
       const listed = await readJson<{ jobs: Job[]; revision: number }>(
         await fetch(`${harness.baseUrl}/api/jobs`),

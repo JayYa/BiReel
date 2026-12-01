@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { readJson } from '../helpers/companionExtension.js';
+import { makeSeedJob } from '../helpers/jobFixtures.js';
 import {
   extractOutputBase,
   makeEnglishTrack,
@@ -204,25 +205,21 @@ describe('Job revision (integration)', () => {
   });
 
   it('fails Jobs interrupted mid-Stage on restart and advances their revisions', async () => {
-    const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
-    harnesses.push(harness);
-    const created = await createJob(harness.baseUrl, 'revRecover1');
-    await waitForStatus(harness.baseUrl, created.id, 'download_failed');
-    const [template] = (await listJobs(harness.baseUrl)).jobs;
-    if (!template) throw new Error('expected a Job to copy');
-
-    await harness.app.jobLedger.flush();
     const interrupted: Job['status'][] = ['queued_download', 'downloading', 'queued_translation', 'translating'];
-    const seeded = interrupted.map((status, i) => ({
-      ...template,
-      id: `recover-${status}`,
-      status,
-      errorMessage: null,
-      revision: 10 + i,
-    }));
-    const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
-    await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, revision: 13, jobs: seeded }), 'utf8');
-    await harness.restart();
+    const harness = await createTestApp({
+      fakeYtDlp: failingDownloads(),
+      jobs: ({ defaultDownloadDir }) =>
+        interrupted.map((status, i) =>
+          makeSeedJob({
+            id: `recover-${status}`,
+            videoId: `revRecover${i}`,
+            defaultDownloadDir,
+            status,
+            revision: 10 + i,
+          }),
+        ),
+    });
+    harnesses.push(harness);
 
     const loaded = await listJobs(harness.baseUrl);
     const byId = new Map(loaded.jobs.map((job) => [job.id, job]));

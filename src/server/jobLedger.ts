@@ -1,26 +1,19 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Response } from 'express';
-import {
-  deleteTransition,
-  interruptedRecoveryTransition,
-  type JobLifecycleRejection,
-  type JobTransition,
-} from '../shared/jobLifecycle.js';
+import { deleteTransition, interruptedRecoveryTransition } from '../shared/jobLifecycle.js';
+import type { JobLifecycleRejection } from '../shared/jobLifecycle.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../shared/types.js';
 import { atomicWriteJson } from './atomicWrite.js';
 import { isoNow, type Clock } from './clock.js';
 import { isErrnoCode } from './errno.js';
 import { JobEventStream } from './jobEventStream.js';
 
-export type JobLedgerWrite =
-  | { kind: 'applied'; job: Job }
-  | { kind: 'rejected'; rejection: JobLifecycleRejection }
-  | { kind: 'not_found' };
+export type JobLedgerOutcome<Rejection extends { ok: false }> = { ok: true; job: Job } | Rejection;
 
-export type JobLedgerRemoval =
-  | { kind: 'applied' }
-  | { kind: 'rejected'; rejection: JobLifecycleRejection }
+export type JobLedgerWrite<Rejection extends { ok: false }> =
+  | { kind: 'applied'; job: Job }
+  | { kind: 'rejected'; rejection: Rejection }
   | { kind: 'not_found' };
 
 interface PersistedJobsFile {
@@ -82,7 +75,7 @@ export class JobLedger {
 
         this.jobs = storedJobs.map((job) => {
           const recovered = interruptedRecoveryTransition(job);
-          if (recovered === job) {
+          if (recovered === null) {
             return job;
           }
           recoveredAny = true;
@@ -126,7 +119,9 @@ export class JobLedger {
     return found ? structuredClone(found) : null;
   }
 
-  async create(created: JobTransition): Promise<JobLedgerWrite> {
+  async create<Rejection extends { ok: false }>(
+    created: JobLedgerOutcome<Rejection>,
+  ): Promise<JobLedgerWrite<Rejection>> {
     if (!created.ok) {
       return { kind: 'rejected', rejection: created };
     }
@@ -136,7 +131,10 @@ export class JobLedger {
     return this.commit(saved);
   }
 
-  async transition(id: string, transition: (current: Job) => JobTransition): Promise<JobLedgerWrite> {
+  async transition<Rejection extends { ok: false }>(
+    id: string,
+    transition: (current: Job) => JobLedgerOutcome<Rejection>,
+  ): Promise<JobLedgerWrite<Rejection>> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     const current = this.jobs[index];
@@ -152,7 +150,7 @@ export class JobLedger {
     return this.commit(saved);
   }
 
-  async remove(id: string): Promise<JobLedgerRemoval> {
+  async remove(id: string): Promise<JobLedgerWrite<JobLifecycleRejection>> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     const current = this.jobs[index];
@@ -163,11 +161,12 @@ export class JobLedger {
     if (!deletion.ok) {
       return { kind: 'rejected', rejection: deletion };
     }
+    const snapshot = structuredClone(current);
     this.jobs.splice(index, 1);
     this.advanceListCutoff();
     await this.persist();
     this.emit({ type: 'job_deleted', jobId: id });
-    return { kind: 'applied' };
+    return { kind: 'applied', job: snapshot };
   }
 
   async attachSseClient(res: Response): Promise<void> {
@@ -190,10 +189,11 @@ export class JobLedger {
     return { ...structuredClone(job), updatedAt: isoNow(this.clock), revision: this.nextRevision() };
   }
 
-  private async commit(saved: Job): Promise<JobLedgerWrite> {
+  private async commit(saved: Job): Promise<{ kind: 'applied'; job: Job }> {
+    const snapshot = structuredClone(saved);
     await this.persist();
-    this.emit({ type: 'job_updated', job: structuredClone(saved) });
-    return { kind: 'applied', job: structuredClone(saved) };
+    this.emit({ type: 'job_updated', job: structuredClone(snapshot) });
+    return { kind: 'applied', job: snapshot };
   }
 
   private emit(event: JobSseEvent): void {

@@ -130,7 +130,7 @@ export async function createTestApp(options?: {
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
   fakeYtDlp?: FakeYtDlp;
-  jobs?: Job[] | ((paths: { defaultDownloadDir: string }) => Job[]);
+  jobs?: (paths: { defaultDownloadDir: string }) => Job[];
 }): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
@@ -143,8 +143,7 @@ export async function createTestApp(options?: {
     createFakeHostAdapter(overrides, options?.baseHostAdapter);
   let hostBundle = makeHostBundle(options?.hostOverrides);
   if (options?.jobs) {
-    const jobs = typeof options.jobs === 'function' ? options.jobs({ defaultDownloadDir }) : options.jobs;
-    await seedJobsFile(dataDir, jobs);
+    await seedJobsFile(dataDir, options.jobs({ defaultDownloadDir }));
   }
 
   let instance = createApp({

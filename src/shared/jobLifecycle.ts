@@ -20,8 +20,7 @@ export type JobLifecycleErrorCode =
   | 'MISSING_DEEPSEEK_API_KEY'
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
   | 'SOURCE_SUBTITLE_MISSING'
-  | 'INVALID_DOWNLOAD_DIR'
-  | 'STAGE_STOPPED';
+  | 'INVALID_DOWNLOAD_DIR';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -87,10 +86,6 @@ function reject(code: JobLifecycleErrorCode, message: string): JobLifecycleRejec
   return { ok: false, code, message };
 }
 
-export function stageStoppedRejection(): JobLifecycleRejection {
-  return reject('STAGE_STOPPED', '该阶段已中止，不再写入任务。');
-}
-
 export function cancelTransition(job: Job): JobTransition {
   if (!isActiveJob(job)) {
     return reject('JOB_NOT_CANCELLABLE', '当前任务已结束，无法取消。');
@@ -98,9 +93,9 @@ export function cancelTransition(job: Job): JobTransition {
   return { ok: true, job: { ...job, status: 'cancelled', errorMessage: null } };
 }
 
-export function interruptedRecoveryTransition(job: Job): Job {
+export function interruptedRecoveryTransition(job: Job): Job | null {
   if (!isActiveJob(job)) {
-    return job;
+    return null;
   }
   if (job.status === 'queued_download' || job.status === 'downloading') {
     return { ...job, status: 'download_failed', errorMessage: '服务重启导致下载中断，可重试下载' };

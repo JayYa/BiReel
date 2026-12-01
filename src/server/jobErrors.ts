@@ -15,7 +15,6 @@ const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
   JOB_RETRY_DOWNLOAD_NOT_ALLOWED: 409,
   SOURCE_SUBTITLE_MISSING: 400,
   INVALID_DOWNLOAD_DIR: 400,
-  STAGE_STOPPED: 409,
 };
 
 export function jobLifecycleError(rejection: JobLifecycleRejection): JobValidationError {

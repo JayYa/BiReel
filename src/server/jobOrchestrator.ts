@@ -19,10 +19,10 @@ import {
   openVideoFolderTransition,
   retryDownloadTransition,
   retryTranslationTransition,
-  stageStoppedRejection,
   translationOutcomeTransition,
   translationProgressTransition,
   type DownloadFacts,
+  type JobLifecycleRejection,
   type JobTransition,
   type TranslationFacts,
 } from '../shared/jobLifecycle.js';
@@ -80,7 +80,14 @@ function jobNotFoundError(): JobValidationError {
   return new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
 }
 
-function appliedJob(written: JobLedgerWrite): Job {
+interface StageStopped {
+  ok: false;
+  stopped: true;
+}
+
+const STAGE_STOPPED: StageStopped = { ok: false, stopped: true };
+
+function appliedJob(written: JobLedgerWrite<JobLifecycleRejection>): Job {
   if (written.kind === 'not_found') {
     throw jobNotFoundError();
   }
@@ -189,8 +196,9 @@ export class JobOrchestrator {
     isStopped: () => boolean,
     transition: (current: Job) => JobTransition,
   ): Promise<Job | null> {
-    const written = await this.jobLedger.transition(jobId, (current) =>
-      isStopped() ? stageStoppedRejection() : transition(current),
+    const written = await this.jobLedger.transition<JobLifecycleRejection | StageStopped>(
+      jobId,
+      (current) => (isStopped() ? STAGE_STOPPED : transition(current)),
     );
     return written.kind === 'applied' ? written.job : null;
   }
@@ -354,13 +362,7 @@ export class JobOrchestrator {
       }
     }
 
-    const removed = await this.jobLedger.remove(jobId);
-    if (removed.kind === 'not_found') {
-      throw jobNotFoundError();
-    }
-    if (removed.kind === 'rejected') {
-      throw jobLifecycleError(removed.rejection);
-    }
+    appliedJob(await this.jobLedger.remove(jobId));
     return {
       ok: true,
       jobId,

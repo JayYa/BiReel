@@ -358,6 +358,9 @@ export class JobOrchestrator {
     if (removed.kind === 'not_found') {
       throw jobNotFoundError();
     }
+    if (removed.kind === 'rejected') {
+      throw jobLifecycleError(removed.rejection);
+    }
     return {
       ok: true,
       jobId,

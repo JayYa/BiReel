@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Response } from 'express';
 import {
+  deleteTransition,
   interruptedRecoveryTransition,
   type JobLifecycleRejection,
   type JobTransition,
@@ -17,7 +18,10 @@ export type JobLedgerWrite =
   | { kind: 'rejected'; rejection: JobLifecycleRejection }
   | { kind: 'not_found' };
 
-export type JobLedgerRemoval = { kind: 'applied' } | { kind: 'not_found' };
+export type JobLedgerRemoval =
+  | { kind: 'applied' }
+  | { kind: 'rejected'; rejection: JobLifecycleRejection }
+  | { kind: 'not_found' };
 
 interface PersistedJobsFile {
   version: 1;
@@ -151,8 +155,13 @@ export class JobLedger {
   async remove(id: string): Promise<JobLedgerRemoval> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
-    if (index === -1) {
+    const current = this.jobs[index];
+    if (current === undefined) {
       return { kind: 'not_found' };
+    }
+    const deletion = deleteTransition(structuredClone(current));
+    if (!deletion.ok) {
+      return { kind: 'rejected', rejection: deletion };
     }
     this.jobs.splice(index, 1);
     this.advanceListCutoff();

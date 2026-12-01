@@ -9,6 +9,7 @@ import type {
 } from '../shared/types.js';
 import {
   beginDownloadTransition,
+  beginTranslationTransition,
   cancelTransition,
   createJobTransition,
   deleteTransition,
@@ -19,6 +20,8 @@ import {
   retryDownloadTransition,
   retryTranslationTransition,
   translationKeyCheck,
+  translationOutcomeTransition,
+  translationProgressTransition,
   type JobTransition,
   type TranslationFacts,
 } from '../shared/jobLifecycle.js';
@@ -41,9 +44,9 @@ import {
 import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun } from './stageRun.js';
-import type { SettingsStore } from './settingsStore.js';
+import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
-import { runTranslationJob } from './translationJobRunner.js';
+import { runTranslationJob, type TranslationStageRun } from './translationJobRunner.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -60,7 +63,7 @@ export interface JobOrchestratorOptions {
 }
 
 function translationFactsOf(config: AppConfig): TranslationFacts {
-  return { translationConfigured: Boolean(config.deepseek.apiKey.trim()) };
+  return { translationConfigured: isTranslationConfigured(config) };
 }
 
 function jobNotFoundError(): JobValidationError {
@@ -120,24 +123,16 @@ export class JobOrchestrator {
       loadJob: (jobId) => this.jobStore.getById(jobId),
       runJob: (job, signal) =>
         runTranslationJob(
-          { ...this.runContext(), translationOptions: this.translationOptions },
+          {
+            settingsStore: this.settingsStore,
+            clock: this.clock,
+            translationOptions: this.translationOptions,
+          },
           job,
           signal,
+          this.translationStageRun(job.id, signal),
         ),
     });
-  }
-
-  private runContext() {
-    return {
-      settingsStore: this.settingsStore,
-      updateJobIf: (
-        jobId: string,
-        predicate: (current: Job) => boolean,
-        updater: (current: Job) => Job,
-      ) => this.updateJobIf(jobId, predicate, updater),
-      isShuttingDown: () => this.shuttingDown,
-      clock: this.clock,
-    };
   }
 
   private downloadStageRun(jobId: string, signal: AbortSignal): DownloadStageRun {
@@ -156,6 +151,21 @@ export class JobOrchestrator {
         if (settled.status === 'queued_translation' && !this.shuttingDown) {
           this.handOffToTranslation(settled);
         }
+      },
+    });
+  }
+
+  private translationStageRun(jobId: string, signal: AbortSignal): TranslationStageRun {
+    return createStageRun({
+      jobId,
+      signal,
+      isShuttingDown: () => this.shuttingDown,
+      clock: this.clock,
+      commit: (id, isStopped, transition) => this.commitStageWrite(id, isStopped, transition),
+      transitions: {
+        begin: beginTranslationTransition,
+        progress: translationProgressTransition,
+        settle: translationOutcomeTransition,
       },
     });
   }
@@ -226,31 +236,6 @@ export class JobOrchestrator {
       this.broadcast({ type: 'job_updated', job: updated });
     }
     return updated;
-  }
-
-  private async updateJobIf(
-    jobId: string,
-    predicate: (current: Job) => boolean,
-    updater: (current: Job) => Job,
-  ): Promise<{ job: Job | null; updated: boolean }> {
-    let didUpdate = false;
-    const job = await this.jobStore.update(jobId, (current) => {
-      if (this.cancellingJobIds.has(jobId)) {
-        return current;
-      }
-      if (!predicate(current)) {
-        return current;
-      }
-      didUpdate = true;
-      return {
-        ...updater(current),
-        updatedAt: isoNow(this.clock),
-      };
-    });
-    if (job && didUpdate) {
-      this.broadcast({ type: 'job_updated', job });
-    }
-    return { job, updated: didUpdate };
   }
 
   private async requireJob(jobId: string): Promise<Job> {

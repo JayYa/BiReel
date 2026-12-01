@@ -4,6 +4,7 @@ import type {
   JobDownloadProgress,
   JobOutputFiles,
   JobStatus,
+  JobTranslationProgress,
   SubtitleTrack,
 } from './types.js';
 
@@ -12,6 +13,7 @@ export type JobLifecycleErrorCode =
   | 'JOB_IS_ACTIVE'
   | 'JOB_NOT_QUEUED_FOR_DOWNLOAD'
   | 'JOB_NOT_DOWNLOADING'
+  | 'JOB_NOT_QUEUED_FOR_TRANSLATION'
   | 'JOB_NOT_TRANSLATING'
   | 'VIDEO_FOLDER_NOT_FOUND'
   | 'TRANSLATION_NOT_APPLICABLE'
@@ -312,6 +314,35 @@ export function openVideoFolderTransition(job: Job, facts: OpenVideoFolderFacts)
     return reject('VIDEO_FOLDER_NOT_FOUND', `对应的本地文件夹不存在或已被移除（${videoFolder}）。`);
   }
   return { ok: true, job };
+}
+
+export function beginTranslationTransition(job: Job, totalCues: number): JobTransition {
+  if (job.status !== 'queued_translation') {
+    return reject('JOB_NOT_QUEUED_FOR_TRANSLATION', '任务已不在翻译队列中，不再开始翻译。');
+  }
+  return {
+    ok: true,
+    job: {
+      ...job,
+      status: 'translating',
+      errorMessage: null,
+      translationProgress: { completedCues: 0, totalCues },
+    },
+  };
+}
+
+export function translationProgressTransition(
+  job: Job,
+  translationProgress: JobTranslationProgress,
+): JobTransition {
+  if (job.status !== 'translating') {
+    return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译进度不再写入。');
+  }
+  return { ok: true, job: { ...job, translationProgress } };
+}
+
+export function missingTranslationKeyOutcome(): TranslationOutcome {
+  return { kind: 'failed', errorMessage: missingDeepSeekKey('无法翻译非中文字幕').message };
 }
 
 export type TranslationOutcome =

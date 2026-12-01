@@ -1,70 +1,14 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { sleep, type Clock } from './clock.js';
 import { describeFsError, isErrnoCode } from './errno.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import path from 'node:path';
 import type { SubtitleTrack } from '../shared/types.js';
-import { parseSubtitleCues } from './subtitlePipeline.js';
 
 const WINDOWS_LOCK_ERROR_CODES = ['EPERM', 'EBUSY', 'EACCES'];
 
 function isTransientWindowsLockError(err: unknown): boolean {
   return isErrnoCode(err, ...WINDOWS_LOCK_ERROR_CODES);
-}
-
-export interface AtomicWriteOptions {
-  clock: Clock;
-  mode?: number;
-}
-
-export async function atomicWriteText(
-  filePath: string,
-  content: string,
-  options: AtomicWriteOptions,
-): Promise<void> {
-  const dir = path.dirname(filePath);
-  await fs.mkdir(dir, { recursive: true });
-  const tempFile = `${filePath}.${process.pid}.${options.clock.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-
-  try {
-    if (options.mode === undefined) {
-      await fs.writeFile(tempFile, content, 'utf8');
-    } else {
-      await fs.writeFile(tempFile, content, { encoding: 'utf8', mode: options.mode });
-      await fs.chmod(tempFile, options.mode);
-    }
-  } catch (err) {
-    await fs.rm(tempFile, { force: true }).catch(() => {});
-    throw err;
-  }
-
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    try {
-      await fs.rename(tempFile, filePath);
-      return;
-    } catch (err) {
-      if (isTransientWindowsLockError(err)) {
-        lastError = err;
-        await sleep(options.clock, 20 * (attempt + 1));
-        continue;
-      }
-      await fs.rm(tempFile, { force: true }).catch(() => {});
-      throw err;
-    }
-  }
-
-  await fs.rm(tempFile, { force: true }).catch(() => {});
-  throw lastError;
-}
-
-export async function atomicWriteJson(
-  filePath: string,
-  payload: unknown,
-  options: AtomicWriteOptions,
-): Promise<void> {
-  await atomicWriteText(filePath, JSON.stringify(payload, null, 2), options);
 }
 
 async function removeFileWithRetry(targetPath: string, clock: Clock, maxAttempts = 5): Promise<boolean> {
@@ -167,30 +111,6 @@ export function resolveVideoFolderLayout(
     sourceSubtitlePath,
     bilingualSubtitlePath,
   };
-}
-
-function formatSrtTimestampFromMs(ms: number): string {
-  const clamped = Math.max(0, Math.round(ms));
-  const millis = clamped % 1000;
-  const totalSeconds = Math.floor(clamped / 1000);
-  const seconds = totalSeconds % 60;
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  const minutes = totalMinutes % 60;
-  const hours = Math.floor(totalMinutes / 60);
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(millis).padStart(3, '0')}`;
-}
-
-export function normalizeSubtitleToSrt(rawContent: string): string {
-  const cues = parseSubtitleCues(
-    rawContent,
-    '字幕文件内容为空或格式无法解析，无法规范化为 .srt',
-  );
-  return `${cues
-    .map(
-      (cue) =>
-        `${cue.index}\n${formatSrtTimestampFromMs(cue.startMs)} --> ${formatSrtTimestampFromMs(cue.endMs)}\n${cue.text}`,
-    )
-    .join('\n\n')}\n`;
 }
 
 const YT_DLP_PART_FILE_RE = /\.part(?:-frag\d+)?$/i;

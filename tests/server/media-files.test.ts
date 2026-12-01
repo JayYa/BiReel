@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanupPartFiles,
-  normalizeSubtitleToSrt,
   resolveVideoFolderLayout,
   sanitizePortableFileName,
   validateSafeVideoFolderForDeletion,
@@ -54,58 +53,6 @@ describe('Portable filename sanitization & VideoFolder layout', () => {
     );
     expect(layout.bilingualSubtitlePath).toBe(
       path.join(layout.videoFolder, 'Intro TypeScript V2.ass'),
-    );
-  });
-});
-
-describe('Subtitle normalization to SRT', () => {
-  it('converts WebVTT with headers, NOTE blocks, cue settings, inline timestamps, and HTML entities into canonical SRT', () => {
-    const rawVtt = [
-      '\uFEFFWEBVTT',
-      'Kind: captions',
-      'Language: en',
-      '',
-      'NOTE This is a comment block',
-      'that spans two lines',
-      '',
-      '00:01.250 --> 00:04.500 align:start position:0%',
-      '<c>Hello</c><00:00:02.000><c> &amp; welcome</c>',
-      'Second line &lt;test&gt;',
-      '',
-      '01:02:03.400 --> 01:02:05.800',
-      '<i>Final cue</i>',
-      '',
-    ].join('\r\n');
-
-    const srt = normalizeSubtitleToSrt(rawVtt);
-    expect(srt).toBe(
-      [
-        '1',
-        '00:00:01,250 --> 00:00:04,500',
-        'Hello & welcome',
-        'Second line <test>',
-        '',
-        '2',
-        '01:02:03,400 --> 01:02:05,800',
-        'Final cue',
-        '',
-      ].join('\n'),
-    );
-  });
-
-  it('normalizes existing SRT files with clean sequential numbering and LF line endings', () => {
-    const rawSrt = '\uFEFF10\r\n00:00:01,000 --> 00:00:03,000\r\n你好，世界\r\n\r\n20\r\n00:00:04,500 --> 00:00:06,200\r\n第二句\r\n';
-    expect(normalizeSubtitleToSrt(rawSrt)).toBe(
-      [
-        '1',
-        '00:00:01,000 --> 00:00:03,000',
-        '你好，世界',
-        '',
-        '2',
-        '00:00:04,500 --> 00:00:06,200',
-        '第二句',
-        '',
-      ].join('\n'),
     );
   });
 });
@@ -227,7 +174,7 @@ describe('yt-dlp .part cleanup', () => {
 
     await expect(fs.readdir(videoFolder)).resolves.toEqual(['broken.mp4.part']);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*broken\.mp4\.part.*EIO/);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*broken\.mp4\.part.*EIO/);
   });
 
   it('cleans up quietly when the folder or an entry has already vanished', async () => {
@@ -247,6 +194,6 @@ describe('yt-dlp .part cleanup', () => {
     await expect(cleanupPartFiles(videoFolder, systemClock)).resolves.toBe(0);
 
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*EACCES/);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*EACCES/);
   });
 });

@@ -30,10 +30,11 @@ function parseTimestampToMs(rawTimestamp: string): number | null {
   if (!match) {
     return null;
   }
-  const hours = Number.parseInt(match[1] ?? '0', 10);
-  const minutes = Number.parseInt(match[2]!, 10);
-  const seconds = Number.parseInt(match[3]!, 10);
-  const millis = Number.parseInt(match[4]!.padEnd(3, '0'), 10);
+  const [, rawHours = '0', rawMinutes = '0', rawSeconds = '0', rawMillis = '0'] = match;
+  const hours = Number.parseInt(rawHours, 10);
+  const minutes = Number.parseInt(rawMinutes, 10);
+  const seconds = Number.parseInt(rawSeconds, 10);
+  const millis = Number.parseInt(rawMillis.padEnd(3, '0'), 10);
   return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis;
 }
 
@@ -414,4 +415,28 @@ export function renderBilingualAss(
   }
 
   return `${lines.join('\n')}\n`;
+}
+
+function formatSrtTimestampFromMs(ms: number): string {
+  const clamped = Math.max(0, Math.round(ms));
+  const millis = clamped % 1000;
+  const totalSeconds = Math.floor(clamped / 1000);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(millis).padStart(3, '0')}`;
+}
+
+export function normalizeSubtitleToSrt(rawContent: string): string {
+  const cues = parseSubtitleCues(
+    rawContent,
+    '字幕文件内容为空或格式无法解析，无法规范化为 .srt',
+  );
+  return `${cues
+    .map(
+      (cue) =>
+        `${cue.index}\n${formatSrtTimestampFromMs(cue.startMs)} --> ${formatSrtTimestampFromMs(cue.endMs)}\n${cue.text}`,
+    )
+    .join('\n\n')}\n`;
 }

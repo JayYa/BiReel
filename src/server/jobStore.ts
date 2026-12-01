@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Job, JobStatus } from '../shared/types.js';
-import { atomicWriteJson } from './mediaFiles.js';
+import { atomicWriteJson } from './atomicWrite.js';
 import { isoNow, type Clock } from './clock.js';
 
 interface PersistedJobsFile {
@@ -111,13 +111,14 @@ export class JobStore {
   async update(id: string, updater: (current: Job) => Job): Promise<Job | null> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
-    if (index === -1) {
+    const current = this.jobs[index];
+    if (current === undefined) {
       return null;
     }
-    const currentCopy = structuredClone(this.jobs[index]!);
+    const currentCopy = structuredClone(current);
     const next = updater(currentCopy);
     if (next === currentCopy) {
-      return structuredClone(this.jobs[index]!);
+      return structuredClone(current);
     }
     const saved = structuredClone(next);
     this.jobs[index] = saved;

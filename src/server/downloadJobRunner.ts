@@ -13,7 +13,8 @@ import type { Clock } from './clock.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { StageRun } from './stageRun.js';
 import { checkDefaultDownloadDir, JobValidationError } from './jobValidation.js';
-import { cleanupPartFiles, normalizeSubtitleToSrt, resolveVideoFolderLayout } from './mediaFiles.js';
+import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
+import { normalizeSubtitleToSrt } from './subtitlePipeline.js';
 import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
 
 export interface DownloadJobContext {

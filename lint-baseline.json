@@ -28,14 +28,10 @@
     "consistent-type-assertions": 1
   },
   "src/server/jobStore.ts": {
-    "consistent-type-assertions": 2,
-    "no-non-null-assertion": 2
-  },
-  "src/server/settingsStore.ts": {
-    "consistent-type-assertions": 1
+    "consistent-type-assertions": 2
   },
   "src/server/subtitlePipeline.ts": {
-    "no-non-null-assertion": 11
+    "no-non-null-assertion": 8
   },
   "src/server/subtitleTranslator.ts": {
     "consistent-type-assertions": 4,
@@ -136,9 +132,6 @@
     "consistent-type-assertions": 5,
     "no-non-null-assertion": 1
   },
-  "tests/server/media-files.test.ts": {
-    "no-non-null-assertion": 2
-  },
   "tests/server/review-fixes.test.ts": {
     "consistent-type-assertions": 8,
     "no-non-null-assertion": 1
@@ -151,7 +144,7 @@
     "no-non-null-assertion": 1
   },
   "tests/server/subtitle-pipeline.test.ts": {
-    "no-non-null-assertion": 10
+    "no-non-null-assertion": 8
   },
   "tests/server/subtitle-translator.test.ts": {
     "consistent-type-assertions": 5,

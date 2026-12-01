@@ -4,7 +4,7 @@ import type { SyncedCookiesStatus } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { isoNow } from './clock.js';
 import { ensurePrivateDir, type PrivateFileModes } from './filePermissions.js';
-import { atomicWriteText } from './mediaFiles.js';
+import { atomicWriteText } from './atomicWrite.js';
 
 export const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
 export const COMPANION_EXTENSION_ORIGIN = `chrome-extension://${COMPANION_EXTENSION_ID}`;

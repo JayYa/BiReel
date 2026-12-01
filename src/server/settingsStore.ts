@@ -14,7 +14,7 @@ import {
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { atomicWriteText } from './mediaFiles.js';
+import { atomicWriteText } from './atomicWrite.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
 import type { Clock } from './clock.js';
 
@@ -24,6 +24,10 @@ function isSupportedBrowser(value: unknown): value is SupportedBrowser {
 
 function toRecord(input: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input));
+}
+
+function readRecord(input: unknown): Record<string, unknown> {
+  return input && typeof input === 'object' && !Array.isArray(input) ? toRecord(input) : {};
 }
 
 export function isTranslationConfigured(config: AppConfig): boolean {
@@ -229,7 +233,10 @@ export class SettingsStore {
     this.loadPromise = (async () => {
       try {
         const raw = await fs.readFile(this.settingsFilePath, 'utf8');
-        const parsed = JSON.parse(raw) as Partial<AppConfig>;
+        const parsedJson: unknown = JSON.parse(raw);
+        const parsed = readRecord(parsedJson);
+        const storedDeepseek = readRecord(parsed.deepseek);
+        const storedBinaries = readRecord(parsed.binaries);
         this.config = {
           version: 1,
           defaultDownloadDir:
@@ -237,21 +244,21 @@ export class SettingsStore {
               ? parsed.defaultDownloadDir.trim()
               : this.fallbackDownloadDir,
           deepseek: {
-            apiKey: typeof parsed.deepseek?.apiKey === 'string' ? parsed.deepseek.apiKey : '',
+            apiKey: typeof storedDeepseek.apiKey === 'string' ? storedDeepseek.apiKey : '',
             baseUrl:
-              typeof parsed.deepseek?.baseUrl === 'string' && parsed.deepseek.baseUrl.trim()
-                ? parsed.deepseek.baseUrl.trim()
+              typeof storedDeepseek.baseUrl === 'string' && storedDeepseek.baseUrl.trim()
+                ? storedDeepseek.baseUrl.trim()
                 : DEFAULT_DEEPSEEK_BASE_URL,
             model:
-              typeof parsed.deepseek?.model === 'string' && parsed.deepseek.model.trim()
-                ? parsed.deepseek.model.trim()
+              typeof storedDeepseek.model === 'string' && storedDeepseek.model.trim()
+                ? storedDeepseek.model.trim()
                 : DEFAULT_DEEPSEEK_MODEL,
           },
           binaries: {
             ytDlpPath:
-              typeof parsed.binaries?.ytDlpPath === 'string' ? parsed.binaries.ytDlpPath.trim() : '',
+              typeof storedBinaries.ytDlpPath === 'string' ? storedBinaries.ytDlpPath.trim() : '',
             ffmpegPath:
-              typeof parsed.binaries?.ffmpegPath === 'string' ? parsed.binaries.ffmpegPath.trim() : '',
+              typeof storedBinaries.ffmpegPath === 'string' ? storedBinaries.ffmpegPath.trim() : '',
           },
           cookieSource: sanitizeCookieSource(parsed.cookieSource),
           cookieMigrationNotice: parsed.cookieMigrationNotice === true,

@@ -43,6 +43,7 @@ import {
   parseYtDlpMetadata,
   VideoInspectError,
 } from './videoInspector.js';
+import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp, YtDlpError } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
@@ -160,6 +161,11 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     settingsStore,
     hostAdapter,
     ytDlp,
+    videoFolders: createVideoFolders({
+      clock: hostPlatform.clock,
+      host: hostPlatform,
+      dataDir: settingsStore.dataDir,
+    }),
     hostPlatform,
     onJobQueuedForTranslation: options.onJobQueuedForTranslation,
     translationOptions: options.translationOptions,
@@ -348,11 +354,11 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     handleJobRoute<DeleteJobResponse>('删除任务记录失败', async (req, res) => {
       const jobId = typeof req.params.id === 'string' ? req.params.id : '';
       const rawQuery = req.query.deleteFiles;
-      const body = (req.body ?? {}) as { deleteFiles?: unknown };
+      const body: unknown = req.body;
       const deleteFiles =
         rawQuery === 'true' ||
         rawQuery === '1' ||
-        body.deleteFiles === true;
+        (typeof body === 'object' && body !== null && 'deleteFiles' in body && body.deleteFiles === true);
       const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
       res.json(result);
     }),

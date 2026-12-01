@@ -1,25 +1,17 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { DownloadOutcome } from '../shared/jobLifecycle.js';
 import type { Job, JobDownloadProgress } from '../shared/types.js';
-import {
-  findDownloadedSourceSubtitle,
-  listExistingVideoFiles,
-  removeConflictingRootSubtitles,
-  removeIntermediateSubtitleFiles,
-  resolveProducedVideoFile,
-} from './downloadArtifacts.js';
 import type { Clock } from './clock.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { StageRun } from './stageRun.js';
 import { checkDefaultDownloadDir, JobValidationError } from './jobValidation.js';
-import { cleanupPartFiles, normalizeSubtitleToSrt, resolveVideoFolderLayout } from './mediaFiles.js';
+import type { VideoFolder, VideoFolders } from './videoFolder/index.js';
 import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
 
 export interface DownloadJobContext {
   settingsStore: SettingsStore;
   ytDlp: YtDlp;
   clock: Clock;
+  videoFolders: VideoFolders;
 }
 
 export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome>;
@@ -57,7 +49,9 @@ export async function runDownloadJob(
     }
   };
 
-  let activeVideoFolder = initialJob.output.videoFolder;
+  let activeFolder: VideoFolder | null = initialJob.output.videoFolder
+    ? ctx.videoFolders.at(initialJob.output)
+    : null;
 
   try {
     const config = await ctx.settingsStore.getConfig();
@@ -65,107 +59,32 @@ export async function runDownloadJob(
     if (!downloadDirCheck.ok) {
       throw new JobValidationError(downloadDirCheck.message);
     }
-    const downloadDir = downloadDirCheck.path;
-    const layout = resolveVideoFolderLayout(
-      downloadDir,
-      initialJob.title,
-      initialJob.videoId,
-      initialJob.subtitleTrack,
-    );
-    activeVideoFolder = layout.videoFolder;
+    const folder = ctx.videoFolders.at({
+      ...ctx.videoFolders.locate(downloadDirCheck.path, initialJob),
+      sourceSubtitlePath: null,
+    });
+    activeFolder = folder;
 
-    await fs.mkdir(layout.videoFolder, { recursive: true });
-    const beforeVideoFiles = await listExistingVideoFiles(layout.videoFolder, layout.baseFileName);
-    if (initialJob.subtitleTrack) {
-      await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
-    }
-
-    if (run.stopped()) {
-      return;
-    }
-
-    await ctx.ytDlp.download(
-      {
-        url: initialJob.canonicalUrl,
-        qualityHeight: initialJob.qualityHeight,
-        subtitleTrack: initialJob.subtitleTrack,
-        outputDir: layout.videoFolder,
-        baseFileName: layout.baseFileName,
-      },
-      { signal: run.signal, onProgress: handleProgress },
-    );
-
-    if (run.stopped()) {
-      return;
-    }
-
-    const videoFilePath = await resolveProducedVideoFile(
-      layout.videoFolder,
-      layout.baseFileName,
-      beforeVideoFiles,
-    );
-    if (!videoFilePath) {
-      await run.settle({
-        kind: 'failed',
-        errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
-        produced: null,
-      });
-      return;
-    }
-
-    const files = {
-      videoFolder: layout.videoFolder,
-      baseFileName: layout.baseFileName,
-      videoFilePath,
-    };
-
-    if (!initialJob.subtitleTrack) {
-      await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
-      await removeConflictingRootSubtitles(layout, 'none');
-      await run.settle({ kind: 'no_subtitle', ...files });
-      return;
-    }
-
-    const { subtitleTrack } = initialJob;
-    const downloadedSourceSubtitlePath = await findDownloadedSourceSubtitle(
-      layout.videoFolder,
-      layout.baseFileName,
-      subtitleTrack.languageCode,
-    );
-    if (!downloadedSourceSubtitlePath) {
-      await run.settle({
-        kind: 'failed',
-        errorMessage: `未找到下载的字幕文件（${subtitleTrack.languageCode}），请重试或更换字幕轨道。`,
-        produced: files,
-      });
-      return;
-    }
-
-    const sourceSubtitleContent = await fs.readFile(downloadedSourceSubtitlePath, 'utf8');
-    const normalizedSrt = normalizeSubtitleToSrt(sourceSubtitleContent);
-
-    const { sourceSubtitlePath } = layout;
-    if (!sourceSubtitlePath) {
-      await fs.writeFile(layout.chineseSubtitlePath, normalizedSrt, 'utf8');
-      if (path.resolve(downloadedSourceSubtitlePath) !== path.resolve(layout.chineseSubtitlePath)) {
-        await fs.rm(downloadedSourceSubtitlePath, { force: true }).catch(() => {});
+    const received = await folder.receiveDownload(initialJob.subtitleTrack, async (target) => {
+      if (run.stopped()) {
+        return 'stopped';
       }
-      await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
-      await removeConflictingRootSubtitles(layout, 'chinese');
-      await run.settle({
-        kind: 'chinese',
-        ...files,
-        chineseSubtitlePath: layout.chineseSubtitlePath,
-      });
+      await ctx.ytDlp.download(
+        {
+          url: initialJob.canonicalUrl,
+          qualityHeight: initialJob.qualityHeight,
+          subtitleTrack: initialJob.subtitleTrack,
+          outputDir: target.outputDir,
+          baseFileName: target.baseFileName,
+        },
+        { signal: run.signal, onProgress: handleProgress },
+      );
+      return run.stopped() ? 'stopped' : 'downloaded';
+    });
+    if (received.kind === 'stopped') {
       return;
     }
-
-    await fs.mkdir(layout.sourceSubtitlesDir, { recursive: true });
-    await fs.writeFile(sourceSubtitlePath, normalizedSrt, 'utf8');
-    await fs.rm(downloadedSourceSubtitlePath, { force: true }).catch(() => {});
-    await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
-    await removeConflictingRootSubtitles(layout, 'none');
-    await run.settle({ kind: 'source_subtitle', ...files, sourceSubtitlePath });
+    await run.settle(received);
   } catch (err) {
     const message =
       err instanceof JobValidationError || err instanceof YtDlpError
@@ -177,8 +96,8 @@ export async function runDownloadJob(
       produced: null,
     });
   } finally {
-    if (run.cancelled() && activeVideoFolder) {
-      await cleanupPartFiles(activeVideoFolder, ctx.clock);
+    if (run.cancelled() && activeFolder) {
+      await activeFolder.cleanupPartials();
     }
   }
 }

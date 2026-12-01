@@ -143,8 +143,7 @@ describe('Job lifecycle: delete (integration)', () => {
         body: JSON.stringify({ deleteFiles: true }),
       });
       expect(unsafeDelRes.status).toBe(400);
-      const unsafeErr = (await unsafeDelRes.json()) as { error: string; code?: string };
-      expect(unsafeErr.code).toBe('UNSAFE_VIDEO_FOLDER_PATH');
+      expect(await unsafeDelRes.json()).toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
       await expect(fs.access(harness.defaultDownloadDir)).resolves.toBeUndefined();
       await expect(fs.access(keepJob.output.videoFolder)).resolves.toBeUndefined();
 
@@ -218,10 +217,49 @@ describe('Job lifecycle: delete (integration)', () => {
       method: 'DELETE',
     });
     expect(delRes.status).toBe(409);
-    const err = (await delRes.json()) as { code?: string };
-    expect(err.code).toBe('VIDEO_FOLDER_IN_USE');
+    expect(await delRes.json()).toMatchObject({ code: 'VIDEO_FOLDER_IN_USE' });
     await expect(fs.access(folder)).resolves.toBeUndefined();
 
     await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
+  });
+
+  it('rejects deleting files for a job whose VideoFolder was never recorded and keeps the job', async () => {
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        await fs.writeFile(`${extractOutputBase(call.argv)}.mp4`, 'video-file-content', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    const { jobStore } = harness.app;
+    const findJob = async () => (await jobStore.list()).find((j) => j.videoId === 'noFolder001');
+
+    const createRes = await fetch(`${harness.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'noFolder001', title: 'No Folder Video' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    await waitForCondition(async () => (await findJob())?.status === 'completed');
+    const jobId = (await findJob())?.id ?? '';
+    await jobStore.update(jobId, (current) => ({
+      ...current,
+      output: { ...current.output, videoFolder: '' },
+    }));
+
+    const delRes = await fetch(`${harness.baseUrl}/api/jobs/${jobId}?deleteFiles=true`, {
+      method: 'DELETE',
+    });
+    expect(delRes.status).toBe(400);
+    expect(await delRes.json()).toMatchObject({
+      code: 'UNSAFE_VIDEO_FOLDER_PATH',
+      error: '任务记录中的本地文件夹路径无效，已阻止删除磁盘目录以防误删。',
+    });
+    expect((await findJob())?.id).toBe(jobId);
   });
 });

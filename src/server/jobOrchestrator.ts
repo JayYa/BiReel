@@ -13,6 +13,7 @@ import {
   cancelTransition,
   createJobTransition,
   deleteTransition,
+  isActiveJob,
   downloadOutcomeTransition,
   downloadProgressTransition,
   openVideoFolderTransition,
@@ -30,22 +31,24 @@ import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
-import { jobLifecycleError } from './jobErrors.js';
-import { deleteJobVideoFolder } from './videoFolderDeletion.js';
+import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobStore } from './jobStore.js';
 import {
   JobValidationError,
   checkDefaultDownloadDir,
   validateCreateJobInput,
-  isSourceSubtitleOnDisk,
-  isVideoFolderOnDisk,
 } from './jobValidation.js';
-import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import { runTranslationJob } from './translationJobRunner.js';
+import {
+  invalidVideoFolderPathError,
+  isSameVideoFolderPath,
+  VideoFolderError,
+  type VideoFolders,
+} from './videoFolder/index.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -56,6 +59,7 @@ export interface JobOrchestratorOptions {
   settingsStore: SettingsStore;
   hostAdapter: HostAdapter;
   ytDlp: YtDlp;
+  videoFolders: VideoFolders;
   hostPlatform?: HostPlatform;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
@@ -81,6 +85,7 @@ export class JobOrchestrator {
   private readonly settingsStore: SettingsStore;
   private readonly hostAdapter: HostAdapter;
   private readonly ytDlp: YtDlp;
+  private readonly videoFolders: VideoFolders;
   private readonly hostPlatform: HostPlatform;
   private readonly translationOptions: TranslationPipelineOptions;
   private translationHandler: JobQueuedForTranslationHandler | null;
@@ -98,6 +103,7 @@ export class JobOrchestrator {
     this.settingsStore = options.settingsStore;
     this.hostAdapter = options.hostAdapter;
     this.ytDlp = options.ytDlp;
+    this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
     this.events = new JobEventStream(this.clock);
@@ -109,7 +115,12 @@ export class JobOrchestrator {
       loadJob: (jobId) => this.jobStore.getById(jobId),
       runJob: (job, signal) =>
         runDownloadJob(
-          { settingsStore: this.settingsStore, ytDlp: this.ytDlp, clock: this.clock },
+          {
+            settingsStore: this.settingsStore,
+            ytDlp: this.ytDlp,
+            clock: this.clock,
+            videoFolders: this.videoFolders,
+          },
           job,
           this.stageRun(job.id, signal, {
             transitions: {
@@ -134,6 +145,7 @@ export class JobOrchestrator {
           {
             settingsStore: this.settingsStore,
             clock: this.clock,
+            videoFolders: this.videoFolders,
             translationOptions: this.translationOptions,
           },
           job,
@@ -258,13 +270,7 @@ export class JobOrchestrator {
       now: isoNow(this.clock),
       request: input,
       facts,
-      resolveLayout: (downloadDir) =>
-        resolveVideoFolderLayout(
-          downloadDir,
-          input.video.title,
-          input.video.videoId,
-          input.subtitleTrack,
-        ),
+      resolveLayout: (downloadDir) => this.videoFolders.locate(downloadDir, input.video),
     });
     if (!created.ok) {
       throw jobLifecycleError(created);
@@ -308,7 +314,7 @@ export class JobOrchestrator {
     ]);
 
     if (existing.output.videoFolder) {
-      await cleanupPartFiles(existing.output.videoFolder, this.clock);
+      await this.videoFolders.at(existing.output).cleanupPartials();
     }
 
     return this.transitionJob(jobId, (current) => {
@@ -326,7 +332,7 @@ export class JobOrchestrator {
     const facts = await downloadFactsOf(await this.settingsStore.getConfig());
     const updated = await this.transitionJob(jobId, (current) =>
       retryDownloadTransition(current, facts, (downloadDir) =>
-        resolveVideoFolderLayout(downloadDir, current.title, current.videoId, current.subtitleTrack),
+        this.videoFolders.locate(downloadDir, current),
       ),
     );
     this.enqueueDownload(updated.id);
@@ -336,7 +342,9 @@ export class JobOrchestrator {
   async retryTranslationJob(jobId: string): Promise<Job> {
     const snapshot = await this.requireJob(jobId);
     const checkedPath = snapshot.output.sourceSubtitlePath;
-    const checkedOnDisk = await isSourceSubtitleOnDisk(checkedPath);
+    const checkedOnDisk = snapshot.output.videoFolder
+      ? await this.videoFolders.at(snapshot.output).hasSourceSubtitle()
+      : false;
     const translationFacts = translationFactsOf(await this.settingsStore.getConfig());
 
     const updated = await this.transitionJob(jobId, (current) =>
@@ -365,14 +373,18 @@ export class JobOrchestrator {
 
     let deletedFiles = false;
     if (options.deleteFiles) {
+      await this.assertVideoFolderNotInUse(job);
       const config = await this.settingsStore.getConfig();
-      deletedFiles = await deleteJobVideoFolder({
-        job,
-        loadAllJobs: () => this.jobStore.list(),
-        defaultDownloadDir: config.defaultDownloadDir,
-        dataDir: this.jobStore.dataDir,
-        hostPlatform: this.hostPlatform,
-      });
+      try {
+        if (!job.output.videoFolder) {
+          throw invalidVideoFolderPathError();
+        }
+        deletedFiles = await this.videoFolders
+          .at(job.output)
+          .remove({ defaultDownloadDir: config.defaultDownloadDir, videoId: job.videoId });
+      } catch (err) {
+        throw err instanceof VideoFolderError ? videoFolderJobError(err) : err;
+      }
     }
 
     await this.jobStore.remove(jobId);
@@ -384,10 +396,36 @@ export class JobOrchestrator {
     };
   }
 
+  private async assertVideoFolderNotInUse(job: Job): Promise<void> {
+    const folder = job.output.videoFolder.trim();
+    if (!folder) {
+      return;
+    }
+    const others = await this.jobStore.list();
+    const inUse = others.some((other) => {
+      const otherFolder = other.output.videoFolder.trim();
+      return (
+        other.id !== job.id &&
+        isActiveJob(other) &&
+        otherFolder.length > 0 &&
+        isSameVideoFolderPath(otherFolder, folder)
+      );
+    });
+    if (inUse) {
+      throw new JobValidationError(
+        '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。',
+        409,
+        'VIDEO_FOLDER_IN_USE',
+      );
+    }
+  }
+
   async openVideoFolder(jobId: string): Promise<string> {
     const job = await this.requireJob(jobId);
     const opened = openVideoFolderTransition(job, {
-      videoFolderOnDisk: await isVideoFolderOnDisk(job.output.videoFolder),
+      videoFolderOnDisk: job.output.videoFolder
+        ? await this.videoFolders.at(job.output).exists()
+        : false,
     });
     if (!opened.ok) {
       throw jobLifecycleError(opened);

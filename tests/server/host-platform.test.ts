@@ -4,7 +4,6 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
-import { validateSafeVideoFolderForDeletion } from '../../src/server/mediaFiles.js';
 import {
   resolveDefaultDataDir,
   resolveDefaultDownloadDir,
@@ -156,16 +155,5 @@ describe('Default directories with injected host platform', () => {
     await app.hostAdapter.openBrowser('http://127.0.0.1:3179');
 
     expect(host.commands.commands.map((c) => c.command)).toEqual(['open']);
-  });
-});
-
-describe('Video Folder deletion validation with injected host platform', () => {
-  it('protects the injected home directory rather than the real one', () => {
-    const home = path.join(os.tmpdir(), 'Fake Home [abc12345678]');
-    const host = createFakeHostPlatform('linux', { homedir: home });
-
-    const result = validateSafeVideoFolderForDeletion(home, { videoId: 'abc12345678', hostPlatform: host });
-
-    expect(result.safe).toBe(false);
   });
 });

@@ -31,9 +31,6 @@
     "consistent-type-assertions": 2,
     "no-non-null-assertion": 2
   },
-  "src/server/serialJobQueue.ts": {
-    "no-non-null-assertion": 1
-  },
   "src/server/settingsStore.ts": {
     "consistent-type-assertions": 1
   },

@@ -134,9 +134,6 @@ export async function runDownloadJob(
       layout.baseFileName,
       subtitleTrack.languageCode,
     );
-    if (run.stopped()) {
-      return;
-    }
     if (!downloadedSourceSubtitlePath) {
       await run.settle({
         kind: 'failed',
@@ -147,9 +144,6 @@ export async function runDownloadJob(
     }
 
     const sourceSubtitleContent = await fs.readFile(downloadedSourceSubtitlePath, 'utf8');
-    if (run.stopped()) {
-      return;
-    }
     const normalizedSrt = normalizeSubtitleToSrt(sourceSubtitleContent);
 
     const { sourceSubtitlePath } = layout;

@@ -87,7 +87,6 @@ export class JobOrchestrator {
 
   private readonly downloadQueue: SerialJobQueue;
   private readonly translationQueue: SerialJobQueue;
-  private readonly cancellingJobIds = new Set<string>();
 
   private shuttingDown = false;
 
@@ -107,7 +106,6 @@ export class JobOrchestrator {
 
     this.downloadQueue = new SerialJobQueue({
       isShuttingDown: () => this.shuttingDown,
-      expectedStatus: 'queued_download',
       loadJob: (jobId) => this.jobStore.getById(jobId),
       runJob: (job, signal) =>
         runDownloadJob(
@@ -125,7 +123,6 @@ export class JobOrchestrator {
 
     this.translationQueue = new SerialJobQueue({
       isShuttingDown: () => this.shuttingDown,
-      expectedStatus: 'queued_translation',
       loadJob: (jobId) => this.jobStore.getById(jobId),
       runJob: (job, signal) =>
         runTranslationJob(
@@ -233,17 +230,6 @@ export class JobOrchestrator {
     return this.jobStore.getById(id);
   }
 
-  async updateJob(jobId: string, updater: (current: Job) => Job): Promise<Job | null> {
-    const updated = await this.jobStore.update(jobId, (current) => ({
-      ...updater(current),
-      updatedAt: isoNow(this.clock),
-    }));
-    if (updated) {
-      this.broadcast({ type: 'job_updated', job: updated });
-    }
-    return updated;
-  }
-
   private async requireJob(jobId: string): Promise<Job> {
     const job = await this.jobStore.getById(jobId);
     if (!job) {
@@ -318,32 +304,23 @@ export class JobOrchestrator {
 
   async cancelJob(jobId: string): Promise<Job> {
     const existing = await this.requireJob(jobId);
-    const preflight = cancelTransition(existing);
-    if (!preflight.ok) {
-      throw jobLifecycleError(preflight);
+
+    const activeDownloadToAwait = this.downloadQueue.getActivePromise(jobId);
+    const activeTranslationToAwait = this.translationQueue.getActivePromise(jobId);
+
+    this.abortActiveDownload(jobId);
+    this.abortActiveTranslation(jobId);
+
+    await Promise.all([
+      waitBounded(this.clock, activeDownloadToAwait, 2000),
+      waitBounded(this.clock, activeTranslationToAwait, 2000),
+    ]);
+
+    if (existing.output.videoFolder) {
+      await cleanupPartFiles(existing.output.videoFolder, this.clock);
     }
 
-    this.cancellingJobIds.add(jobId);
-    try {
-      const activeDownloadToAwait = this.downloadQueue.getActivePromise(jobId);
-      const activeTranslationToAwait = this.translationQueue.getActivePromise(jobId);
-
-      this.abortActiveDownload(jobId);
-      this.abortActiveTranslation(jobId);
-
-      await Promise.all([
-        waitBounded(this.clock, activeDownloadToAwait, 2000),
-        waitBounded(this.clock, activeTranslationToAwait, 2000),
-      ]);
-
-      if (existing.output.videoFolder) {
-        await cleanupPartFiles(existing.output.videoFolder, this.clock);
-      }
-
-      return await this.transitionJob(jobId, cancelTransition);
-    } finally {
-      this.cancellingJobIds.delete(jobId);
-    }
+    return this.transitionJob(jobId, cancelTransition);
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {

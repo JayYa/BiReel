@@ -17,3 +17,8 @@ export async function removeWithRetry(targetPath: string, clock: Clock): Promise
     }
   }
 }
+
+export async function overwrite(filePath: string, content: string, clock: Clock): Promise<void> {
+  await removeWithRetry(filePath, clock);
+  await fs.writeFile(filePath, content, 'utf8');
+}

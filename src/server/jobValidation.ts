@@ -134,26 +134,3 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
     subtitleTrack,
   };
 }
-
-export async function isSourceSubtitleOnDisk(sourceSubtitlePath: string | null): Promise<boolean> {
-  if (!sourceSubtitlePath) {
-    return false;
-  }
-  try {
-    const stat = await fs.stat(sourceSubtitlePath);
-    return stat.isFile() && stat.size > 0;
-  } catch {
-    return false;
-  }
-}
-
-export async function isVideoFolderOnDisk(videoFolder: string): Promise<boolean> {
-  if (!videoFolder) {
-    return false;
-  }
-  try {
-    return (await fs.stat(videoFolder)).isDirectory();
-  } catch {
-    return false;
-  }
-}

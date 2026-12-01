@@ -37,8 +37,6 @@ import {
   JobValidationError,
   checkDefaultDownloadDir,
   validateCreateJobInput,
-  isSourceSubtitleOnDisk,
-  isVideoFolderOnDisk,
 } from './jobValidation.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.js';
@@ -142,6 +140,7 @@ export class JobOrchestrator {
           {
             settingsStore: this.settingsStore,
             clock: this.clock,
+            videoFolders: this.videoFolders,
             translationOptions: this.translationOptions,
           },
           job,
@@ -338,7 +337,7 @@ export class JobOrchestrator {
   async retryTranslationJob(jobId: string): Promise<Job> {
     const snapshot = await this.requireJob(jobId);
     const checkedPath = snapshot.output.sourceSubtitlePath;
-    const checkedOnDisk = await isSourceSubtitleOnDisk(checkedPath);
+    const checkedOnDisk = await this.videoFolders.at(snapshot.output).hasSourceSubtitle();
     const translationFacts = translationFactsOf(await this.settingsStore.getConfig());
 
     const updated = await this.transitionJob(jobId, (current) =>
@@ -389,7 +388,9 @@ export class JobOrchestrator {
   async openVideoFolder(jobId: string): Promise<string> {
     const job = await this.requireJob(jobId);
     const opened = openVideoFolderTransition(job, {
-      videoFolderOnDisk: await isVideoFolderOnDisk(job.output.videoFolder),
+      videoFolderOnDisk: job.output.videoFolder
+        ? await this.videoFolders.at(job.output).exists()
+        : false,
     });
     if (!opened.ok) {
       throw jobLifecycleError(opened);

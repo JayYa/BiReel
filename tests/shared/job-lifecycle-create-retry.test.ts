@@ -24,7 +24,7 @@ const MISSING_KEY = {
 const DIR_MESSAGE =
   '默认下载路径指向的不是文件夹（/downloads），请前往「设置」页重新选择有效的默认下载目录。';
 
-const DIR_INVALID = { ok: false, code: 'DOWNLOAD_DIR_INVALID', message: DIR_MESSAGE };
+const DIR_INVALID = { ok: false, code: 'INVALID_DOWNLOAD_DIR', message: DIR_MESSAGE };
 
 const VALID_DIR: DownloadDirCheck = { ok: true, path: '/downloads' };
 const INVALID_DIR: DownloadDirCheck = { ok: false, message: DIR_MESSAGE };

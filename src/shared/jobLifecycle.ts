@@ -20,7 +20,7 @@ export type JobLifecycleErrorCode =
   | 'MISSING_DEEPSEEK_API_KEY'
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
   | 'SOURCE_SUBTITLE_MISSING'
-  | 'DOWNLOAD_DIR_INVALID';
+  | 'INVALID_DOWNLOAD_DIR';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -53,6 +53,23 @@ export type RetryTranslationFacts = Pick<
 >;
 
 export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
+
+export interface OptimisticClientFacts {
+  facts: JobCommandFacts;
+  resolveLayout: VideoFolderResolver;
+}
+
+export function optimisticClientFacts(job: Job, translationConfigured: boolean): OptimisticClientFacts {
+  return {
+    facts: {
+      translationConfigured,
+      downloadDir: { ok: true, path: '' },
+      sourceSubtitleOnDisk: true,
+      videoFolderOnDisk: true,
+    },
+    resolveLayout: () => job.output,
+  };
+}
 
 export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'queued_download',
@@ -139,7 +156,7 @@ function downloadPreconditions(
     return missingKey;
   }
   if (!facts.downloadDir.ok) {
-    return reject('DOWNLOAD_DIR_INVALID', facts.downloadDir.message);
+    return reject('INVALID_DOWNLOAD_DIR', facts.downloadDir.message);
   }
   return { ok: true, layout: resolveLayout(facts.downloadDir.path) };
 }

@@ -24,3 +24,7 @@ yt-dlp may write `.vtt` or `.srt`, and BiReel prefers `.srt` when both exist. Wh
 4. Short adjacent fragments are merged. A merge is skipped at sentence-ending punctuation or a silence gap, or when it would exceed the duration cap.
 
 **Bilingual Subtitle layout.** The `.ass` file shows the Chinese line on top in a larger white font (`ZhMain`). The source line sits below in a smaller pale warm colour (`SourceSub`). Both lines have a black outline.
+
+**Cancel.** Cancelling a Job aborts its active or queued download and translation runs, waits briefly for them, removes yt-dlp `.part` files, and commits `cancelled`. A Stage run commits nothing once aborted. A download can still settle to `queued_translation` just before the abort and hand the Job to the translation queue, so at the moment `cancelled` is committed BiReel aborts the Job's runs in both queues again. Only a cancel removes `.part` files. App shutdown also aborts runs but leaves the Video Folder untouched.
+
+**Optimistic client facts.** The browser previews which Job commands are available with the same lifecycle transitions as the server. It knows whether DeepSeek is configured but cannot inspect the server's disk, so it assumes every disk-backed fact holds: the download directory is usable, the Source Subtitle and Video Folder exist, and a download retry stays in the current Video Folder. The server gathers the real facts on submit and rejects the command when an assumption is wrong.

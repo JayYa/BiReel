@@ -135,17 +135,25 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
   };
 }
 
-export async function validateSourceSubtitleFile(sourceSubtitlePath: string): Promise<void> {
+export async function isSourceSubtitleOnDisk(sourceSubtitlePath: string | null): Promise<boolean> {
+  if (!sourceSubtitlePath) {
+    return false;
+  }
   try {
     const stat = await fs.stat(sourceSubtitlePath);
-    if (!stat.isFile() || stat.size === 0) {
-      throw new Error('Invalid source subtitle file');
-    }
+    return stat.isFile() && stat.size > 0;
   } catch {
-    throw new JobValidationError(
-      `本地原始字幕（Source Subtitle）文件缺失或为空（${sourceSubtitlePath}），请点击「重试下载」重新获取。`,
-      400,
-      'SOURCE_SUBTITLE_MISSING',
-    );
+    return false;
+  }
+}
+
+export async function isVideoFolderOnDisk(videoFolder: string): Promise<boolean> {
+  if (!videoFolder) {
+    return false;
+  }
+  try {
+    return (await fs.stat(videoFolder)).isDirectory();
+  } catch {
+    return false;
   }
 }

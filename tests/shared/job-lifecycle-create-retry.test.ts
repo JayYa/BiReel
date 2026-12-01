@@ -4,7 +4,7 @@ import {
   retryDownloadTransition,
   translationKeyCheck,
   type DownloadDirCheck,
-  type JobCommandFacts,
+  type DownloadFacts,
 } from '../../src/shared/jobLifecycle.js';
 import type {
   CreateJobRequest,
@@ -29,7 +29,7 @@ const DIR_INVALID = { ok: false, code: 'DOWNLOAD_DIR_INVALID', message: DIR_MESS
 const VALID_DIR: DownloadDirCheck = { ok: true, path: '/downloads' };
 const INVALID_DIR: DownloadDirCheck = { ok: false, message: DIR_MESSAGE };
 
-function facts(translationConfigured: boolean, downloadDir = VALID_DIR): JobCommandFacts {
+function facts(translationConfigured: boolean, downloadDir = VALID_DIR): DownloadFacts {
   return { translationConfigured, downloadDir };
 }
 

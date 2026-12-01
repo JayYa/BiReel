@@ -65,13 +65,13 @@ export function JobListItem({
     () => job.output,
   );
   const showRetryDownload = Boolean(onRetryDownload) && blockedOnlyByMissingKey(retryDownload);
-  const retryTranslation = retryTranslationTransition(job, facts);
+  const retryTranslation = retryTranslationTransition(job, { ...facts, sourceSubtitleOnDisk: true });
   const showRetryTranslation = Boolean(onRetryTranslation) && blockedOnlyByMissingKey(retryTranslation);
   const notice =
     actionError ??
     blockedMessage(showRetryDownload, retryDownload) ??
     blockedMessage(showRetryTranslation, retryTranslation);
-  const showOpenFolder = openVideoFolderTransition(job).ok && Boolean(onOpenFolder);
+  const showOpenFolder = openVideoFolderTransition(job, { videoFolderOnDisk: true }).ok && Boolean(onOpenFolder);
   const showDelete = deleteTransition(job).ok && Boolean(onDelete);
 
   return (

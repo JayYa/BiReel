@@ -34,6 +34,8 @@ export type DownloadDirCheck = { ok: true; path: string } | { ok: false; message
 export interface JobCommandFacts {
   translationConfigured: boolean;
   downloadDir: DownloadDirCheck;
+  sourceSubtitleOnDisk: boolean;
+  videoFolderOnDisk: boolean;
 }
 
 export type TranslationFacts = Pick<JobCommandFacts, 'translationConfigured'>;
@@ -41,6 +43,13 @@ export type TranslationFacts = Pick<JobCommandFacts, 'translationConfigured'>;
 export type DownloadFacts = Pick<JobCommandFacts, 'translationConfigured' | 'downloadDir'>;
 
 export type VideoFolderResolver = (downloadDir: string) => VideoFolderLocation;
+
+export type RetryTranslationFacts = Pick<
+  JobCommandFacts,
+  'translationConfigured' | 'sourceSubtitleOnDisk'
+>;
+
+export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
 
 export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'queued_download',
@@ -201,7 +210,10 @@ export function retryDownloadTransition(
   };
 }
 
-export function retryTranslationTransition(job: Job, facts: TranslationFacts): JobTransition {
+export function retryTranslationTransition(
+  job: Job,
+  facts: RetryTranslationFacts,
+): JobTransition {
   if (isActiveJob(job)) {
     return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   }
@@ -215,6 +227,12 @@ export function retryTranslationTransition(job: Job, facts: TranslationFacts): J
     return reject(
       'SOURCE_SUBTITLE_MISSING',
       '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
+    );
+  }
+  if (!facts.sourceSubtitleOnDisk) {
+    return reject(
+      'SOURCE_SUBTITLE_MISSING',
+      `本地原始字幕（Source Subtitle）文件缺失或为空（${job.output.sourceSubtitlePath}），请点击「重试下载」重新获取。`,
     );
   }
   return {
@@ -280,9 +298,13 @@ export function downloadOutcomeTransition(
   };
 }
 
-export function openVideoFolderTransition(job: Job): JobTransition {
-  if (job.output.videoFolder === '') {
+export function openVideoFolderTransition(job: Job, facts: OpenVideoFolderFacts): JobTransition {
+  const { videoFolder } = job.output;
+  if (videoFolder === '') {
     return reject('VIDEO_FOLDER_NOT_FOUND', '该任务尚未生成本地文件夹。');
+  }
+  if (!facts.videoFolderOnDisk) {
+    return reject('VIDEO_FOLDER_NOT_FOUND', `对应的本地文件夹不存在或已被移除（${videoFolder}）。`);
   }
   return { ok: true, job };
 }

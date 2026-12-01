@@ -189,16 +189,24 @@ export async function receiveDownload(
   const normalizedSrt = normalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
 
   if (track.isChinese) {
-    await overwrite(paths.chineseSubtitle, normalizedSrt, clock);
-    await removeIntermediateSubtitles(paths, clock);
-    await removeConflictingRootSubtitles(paths, 'chinese', clock);
+    await keepSubtitle(paths, paths.chineseSubtitle, normalizedSrt, 'chinese', clock);
     return { kind: 'chinese', ...files, chineseSubtitlePath: paths.chineseSubtitle };
   }
 
   const sourceSubtitlePath = sourceSubtitlePathOf(paths, track.languageCode);
   await fs.mkdir(paths.sourceDir, { recursive: true });
-  await overwrite(sourceSubtitlePath, normalizedSrt, clock);
-  await removeIntermediateSubtitles(paths, clock);
-  await removeConflictingRootSubtitles(paths, 'none', clock);
+  await keepSubtitle(paths, sourceSubtitlePath, normalizedSrt, 'none', clock);
   return { kind: 'source_subtitle', ...files, sourceSubtitlePath };
+}
+
+async function keepSubtitle(
+  paths: FolderPaths,
+  target: string,
+  srt: string,
+  keepRoot: 'none' | 'chinese',
+  clock: Clock,
+): Promise<void> {
+  await overwrite(target, srt, clock);
+  await removeIntermediateSubtitles(paths, clock);
+  await removeConflictingRootSubtitles(paths, keepRoot, clock);
 }

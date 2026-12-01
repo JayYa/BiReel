@@ -10,7 +10,7 @@ export async function writeBilingual(paths: FolderPaths, ass: string, clock: Clo
   return paths.bilingualSubtitle;
 }
 
-const MISSING_SOURCE_SUBTITLE = '未找到原始 Source Subtitle 文件，请重新下载后再试。';
+export const MISSING_SOURCE_SUBTITLE = '未找到原始 Source Subtitle 文件，请重新下载后再试。';
 
 export async function readSourceSubtitle(sourceSubtitlePath: string | null): Promise<string> {
   if (!sourceSubtitlePath) {

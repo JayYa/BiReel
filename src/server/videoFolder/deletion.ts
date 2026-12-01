@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import { VideoFolderError } from './errors.js';
+import { invalidVideoFolderPathError, VideoFolderError } from './errors.js';
 import { safeVideoIdOf, type FolderPaths } from './naming.js';
 import { removeTreeWithRetry } from './removal.js';
 
@@ -38,7 +38,7 @@ function unsafe(message: string): VideoFolderError {
 function resolveSafeTarget(folderPath: string, options: RemoveOptions, context: DeletionContext): string {
   const trimmed = folderPath.trim();
   if (!trimmed || !path.isAbsolute(trimmed)) {
-    throw unsafe('任务记录中的本地文件夹路径无效，已阻止删除磁盘目录以防误删。');
+    throw invalidVideoFolderPathError();
   }
 
   const resolved = path.resolve(trimmed);

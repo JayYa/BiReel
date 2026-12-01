@@ -108,7 +108,7 @@
     "consistent-type-assertions": 1
   },
   "tests/server/jobs-lifecycle-delete.test.ts": {
-    "consistent-type-assertions": 12
+    "consistent-type-assertions": 10
   },
   "tests/server/jobs-lifecycle-retry.test.ts": {
     "consistent-type-assertions": 13,

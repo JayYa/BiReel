@@ -6,7 +6,7 @@ import {
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { Clock } from './clock.js';
 import type { StageRun } from './stageRun.js';
-import type { VideoFolders } from './videoFolder/index.js';
+import { MISSING_SOURCE_SUBTITLE, type VideoFolders } from './videoFolder/index.js';
 import {
   parseSubtitleCues,
   preprocessSubtitleCues,
@@ -41,7 +41,7 @@ export async function runTranslationJob(
   if (!sourceSubtitlePath) {
     await run.settle({
       kind: 'failed',
-      errorMessage: '未找到原始 Source Subtitle 文件，请重新下载后再试。',
+      errorMessage: MISSING_SOURCE_SUBTITLE,
     });
     return;
   }

@@ -43,7 +43,12 @@ import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import { runTranslationJob } from './translationJobRunner.js';
-import { isSameVideoFolderPath, VideoFolderError, type VideoFolders } from './videoFolder/index.js';
+import {
+  invalidVideoFolderPathError,
+  isSameVideoFolderPath,
+  VideoFolderError,
+  type VideoFolders,
+} from './videoFolder/index.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -337,7 +342,9 @@ export class JobOrchestrator {
   async retryTranslationJob(jobId: string): Promise<Job> {
     const snapshot = await this.requireJob(jobId);
     const checkedPath = snapshot.output.sourceSubtitlePath;
-    const checkedOnDisk = await this.videoFolders.at(snapshot.output).hasSourceSubtitle();
+    const checkedOnDisk = snapshot.output.videoFolder
+      ? await this.videoFolders.at(snapshot.output).hasSourceSubtitle()
+      : false;
     const translationFacts = translationFactsOf(await this.settingsStore.getConfig());
 
     const updated = await this.transitionJob(jobId, (current) =>
@@ -369,6 +376,9 @@ export class JobOrchestrator {
       await this.assertVideoFolderNotInUse(job);
       const config = await this.settingsStore.getConfig();
       try {
+        if (!job.output.videoFolder) {
+          throw invalidVideoFolderPathError();
+        }
         deletedFiles = await this.videoFolders
           .at(job.output)
           .remove({ defaultDownloadDir: config.defaultDownloadDir, videoId: job.videoId });

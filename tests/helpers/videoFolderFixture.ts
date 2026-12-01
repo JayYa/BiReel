@@ -66,7 +66,7 @@ export async function makeFixture(clock: Clock = systemClock): Promise<Fixture> 
   const file = (name: string) => path.join(location.videoFolder, name);
   return {
     videos,
-    folder: videos.at(location),
+    folder: videos.at({ ...location, sourceSubtitlePath: null }),
     dir: location.videoFolder,
     base: location.baseFileName,
     file,

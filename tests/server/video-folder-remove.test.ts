@@ -42,7 +42,7 @@ describe('remove', () => {
     videoId = VIDEO_ID,
   ): Promise<boolean> {
     return videoFoldersFor(setup)
-      .at({ videoFolder, baseFileName: 'Demo Video' })
+      .at({ videoFolder, baseFileName: 'Demo Video', sourceSubtitlePath: null })
       .remove({ defaultDownloadDir: setup.downloadDir, videoId });
   }
 

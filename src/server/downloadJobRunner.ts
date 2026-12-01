@@ -59,7 +59,10 @@ export async function runDownloadJob(
     if (!downloadDirCheck.ok) {
       throw new JobValidationError(downloadDirCheck.message);
     }
-    const folder = ctx.videoFolders.at(ctx.videoFolders.locate(downloadDirCheck.path, initialJob));
+    const folder = ctx.videoFolders.at({
+      ...ctx.videoFolders.locate(downloadDirCheck.path, initialJob),
+      sourceSubtitlePath: null,
+    });
     activeFolder = folder;
 
     const received = await folder.receiveDownload(initialJob.subtitleTrack, async (target) => {

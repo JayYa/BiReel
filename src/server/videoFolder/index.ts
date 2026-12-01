@@ -14,7 +14,12 @@ import {
 } from './subtitles.js';
 
 export { isSameVideoFolderPath, type RemoveOptions } from './deletion.js';
-export { VideoFolderError, type VideoFolderErrorKind } from './errors.js';
+export {
+  invalidVideoFolderPathError,
+  VideoFolderError,
+  type VideoFolderErrorKind,
+} from './errors.js';
+export { MISSING_SOURCE_SUBTITLE } from './subtitles.js';
 export type { DownloadRun, DownloadTarget, ReceivedDownload } from './download.js';
 export type { VideoIdentity } from './naming.js';
 
@@ -35,7 +40,7 @@ export interface VideoFolder {
 }
 
 export interface VideoFolderAddress extends VideoFolderLocation {
-  sourceSubtitlePath?: string | null;
+  sourceSubtitlePath: string | null;
 }
 
 export interface VideoFolders {
@@ -54,8 +59,8 @@ export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
         receiveDownload: (track, download) => receiveDownload(paths, track, download, clock),
         cleanupPartials: () => cleanupPartials(paths, clock),
         writeBilingual: (ass) => writeBilingual(paths, ass, clock),
-        readSourceSubtitle: () => readSourceSubtitle(location.sourceSubtitlePath ?? null),
-        hasSourceSubtitle: () => hasSourceSubtitle(location.sourceSubtitlePath ?? null),
+        readSourceSubtitle: () => readSourceSubtitle(location.sourceSubtitlePath),
+        hasSourceSubtitle: () => hasSourceSubtitle(location.sourceSubtitlePath),
         exists: () => folderExists(paths),
         remove: (removeOptions) => removeVideoFolder(paths, removeOptions, deletion),
       };

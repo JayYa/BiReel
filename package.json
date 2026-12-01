@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "description": "BiReel - 面向个人用户的本地 YouTube 视频与双语字幕下载工具",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.24.0",
   "engines": {
     "node": "v26.13.1",
-    "pnpm": "12.23.0"
+    "pnpm": "12.24.0"
   },
   "scripts": {
     "dev": "concurrently -k -n server,client -c cyan,magenta \"pnpm run dev:server\" \"pnpm run dev:client\"",

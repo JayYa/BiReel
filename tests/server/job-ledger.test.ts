@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cancelTransition, retryDownloadTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
 import { createFakeClock, FAKE_CLOCK_START_MS } from '../helpers/fakeClock.js';
@@ -128,6 +129,60 @@ describe('Job Ledger (HTTP + SSE)', () => {
       } finally {
         reconnected.close();
       }
+    } finally {
+      sse.close();
+    }
+  });
+});
+
+describe('Job Ledger (direct)', () => {
+  const { harnesses } = trackLifecycleResources();
+
+  it('rejects a removal when the Job became active after the delete check', async () => {
+    const harness = await createTestApp({
+      fakeYtDlp: failingDownloads(),
+      jobs: ({ defaultDownloadDir }) => [
+        makeSeedJob({
+          id: 'ledger-race',
+          videoId: 'ledgerRace1',
+          defaultDownloadDir,
+          status: 'download_failed',
+          errorMessage: '下载失败',
+          revision: 4,
+        }),
+      ],
+    });
+    harnesses.push(harness);
+    const ledger = harness.app.jobLedger;
+    const sse = connectSse(`${harness.baseUrl}/api/events`);
+    try {
+      await sse.ready;
+
+      const retried = await ledger.transition('ledger-race', (current) =>
+        retryDownloadTransition(
+          current,
+          { translationConfigured: true, downloadDir: { ok: true, path: harness.defaultDownloadDir } },
+          () => current.output,
+        ),
+      );
+      expect(retried).toMatchObject({ kind: 'applied', job: { status: 'queued_download' } });
+
+      const removed = await ledger.remove('ledger-race');
+      expect(removed).toMatchObject({ kind: 'rejected', rejection: { ok: false, code: 'JOB_IS_ACTIVE' } });
+
+      expect(await ledger.getById('ledger-race')).toMatchObject({ status: 'queued_download', revision: 5 });
+
+      const fence = await ledger.transition('ledger-race', cancelTransition);
+      expect(fence).toMatchObject({ kind: 'applied', job: { status: 'cancelled' } });
+      await waitForCondition(async () => changeEvents(sse.events).length >= 2);
+      expect(
+        changeEvents(sse.events).map((event) =>
+          event.type === 'job_updated' ? [event.type, event.job.status] : [event.type],
+        ),
+      ).toEqual([
+        ['job_updated', 'queued_download'],
+        ['job_updated', 'cancelled'],
+      ]);
     } finally {
       sse.close();
     }

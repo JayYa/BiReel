@@ -6,7 +6,7 @@ import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
-import type { JobSseEvent } from '../../src/shared/types.js';
+import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
@@ -130,6 +130,7 @@ export async function createTestApp(options?: {
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
   fakeYtDlp?: FakeYtDlp;
+  jobs?: Job[] | ((paths: { defaultDownloadDir: string }) => Job[]);
 }): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
@@ -141,6 +142,10 @@ export async function createTestApp(options?: {
   const makeHostBundle = (overrides?: Partial<HostAdapter>) =>
     createFakeHostAdapter(overrides, options?.baseHostAdapter);
   let hostBundle = makeHostBundle(options?.hostOverrides);
+  if (options?.jobs) {
+    const jobs = typeof options.jobs === 'function' ? options.jobs({ defaultDownloadDir }) : options.jobs;
+    await seedJobsFile(dataDir, jobs);
+  }
 
   let instance = createApp({
     dataDir,
@@ -188,6 +193,16 @@ export async function createTestApp(options?: {
   };
 
   return harness;
+}
+
+async function seedJobsFile(dataDir: string, jobs: Job[]): Promise<void> {
+  await fs.mkdir(dataDir, { recursive: true });
+  const revision = jobs.reduce((max, job) => Math.max(max, job.revision), 0);
+  await fs.writeFile(
+    path.join(dataDir, 'jobs.json'),
+    JSON.stringify({ version: 1, revision, jobs }, null, 2),
+    'utf8',
+  );
 }
 
 export interface RecordedHttpRequest {

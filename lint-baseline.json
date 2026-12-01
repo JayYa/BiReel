@@ -108,7 +108,7 @@
     "consistent-type-assertions": 1
   },
   "tests/server/jobs-lifecycle-delete.test.ts": {
-    "consistent-type-assertions": 10
+    "consistent-type-assertions": 9
   },
   "tests/server/jobs-lifecycle-retry.test.ts": {
     "consistent-type-assertions": 13,
@@ -123,7 +123,7 @@
     "no-non-null-assertion": 1
   },
   "tests/server/review-fixes.test.ts": {
-    "consistent-type-assertions": 5,
+    "consistent-type-assertions": 4,
     "no-non-null-assertion": 1
   },
   "tests/server/settings.test.ts": {

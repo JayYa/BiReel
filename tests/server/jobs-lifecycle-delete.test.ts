@@ -2,7 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse } from '../../src/shared/types.js';
+import { readJson } from '../helpers/companionExtension.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { makeSeedJob } from '../helpers/jobFixtures.js';
 import {
   createDeferred,
   extractOutputBase,
@@ -15,7 +17,7 @@ import { connectSse, createTestApp } from '../helpers/testEnv.js';
 describe('Job lifecycle: delete (integration)', () => {
   const { harnesses } = trackLifecycleResources();
 
-  it('protects active jobs from deletion, defaults to keeping VideoFolder on disk, optionally deletes VideoFolder safely, and guards against unsafe folder paths', async () => {
+  it('protects active jobs from deletion, defaults to keeping VideoFolder on disk, and optionally deletes VideoFolder safely', async () => {
     const activeStarted = createDeferred<void>();
 
     const fakeYtDlp = createFakeYtDlp({
@@ -129,24 +131,6 @@ describe('Job lifecycle: delete (integration)', () => {
         sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === purgeJob.id),
       );
 
-      await harness.app.jobStore.update(activeJob.id, (current) => ({
-        ...current,
-        output: {
-          ...current.output,
-          videoFolder: harness.defaultDownloadDir,
-        },
-      }));
-
-      const unsafeDelRes = await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deleteFiles: true }),
-      });
-      expect(unsafeDelRes.status).toBe(400);
-      expect(await unsafeDelRes.json()).toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
-      await expect(fs.access(harness.defaultDownloadDir)).resolves.toBeUndefined();
-      await expect(fs.access(keepJob.output.videoFolder)).resolves.toBeUndefined();
-
       const delMissingRes = await fetch(`${harness.baseUrl}/api/jobs/does-not-exist`, {
         method: 'DELETE',
       });
@@ -154,12 +138,39 @@ describe('Job lifecycle: delete (integration)', () => {
 
       await harness.restart();
       const jobsAfterRes = await fetch(`${harness.baseUrl}/api/jobs`);
-      const jobsAfter = (await jobsAfterRes.json()) as JobsListResponse;
+      const jobsAfter = await readJson<JobsListResponse>(jobsAfterRes);
       expect(jobsAfter.jobs.some((j) => j.id === keepJob.id)).toBe(false);
       expect(jobsAfter.jobs.some((j) => j.id === purgeJob.id)).toBe(false);
     } finally {
       sse.close();
     }
+  });
+
+  it('refuses to delete the download root when a job records it as its VideoFolder', async () => {
+    const jobId = 'seeded-root-folder';
+    const harness = await createTestApp({
+      jobs: ({ defaultDownloadDir }) => [
+        makeSeedJob({
+          id: jobId,
+          videoId: 'rootFolder1',
+          defaultDownloadDir,
+          videoFolder: defaultDownloadDir,
+        }),
+      ],
+    });
+    harnesses.push(harness);
+    const siblingFolder = path.join(harness.defaultDownloadDir, 'Other Video [otherVideo1]');
+    await fs.mkdir(siblingFolder, { recursive: true });
+
+    const unsafeDelRes = await fetch(`${harness.baseUrl}/api/jobs/${jobId}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deleteFiles: true }),
+    });
+    expect(unsafeDelRes.status).toBe(400);
+    expect(await unsafeDelRes.json()).toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+    await expect(fs.access(harness.defaultDownloadDir)).resolves.toBeUndefined();
+    await expect(fs.access(siblingFolder)).resolves.toBeUndefined();
   });
 
   it('refuses to delete a VideoFolder shared with an active job when paths differ only by case', async () => {
@@ -224,33 +235,13 @@ describe('Job lifecycle: delete (integration)', () => {
   });
 
   it('rejects deleting files for a job whose VideoFolder was never recorded and keeps the job', async () => {
-    const fakeYtDlp = createFakeYtDlp({
-      async download(call) {
-        await fs.writeFile(`${extractOutputBase(call.argv)}.mp4`, 'video-file-content', 'utf8');
-        return { exitCode: 0, stdout: 'ok', stderr: '' };
-      },
+    const jobId = 'seeded-no-folder';
+    const harness = await createTestApp({
+      jobs: ({ defaultDownloadDir }) => [
+        makeSeedJob({ id: jobId, videoId: 'noFolder001', defaultDownloadDir, videoFolder: '' }),
+      ],
     });
-    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
-    const { jobStore } = harness.app;
-    const findJob = async () => (await jobStore.list()).find((j) => j.videoId === 'noFolder001');
-
-    const createRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'noFolder001', title: 'No Folder Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
-    });
-    expect(createRes.status).toBe(201);
-    await waitForCondition(async () => (await findJob())?.status === 'completed');
-    const jobId = (await findJob())?.id ?? '';
-    await jobStore.update(jobId, (current) => ({
-      ...current,
-      output: { ...current.output, videoFolder: '' },
-    }));
 
     const delRes = await fetch(`${harness.baseUrl}/api/jobs/${jobId}?deleteFiles=true`, {
       method: 'DELETE',
@@ -260,6 +251,7 @@ describe('Job lifecycle: delete (integration)', () => {
       code: 'UNSAFE_VIDEO_FOLDER_PATH',
       error: '任务记录中的本地文件夹路径无效，已阻止删除磁盘目录以防误删。',
     });
-    expect((await findJob())?.id).toBe(jobId);
+    const { jobs } = await readJson<JobsListResponse>(await fetch(`${harness.baseUrl}/api/jobs`));
+    expect(jobs.map((j) => j.id)).toEqual([jobId]);
   });
 });

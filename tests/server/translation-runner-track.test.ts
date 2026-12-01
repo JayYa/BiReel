@@ -23,7 +23,7 @@ function makeContext(): TranslationJobContext {
     settingsStore: new SettingsStore({
       dataDir,
       defaultDownloadDir: dataDir,
-      hostPlatform: createFakeHostPlatform(process.platform === 'win32' ? 'win32' : 'linux'),
+      hostPlatform: createFakeHostPlatform('linux'),
     }),
     clock,
     videoFolders: makeVideoFolders(clock),
@@ -66,7 +66,7 @@ function queuedTranslationJob(subtitleTrack: SubtitleTrack | null) {
 }
 
 describe('translation runner without a non-Chinese Subtitle Track', () => {
-  it('settles failed when the Job has no Subtitle Track', async () => {
+  it('fails translation instead of staying queued when the Job has no Subtitle Track', async () => {
     const { run, settled, begun } = recordingRun();
 
     await runTranslationJob(makeContext(), queuedTranslationJob(null), run);
@@ -75,7 +75,7 @@ describe('translation runner without a non-Chinese Subtitle Track', () => {
     expect(begun).toEqual([]);
   });
 
-  it('settles failed when the Job selected a Chinese Subtitle', async () => {
+  it('fails translation instead of staying queued when the Job selected a Chinese Subtitle', async () => {
     const { run, settled, begun } = recordingRun();
 
     await runTranslationJob(makeContext(), queuedTranslationJob(ZH_TRACK), run);

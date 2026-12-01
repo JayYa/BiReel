@@ -211,7 +211,7 @@ describe('Job revision (integration)', () => {
     const [template] = (await listJobs(harness.baseUrl)).jobs;
     if (!template) throw new Error('expected a Job to copy');
 
-    await harness.app.jobStore.flush();
+    await harness.app.jobLedger.flush();
     const interrupted: Job['status'][] = ['queued_download', 'downloading', 'queued_translation', 'translating'];
     const seeded = interrupted.map((status, i) => ({
       ...template,
@@ -253,7 +253,7 @@ describe('Job revision (integration)', () => {
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
-    await harness.app.jobStore.flush();
+    await harness.app.jobLedger.flush();
     const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
     const legacyJobs = jobs.map(({ revision: _revision, ...job }) => job);
     await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, jobs: legacyJobs }), 'utf8');
@@ -272,7 +272,7 @@ describe('Job revision (integration)', () => {
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
-    await harness.app.jobStore.flush();
+    await harness.app.jobLedger.flush();
     const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
     const aheadJobs = jobs.map((job) => ({ ...job, revision: 40 }));
     await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, revision: 3, jobs: aheadJobs }), 'utf8');

@@ -20,7 +20,8 @@ export type JobLifecycleErrorCode =
   | 'MISSING_DEEPSEEK_API_KEY'
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
   | 'SOURCE_SUBTITLE_MISSING'
-  | 'INVALID_DOWNLOAD_DIR';
+  | 'INVALID_DOWNLOAD_DIR'
+  | 'STAGE_STOPPED';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -84,6 +85,10 @@ export function isActiveJob(job: Job): boolean {
 
 function reject(code: JobLifecycleErrorCode, message: string): JobLifecycleRejection {
   return { ok: false, code, message };
+}
+
+export function stageStoppedRejection(): JobLifecycleRejection {
+  return reject('STAGE_STOPPED', '该阶段已中止，不再写入任务。');
 }
 
 export function cancelTransition(job: Job): JobTransition {

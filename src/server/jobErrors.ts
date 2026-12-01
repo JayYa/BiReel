@@ -1,5 +1,6 @@
 import type { JobLifecycleErrorCode, JobLifecycleRejection } from '../shared/jobLifecycle.js';
 import { JobValidationError } from './jobValidation.js';
+import type { VideoFolderError, VideoFolderErrorKind } from './videoFolder/index.js';
 
 const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
   JOB_NOT_CANCELLABLE: 409,
@@ -22,4 +23,14 @@ export function jobLifecycleError(rejection: JobLifecycleRejection): JobValidati
     JOB_LIFECYCLE_HTTP_STATUS[rejection.code],
     rejection.code,
   );
+}
+
+const VIDEO_FOLDER_ERROR_RESPONSE: Record<VideoFolderErrorKind, { status: number; code: string }> = {
+  unsafe_path: { status: 400, code: 'UNSAFE_VIDEO_FOLDER_PATH' },
+  delete_failed: { status: 500, code: 'DELETE_FILES_FAILED' },
+};
+
+export function videoFolderJobError(err: VideoFolderError): JobValidationError {
+  const { status, code } = VIDEO_FOLDER_ERROR_RESPONSE[err.kind];
+  return new JobValidationError(err.message, status, code);
 }

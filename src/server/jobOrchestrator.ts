@@ -13,6 +13,7 @@ import {
   cancelTransition,
   createJobTransition,
   deleteTransition,
+  isActiveJob,
   downloadOutcomeTransition,
   downloadProgressTransition,
   openVideoFolderTransition,
@@ -30,8 +31,7 @@ import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { JobEventStream } from './jobEventStream.js';
-import { jobLifecycleError } from './jobErrors.js';
-import { deleteJobVideoFolder } from './videoFolderDeletion.js';
+import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobStore } from './jobStore.js';
 import {
   JobValidationError,
@@ -45,7 +45,7 @@ import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import { runTranslationJob } from './translationJobRunner.js';
-import type { VideoFolders } from './videoFolder/index.js';
+import { isSameVideoFolderPath, VideoFolderError, type VideoFolders } from './videoFolder/index.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -367,14 +367,15 @@ export class JobOrchestrator {
 
     let deletedFiles = false;
     if (options.deleteFiles) {
+      await this.assertVideoFolderNotInUse(job);
       const config = await this.settingsStore.getConfig();
-      deletedFiles = await deleteJobVideoFolder({
-        job,
-        loadAllJobs: () => this.jobStore.list(),
-        defaultDownloadDir: config.defaultDownloadDir,
-        dataDir: this.jobStore.dataDir,
-        hostPlatform: this.hostPlatform,
-      });
+      try {
+        deletedFiles = await this.videoFolders
+          .at(job.output)
+          .remove({ defaultDownloadDir: config.defaultDownloadDir, videoId: job.videoId });
+      } catch (err) {
+        throw err instanceof VideoFolderError ? videoFolderJobError(err) : err;
+      }
     }
 
     await this.jobStore.remove(jobId);
@@ -384,6 +385,30 @@ export class JobOrchestrator {
       jobId,
       deletedFiles,
     };
+  }
+
+  private async assertVideoFolderNotInUse(job: Job): Promise<void> {
+    const folder = job.output.videoFolder.trim();
+    if (!folder) {
+      return;
+    }
+    const others = await this.jobStore.list();
+    const inUse = others.some((other) => {
+      const otherFolder = other.output.videoFolder.trim();
+      return (
+        other.id !== job.id &&
+        isActiveJob(other) &&
+        otherFolder.length > 0 &&
+        isSameVideoFolderPath(otherFolder, folder)
+      );
+    });
+    if (inUse) {
+      throw new JobValidationError(
+        '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。',
+        409,
+        'VIDEO_FOLDER_IN_USE',
+      );
+    }
   }
 
   async openVideoFolder(jobId: string): Promise<string> {

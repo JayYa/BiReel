@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
 import type { Response } from 'express';
 import type {
   AppConfig,
@@ -33,7 +32,8 @@ import {
   JobValidationError,
   validateCreateJobInput,
   validateDefaultDownloadDir,
-  validateSourceSubtitleFile,
+  isSourceSubtitleOnDisk,
+  isVideoFolderOnDisk,
 } from './jobValidation.js';
 import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
@@ -331,16 +331,10 @@ export class JobOrchestrator {
   async retryTranslationJob(jobId: string): Promise<Job> {
     const job = await this.requireJob(jobId);
     const config = await this.settingsStore.getConfig();
-    const facts = translationFactsOf(config);
-    const preflight = retryTranslationTransition(job, facts);
-    if (!preflight.ok) {
-      throw jobLifecycleError(preflight);
-    }
-
-    const { sourceSubtitlePath } = job.output;
-    if (sourceSubtitlePath) {
-      await validateSourceSubtitleFile(sourceSubtitlePath);
-    }
+    const facts = {
+      ...translationFactsOf(config),
+      sourceSubtitleOnDisk: await isSourceSubtitleOnDisk(job.output.sourceSubtitlePath),
+    };
 
     const updated = await this.transitionJob(jobId, (current) =>
       retryTranslationTransition(current, facts),
@@ -385,23 +379,14 @@ export class JobOrchestrator {
   }
 
   async openVideoFolder(jobId: string): Promise<string> {
-    const opened = openVideoFolderTransition(await this.requireJob(jobId));
+    const job = await this.requireJob(jobId);
+    const opened = openVideoFolderTransition(job, {
+      videoFolderOnDisk: await isVideoFolderOnDisk(job.output.videoFolder),
+    });
     if (!opened.ok) {
       throw jobLifecycleError(opened);
     }
     const folderPath = opened.job.output.videoFolder;
-    try {
-      const stat = await fs.stat(folderPath);
-      if (!stat.isDirectory()) {
-        throw new Error('Not a directory');
-      }
-    } catch {
-      throw new JobValidationError(
-        `对应的本地文件夹不存在或已被移除（${folderPath}）。`,
-        404,
-        'VIDEO_FOLDER_NOT_FOUND',
-      );
-    }
 
     await this.hostAdapter.openFolder(folderPath);
     return folderPath;

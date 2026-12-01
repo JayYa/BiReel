@@ -46,15 +46,23 @@ const FOLDER = '/downloads/Lifecycle Video [lcVid000001]';
 describe('Job lifecycle: opening the Video Folder', () => {
   it.each(ALL_JOB_STATUSES)('a %s Job with a Video Folder can open it', (status) => {
     const job = makeJob(status, FOLDER);
-    expect(openVideoFolderTransition(job)).toEqual({ ok: true, job });
+    expect(openVideoFolderTransition(job, { videoFolderOnDisk: true })).toEqual({ ok: true, job });
   });
 
   it.each(ALL_JOB_STATUSES)('a %s Job without a Video Folder cannot open one', (status) => {
     const job = makeJob(status, '');
-    expect(openVideoFolderTransition(job)).toEqual({
+    expect(openVideoFolderTransition(job, { videoFolderOnDisk: false })).toEqual({
       ok: false,
       code: 'VIDEO_FOLDER_NOT_FOUND',
       message: '该任务尚未生成本地文件夹。',
+    });
+  });
+
+  it.each(ALL_JOB_STATUSES)('a %s Job whose Video Folder is gone from disk cannot open it', (status) => {
+    expect(openVideoFolderTransition(makeJob(status, FOLDER), { videoFolderOnDisk: false })).toEqual({
+      ok: false,
+      code: 'VIDEO_FOLDER_NOT_FOUND',
+      message: '对应的本地文件夹不存在或已被移除（/downloads/Lifecycle Video [lcVid000001]）。',
     });
   });
 });

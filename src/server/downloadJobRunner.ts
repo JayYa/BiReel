@@ -12,7 +12,7 @@ import {
 import type { Clock } from './clock.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { StageRun } from './stageRun.js';
-import { JobValidationError, validateDefaultDownloadDir } from './jobValidation.js';
+import { checkDefaultDownloadDir, JobValidationError } from './jobValidation.js';
 import { cleanupPartFiles, normalizeSubtitleToSrt, resolveVideoFolderLayout } from './mediaFiles.js';
 import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
 
@@ -63,7 +63,11 @@ export async function runDownloadJob(
 
   try {
     const config = await ctx.settingsStore.getConfig();
-    const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
+    const downloadDirCheck = await checkDefaultDownloadDir(config.defaultDownloadDir);
+    if (!downloadDirCheck.ok) {
+      throw new JobValidationError(downloadDirCheck.message);
+    }
+    const downloadDir = downloadDirCheck.path;
     const layout = resolveVideoFolderLayout(
       downloadDir,
       initialJob.title,

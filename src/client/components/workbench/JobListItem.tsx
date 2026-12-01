@@ -15,7 +15,7 @@ import {
   deleteTransition,
   type JobCheck,
   openVideoFolderTransition,
-  retryDownloadCheck,
+  retryDownloadTransition,
   retryTranslationTransition,
 } from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
@@ -59,7 +59,11 @@ export function JobListItem({
   const showProgressBar = job.status === 'downloading';
   const showCancel = cancelTransition(job).ok && Boolean(onCancel);
   const facts = { translationConfigured };
-  const retryDownload = retryDownloadCheck(job, facts);
+  const retryDownload = retryDownloadTransition(
+    job,
+    { ...facts, downloadDir: { ok: true, path: '' } },
+    () => job.output,
+  );
   const showRetryDownload = Boolean(onRetryDownload) && blockedOnlyByMissingKey(retryDownload);
   const retryTranslation = retryTranslationTransition(job, { ...facts, sourceSubtitleOnDisk: true });
   const showRetryTranslation = Boolean(onRetryTranslation) && blockedOnlyByMissingKey(retryTranslation);

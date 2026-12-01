@@ -1,8 +1,8 @@
 export function errnoCodeOf(err: unknown): string | undefined {
-  if (typeof err !== 'object' || err === null) {
+  if (typeof err !== 'object' || err === null || !('code' in err)) {
     return undefined;
   }
-  const code = (err as { code?: unknown }).code;
+  const { code } = err;
   return typeof code === 'string' ? code : undefined;
 }
 
@@ -13,4 +13,10 @@ export function isErrnoCode(err: unknown, ...codes: string[]): boolean {
 
 export function describeFsError(err: unknown): string {
   return errnoCodeOf(err) ?? (err instanceof Error ? err.message : String(err));
+}
+
+const WINDOWS_LOCK_ERROR_CODES = ['EPERM', 'EBUSY', 'EACCES'];
+
+export function isWindowsLockError(err: unknown): boolean {
+  return isErrnoCode(err, ...WINDOWS_LOCK_ERROR_CODES);
 }

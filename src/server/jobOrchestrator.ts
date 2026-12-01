@@ -40,12 +40,12 @@ import {
   isSourceSubtitleOnDisk,
   isVideoFolderOnDisk,
 } from './jobValidation.js';
-import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import { runTranslationJob } from './translationJobRunner.js';
+import type { VideoFolders } from './videoFolder/index.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -56,6 +56,7 @@ export interface JobOrchestratorOptions {
   settingsStore: SettingsStore;
   hostAdapter: HostAdapter;
   ytDlp: YtDlp;
+  videoFolders: VideoFolders;
   hostPlatform?: HostPlatform;
   onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
@@ -81,6 +82,7 @@ export class JobOrchestrator {
   private readonly settingsStore: SettingsStore;
   private readonly hostAdapter: HostAdapter;
   private readonly ytDlp: YtDlp;
+  private readonly videoFolders: VideoFolders;
   private readonly hostPlatform: HostPlatform;
   private readonly translationOptions: TranslationPipelineOptions;
   private translationHandler: JobQueuedForTranslationHandler | null;
@@ -98,6 +100,7 @@ export class JobOrchestrator {
     this.settingsStore = options.settingsStore;
     this.hostAdapter = options.hostAdapter;
     this.ytDlp = options.ytDlp;
+    this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
     this.events = new JobEventStream(this.clock);
@@ -109,7 +112,12 @@ export class JobOrchestrator {
       loadJob: (jobId) => this.jobStore.getById(jobId),
       runJob: (job, signal) =>
         runDownloadJob(
-          { settingsStore: this.settingsStore, ytDlp: this.ytDlp, clock: this.clock },
+          {
+            settingsStore: this.settingsStore,
+            ytDlp: this.ytDlp,
+            clock: this.clock,
+            videoFolders: this.videoFolders,
+          },
           job,
           this.stageRun(job.id, signal, {
             transitions: {
@@ -258,13 +266,7 @@ export class JobOrchestrator {
       now: isoNow(this.clock),
       request: input,
       facts,
-      resolveLayout: (downloadDir) =>
-        resolveVideoFolderLayout(
-          downloadDir,
-          input.video.title,
-          input.video.videoId,
-          input.subtitleTrack,
-        ),
+      resolveLayout: (downloadDir) => this.videoFolders.locate(downloadDir, input.video),
     });
     if (!created.ok) {
       throw jobLifecycleError(created);
@@ -308,7 +310,7 @@ export class JobOrchestrator {
     ]);
 
     if (existing.output.videoFolder) {
-      await cleanupPartFiles(existing.output.videoFolder, this.clock);
+      await this.videoFolders.at(existing.output).cleanupPartials();
     }
 
     return this.transitionJob(jobId, (current) => {
@@ -326,7 +328,7 @@ export class JobOrchestrator {
     const facts = await downloadFactsOf(await this.settingsStore.getConfig());
     const updated = await this.transitionJob(jobId, (current) =>
       retryDownloadTransition(current, facts, (downloadDir) =>
-        resolveVideoFolderLayout(downloadDir, current.title, current.videoId, current.subtitleTrack),
+        this.videoFolders.locate(downloadDir, current),
       ),
     );
     this.enqueueDownload(updated.id);

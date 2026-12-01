@@ -2,9 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { sleep, type Clock } from './clock.js';
-import { isErrnoCode } from './errno.js';
-
-const WINDOWS_LOCK_ERROR_CODES = ['EPERM', 'EBUSY', 'EACCES'];
+import { isWindowsLockError } from './errno.js';
 
 export interface AtomicWriteOptions {
   clock: Clock;
@@ -38,7 +36,7 @@ export async function atomicWriteText(
       await fs.rename(tempFile, filePath);
       return;
     } catch (err) {
-      if (isErrnoCode(err, ...WINDOWS_LOCK_ERROR_CODES)) {
+      if (isWindowsLockError(err)) {
         lastError = err;
         await sleep(options.clock, 20 * (attempt + 1));
         continue;

@@ -9,17 +9,10 @@
     "consistent-type-assertions": 8
   },
   "src/server/app.ts": {
-    "consistent-type-assertions": 5
+    "consistent-type-assertions": 4
   },
   "src/server/deepseek.ts": {
     "consistent-type-assertions": 2
-  },
-  "src/server/downloadArtifacts.ts": {
-    "consistent-type-assertions": 3,
-    "no-non-null-assertion": 2
-  },
-  "src/server/errno.ts": {
-    "consistent-type-assertions": 1
   },
   "src/server/folderPicker.ts": {
     "consistent-type-assertions": 2
@@ -79,9 +72,6 @@
   },
   "tests/helpers/fakeHostPlatform.ts": {
     "consistent-type-assertions": 3
-  },
-  "tests/helpers/fsFailure.ts": {
-    "consistent-type-assertions": 2
   },
   "tests/helpers/lifecycleJobs.ts": {
     "consistent-type-assertions": 2

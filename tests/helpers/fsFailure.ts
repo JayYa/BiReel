@@ -1,14 +1,43 @@
 import fs from 'node:fs/promises';
 import { vi } from 'vitest';
 
-type FailableFsMethod = 'readdir' | 'lstat';
+type FailableFsMethod = 'readdir' | 'lstat' | 'rm';
 
-export function failFsCallFor(method: FailableFsMethod, targetPath: string, code: string): void {
-  const real = fs[method].bind(fs) as (...args: unknown[]) => Promise<unknown>;
-  vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
-    if (String(args[0]) === targetPath) {
-      return Promise.reject(Object.assign(new Error(`${code}: ${method} '${targetPath}'`), { code }));
+export function failFsCallFor(
+  method: FailableFsMethod,
+  targetPath: string,
+  code: string,
+  options: { times?: number } = {},
+): void {
+  let remaining = options.times ?? Number.POSITIVE_INFINITY;
+  const failNow = (target: unknown): Error | null => {
+    if (String(target) !== targetPath || remaining <= 0) {
+      return null;
     }
-    return real(...args);
-  }) as never);
+    remaining -= 1;
+    return Object.assign(new Error(`${code}: ${method} '${targetPath}'`), { code });
+  };
+
+  if (method === 'rm') {
+    const real = fs.rm.bind(fs);
+    vi.spyOn(fs, 'rm').mockImplementation(async (target, rmOptions) => {
+      const error = failNow(target);
+      if (error) throw error;
+      return real(target, rmOptions);
+    });
+  } else if (method === 'lstat') {
+    const real = fs.lstat.bind(fs);
+    vi.spyOn(fs, 'lstat').mockImplementation(async (target) => {
+      const error = failNow(target);
+      if (error) throw error;
+      return real(target);
+    });
+  } else {
+    const real = fs.readdir.bind(fs);
+    vi.spyOn(fs, 'readdir').mockImplementation(async (...args) => {
+      const error = failNow(args[0]);
+      if (error) throw error;
+      return Reflect.apply(real, fs, args);
+    });
+  }
 }

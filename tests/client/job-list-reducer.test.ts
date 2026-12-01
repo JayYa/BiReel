@@ -79,3 +79,33 @@ describe('Job list reducer: single Job input', () => {
     expect(selectJobs(next)).toEqual([local]);
   });
 });
+
+describe('Job list reducer: deleted input', () => {
+  it('drops a single Job that arrives after its deletion, whatever its revision', () => {
+    const job = makeJob('job-1', 'downloading', 2);
+    const state = reduceJobList(initialJobListState, { type: 'job', job });
+    const deleted = reduceJobList(state, { type: 'deleted', jobId: 'job-1' });
+
+    const lateUpdate = reduceJobList(deleted, {
+      type: 'job',
+      job: makeJob('job-1', 'downloading', 99),
+    });
+
+    expect(selectJobs(lateUpdate)).toEqual([]);
+  });
+
+  it('leaves other Jobs and their later updates untouched', () => {
+    const kept = makeJob('job-2', 'queued_download', 1);
+    let state = reduceJobList(initialJobListState, {
+      type: 'job',
+      job: makeJob('job-1', 'downloading', 2),
+    });
+    state = reduceJobList(state, { type: 'job', job: kept });
+    state = reduceJobList(state, { type: 'deleted', jobId: 'job-1' });
+
+    const keptUpdate = makeJob('job-2', 'downloading', 3);
+    const next = reduceJobList(state, { type: 'job', job: keptUpdate });
+
+    expect(selectJobs(next)).toEqual([keptUpdate]);
+  });
+});

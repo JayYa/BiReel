@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Job, JobsListResponse, JobStatus } from '../shared/types.js';
+import { interruptedRecoveryTransition } from '../shared/jobLifecycle.js';
+import type { Job, JobsListResponse } from '../shared/types.js';
 import { atomicWriteJson } from './atomicWrite.js';
 import { isoNow, type Clock } from './clock.js';
 import { isErrnoCode } from './errno.js';
@@ -14,9 +15,6 @@ interface PersistedJobsFile {
 function revisionOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
-
-const IN_FLIGHT_DOWNLOAD_STATUSES = new Set<JobStatus>(['queued_download', 'downloading']);
-const IN_FLIGHT_TRANSLATION_STATUSES = new Set<JobStatus>(['queued_translation', 'translating']);
 
 export class JobStore {
   readonly dataDir: string;
@@ -47,39 +45,29 @@ export class JobStore {
       let recoveredAny = false;
       try {
         const raw = await fs.readFile(this.jobsFilePath, 'utf8');
-        const parsed = JSON.parse(raw) as Partial<PersistedJobsFile>;
-        const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+        const parsed: unknown = JSON.parse(raw);
+        const file = typeof parsed === 'object' && parsed !== null ? parsed : {};
+        const rawJobs: unknown[] = 'jobs' in file && Array.isArray(file.jobs) ? file.jobs : [];
+        const fileRevision = 'revision' in file ? file.revision : undefined;
         const now = isoNow(this.clock);
         const storedJobs = rawJobs
-          .filter((item): item is Job => Boolean(item) && typeof item === 'object' && typeof item.id === 'string')
+          .filter(
+            (item): item is Job =>
+              typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string',
+          )
           .map((stored): Job => ({ ...stored, revision: revisionOrZero(stored.revision) }));
         this.revision = storedJobs.reduce(
           (max, job) => Math.max(max, job.revision),
-          revisionOrZero(parsed.revision),
+          revisionOrZero(fileRevision),
         );
 
         this.jobs = storedJobs.map((job) => {
-          if (IN_FLIGHT_DOWNLOAD_STATUSES.has(job.status)) {
-            recoveredAny = true;
-            return {
-              ...job,
-              revision: this.nextRevision(),
-              status: 'download_failed' as const,
-              errorMessage: '服务重启导致下载中断，可重试下载',
-              updatedAt: now,
-            };
+          const recovered = interruptedRecoveryTransition(job);
+          if (recovered === job) {
+            return job;
           }
-          if (IN_FLIGHT_TRANSLATION_STATUSES.has(job.status)) {
-            recoveredAny = true;
-            return {
-              ...job,
-              revision: this.nextRevision(),
-              status: 'translation_failed' as const,
-              errorMessage: '服务重启导致翻译中断，可仅重试翻译',
-              updatedAt: now,
-            };
-          }
-          return job;
+          recoveredAny = true;
+          return { ...recovered, revision: this.nextRevision(), updatedAt: now };
         });
       } catch (err) {
         if (!isErrnoCode(err, 'ENOENT')) {

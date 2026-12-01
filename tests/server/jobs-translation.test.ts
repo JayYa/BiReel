@@ -79,7 +79,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       }),
     });
     expect(rejectedRes.status).toBe(400);
-    const errBody = (await rejectedRes.json()) as { error: string; code?: string };
+    const errBody = await readJson<{ error: string; code?: string }>(rejectedRes);
     expect(errBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
     expect(errBody.error).toContain('DeepSeek API Key');
     expect(errBody.error).toContain('设置');
@@ -101,7 +101,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       }),
     });
     expect(zhRes.status).toBe(201);
-    const zhJob = (await zhRes.json()) as Job;
+    const zhJob = await readJson<Job>(zhRes);
 
     const noSubRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',

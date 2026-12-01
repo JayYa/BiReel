@@ -11,6 +11,7 @@ import {
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
+import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { atomicWriteText } from './mediaFiles.js';
@@ -261,8 +262,7 @@ export class SettingsStore {
           await this.persist(this.config);
         }
       } catch (err) {
-        const code = (err as { code?: string } | null)?.code;
-        if (code !== 'ENOENT') {
+        if (!isErrnoCode(err, 'ENOENT')) {
           throw err;
         }
         this.config = this.createDefaultConfig();
@@ -290,7 +290,7 @@ export class SettingsStore {
       defaultDownloadDir: cfg.defaultDownloadDir,
       dataDir: this.dataDir,
       deepseek: {
-        hasApiKey: cfg.deepseek.apiKey.trim().length > 0,
+        hasApiKey: isTranslationConfigured(cfg),
         apiKeyMasked: maskApiKey(cfg.deepseek.apiKey),
         baseUrl: cfg.deepseek.baseUrl,
         model: cfg.deepseek.model,

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { initialJobListState, reduceJobList, selectJobs } from '../../src/client/jobList.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
 
-function makeJob(id: string, status: JobStatus, revision: number): Job {
+function makeJob(
+  id: string,
+  status: JobStatus,
+  revision: number,
+  createdAt = '2026-01-01T00:00:00.000Z',
+): Job {
   return {
     id,
     videoId: 'jlVid000001',
@@ -33,7 +38,7 @@ function makeJob(id: string, status: JobStatus, revision: number): Job {
       bilingualSubtitlePath: null,
     },
     errorMessage: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
+    createdAt,
     updatedAt: '2026-01-01T00:00:00.000Z',
     completedAt: null,
     revision,
@@ -107,5 +112,73 @@ describe('Job list reducer: deleted input', () => {
     const next = reduceJobList(state, { type: 'job', job: keptUpdate });
 
     expect(selectJobs(next)).toEqual([keptUpdate]);
+  });
+});
+
+describe('Job list reducer: snapshot input', () => {
+  it('keeps a local Job that is newer than its copy in a stale snapshot', () => {
+    const downloading = makeJob('job-1', 'downloading', 5);
+    const state = reduceJobList(initialJobListState, { type: 'job', job: downloading });
+
+    const next = reduceJobList(state, {
+      type: 'snapshot',
+      jobs: [makeJob('job-1', 'queued_download', 3)],
+      revision: 4,
+    });
+
+    expect(selectJobs(next)).toEqual([downloading]);
+  });
+
+  it('keeps a local Job created after the snapshot was taken', () => {
+    const created = makeJob('job-new', 'queued_download', 7);
+    const state = reduceJobList(initialJobListState, { type: 'job', job: created });
+
+    const next = reduceJobList(state, { type: 'snapshot', jobs: [], revision: 6 });
+
+    expect(selectJobs(next)).toEqual([created]);
+  });
+
+  it('removes a local Job the snapshot no longer lists because the server deleted it', () => {
+    const removed = makeJob('job-gone', 'completed', 2);
+    const state = reduceJobList(initialJobListState, { type: 'job', job: removed });
+
+    const next = reduceJobList(state, { type: 'snapshot', jobs: [], revision: 5 });
+
+    expect(selectJobs(next)).toEqual([]);
+  });
+
+  it('drops a Job from the snapshot that was already deleted locally', () => {
+    const state = reduceJobList(
+      reduceJobList(initialJobListState, {
+        type: 'job',
+        job: makeJob('job-1', 'downloading', 2),
+      }),
+      { type: 'deleted', jobId: 'job-1' },
+    );
+
+    const next = reduceJobList(state, {
+      type: 'snapshot',
+      jobs: [makeJob('job-1', 'downloading', 3)],
+      revision: 3,
+    });
+
+    expect(selectJobs(next)).toEqual([]);
+  });
+});
+
+describe('Job list reducer: ordering', () => {
+  it('lists Jobs newest-created first, whatever order they arrived in', () => {
+    const oldest = makeJob('job-a', 'completed', 9, '2026-01-01T00:00:00.000Z');
+    const middle = makeJob('job-b', 'completed', 2, '2026-01-02T00:00:00.000Z');
+    const newest = makeJob('job-c', 'downloading', 10, '2026-01-03T00:00:00.000Z');
+    let state = reduceJobList(initialJobListState, {
+      type: 'snapshot',
+      jobs: [middle, oldest],
+      revision: 9,
+    });
+    state = reduceJobList(state, { type: 'job', job: newest });
+    state = reduceJobList(state, { type: 'snapshot', jobs: [oldest, middle], revision: 9 });
+
+    expect(selectJobs(state)).toEqual([newest, middle, oldest]);
   });
 });

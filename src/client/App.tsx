@@ -31,12 +31,11 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [jobList, dispatchJobList] = useReducer(reduceJobList, initialJobListState);
-  const jobs = selectJobs(jobList);
+  const jobs = useMemo(() => selectJobs(jobList), [jobList]);
   const [startingDownload, setStartingDownload] = useState(false);
   const [healthLoading, setHealthLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
-  const jobsMutatedRef = useRef(false);
   const settingsMutatedRef = useRef(false);
 
   useEffect(() => {
@@ -89,7 +88,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   useEffect(() => {
     let cancelled = false;
-    jobsMutatedRef.current = false;
     settingsMutatedRef.current = false;
     void Promise.all([api.fetchSettings(), api.fetchHealth(), api.fetchJobs()])
       .then(([nextSettings, nextHealth, nextJobs]) => {
@@ -99,9 +97,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           setSettings(nextSettings);
         }
         setHealth(nextHealth);
-        if (!jobsMutatedRef.current) {
-          dispatchJobList({ type: 'snapshot', ...nextJobs });
-        }
+        dispatchJobList({ type: 'snapshot', ...nextJobs });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -119,7 +115,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   useEffect(() => {
     return subscribeToJobEvents(api.getEventsUrl(), (event) => {
-      jobsMutatedRef.current = true;
       dispatchJobList(jobListInputOf(event));
     });
   }, [api]);
@@ -133,8 +128,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           qualityHeight: selection.qualityHeight,
           subtitleTrack: selection.subtitleTrack,
         });
-        jobsMutatedRef.current = true;
-        dispatchJobList({ type: 'job', job: created });
+          dispatchJobList({ type: 'job', job: created });
       } finally {
         setStartingDownload(false);
       }
@@ -152,7 +146,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleCancelJob = useCallback(
     async (jobId: string) => {
       const updated = await api.cancelJob(jobId);
-      jobsMutatedRef.current = true;
       dispatchJobList({ type: 'job', job: updated });
     },
     [api],
@@ -161,7 +154,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleRetryDownload = useCallback(
     async (jobId: string) => {
       const updated = await api.retryJobDownload(jobId);
-      jobsMutatedRef.current = true;
       dispatchJobList({ type: 'job', job: updated });
     },
     [api],
@@ -170,7 +162,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleRetryTranslation = useCallback(
     async (jobId: string) => {
       const updated = await api.retryJobTranslation(jobId);
-      jobsMutatedRef.current = true;
       dispatchJobList({ type: 'job', job: updated });
     },
     [api],
@@ -179,7 +170,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const handleDeleteJob = useCallback(
     async (jobId: string, options: { deleteFiles: boolean }) => {
       await api.deleteJob(jobId, options);
-      jobsMutatedRef.current = true;
       dispatchJobList({ type: 'deleted', jobId });
     },
     [api],

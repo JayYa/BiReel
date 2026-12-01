@@ -1,12 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Job, JobStatus } from '../shared/types.js';
+import type { Job, JobsListResponse, JobStatus } from '../shared/types.js';
 import { atomicWriteJson } from './atomicWrite.js';
 import { isoNow, type Clock } from './clock.js';
+import { isErrnoCode } from './errno.js';
 
 interface PersistedJobsFile {
   version: 1;
+  revision?: number;
   jobs: Job[];
+}
+
+function revisionOrZero(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
 const IN_FLIGHT_DOWNLOAD_STATUSES = new Set<JobStatus>(['queued_download', 'downloading']);
@@ -16,6 +22,7 @@ export class JobStore {
   readonly dataDir: string;
   readonly jobsFilePath: string;
   private jobs: Job[] = [];
+  private revision = 0;
   private loaded = false;
   private loadPromise: Promise<Job[]> | null = null;
   private writeChain: Promise<void> = Promise.resolve();
@@ -43,14 +50,17 @@ export class JobStore {
         const parsed = JSON.parse(raw) as Partial<PersistedJobsFile>;
         const rawJobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
         const now = isoNow(this.clock);
+        this.revision = revisionOrZero(parsed.revision);
 
         this.jobs = rawJobs
           .filter((item): item is Job => Boolean(item) && typeof item === 'object' && typeof item.id === 'string')
-          .map((job) => {
+          .map((stored) => {
+            const job: Job = { ...stored, revision: revisionOrZero(stored.revision) };
             if (IN_FLIGHT_DOWNLOAD_STATUSES.has(job.status)) {
               recoveredAny = true;
               return {
                 ...job,
+                revision: this.nextRevision(),
                 status: 'download_failed' as const,
                 errorMessage: '服务重启导致下载中断，可重试下载',
                 updatedAt: now,
@@ -60,6 +70,7 @@ export class JobStore {
               recoveredAny = true;
               return {
                 ...job,
+                revision: this.nextRevision(),
                 status: 'translation_failed' as const,
                 errorMessage: '服务重启导致翻译中断，可仅重试翻译',
                 updatedAt: now,
@@ -68,11 +79,11 @@ export class JobStore {
             return job;
           });
       } catch (err) {
-        const code = (err as { code?: string } | null)?.code;
-        if (code !== 'ENOENT') {
+        if (!isErrnoCode(err, 'ENOENT')) {
           throw err;
         }
         this.jobs = [];
+        this.revision = 0;
       }
 
       this.loaded = true;
@@ -94,6 +105,11 @@ export class JobStore {
     return structuredClone(this.jobs);
   }
 
+  async snapshot(): Promise<JobsListResponse> {
+    await this.ensureLoaded();
+    return { jobs: structuredClone(this.jobs), revision: this.revision };
+  }
+
   async getById(id: string): Promise<Job | null> {
     await this.ensureLoaded();
     const found = this.jobs.find((job) => job.id === id);
@@ -102,7 +118,7 @@ export class JobStore {
 
   async add(job: Job): Promise<Job> {
     await this.ensureLoaded();
-    const copy = structuredClone(job);
+    const copy: Job = { ...structuredClone(job), revision: this.nextRevision() };
     this.jobs.unshift(copy);
     await this.persist();
     return structuredClone(copy);
@@ -120,7 +136,7 @@ export class JobStore {
     if (next === currentCopy) {
       return structuredClone(current);
     }
-    const saved = structuredClone(next);
+    const saved: Job = { ...structuredClone(next), revision: this.nextRevision() };
     this.jobs[index] = saved;
     await this.persist();
     return structuredClone(saved);
@@ -133,6 +149,7 @@ export class JobStore {
       return null;
     }
     const [removed] = this.jobs.splice(index, 1);
+    this.nextRevision();
     await this.persist();
     return removed ? structuredClone(removed) : null;
   }
@@ -141,9 +158,15 @@ export class JobStore {
     await this.writeChain;
   }
 
+  private nextRevision(): number {
+    this.revision += 1;
+    return this.revision;
+  }
+
   private async persist(): Promise<void> {
     const snapshot: PersistedJobsFile = {
       version: 1,
+      revision: this.revision,
       jobs: structuredClone(this.jobs),
     };
     const nextWrite = this.writeChain.then(() =>

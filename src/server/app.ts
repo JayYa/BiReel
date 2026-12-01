@@ -239,12 +239,13 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post(
     '/api/settings/pick-folder',
     async (req: Request, res: Response<PickFolderResponse | ApiErrorResponse>) => {
-      const body = (req.body ?? {}) as { initialDir?: string };
-      const config = await settingsStore.getConfig();
-      const initialDir =
-        typeof body.initialDir === 'string' && body.initialDir.trim().length > 0
+      const body: unknown = req.body;
+      const requestedDir =
+        typeof body === 'object' && body !== null && 'initialDir' in body && typeof body.initialDir === 'string'
           ? body.initialDir.trim()
-          : config.defaultDownloadDir;
+          : '';
+      const config = await settingsStore.getConfig();
+      const initialDir = requestedDir.length > 0 ? requestedDir : config.defaultDownloadDir;
       try {
         const selected = await hostAdapter.pickFolder(initialDir);
         res.json({
@@ -309,8 +310,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, hostAdapter);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
-    const jobs = await jobOrchestrator.listJobs();
-    res.json({ jobs });
+    res.json(await jobOrchestrator.listJobs());
   });
 
   expressApp.post(

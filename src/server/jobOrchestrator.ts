@@ -6,6 +6,7 @@ import type {
   DeleteJobResponse,
   Job,
   JobSseEvent,
+  JobsListResponse,
 } from '../shared/types.js';
 import {
   beginDownloadTransition,
@@ -218,15 +219,15 @@ export class JobOrchestrator {
   }
 
   async attachSseClient(res: Response): Promise<void> {
-    await this.events.attach(res, () => this.jobStore.list());
+    await this.events.attach(res, () => this.jobStore.snapshot());
   }
 
   broadcast(event: JobSseEvent): void {
     this.events.broadcast(event);
   }
 
-  async listJobs(): Promise<Job[]> {
-    return this.jobStore.list();
+  async listJobs(): Promise<JobsListResponse> {
+    return this.jobStore.snapshot();
   }
 
   async getJob(id: string): Promise<Job | null> {

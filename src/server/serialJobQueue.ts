@@ -1,4 +1,4 @@
-import type { Job, JobStatus } from '../shared/types.js';
+import type { Job } from '../shared/types.js';
 import type { Clock } from './clock.js';
 
 export function waitBounded(
@@ -30,7 +30,6 @@ export class SerialJobQueue {
   constructor(
     private readonly options: {
       isShuttingDown: () => boolean;
-      expectedStatus: JobStatus;
       loadJob: (jobId: string) => Promise<Job | null>;
       runJob: (job: Job, signal: AbortSignal) => Promise<void>;
     },
@@ -83,8 +82,8 @@ export class SerialJobQueue {
     }
     this.pumping = true;
     try {
-      while (!this.options.isShuttingDown() && this.queue.length > 0) {
-        const nextJobId = this.queue.shift()!;
+      let nextJobId: string | undefined;
+      while (!this.options.isShuttingDown() && (nextJobId = this.queue.shift()) !== undefined) {
         const abortController = new AbortController();
         this.activeJobId = nextJobId;
         this.activeAbortController = abortController;
@@ -110,12 +109,7 @@ export class SerialJobQueue {
 
   private async executeOne(jobId: string, signal: AbortSignal): Promise<void> {
     const job = await this.options.loadJob(jobId);
-    if (
-      this.options.isShuttingDown() ||
-      signal.aborted ||
-      !job ||
-      job.status !== this.options.expectedStatus
-    ) {
+    if (this.options.isShuttingDown() || signal.aborted || !job) {
       return;
     }
     await this.options.runJob(job, signal);

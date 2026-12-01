@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { translationOutcomeTransition } from '../../src/shared/jobLifecycle.js';
+import {
+  beginTranslationTransition,
+  translationOutcomeTransition,
+  translationProgressTransition,
+} from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
 import { statusesExcept } from '../helpers/jobStatuses.js';
 
@@ -104,4 +108,45 @@ describe('translation stage outcome', () => {
       expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toEqual(NOT_TRANSLATING);
     },
   );
+});
+
+describe('translation stage begin', () => {
+  it('a Job queued for translation enters translating with zero of the total cues done', () => {
+    expect(beginTranslationTransition(makeJob('queued_translation'), 42)).toEqual({
+      ok: true,
+      job: {
+        ...makeJob('queued_translation'),
+        status: 'translating',
+        translationProgress: { completedCues: 0, totalCues: 42 },
+        errorMessage: null,
+      },
+    });
+  });
+
+  it.each(statusesExcept('queued_translation'))('a %s Job cannot begin translating', (status) => {
+    expect(beginTranslationTransition(makeJob(status), 42)).toEqual({
+      ok: false,
+      code: 'JOB_NOT_QUEUED_FOR_TRANSLATION',
+      message: '任务已不在翻译队列中，不再开始翻译。',
+    });
+  });
+});
+
+describe('translation stage progress', () => {
+  const PROGRESS = { completedCues: 7, totalCues: 10 };
+
+  it('a translating Job records the latest progress', () => {
+    expect(translationProgressTransition(makeJob('translating'), PROGRESS)).toEqual({
+      ok: true,
+      job: { ...makeJob('translating'), translationProgress: PROGRESS },
+    });
+  });
+
+  it.each(statusesExcept('translating'))('progress for a %s Job is refused', (status) => {
+    expect(translationProgressTransition(makeJob(status), PROGRESS)).toEqual({
+      ok: false,
+      code: 'JOB_NOT_TRANSLATING',
+      message: '任务已不在翻译中，翻译进度不再写入。',
+    });
+  });
 });

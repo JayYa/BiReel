@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { DownloadDirCheck } from '../shared/jobLifecycle.js';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
 import {
@@ -20,54 +21,41 @@ export class JobValidationError extends Error {
   }
 }
 
-export async function validateDefaultDownloadDir(rawDir: string): Promise<string> {
+function invalidDir(message: string): DownloadDirCheck {
+  return { ok: false, message };
+}
+
+export async function checkDefaultDownloadDir(rawDir: string): Promise<DownloadDirCheck> {
   const trimmed = typeof rawDir === 'string' ? rawDir.trim() : '';
   if (!trimmed) {
-    throw new JobValidationError(
-      '尚未配置默认下载路径，请先前往「设置」页选择有效的默认下载目录。',
-      400,
-      'INVALID_DOWNLOAD_DIR',
-    );
+    return invalidDir('尚未配置默认下载路径，请先前往「设置」页选择有效的默认下载目录。');
   }
   if (!path.isAbsolute(trimmed)) {
-    throw new JobValidationError(
-      '默认下载路径不是有效的绝对路径，请前往「设置」页重新选择默认下载目录。',
-      400,
-      'INVALID_DOWNLOAD_DIR',
-    );
+    return invalidDir('默认下载路径不是有效的绝对路径，请前往「设置」页重新选择默认下载目录。');
   }
 
   try {
     const stat = await fs.stat(trimmed);
     if (!stat.isDirectory()) {
-      throw new JobValidationError(
+      return invalidDir(
         `默认下载路径指向的不是文件夹（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
-        400,
-        'INVALID_DOWNLOAD_DIR',
       );
     }
-    return trimmed;
+    return { ok: true, path: trimmed };
   } catch (err) {
-    if (err instanceof JobValidationError) {
-      throw err;
-    }
     if (!isErrnoCode(err, 'ENOENT')) {
-      throw new JobValidationError(
+      return invalidDir(
         `无法访问默认下载路径（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
-        400,
-        'INVALID_DOWNLOAD_DIR',
       );
     }
   }
 
   try {
     await fs.mkdir(trimmed, { recursive: true });
-    return trimmed;
+    return { ok: true, path: trimmed };
   } catch {
-    throw new JobValidationError(
+    return invalidDir(
       `无法创建默认下载目录（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
-      400,
-      'INVALID_DOWNLOAD_DIR',
     );
   }
 }
@@ -147,17 +135,25 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
   };
 }
 
-export async function validateSourceSubtitleFile(sourceSubtitlePath: string): Promise<void> {
+export async function isSourceSubtitleOnDisk(sourceSubtitlePath: string | null): Promise<boolean> {
+  if (!sourceSubtitlePath) {
+    return false;
+  }
   try {
     const stat = await fs.stat(sourceSubtitlePath);
-    if (!stat.isFile() || stat.size === 0) {
-      throw new Error('Invalid source subtitle file');
-    }
+    return stat.isFile() && stat.size > 0;
   } catch {
-    throw new JobValidationError(
-      `本地原始字幕（Source Subtitle）文件缺失或为空（${sourceSubtitlePath}），请点击「重试下载」重新获取。`,
-      400,
-      'SOURCE_SUBTITLE_MISSING',
-    );
+    return false;
+  }
+}
+
+export async function isVideoFolderOnDisk(videoFolder: string): Promise<boolean> {
+  if (!videoFolder) {
+    return false;
+  }
+  try {
+    return (await fs.stat(videoFolder)).isDirectory();
+  } catch {
+    return false;
   }
 }

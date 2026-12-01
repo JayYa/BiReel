@@ -15,7 +15,8 @@ import {
   deleteTransition,
   type JobCheck,
   openVideoFolderTransition,
-  retryDownloadCheck,
+  optimisticClientFacts,
+  retryDownloadTransition,
   retryTranslationTransition,
 } from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
@@ -58,8 +59,8 @@ export function JobListItem({
   const percent = job.downloadProgress.percent;
   const showProgressBar = job.status === 'downloading';
   const showCancel = cancelTransition(job).ok && Boolean(onCancel);
-  const facts = { translationConfigured };
-  const retryDownload = retryDownloadCheck(job, facts);
+  const { facts, resolveLayout } = optimisticClientFacts(job, translationConfigured);
+  const retryDownload = retryDownloadTransition(job, facts, resolveLayout);
   const showRetryDownload = Boolean(onRetryDownload) && blockedOnlyByMissingKey(retryDownload);
   const retryTranslation = retryTranslationTransition(job, facts);
   const showRetryTranslation = Boolean(onRetryTranslation) && blockedOnlyByMissingKey(retryTranslation);
@@ -67,7 +68,7 @@ export function JobListItem({
     actionError ??
     blockedMessage(showRetryDownload, retryDownload) ??
     blockedMessage(showRetryTranslation, retryTranslation);
-  const showOpenFolder = openVideoFolderTransition(job).ok && Boolean(onOpenFolder);
+  const showOpenFolder = openVideoFolderTransition(job, facts).ok && Boolean(onOpenFolder);
   const showDelete = deleteTransition(job).ok && Boolean(onDelete);
 
   return (

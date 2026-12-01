@@ -36,6 +36,10 @@ _Avoid_: Dual subtitle, burned-in subtitle, embedded subtitle
 A persisted unit of work for one **Source Video** covering its selected **Video Quality** and optional **Subtitle Track**, separated into independently retryable download and translation stages.
 _Avoid_: Task, process, request
 
+**Stage**:
+One of a **Job**'s two halves, download or translation, each run by its own serial queue and independently retryable; a running Stage may only change its **Job** through the Job lifecycle's transitions.
+_Avoid_: Step, phase, pass
+
 **Video Folder**:
 The per-video subdirectory inside the configured default download path that stores a **Source Video**'s downloaded video, **Source Subtitle**, and **Bilingual Subtitle**; re-running a **Job** for the same **Source Video** overwrites files in place.
 _Avoid_: Output path, download dir, task folder

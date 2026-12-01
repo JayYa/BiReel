@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   createJobTransition,
-  retryDownloadCheck,
   retryDownloadTransition,
   translationKeyCheck,
+  type DownloadDirCheck,
+  type DownloadFacts,
 } from '../../src/shared/jobLifecycle.js';
 import type {
   CreateJobRequest,
@@ -19,6 +20,22 @@ const MISSING_KEY = {
   message:
     '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。',
 };
+
+const DIR_MESSAGE =
+  '默认下载路径指向的不是文件夹（/downloads），请前往「设置」页重新选择有效的默认下载目录。';
+
+const DIR_INVALID = { ok: false, code: 'INVALID_DOWNLOAD_DIR', message: DIR_MESSAGE };
+
+const VALID_DIR: DownloadDirCheck = { ok: true, path: '/downloads' };
+const INVALID_DIR: DownloadDirCheck = { ok: false, message: DIR_MESSAGE };
+
+function facts(translationConfigured: boolean, downloadDir = VALID_DIR): DownloadFacts {
+  return { translationConfigured, downloadDir };
+}
+
+function resolveLayout(downloadDir: string) {
+  return downloadDir === '/downloads' ? LAYOUT : { videoFolder: 'wrong', baseFileName: 'wrong' };
+}
 
 const RETRY_NOT_ALLOWED = {
   ok: false,
@@ -123,14 +140,22 @@ const NOT_RETRYABLE = statusesExcept(...RETRYABLE);
 const NO_TRANSLATION_TRACKS = TRACKS.filter(([, subtitleTrack]) => !subtitleTrack || subtitleTrack.isChinese);
 const NON_CHINESE = track(false);
 
-function newJob(subtitleTrack: SubtitleTrack | null, translationConfigured: boolean) {
+function newJob(
+  subtitleTrack: SubtitleTrack | null,
+  translationConfigured: boolean,
+  downloadDir = VALID_DIR,
+) {
   return createJobTransition({
     id: 'new-job',
     now: '2026-02-02T00:00:00.000Z',
     request: request(subtitleTrack),
-    layout: LAYOUT,
-    translationConfigured,
+    facts: facts(translationConfigured, downloadDir),
+    resolveLayout,
   });
+}
+
+function retry(job: Job, translationConfigured: boolean, downloadDir = VALID_DIR) {
+  return retryDownloadTransition(job, facts(translationConfigured, downloadDir), resolveLayout);
 }
 
 function queuedNewJob(subtitleTrack: SubtitleTrack | null): Job {
@@ -177,6 +202,17 @@ describe('Creating a Job', () => {
   it('with a non-Chinese subtitle is refused while no DeepSeek key is configured', () => {
     expect(newJob(NON_CHINESE, false)).toEqual(MISSING_KEY);
   });
+
+  it.each(TRACKS)(
+    'with %s is refused with the download directory message when the directory is invalid',
+    (_label, subtitleTrack) => {
+      expect(newJob(subtitleTrack, true, INVALID_DIR)).toEqual(DIR_INVALID);
+    },
+  );
+
+  it('reports the missing DeepSeek key before an invalid download directory', () => {
+    expect(newJob(NON_CHINESE, false, INVALID_DIR)).toEqual(MISSING_KEY);
+  });
 });
 
 function requeuedForDownload(job: Job): Job {
@@ -197,37 +233,40 @@ describe('Retrying a download', () => {
     (status) => {
       for (const [, subtitleTrack] of NO_TRANSLATION_TRACKS) {
         const job = existingJob(status, subtitleTrack);
-        expect(retryDownloadCheck(job, { translationConfigured: false })).toEqual({ ok: true });
-        expect(retryDownloadTransition(job, { translationConfigured: false }, LAYOUT)).toEqual({
-          ok: true,
-          job: requeuedForDownload(job),
-        });
+        expect(retry(job, false)).toEqual({ ok: true, job: requeuedForDownload(job) });
       }
       const nonChinese = existingJob(status, NON_CHINESE);
-      expect(retryDownloadTransition(nonChinese, { translationConfigured: true }, LAYOUT)).toEqual({
-        ok: true,
-        job: requeuedForDownload(nonChinese),
-      });
+      expect(retry(nonChinese, true)).toEqual({ ok: true, job: requeuedForDownload(nonChinese) });
     },
   );
 
   it.each(RETRYABLE)(
     'of a %s Job with a non-Chinese subtitle is refused while no DeepSeek key is configured',
     (status) => {
-      const job = existingJob(status, NON_CHINESE);
-      expect(retryDownloadCheck(job, { translationConfigured: false })).toEqual(MISSING_KEY);
-      expect(retryDownloadTransition(job, { translationConfigured: false }, LAYOUT)).toEqual(MISSING_KEY);
+      expect(retry(existingJob(status, NON_CHINESE), false)).toEqual(MISSING_KEY);
+    },
+  );
+
+  it.each(RETRYABLE)(
+    'of a %s Job is refused with the download directory message when the directory is invalid',
+    (status) => {
+      expect(retry(existingJob(status, null), true, INVALID_DIR)).toEqual(DIR_INVALID);
+    },
+  );
+
+  it.each(RETRYABLE)(
+    'of a %s Job reports the missing DeepSeek key before an invalid download directory',
+    (status) => {
+      expect(retry(existingJob(status, NON_CHINESE), false, INVALID_DIR)).toEqual(MISSING_KEY);
     },
   );
 
   it.each(NOT_RETRYABLE)(
-    'of a %s Job is refused as not retryable, even before the missing DeepSeek key',
+    'of a %s Job is refused as not retryable, before a missing key or an invalid directory',
     (status) => {
       const job = existingJob(status, NON_CHINESE);
-      expect(retryDownloadCheck(job, { translationConfigured: false })).toEqual(RETRY_NOT_ALLOWED);
-      expect(retryDownloadTransition(job, { translationConfigured: true }, LAYOUT)).toEqual(
-        RETRY_NOT_ALLOWED,
-      );
+      expect(retry(job, true)).toEqual(RETRY_NOT_ALLOWED);
+      expect(retry(job, false, INVALID_DIR)).toEqual(RETRY_NOT_ALLOWED);
     },
   );
 });

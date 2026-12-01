@@ -31,11 +31,8 @@
     "consistent-type-assertions": 2,
     "no-non-null-assertion": 2
   },
-  "src/server/serialJobQueue.ts": {
-    "no-non-null-assertion": 1
-  },
   "src/server/settingsStore.ts": {
-    "consistent-type-assertions": 2
+    "consistent-type-assertions": 1
   },
   "src/server/subtitlePipeline.ts": {
     "no-non-null-assertion": 11
@@ -122,7 +119,7 @@
     "no-non-null-assertion": 5
   },
   "tests/server/jobs-lifecycle-cancel.test.ts": {
-    "consistent-type-assertions": 11
+    "consistent-type-assertions": 1
   },
   "tests/server/jobs-lifecycle-delete.test.ts": {
     "consistent-type-assertions": 12
@@ -136,7 +133,7 @@
     "no-non-null-assertion": 1
   },
   "tests/server/jobs-translation.test.ts": {
-    "consistent-type-assertions": 7,
+    "consistent-type-assertions": 5,
     "no-non-null-assertion": 1
   },
   "tests/server/media-files.test.ts": {

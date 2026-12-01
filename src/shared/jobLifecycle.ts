@@ -4,19 +4,23 @@ import type {
   JobDownloadProgress,
   JobOutputFiles,
   JobStatus,
+  JobTranslationProgress,
   SubtitleTrack,
 } from './types.js';
 
 export type JobLifecycleErrorCode =
   | 'JOB_NOT_CANCELLABLE'
   | 'JOB_IS_ACTIVE'
+  | 'JOB_NOT_QUEUED_FOR_DOWNLOAD'
   | 'JOB_NOT_DOWNLOADING'
+  | 'JOB_NOT_QUEUED_FOR_TRANSLATION'
   | 'JOB_NOT_TRANSLATING'
   | 'VIDEO_FOLDER_NOT_FOUND'
   | 'TRANSLATION_NOT_APPLICABLE'
   | 'MISSING_DEEPSEEK_API_KEY'
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
-  | 'SOURCE_SUBTITLE_MISSING';
+  | 'SOURCE_SUBTITLE_MISSING'
+  | 'INVALID_DOWNLOAD_DIR';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -28,8 +32,43 @@ export type JobTransition = { ok: true; job: Job } | JobLifecycleRejection;
 
 export type JobCheck = { ok: true } | JobLifecycleRejection;
 
-export interface TranslationFacts {
+export type DownloadDirCheck = { ok: true; path: string } | { ok: false; message: string };
+
+export interface JobCommandFacts {
   translationConfigured: boolean;
+  downloadDir: DownloadDirCheck;
+  sourceSubtitleOnDisk: boolean;
+  videoFolderOnDisk: boolean;
+}
+
+export type TranslationFacts = Pick<JobCommandFacts, 'translationConfigured'>;
+
+export type DownloadFacts = Pick<JobCommandFacts, 'translationConfigured' | 'downloadDir'>;
+
+export type VideoFolderResolver = (downloadDir: string) => VideoFolderLocation;
+
+export type RetryTranslationFacts = Pick<
+  JobCommandFacts,
+  'translationConfigured' | 'sourceSubtitleOnDisk'
+>;
+
+export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
+
+export interface OptimisticClientFacts {
+  facts: JobCommandFacts;
+  resolveLayout: VideoFolderResolver;
+}
+
+export function optimisticClientFacts(job: Job, translationConfigured: boolean): OptimisticClientFacts {
+  return {
+    facts: {
+      translationConfigured,
+      downloadDir: { ok: true, path: '' },
+      sourceSubtitleOnDisk: true,
+      videoFolderOnDisk: true,
+    },
+    resolveLayout: () => job.output,
+  };
 }
 
 export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
@@ -107,20 +146,36 @@ export function translationKeyCheck(
   return null;
 }
 
+function downloadPreconditions(
+  subtitleTrack: SubtitleTrack | null,
+  facts: DownloadFacts,
+  resolveLayout: VideoFolderResolver,
+): { ok: true; layout: VideoFolderLocation } | JobLifecycleRejection {
+  const missingKey = translationKeyCheck(subtitleTrack, facts.translationConfigured);
+  if (missingKey) {
+    return missingKey;
+  }
+  if (!facts.downloadDir.ok) {
+    return reject('INVALID_DOWNLOAD_DIR', facts.downloadDir.message);
+  }
+  return { ok: true, layout: resolveLayout(facts.downloadDir.path) };
+}
+
 export interface NewJobInput {
   id: string;
   now: string;
   request: CreateJobRequest;
-  layout: VideoFolderLocation;
-  translationConfigured: boolean;
+  facts: DownloadFacts;
+  resolveLayout: VideoFolderResolver;
 }
 
 export function createJobTransition(input: NewJobInput): JobTransition {
-  const { id, now, request, layout, translationConfigured } = input;
-  const missingKey = translationKeyCheck(request.subtitleTrack, translationConfigured);
-  if (missingKey) {
-    return missingKey;
+  const { id, now, request } = input;
+  const ready = downloadPreconditions(request.subtitleTrack, input.facts, input.resolveLayout);
+  if (!ready.ok) {
+    return ready;
   }
+  const { layout } = ready;
   const { video } = request;
   return {
     ok: true,
@@ -148,22 +203,19 @@ export function createJobTransition(input: NewJobInput): JobTransition {
   };
 }
 
-export function retryDownloadCheck(job: Job, facts: TranslationFacts): JobCheck {
+export function retryDownloadTransition(
+  job: Job,
+  facts: DownloadFacts,
+  resolveLayout: VideoFolderResolver,
+): JobTransition {
   if (job.status !== 'download_failed' && job.status !== 'cancelled') {
     return reject('JOB_RETRY_DOWNLOAD_NOT_ALLOWED', '仅支持对「下载失败」或「已取消」的任务重试下载。');
   }
-  return translationKeyCheck(job.subtitleTrack, facts.translationConfigured) ?? { ok: true };
-}
-
-export function retryDownloadTransition(
-  job: Job,
-  facts: TranslationFacts,
-  layout: VideoFolderLocation,
-): JobTransition {
-  const check = retryDownloadCheck(job, facts);
-  if (!check.ok) {
-    return check;
+  const ready = downloadPreconditions(job.subtitleTrack, facts, resolveLayout);
+  if (!ready.ok) {
+    return ready;
   }
+  const { layout } = ready;
   return {
     ok: true,
     job: {
@@ -178,7 +230,10 @@ export function retryDownloadTransition(
   };
 }
 
-export function retryTranslationTransition(job: Job, facts: TranslationFacts): JobTransition {
+export function retryTranslationTransition(
+  job: Job,
+  facts: RetryTranslationFacts,
+): JobTransition {
   if (isActiveJob(job)) {
     return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   }
@@ -194,6 +249,12 @@ export function retryTranslationTransition(job: Job, facts: TranslationFacts): J
       '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
     );
   }
+  if (!facts.sourceSubtitleOnDisk) {
+    return reject(
+      'SOURCE_SUBTITLE_MISSING',
+      `本地原始字幕（Source Subtitle）文件缺失或为空（${job.output.sourceSubtitlePath}），请点击「重试下载」重新获取。`,
+    );
+  }
   return {
     ok: true,
     job: {
@@ -204,6 +265,31 @@ export function retryTranslationTransition(job: Job, facts: TranslationFacts): J
       translationProgress: null,
     },
   };
+}
+
+export function beginDownloadTransition(job: Job): JobTransition {
+  if (job.status !== 'queued_download') {
+    return reject('JOB_NOT_QUEUED_FOR_DOWNLOAD', '任务已不在下载队列中，不再开始下载。');
+  }
+  return {
+    ok: true,
+    job: {
+      ...job,
+      status: 'downloading',
+      errorMessage: null,
+      downloadProgress: { ...emptyDownloadProgress(), percent: 0 },
+    },
+  };
+}
+
+export function downloadProgressTransition(
+  job: Job,
+  downloadProgress: JobDownloadProgress,
+): JobTransition {
+  if (job.status !== 'downloading') {
+    return reject('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载进度不再写入。');
+  }
+  return { ok: true, job: { ...job, downloadProgress } };
 }
 
 export interface DownloadedFiles extends VideoFolderLocation {
@@ -257,11 +343,44 @@ export function downloadOutcomeTransition(
   };
 }
 
-export function openVideoFolderTransition(job: Job): JobTransition {
-  if (job.output.videoFolder === '') {
+export function openVideoFolderTransition(job: Job, facts: OpenVideoFolderFacts): JobTransition {
+  const { videoFolder } = job.output;
+  if (videoFolder === '') {
     return reject('VIDEO_FOLDER_NOT_FOUND', '该任务尚未生成本地文件夹。');
   }
+  if (!facts.videoFolderOnDisk) {
+    return reject('VIDEO_FOLDER_NOT_FOUND', `对应的本地文件夹不存在或已被移除（${videoFolder}）。`);
+  }
   return { ok: true, job };
+}
+
+export function beginTranslationTransition(job: Job, totalCues: number): JobTransition {
+  if (job.status !== 'queued_translation') {
+    return reject('JOB_NOT_QUEUED_FOR_TRANSLATION', '任务已不在翻译队列中，不再开始翻译。');
+  }
+  return {
+    ok: true,
+    job: {
+      ...job,
+      status: 'translating',
+      errorMessage: null,
+      translationProgress: { completedCues: 0, totalCues },
+    },
+  };
+}
+
+export function translationProgressTransition(
+  job: Job,
+  translationProgress: JobTranslationProgress,
+): JobTransition {
+  if (job.status !== 'translating') {
+    return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译进度不再写入。');
+  }
+  return { ok: true, job: { ...job, translationProgress } };
+}
+
+export function missingTranslationKeyOutcome(): TranslationOutcome {
+  return { kind: 'failed', errorMessage: missingDeepSeekKey('无法翻译非中文字幕').message };
 }
 
 export type TranslationOutcome =

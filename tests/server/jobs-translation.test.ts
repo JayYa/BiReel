@@ -11,7 +11,9 @@ import {
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
-import { extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
+import { readJson } from '../helpers/companionExtension.js';
+import { waitForJob } from '../helpers/downloadJobs.js';
+import { createDeferred, extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
 
 describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (integration)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -77,7 +79,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       }),
     });
     expect(rejectedRes.status).toBe(400);
-    const errBody = (await rejectedRes.json()) as { error: string; code?: string };
+    const errBody = await readJson<{ error: string; code?: string }>(rejectedRes);
     expect(errBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
     expect(errBody.error).toContain('DeepSeek API Key');
     expect(errBody.error).toContain('设置');
@@ -99,7 +101,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       }),
     });
     expect(zhRes.status).toBe(201);
-    const zhJob = (await zhRes.json()) as Job;
+    const zhJob = await readJson<Job>(zhRes);
 
     const noSubRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
@@ -279,5 +281,73 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     } finally {
       sse.close();
     }
+  });
+
+  it('fails translation with the same missing-key prompt as job creation when the DeepSeek API Key is removed before translation starts', async () => {
+    const downloadGate = createDeferred<void>();
+    const downloadStarted = createDeferred<void>();
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        downloadStarted.resolve();
+        await downloadGate.promise;
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nHello\n', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    const putKey = (apiKey: string) =>
+      fetch(`${harness.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deepseek: { apiKey } }),
+      });
+    await putKey('sk-removed-later');
+
+    const enTrack: SubtitleTrack = {
+      id: 'manual:en',
+      languageCode: 'en',
+      languageName: '英语 (en)',
+      origin: 'manual',
+      isChinese: false,
+    };
+    const job = await readJson<Job>(
+      await fetch(`${harness.baseUrl}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: makeSourceVideo({ videoId: 'keyGone0001', title: 'Key Gone' }),
+          qualityHeight: 720,
+          subtitleTrack: enTrack,
+        }),
+      }),
+    );
+
+    try {
+      await downloadStarted.promise;
+      await putKey('');
+    } finally {
+      downloadGate.resolve();
+    }
+
+    const failed = await waitForJob(
+      harness.baseUrl,
+      job.id,
+      (current) => current.status === 'translation_failed',
+    );
+
+    const createRes = await fetch(`${harness.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'keyGone0002', title: 'Key Gone 2' }),
+        qualityHeight: 720,
+        subtitleTrack: enTrack,
+      }),
+    });
+    const createErr = await readJson<{ error: string }>(createRes);
+    expect(failed.errorMessage).toBe(createErr.error);
   });
 });

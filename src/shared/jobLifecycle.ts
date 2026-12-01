@@ -241,6 +241,8 @@ export function retryDownloadTransition(
   };
 }
 
+export const TRANSLATION_NOT_APPLICABLE_MESSAGE = '该任务未选择非中文字幕，无需执行翻译。';
+
 export function retryTranslationTransition(
   job: Job,
   facts: RetryTranslationFacts,
@@ -249,7 +251,7 @@ export function retryTranslationTransition(
     return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   }
   if (!job.subtitleTrack || job.subtitleTrack.isChinese) {
-    return reject('TRANSLATION_NOT_APPLICABLE', '该任务未选择非中文字幕，无需执行翻译。');
+    return reject('TRANSLATION_NOT_APPLICABLE', TRANSLATION_NOT_APPLICABLE_MESSAGE);
   }
   if (!facts.translationConfigured) {
     return missingDeepSeekKey('无法重试翻译');

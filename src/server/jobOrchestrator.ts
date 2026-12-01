@@ -13,10 +13,9 @@ import {
   createJobTransition,
   deleteTransition,
   openVideoFolderTransition,
-  retryDownloadCheck,
   retryDownloadTransition,
   retryTranslationTransition,
-  translationKeyCheck,
+  type JobCommandFacts,
   type JobTransition,
   type TranslationFacts,
 } from '../shared/jobLifecycle.js';
@@ -31,8 +30,8 @@ import { deleteJobVideoFolder } from './videoFolderDeletion.js';
 import type { JobStore } from './jobStore.js';
 import {
   JobValidationError,
+  checkDefaultDownloadDir,
   validateCreateJobInput,
-  validateDefaultDownloadDir,
   validateSourceSubtitleFile,
 } from './jobValidation.js';
 import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
@@ -57,6 +56,13 @@ export interface JobOrchestratorOptions {
 
 function translationFactsOf(config: AppConfig): TranslationFacts {
   return { translationConfigured: Boolean(config.deepseek.apiKey.trim()) };
+}
+
+async function downloadFactsOf(config: AppConfig): Promise<JobCommandFacts> {
+  return {
+    ...translationFactsOf(config),
+    downloadDir: await checkDefaultDownloadDir(config.defaultDownloadDir),
+  };
 }
 
 function jobNotFoundError(): JobValidationError {
@@ -234,24 +240,19 @@ export class JobOrchestrator {
 
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
-    const config = await this.settingsStore.getConfig();
-    const facts = translationFactsOf(config);
-    const missingKey = translationKeyCheck(input.subtitleTrack, facts.translationConfigured);
-    if (missingKey) {
-      throw jobLifecycleError(missingKey);
-    }
-    const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
+    const facts = await downloadFactsOf(await this.settingsStore.getConfig());
     const created = createJobTransition({
       id: crypto.randomUUID(),
       now: isoNow(this.clock),
       request: input,
-      layout: resolveVideoFolderLayout(
-        downloadDir,
-        input.video.title,
-        input.video.videoId,
-        input.subtitleTrack,
-      ),
-      translationConfigured: facts.translationConfigured,
+      facts,
+      resolveLayout: (downloadDir) =>
+        resolveVideoFolderLayout(
+          downloadDir,
+          input.video.title,
+          input.video.videoId,
+          input.subtitleTrack,
+        ),
     });
     if (!created.ok) {
       throw jobLifecycleError(created);
@@ -311,18 +312,12 @@ export class JobOrchestrator {
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
-    const job = await this.requireJob(jobId);
-    const config = await this.settingsStore.getConfig();
-    const facts = translationFactsOf(config);
-    const preflight = retryDownloadCheck(job, facts);
-    if (!preflight.ok) {
-      throw jobLifecycleError(preflight);
-    }
-    const downloadDir = await validateDefaultDownloadDir(config.defaultDownloadDir);
-    const layout = resolveVideoFolderLayout(downloadDir, job.title, job.videoId, job.subtitleTrack);
-
+    await this.requireJob(jobId);
+    const facts = await downloadFactsOf(await this.settingsStore.getConfig());
     const updated = await this.transitionJob(jobId, (current) =>
-      retryDownloadTransition(current, facts, layout),
+      retryDownloadTransition(current, facts, (downloadDir) =>
+        resolveVideoFolderLayout(downloadDir, current.title, current.videoId, current.subtitleTrack),
+      ),
     );
     this.enqueueDownload(updated.id);
     return updated;

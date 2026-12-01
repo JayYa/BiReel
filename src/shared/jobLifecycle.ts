@@ -16,7 +16,8 @@ export type JobLifecycleErrorCode =
   | 'TRANSLATION_NOT_APPLICABLE'
   | 'MISSING_DEEPSEEK_API_KEY'
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
-  | 'SOURCE_SUBTITLE_MISSING';
+  | 'SOURCE_SUBTITLE_MISSING'
+  | 'DOWNLOAD_DIR_INVALID';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -28,9 +29,18 @@ export type JobTransition = { ok: true; job: Job } | JobLifecycleRejection;
 
 export type JobCheck = { ok: true } | JobLifecycleRejection;
 
-export interface TranslationFacts {
+export type DownloadDirCheck = { ok: true; path: string } | { ok: false; message: string };
+
+export interface JobCommandFacts {
   translationConfigured: boolean;
+  downloadDir: DownloadDirCheck;
 }
+
+export type TranslationFacts = Pick<JobCommandFacts, 'translationConfigured'>;
+
+export type DownloadFacts = Pick<JobCommandFacts, 'translationConfigured' | 'downloadDir'>;
+
+export type VideoFolderResolver = (downloadDir: string) => VideoFolderLocation;
 
 export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'queued_download',
@@ -107,20 +117,36 @@ export function translationKeyCheck(
   return null;
 }
 
+function downloadPreconditions(
+  subtitleTrack: SubtitleTrack | null,
+  facts: DownloadFacts,
+  resolveLayout: VideoFolderResolver,
+): { ok: true; layout: VideoFolderLocation } | JobLifecycleRejection {
+  const missingKey = translationKeyCheck(subtitleTrack, facts.translationConfigured);
+  if (missingKey) {
+    return missingKey;
+  }
+  if (!facts.downloadDir.ok) {
+    return reject('DOWNLOAD_DIR_INVALID', facts.downloadDir.message);
+  }
+  return { ok: true, layout: resolveLayout(facts.downloadDir.path) };
+}
+
 export interface NewJobInput {
   id: string;
   now: string;
   request: CreateJobRequest;
-  layout: VideoFolderLocation;
-  translationConfigured: boolean;
+  facts: DownloadFacts;
+  resolveLayout: VideoFolderResolver;
 }
 
 export function createJobTransition(input: NewJobInput): JobTransition {
-  const { id, now, request, layout, translationConfigured } = input;
-  const missingKey = translationKeyCheck(request.subtitleTrack, translationConfigured);
-  if (missingKey) {
-    return missingKey;
+  const { id, now, request } = input;
+  const ready = downloadPreconditions(request.subtitleTrack, input.facts, input.resolveLayout);
+  if (!ready.ok) {
+    return ready;
   }
+  const { layout } = ready;
   const { video } = request;
   return {
     ok: true,
@@ -148,22 +174,19 @@ export function createJobTransition(input: NewJobInput): JobTransition {
   };
 }
 
-export function retryDownloadCheck(job: Job, facts: TranslationFacts): JobCheck {
+export function retryDownloadTransition(
+  job: Job,
+  facts: DownloadFacts,
+  resolveLayout: VideoFolderResolver,
+): JobTransition {
   if (job.status !== 'download_failed' && job.status !== 'cancelled') {
     return reject('JOB_RETRY_DOWNLOAD_NOT_ALLOWED', '仅支持对「下载失败」或「已取消」的任务重试下载。');
   }
-  return translationKeyCheck(job.subtitleTrack, facts.translationConfigured) ?? { ok: true };
-}
-
-export function retryDownloadTransition(
-  job: Job,
-  facts: TranslationFacts,
-  layout: VideoFolderLocation,
-): JobTransition {
-  const check = retryDownloadCheck(job, facts);
-  if (!check.ok) {
-    return check;
+  const ready = downloadPreconditions(job.subtitleTrack, facts, resolveLayout);
+  if (!ready.ok) {
+    return ready;
   }
+  const { layout } = ready;
   return {
     ok: true,
     job: {

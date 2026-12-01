@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { readJson } from '../helpers/companionExtension.js';
+import { makeSeedJob } from '../helpers/jobFixtures.js';
 import {
   extractOutputBase,
   makeEnglishTrack,
@@ -203,6 +204,45 @@ describe('Job revision (integration)', () => {
     expect(second.revision).toBeGreaterThan(beforeRestart.revision);
   });
 
+  it('fails Jobs interrupted mid-Stage on restart and advances their revisions', async () => {
+    const interrupted: Job['status'][] = ['queued_download', 'downloading', 'queued_translation', 'translating'];
+    const harness = await createTestApp({
+      fakeYtDlp: failingDownloads(),
+      jobs: ({ defaultDownloadDir }) =>
+        interrupted.map((status, i) =>
+          makeSeedJob({
+            id: `recover-${status}`,
+            videoId: `revRecover${i}`,
+            defaultDownloadDir,
+            status,
+            revision: 10 + i,
+          }),
+        ),
+    });
+    harnesses.push(harness);
+
+    const loaded = await listJobs(harness.baseUrl);
+    const byId = new Map(loaded.jobs.map((job) => [job.id, job]));
+    expect(
+      interrupted.map((status) => {
+        const job = byId.get(`recover-${status}`);
+        return [status, job?.status, job?.errorMessage];
+      }),
+    ).toEqual([
+      ['queued_download', 'download_failed', '服务重启导致下载中断，可重试下载'],
+      ['downloading', 'download_failed', '服务重启导致下载中断，可重试下载'],
+      ['queued_translation', 'translation_failed', '服务重启导致翻译中断，可仅重试翻译'],
+      ['translating', 'translation_failed', '服务重启导致翻译中断，可仅重试翻译'],
+    ]);
+    for (const job of loaded.jobs) {
+      expect(job.revision).toBeGreaterThan(13);
+    }
+    expect(loaded.revision).toBe(17);
+
+    await harness.restart();
+    expect(await listJobs(harness.baseUrl)).toEqual(loaded);
+  });
+
   it('loads a jobs.json written before revisions existed', async () => {
     const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
     harnesses.push(harness);
@@ -210,7 +250,7 @@ describe('Job revision (integration)', () => {
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
-    await harness.app.jobStore.flush();
+    await harness.app.jobLedger.flush();
     const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
     const legacyJobs = jobs.map(({ revision: _revision, ...job }) => job);
     await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, jobs: legacyJobs }), 'utf8');
@@ -229,7 +269,7 @@ describe('Job revision (integration)', () => {
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
-    await harness.app.jobStore.flush();
+    await harness.app.jobLedger.flush();
     const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
     const aheadJobs = jobs.map((job) => ({ ...job, revision: 40 }));
     await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, revision: 3, jobs: aheadJobs }), 'utf8');

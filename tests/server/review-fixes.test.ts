@@ -1,11 +1,11 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse, SourceVideo } from '../../src/shared/types.js';
 import { postDeepSeekJson } from '../../src/server/deepseek.js';
 import { readJson } from '../helpers/companionExtension.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
@@ -212,54 +212,27 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const app = await createTestApp({ fakeYtDlp });
     harnesses.push(app);
 
-    const now = new Date().toISOString();
-    const makeQueuedJob = (id: string, videoId: string): Job => ({
-      id,
-      videoId,
-      canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
-      title: `Concurrent ${videoId}`,
-      channel: 'Test',
-      thumbnailUrl: null,
-      durationSeconds: 30,
-      durationText: '00:30',
-      qualityHeight: 1080,
-      qualityLabel: '1080p',
-      subtitleTrack: null,
-      status: 'queued_download',
-      downloadProgress: {
-        percent: null,
-        speedText: null,
-        totalSizeText: null,
-        downloadedText: null,
-        etaText: null,
-      },
-      translationProgress: null,
-      output: {
-        videoFolder: path.join(app.defaultDownloadDir, `Concurrent ${videoId} [${videoId}]`),
-        baseFileName: `Concurrent ${videoId}`,
-        videoFilePath: null,
-        chineseSubtitlePath: null,
-        sourceSubtitlePath: null,
-        bilingualSubtitlePath: null,
-      },
-      errorMessage: null,
-      createdAt: now,
-      updatedAt: now,
-      completedAt: null,
-      revision: 0,
-    });
-
-    await app.app.jobStore.add(makeQueuedJob('serial-job-1', 'serJob00001'));
-    await app.app.jobStore.add(makeQueuedJob('serial-job-2', 'serJob00002'));
-    await app.app.jobStore.add(makeQueuedJob('serial-job-3', 'serJob00003'));
-
-    app.app.jobOrchestrator.enqueueDownload('serial-job-1');
-    app.app.jobOrchestrator.enqueueDownload('serial-job-2');
-    app.app.jobOrchestrator.enqueueDownload('serial-job-3');
+    const created = await Promise.all(
+      ['serJob00001', 'serJob00002', 'serJob00003'].map(async (videoId) => {
+        const res = await fetch(`${app.baseUrl}/api/jobs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            video: makeSourceVideo({ videoId, title: `Concurrent ${videoId}` }),
+            qualityHeight: 1080,
+            subtitleTrack: null,
+          }),
+        });
+        expect(res.status).toBe(201);
+        return readJson<Job>(res);
+      }),
+    );
 
     await waitForCondition(async () => {
-      const jobs = await app.app.jobStore.list();
-      return jobs.length === 3 && jobs.every((j) => j.status === 'completed');
+      const list = await readJson<JobsListResponse>(await fetch(`${app.baseUrl}/api/jobs`));
+      return created.every(
+        (job) => list.jobs.find((j) => j.id === job.id)?.status === 'completed',
+      );
     });
 
     expect(maxConcurrentDownloads).toBe(1);
@@ -296,7 +269,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
           subtitleTrack: null,
         }),
       });
-      const job = (await createRes.json()) as Job;
+      const job = await readJson<Job>(createRes);
       await downloadStarted.promise;
 
       const cancelPromise = fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
@@ -308,21 +281,31 @@ describe('Code review regression tests (Standards + Spec)', () => {
 
       await downloadFinished.promise;
       await new Promise((resolve) => setImmediate(resolve));
-      await app.app.jobStore.flush();
-      const latest = await app.app.jobStore.getById(job.id);
+      await app.app.jobLedger.flush();
+      const latest = await app.app.jobLedger.getById(job.id);
       expect(latest?.status).toBe('cancelled');
       expect(latest?.errorMessage).toBeNull();
 
-      await app.app.jobStore.update(job.id, (current) => ({ ...current, status: 'completed' }));
-      const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, {
-        method: 'POST',
-      });
-      expect(cancelCompletedRes.status).toBe(409);
-      const afterReject = await app.app.jobStore.getById(job.id);
-      expect(afterReject?.status).toBe('completed');
     } finally {
       allowDownloadReturn.resolve();
     }
+  });
+
+  it('rejects cancelling a completed job with 409 and leaves it completed', async () => {
+    const jobId = 'seeded-completed';
+    const app = await createTestApp({
+      jobs: ({ defaultDownloadDir }) => [
+        makeSeedJob({ id: jobId, videoId: 'doneCan0001', defaultDownloadDir, status: 'completed' }),
+      ],
+    });
+    harnesses.push(app);
+
+    const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${jobId}/cancel`, {
+      method: 'POST',
+    });
+    expect(cancelCompletedRes.status).toBe(409);
+    const list = await readJson<JobsListResponse>(await fetch(`${app.baseUrl}/api/jobs`));
+    expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');
   });
 
   it('rejects postDeepSeekJson promptly on premature response close (!res.complete) instead of hanging', async () => {

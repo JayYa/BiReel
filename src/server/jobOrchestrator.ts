@@ -5,7 +5,6 @@ import type {
   CreateJobRequest,
   DeleteJobResponse,
   Job,
-  JobSseEvent,
   JobsListResponse,
 } from '../shared/types.js';
 import {
@@ -23,6 +22,7 @@ import {
   translationOutcomeTransition,
   translationProgressTransition,
   type DownloadFacts,
+  type JobLifecycleRejection,
   type JobTransition,
   type TranslationFacts,
 } from '../shared/jobLifecycle.js';
@@ -31,9 +31,8 @@ import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { JobEventStream } from './jobEventStream.js';
 import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
-import type { JobStore } from './jobStore.js';
+import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
 import {
   JobValidationError,
   checkDefaultDownloadDir,
@@ -56,7 +55,7 @@ export { JobValidationError } from './jobValidation.js';
 export type JobQueuedForTranslationHandler = (job: Job) => void | Promise<void>;
 
 export interface JobOrchestratorOptions {
-  jobStore: JobStore;
+  jobLedger: JobLedger;
   settingsStore: SettingsStore;
   hostAdapter: HostAdapter;
   ytDlp: YtDlp;
@@ -81,8 +80,25 @@ function jobNotFoundError(): JobValidationError {
   return new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
 }
 
+interface StageStopped {
+  ok: false;
+  stopped: true;
+}
+
+const STAGE_STOPPED: StageStopped = { ok: false, stopped: true };
+
+function appliedJob(written: JobLedgerWrite<JobLifecycleRejection>): Job {
+  if (written.kind === 'not_found') {
+    throw jobNotFoundError();
+  }
+  if (written.kind === 'rejected') {
+    throw jobLifecycleError(written.rejection);
+  }
+  return written.job;
+}
+
 export class JobOrchestrator {
-  private readonly jobStore: JobStore;
+  private readonly jobLedger: JobLedger;
   private readonly settingsStore: SettingsStore;
   private readonly hostAdapter: HostAdapter;
   private readonly ytDlp: YtDlp;
@@ -97,23 +113,21 @@ export class JobOrchestrator {
   private shuttingDown = false;
 
   private readonly clock: Clock;
-  private readonly events: JobEventStream;
 
   constructor(options: JobOrchestratorOptions) {
-    this.jobStore = options.jobStore;
+    this.jobLedger = options.jobLedger;
     this.settingsStore = options.settingsStore;
     this.hostAdapter = options.hostAdapter;
     this.ytDlp = options.ytDlp;
     this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
-    this.events = new JobEventStream(this.clock);
     this.translationOptions = options.translationOptions ?? {};
     this.translationHandler = options.onJobQueuedForTranslation ?? null;
 
     this.downloadQueue = new SerialJobQueue({
       isShuttingDown: () => this.shuttingDown,
-      loadJob: (jobId) => this.jobStore.getById(jobId),
+      loadJob: (jobId) => this.jobLedger.getById(jobId),
       runJob: (job, signal) =>
         runDownloadJob(
           {
@@ -140,7 +154,7 @@ export class JobOrchestrator {
 
     this.translationQueue = new SerialJobQueue({
       isShuttingDown: () => this.shuttingDown,
-      loadJob: (jobId) => this.jobStore.getById(jobId),
+      loadJob: (jobId) => this.jobLedger.getById(jobId),
       runJob: (job, signal) =>
         runTranslationJob(
           {
@@ -182,23 +196,11 @@ export class JobOrchestrator {
     isStopped: () => boolean,
     transition: (current: Job) => JobTransition,
   ): Promise<Job | null> {
-    let committed = false;
-    const job = await this.jobStore.update(jobId, (current) => {
-      if (isStopped()) {
-        return current;
-      }
-      const outcome = transition(current);
-      if (!outcome.ok) {
-        return current;
-      }
-      committed = true;
-      return { ...outcome.job, updatedAt: isoNow(this.clock) };
-    });
-    if (!job || !committed) {
-      return null;
-    }
-    this.broadcast({ type: 'job_updated', job });
-    return job;
+    const written = await this.jobLedger.transition<JobLifecycleRejection | StageStopped>(
+      jobId,
+      (current) => (isStopped() ? STAGE_STOPPED : transition(current)),
+    );
+    return written.kind === 'applied' ? written.job : null;
   }
 
   private handOffToTranslation(job: Job): void {
@@ -219,23 +221,19 @@ export class JobOrchestrator {
   }
 
   async attachSseClient(res: Response): Promise<void> {
-    await this.events.attach(res, () => this.jobStore.snapshot());
-  }
-
-  broadcast(event: JobSseEvent): void {
-    this.events.broadcast(event);
+    await this.jobLedger.attachSseClient(res);
   }
 
   async listJobs(): Promise<JobsListResponse> {
-    return this.jobStore.snapshot();
+    return this.jobLedger.snapshot();
   }
 
   async getJob(id: string): Promise<Job | null> {
-    return this.jobStore.getById(id);
+    return this.jobLedger.getById(id);
   }
 
   private async requireJob(jobId: string): Promise<Job> {
-    const job = await this.jobStore.getById(jobId);
+    const job = await this.jobLedger.getById(jobId);
     if (!job) {
       throw jobNotFoundError();
     }
@@ -246,21 +244,7 @@ export class JobOrchestrator {
     jobId: string,
     transition: (current: Job) => JobTransition,
   ): Promise<Job> {
-    const result: { outcome: JobTransition | null } = { outcome: null };
-    const stored = await this.jobStore.update(jobId, (current) => {
-      const outcome = transition(current);
-      result.outcome = outcome;
-      return outcome.ok ? { ...outcome.job, updatedAt: isoNow(this.clock) } : current;
-    });
-    const { outcome } = result;
-    if (!stored || !outcome) {
-      throw jobNotFoundError();
-    }
-    if (!outcome.ok) {
-      throw jobLifecycleError(outcome);
-    }
-    this.broadcast({ type: 'job_updated', job: stored });
-    return stored;
+    return appliedJob(await this.jobLedger.transition(jobId, transition));
   }
 
   async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
@@ -273,13 +257,7 @@ export class JobOrchestrator {
       facts,
       resolveLayout: (downloadDir) => this.videoFolders.locate(downloadDir, input.video),
     });
-    if (!created.ok) {
-      throw jobLifecycleError(created);
-    }
-    const { job } = created;
-
-    const persisted = await this.jobStore.add(job);
-    this.broadcast({ type: 'job_updated', job: persisted });
+    const persisted = appliedJob(await this.jobLedger.create(created));
     this.enqueueDownload(persisted.id);
     return persisted;
   }
@@ -318,14 +296,10 @@ export class JobOrchestrator {
       await this.videoFolders.at(existing.output).cleanupPartials();
     }
 
-    return this.transitionJob(jobId, (current) => {
-      const cancelled = cancelTransition(current);
-      if (cancelled.ok) {
-        this.abortActiveDownload(jobId);
-        this.abortActiveTranslation(jobId);
-      }
-      return cancelled;
-    });
+    const cancelled = await this.transitionJob(jobId, cancelTransition);
+    this.abortActiveDownload(jobId);
+    this.abortActiveTranslation(jobId);
+    return cancelled;
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
@@ -388,8 +362,7 @@ export class JobOrchestrator {
       }
     }
 
-    await this.jobStore.remove(jobId);
-    this.broadcast({ type: 'job_deleted', jobId });
+    appliedJob(await this.jobLedger.remove(jobId));
     return {
       ok: true,
       jobId,
@@ -402,7 +375,7 @@ export class JobOrchestrator {
     if (!folder) {
       return;
     }
-    const others = await this.jobStore.list();
+    const others = await this.jobLedger.list();
     const inUse = others.some((other) => {
       const otherFolder = other.output.videoFolder.trim();
       return (
@@ -439,7 +412,7 @@ export class JobOrchestrator {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    this.events.stopHeartbeat();
+    this.jobLedger.stopHeartbeat();
 
     const activeDownload = this.downloadQueue.shutdown();
     const activeTranslation = this.translationQueue.shutdown();
@@ -448,8 +421,8 @@ export class JobOrchestrator {
       activeTranslation?.catch(() => {}),
     ]);
 
-    this.events.closeAll();
+    this.jobLedger.closeSseClients();
 
-    await this.jobStore.flush();
+    await this.jobLedger.flush();
   }
 }

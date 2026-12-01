@@ -34,7 +34,7 @@ import {
   JobValidationError,
   type JobQueuedForTranslationHandler,
 } from './jobOrchestrator.js';
-import { JobStore } from './jobStore.js';
+import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
@@ -61,7 +61,7 @@ export interface BiReelApp {
   server: http.Server;
   dataDir: string;
   settingsStore: SettingsStore;
-  jobStore: JobStore;
+  jobLedger: JobLedger;
   jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
   checkHealth: () => Promise<HealthResponse>;
@@ -145,6 +145,14 @@ async function settleFolderPickerCheck(
   }
 }
 
+function deepSeekTestField(body: unknown, field: keyof DeepSeekTestRequest): string | null {
+  if (typeof body !== 'object' || body === null || !(field in body)) {
+    return null;
+  }
+  const value: unknown = Reflect.get(body, field);
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const hostPlatform = options.hostPlatform ?? currentHostPlatform();
   const settingsStore = new SettingsStore({
@@ -155,9 +163,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const hostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
   const ytDlp = createYtDlp({ hostPlatform, settingsStore });
-  const jobStore = new JobStore(settingsStore.dataDir, hostPlatform.clock);
+  const jobLedger = new JobLedger(settingsStore.dataDir, hostPlatform.clock);
   const jobOrchestrator = new JobOrchestrator({
-    jobStore,
+    jobLedger,
     settingsStore,
     hostAdapter,
     ytDlp,
@@ -266,20 +274,11 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post(
     '/api/settings/deepseek/test',
     async (req: Request, res: Response<DeepSeekTestResponse>) => {
-      const body = (req.body ?? {}) as DeepSeekTestRequest;
+      const body: unknown = req.body;
       const config = await settingsStore.getConfig();
-      const apiKey =
-        typeof body.apiKey === 'string' && body.apiKey.trim().length > 0
-          ? body.apiKey.trim()
-          : config.deepseek.apiKey;
-      const baseUrl =
-        typeof body.baseUrl === 'string' && body.baseUrl.trim().length > 0
-          ? body.baseUrl.trim()
-          : config.deepseek.baseUrl;
-      const model =
-        typeof body.model === 'string' && body.model.trim().length > 0
-          ? body.model.trim()
-          : config.deepseek.model;
+      const apiKey = deepSeekTestField(body, 'apiKey') ?? config.deepseek.apiKey;
+      const baseUrl = deepSeekTestField(body, 'baseUrl') ?? config.deepseek.baseUrl;
+      const model = deepSeekTestField(body, 'model') ?? config.deepseek.model;
 
       const result = await testDeepSeekConnection({ apiKey, baseUrl, model, clock: hostPlatform.clock });
       res.json(result);
@@ -406,7 +405,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const start = async (port = 3179, host = '127.0.0.1'): Promise<{ url: string; port: number }> => {
     await settingsStore.ensureDataDir();
     await settingsStore.ensureLoaded();
-    await jobStore.ensureLoaded();
+    await jobLedger.ensureLoaded();
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {
         server.off('listening', onListening);
@@ -447,7 +446,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     server,
     dataDir: settingsStore.dataDir,
     settingsStore,
-    jobStore,
+    jobLedger,
     jobOrchestrator,
     hostAdapter,
     checkHealth,

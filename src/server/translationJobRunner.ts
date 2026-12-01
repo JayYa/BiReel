@@ -1,6 +1,7 @@
 import type { Job, JobTranslationProgress } from '../shared/types.js';
 import {
   missingTranslationKeyOutcome,
+  TRANSLATION_NOT_APPLICABLE_MESSAGE,
   type TranslationOutcome,
 } from '../shared/jobLifecycle.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
@@ -35,6 +36,10 @@ export async function runTranslationJob(
   const sourceSubtitlePath = initialJob.output.sourceSubtitlePath;
 
   if (!subtitleTrack || subtitleTrack.isChinese) {
+    await run.settle({
+      kind: 'failed',
+      errorMessage: TRANSLATION_NOT_APPLICABLE_MESSAGE,
+    });
     return;
   }
 

@@ -1,10 +1,23 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { interruptedRecoveryTransition } from '../shared/jobLifecycle.js';
-import type { Job, JobsListResponse } from '../shared/types.js';
+import type { Response } from 'express';
+import {
+  interruptedRecoveryTransition,
+  type JobLifecycleRejection,
+  type JobTransition,
+} from '../shared/jobLifecycle.js';
+import type { Job, JobSseEvent, JobsListResponse } from '../shared/types.js';
 import { atomicWriteJson } from './atomicWrite.js';
 import { isoNow, type Clock } from './clock.js';
 import { isErrnoCode } from './errno.js';
+import { JobEventStream } from './jobEventStream.js';
+
+export type JobLedgerWrite =
+  | { kind: 'applied'; job: Job }
+  | { kind: 'rejected'; rejection: JobLifecycleRejection }
+  | { kind: 'not_found' };
+
+export type JobLedgerRemoval = { kind: 'applied' } | { kind: 'not_found' };
 
 interface PersistedJobsFile {
   version: 1;
@@ -16,9 +29,10 @@ function revisionOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
-export class JobStore {
+export class JobLedger {
   readonly dataDir: string;
   readonly jobsFilePath: string;
+  private readonly events: JobEventStream;
   private jobs: Job[] = [];
   private revision = 0;
   private loaded = false;
@@ -31,6 +45,7 @@ export class JobStore {
   ) {
     this.dataDir = path.resolve(dataDir);
     this.jobsFilePath = path.join(this.dataDir, 'jobs.json');
+    this.events = new JobEventStream(clock);
   }
 
   async ensureLoaded(): Promise<Job[]> {
@@ -107,46 +122,73 @@ export class JobStore {
     return found ? structuredClone(found) : null;
   }
 
-  async add(job: Job): Promise<Job> {
+  async create(created: JobTransition): Promise<JobLedgerWrite> {
+    if (!created.ok) {
+      return { kind: 'rejected', rejection: created };
+    }
     await this.ensureLoaded();
-    const copy: Job = { ...structuredClone(job), revision: this.nextRevision() };
-    this.jobs.unshift(copy);
-    await this.persist();
-    return structuredClone(copy);
+    const saved = this.stamp(created.job);
+    this.jobs.unshift(saved);
+    return this.commit(saved);
   }
 
-  async update(id: string, updater: (current: Job) => Job): Promise<Job | null> {
+  async transition(id: string, transition: (current: Job) => JobTransition): Promise<JobLedgerWrite> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     const current = this.jobs[index];
     if (current === undefined) {
-      return null;
+      return { kind: 'not_found' };
     }
-    const currentCopy = structuredClone(current);
-    const next = updater(currentCopy);
-    if (next === currentCopy) {
-      return structuredClone(current);
+    const outcome = transition(structuredClone(current));
+    if (!outcome.ok) {
+      return { kind: 'rejected', rejection: outcome };
     }
-    const saved: Job = { ...structuredClone(next), revision: this.nextRevision() };
+    const saved = this.stamp(outcome.job);
     this.jobs[index] = saved;
-    await this.persist();
-    return structuredClone(saved);
+    return this.commit(saved);
   }
 
-  async remove(id: string): Promise<Job | null> {
+  async remove(id: string): Promise<JobLedgerRemoval> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     if (index === -1) {
-      return null;
+      return { kind: 'not_found' };
     }
-    const [removed] = this.jobs.splice(index, 1);
+    this.jobs.splice(index, 1);
     this.advanceListCutoff();
     await this.persist();
-    return removed ? structuredClone(removed) : null;
+    this.emit({ type: 'job_deleted', jobId: id });
+    return { kind: 'applied' };
+  }
+
+  async attachSseClient(res: Response): Promise<void> {
+    await this.events.attach(res, () => this.snapshot());
+  }
+
+  stopHeartbeat(): void {
+    this.events.stopHeartbeat();
+  }
+
+  closeSseClients(): void {
+    this.events.closeAll();
   }
 
   async flush(): Promise<void> {
     await this.writeChain;
+  }
+
+  private stamp(job: Job): Job {
+    return { ...structuredClone(job), updatedAt: isoNow(this.clock), revision: this.nextRevision() };
+  }
+
+  private async commit(saved: Job): Promise<JobLedgerWrite> {
+    await this.persist();
+    this.emit({ type: 'job_updated', job: structuredClone(saved) });
+    return { kind: 'applied', job: structuredClone(saved) };
+  }
+
+  private emit(event: JobSseEvent): void {
+    this.events.broadcast(event);
   }
 
   private nextRevision(): number {

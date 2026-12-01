@@ -281,8 +281,8 @@ describe('Code review regression tests (Standards + Spec)', () => {
 
       await downloadFinished.promise;
       await new Promise((resolve) => setImmediate(resolve));
-      await app.app.jobStore.flush();
-      const latest = await app.app.jobStore.getById(job.id);
+      await app.app.jobLedger.flush();
+      const latest = await app.app.jobLedger.getById(job.id);
       expect(latest?.status).toBe('cancelled');
       expect(latest?.errorMessage).toBeNull();
 

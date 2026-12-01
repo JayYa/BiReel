@@ -25,6 +25,6 @@ describe('job events subscription', () => {
       unsubscribe = subscribeToJobEvents(`${app.baseUrl}/api/events`, resolve);
     });
 
-    await expect(firstEvent).resolves.toEqual({ type: 'snapshot', jobs: [] });
+    await expect(firstEvent).resolves.toEqual({ type: 'snapshot', jobs: [], revision: 0 });
   });
 });

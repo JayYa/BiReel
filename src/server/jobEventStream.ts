@@ -1,5 +1,5 @@
 import type { Response } from 'express';
-import type { Job, JobSseEvent } from '../shared/types.js';
+import type { JobSseEvent, JobsListResponse } from '../shared/types.js';
 import type { Clock, ClockTimer } from './clock.js';
 
 export class JobEventStream {
@@ -17,7 +17,7 @@ export class JobEventStream {
     this.heartbeatTimer.unref();
   }
 
-  async attach(res: Response, loadSnapshot: () => Promise<Job[]>): Promise<void> {
+  async attach(res: Response, loadSnapshot: () => Promise<JobsListResponse>): Promise<void> {
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -30,8 +30,8 @@ export class JobEventStream {
       this.clients.delete(res);
     });
 
-    const jobs = await loadSnapshot();
-    this.write(res, { type: 'snapshot', jobs });
+    const { jobs, revision } = await loadSnapshot();
+    this.write(res, { type: 'snapshot', jobs, revision });
   }
 
   broadcast(event: JobSseEvent): void {

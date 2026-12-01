@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse, SourceVideo } from '../../src/shared/types.js';
 import { postDeepSeekJson } from '../../src/server/deepseek.js';
+import { readJson } from '../helpers/companionExtension.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
@@ -117,7 +118,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
       }),
     });
     expect(validRes.status).toBe(201);
-    const created = (await validRes.json()) as Job;
+    const created = await readJson<Job>(validRes);
     expect(created.canonicalUrl).toBe('https://www.youtube.com/watch?v=safeUrl0001');
 
     await waitForCondition(async () => {
@@ -245,6 +246,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
       createdAt: now,
       updatedAt: now,
       completedAt: null,
+      revision: 0,
     });
 
     await app.app.jobStore.add(makeQueuedJob('serial-job-1', 'serJob00001'));

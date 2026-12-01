@@ -131,6 +131,7 @@ function existingJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Jo
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     completedAt: '2026-01-01T00:05:00.000Z',
+    revision: 0,
   };
 }
 
@@ -179,6 +180,7 @@ function queuedNewJob(subtitleTrack: SubtitleTrack | null): Job {
     createdAt: '2026-02-02T00:00:00.000Z',
     updatedAt: '2026-02-02T00:00:00.000Z',
     completedAt: null,
+    revision: 0,
   };
 }
 

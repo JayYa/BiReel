@@ -9,7 +9,7 @@
     "consistent-type-assertions": 8
   },
   "src/server/app.ts": {
-    "consistent-type-assertions": 4
+    "consistent-type-assertions": 3
   },
   "src/server/deepseek.ts": {
     "consistent-type-assertions": 2
@@ -21,7 +21,7 @@
     "consistent-type-assertions": 1
   },
   "src/server/jobStore.ts": {
-    "consistent-type-assertions": 2
+    "consistent-type-assertions": 1
   },
   "src/server/subtitlePipeline.ts": {
     "no-non-null-assertion": 8
@@ -123,7 +123,7 @@
     "no-non-null-assertion": 1
   },
   "tests/server/review-fixes.test.ts": {
-    "consistent-type-assertions": 6,
+    "consistent-type-assertions": 5,
     "no-non-null-assertion": 1
   },
   "tests/server/settings.test.ts": {

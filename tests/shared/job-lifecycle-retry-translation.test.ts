@@ -53,6 +53,7 @@ function makeJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Job {
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     completedAt: '2026-01-01T00:05:00.000Z',
+    revision: 0,
   };
 }
 

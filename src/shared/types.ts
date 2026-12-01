@@ -253,6 +253,7 @@ export interface Job {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  revision: number;
 }
 
 export interface CreateJobRequest {
@@ -263,6 +264,7 @@ export interface CreateJobRequest {
 
 export interface JobsListResponse {
   jobs: Job[];
+  revision: number;
 }
 
 export interface OpenVideoFolderResponse {
@@ -282,6 +284,6 @@ export interface DeleteJobResponse {
 }
 
 export type JobSseEvent =
-  | { type: 'snapshot'; jobs: Job[] }
+  | { type: 'snapshot'; jobs: Job[]; revision: number }
   | { type: 'job_updated'; job: Job }
   | { type: 'job_deleted'; jobId: string };

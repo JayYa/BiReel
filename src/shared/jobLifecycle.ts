@@ -199,6 +199,7 @@ export function createJobTransition(input: NewJobInput): JobTransition {
       createdAt: now,
       updatedAt: now,
       completedAt: null,
+      revision: 0,
     },
   };
 }

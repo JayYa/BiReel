@@ -9,9 +9,12 @@ import type {
   JobSseEvent,
 } from '../shared/types.js';
 import {
+  beginDownloadTransition,
   cancelTransition,
   createJobTransition,
   deleteTransition,
+  downloadOutcomeTransition,
+  downloadProgressTransition,
   openVideoFolderTransition,
   retryDownloadCheck,
   retryDownloadTransition,
@@ -20,7 +23,7 @@ import {
   type JobTransition,
   type TranslationFacts,
 } from '../shared/jobLifecycle.js';
-import { runDownloadJob } from './downloadJobRunner.js';
+import { runDownloadJob, type DownloadStageRun } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
@@ -37,6 +40,7 @@ import {
 } from './jobValidation.js';
 import { cleanupPartFiles, resolveVideoFolderLayout } from './mediaFiles.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
+import { createStageRun } from './stageRun.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import { runTranslationJob } from './translationJobRunner.js';
@@ -99,12 +103,14 @@ export class JobOrchestrator {
       runJob: (job, signal) =>
         runDownloadJob(
           {
-            ...this.runContext(),
+            settingsStore: this.settingsStore,
             ytDlp: this.ytDlp,
-            handOffToTranslation: (queued) => this.handOffToTranslation(queued),
+            clock: this.clock,
+            isShuttingDown: () => this.shuttingDown,
           },
           job,
           signal,
+          this.downloadStageRun(job.id, signal),
         ),
     });
 
@@ -132,6 +138,50 @@ export class JobOrchestrator {
       isShuttingDown: () => this.shuttingDown,
       clock: this.clock,
     };
+  }
+
+  private downloadStageRun(jobId: string, signal: AbortSignal): DownloadStageRun {
+    return createStageRun({
+      jobId,
+      signal,
+      isShuttingDown: () => this.shuttingDown,
+      clock: this.clock,
+      commit: (id, isStopped, transition) => this.commitStageWrite(id, isStopped, transition),
+      transitions: {
+        begin: beginDownloadTransition,
+        progress: downloadProgressTransition,
+        settle: downloadOutcomeTransition,
+      },
+      onSettled: (settled) => {
+        if (settled.status === 'queued_translation' && !this.shuttingDown) {
+          this.handOffToTranslation(settled);
+        }
+      },
+    });
+  }
+
+  private async commitStageWrite(
+    jobId: string,
+    isStopped: () => boolean,
+    transition: (current: Job) => JobTransition,
+  ): Promise<Job | null> {
+    let committed = false;
+    const job = await this.jobStore.update(jobId, (current) => {
+      if (isStopped()) {
+        return current;
+      }
+      const outcome = transition(current);
+      if (!outcome.ok) {
+        return current;
+      }
+      committed = true;
+      return { ...outcome.job, updatedAt: isoNow(this.clock) };
+    });
+    if (!job || !committed) {
+      return null;
+    }
+    this.broadcast({ type: 'job_updated', job });
+    return job;
   }
 
   private handOffToTranslation(job: Job): void {

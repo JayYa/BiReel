@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { downloadOutcomeTransition } from '../../src/shared/jobLifecycle.js';
+import {
+  beginDownloadTransition,
+  downloadOutcomeTransition,
+  downloadProgressTransition,
+} from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
 import { statusesExcept } from '../helpers/jobStatuses.js';
 
 const NOT_DOWNLOADING = statusesExcept('downloading');
+const NOT_QUEUED_FOR_DOWNLOAD = statusesExcept('queued_download');
 
 const NOW = '2026-02-02T12:00:00.000Z';
 const FOLDER = { videoFolder: '/downloads/Clip [dlVid000001]', baseFileName: 'Clip [dlVid000001]' };
@@ -176,6 +181,59 @@ describe('Download stage outcome', () => {
       ok: false,
       code: 'JOB_NOT_DOWNLOADING',
       message: '任务已不在下载中，下载结果不再写入。',
+    });
+  });
+});
+
+describe('Download stage begin', () => {
+  it('a queued download enters downloading with progress reset to 0%', () => {
+    expect(beginDownloadTransition(makeJob('queued_download'))).toEqual({
+      ok: true,
+      job: {
+        ...makeJob(),
+        status: 'downloading',
+        downloadProgress: {
+          percent: 0,
+          speedText: null,
+          totalSizeText: null,
+          downloadedText: null,
+          etaText: null,
+        },
+        errorMessage: null,
+      },
+    });
+  });
+
+  it.each(NOT_QUEUED_FOR_DOWNLOAD)('a %s Job cannot begin downloading', (status) => {
+    expect(beginDownloadTransition(makeJob(status))).toEqual({
+      ok: false,
+      code: 'JOB_NOT_QUEUED_FOR_DOWNLOAD',
+      message: '任务已不在下载队列中，不再开始下载。',
+    });
+  });
+});
+
+describe('Download stage progress', () => {
+  const PROGRESS = {
+    percent: 42.5,
+    speedText: '3.0MiB/s',
+    totalSizeText: '20.0MiB',
+    downloadedText: null,
+    etaText: '00:05',
+  };
+
+  it('a downloading Job records the latest progress', () => {
+    expect(downloadProgressTransition(makeJob(), PROGRESS)).toEqual({
+      ok: true,
+      job: { ...makeJob(), downloadProgress: PROGRESS },
+    });
+  });
+
+  it.each(NOT_DOWNLOADING)('progress for a %s Job is refused', (status) => {
+    expect(downloadProgressTransition(makeJob(status), PROGRESS)).toEqual({
+      ok: false,
+      code: 'JOB_NOT_DOWNLOADING',
+      message: '任务已不在下载中，下载进度不再写入。',
     });
   });
 });

@@ -71,7 +71,7 @@ describe('Job lifecycle: retry translation', () => {
     it.each(TRACKS.flatMap(([label, track]) => CONFIGURED.map((c) => [label, track, c] as const)))(
       'with %s is refused while it is still running (DeepSeek configured: %s)',
       (_label, track, translationConfigured) => {
-        expect(retryTranslationTransition(makeJob(status, track), { translationConfigured })).toEqual({
+        expect(retryTranslationTransition(makeJob(status, track), { translationConfigured, sourceSubtitleOnDisk: true })).toEqual({
           ok: false,
           code: 'JOB_IS_ACTIVE',
           message: '任务正在进行中，无法重试翻译。',
@@ -84,7 +84,7 @@ describe('Job lifecycle: retry translation', () => {
     it.each(
       TRACKS.slice(0, 2).flatMap(([label, track]) => CONFIGURED.map((c) => [label, track, c] as const)),
     )('with %s is refused as having nothing to translate (DeepSeek configured: %s)', (_label, track, translationConfigured) => {
-      expect(retryTranslationTransition(makeJob(status, track), { translationConfigured })).toEqual({
+      expect(retryTranslationTransition(makeJob(status, track), { translationConfigured, sourceSubtitleOnDisk: true })).toEqual({
         ok: false,
         code: 'TRANSLATION_NOT_APPLICABLE',
         message: '该任务未选择非中文字幕，无需执行翻译。',
@@ -93,23 +93,44 @@ describe('Job lifecycle: retry translation', () => {
 
     it('with a non-Chinese Subtitle Track is refused until DeepSeek is configured', () => {
       expect(
-        retryTranslationTransition(makeJob(status, ENGLISH), { translationConfigured: false }),
+        retryTranslationTransition(makeJob(status, ENGLISH), { translationConfigured: false, sourceSubtitleOnDisk: true }),
       ).toEqual({ ok: false, code: 'MISSING_DEEPSEEK_API_KEY', message: MISSING_KEY_MESSAGE });
     });
 
     it('with a non-Chinese Subtitle Track but no Source Subtitle is refused until the download is retried', () => {
       const job = makeJob(status, ENGLISH);
       job.output.sourceSubtitlePath = null;
-      expect(retryTranslationTransition(job, { translationConfigured: true })).toEqual({
+      expect(retryTranslationTransition(job, { translationConfigured: true, sourceSubtitleOnDisk: true })).toEqual({
         ok: false,
         code: 'SOURCE_SUBTITLE_MISSING',
         message: '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
       });
     });
 
+    it('with a non-Chinese Subtitle Track whose Source Subtitle is gone from disk is refused until the download is retried', () => {
+      const job = makeJob(status, ENGLISH);
+      expect(
+        retryTranslationTransition(job, { translationConfigured: true, sourceSubtitleOnDisk: false }),
+      ).toEqual({
+        ok: false,
+        code: 'SOURCE_SUBTITLE_MISSING',
+        message:
+          '本地原始字幕（Source Subtitle）文件缺失或为空（/downloads/Lifecycle Video [lcVid000001]/source/Lifecycle Video [lcVid000001].en.srt），请点击「重试下载」重新获取。',
+      });
+    });
+
+    it('reports the missing DeepSeek API Key before a Source Subtitle missing from disk', () => {
+      expect(
+        retryTranslationTransition(makeJob(status, ENGLISH), {
+          translationConfigured: false,
+          sourceSubtitleOnDisk: false,
+        }),
+      ).toEqual({ ok: false, code: 'MISSING_DEEPSEEK_API_KEY', message: MISSING_KEY_MESSAGE });
+    });
+
     it('with a non-Chinese Subtitle Track is re-queued for translation, keeping video and Source Subtitle', () => {
       const job = makeJob(status, ENGLISH);
-      expect(retryTranslationTransition(job, { translationConfigured: true })).toEqual({
+      expect(retryTranslationTransition(job, { translationConfigured: true, sourceSubtitleOnDisk: true })).toEqual({
         ok: true,
         job: {
           ...job,

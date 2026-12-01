@@ -72,6 +72,10 @@
               {
                 "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
                 "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
+              },
+              {
+                "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
+                "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
               }
             ]
           }
@@ -96,6 +100,36 @@
       "files": ["src/server/ytDlp/**/*.ts"],
       "rules": {
         "bireel/no-ytdlp-flags-outside-module": "off"
+      }
+    },
+    {
+      "files": ["src/server/downloadJobRunner.ts", "src/server/translationJobRunner.ts", "src/server/jobOrchestrator.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "node:os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
+              { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
+              { "name": "node:timers", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
+              { "name": "node:timers/promises", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
+              { "name": "node:fs", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." },
+              { "name": "node:fs/promises", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." },
+              { "name": "fs", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." },
+              { "name": "fs/promises", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." }
+            ],
+            "patterns": [
+              {
+                "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
+                "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
+              },
+              {
+                "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
+                "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
+              }
+            ]
+          }
+        ]
       }
     },
     {

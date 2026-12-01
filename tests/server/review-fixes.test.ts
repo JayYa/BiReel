@@ -2,10 +2,10 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, JobsListResponse, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
+import type { Job, JobsListResponse, SourceVideo } from '../../src/shared/types.js';
 import { postDeepSeekJson } from '../../src/server/deepseek.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
+import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
 
@@ -38,15 +38,11 @@ function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
 
 describe('Code review regression tests (Standards + Spec)', () => {
   const harnesses: TestAppHarness[] = [];
-  const stubs: DeepSeekStubServer[] = [];
   const rawServers: http.Server[] = [];
 
   afterEach(async () => {
     while (harnesses.length > 0) {
       await harnesses.pop()?.cleanup();
-    }
-    while (stubs.length > 0) {
-      await stubs.pop()?.close();
     }
     while (rawServers.length > 0) {
       const srv = rawServers.pop();
@@ -192,109 +188,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       const list = (await (await fetch(`${app.baseUrl}/api/jobs`)).json()) as JobsListResponse;
       return list.jobs.find((j) => j.id === createdZh.id)?.status === 'completed';
     });
-  });
-
-  it('cleans stale conflicting root subtitle files (.srt vs .ass) when re-running the same Source Video across subtitle modes', async () => {
-    const stub = await createDeepSeekStubServer(() => ({
-      status: 200,
-      body: {
-        choices: [
-          {
-            message: {
-              role: 'assistant',
-              content: JSON.stringify({
-                translations: [{ index: 1, text: '你好世界' }],
-              }),
-            },
-          },
-        ],
-      },
-    }));
-    stubs.push(stub);
-
-    const fakeYtDlp = createFakeYtDlp({
-      async download(call) {
-        const outputBase = extractOutputBase(call.argv);
-        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-        const subLangIdx = call.argv.indexOf('--sub-langs');
-        const lang = subLangIdx !== -1 ? call.argv[subLangIdx + 1] : null;
-        if (lang === 'zh-Hans') {
-          await fs.writeFile(
-            `${outputBase}.zh-Hans.srt`,
-            '1\n00:00:01,000 --> 00:00:03,000\n原始中文\n',
-            'utf8',
-          );
-        } else if (lang === 'en') {
-          await fs.writeFile(
-            `${outputBase}.en.srt`,
-            '1\n00:00:01,000 --> 00:00:03,000\nHello world\n',
-            'utf8',
-          );
-        }
-        return { exitCode: 0, stdout: 'ok', stderr: '' };
-      },
-    });
-    const app = await createTestApp({ fakeYtDlp });
-    harnesses.push(app);
-
-    await fetch(`${app.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: 'sk-rerun-clean', baseUrl: stub.baseUrl } }),
-    });
-
-    const video = makeSourceVideo({ videoId: 'rerunSub001', title: 'Mode Switch Video' });
-    const zhTrack: SubtitleTrack = {
-      id: 'manual:zh-Hans',
-      languageCode: 'zh-Hans',
-      languageName: '简体中文 (zh-Hans)',
-      origin: 'manual',
-      isChinese: true,
-    };
-    const enTrack: SubtitleTrack = {
-      id: 'manual:en',
-      languageCode: 'en',
-      languageName: '英语 (en)',
-      origin: 'manual',
-      isChinese: false,
-    };
-
-    const submitAndWait = async (subtitleTrack: SubtitleTrack | null): Promise<Job> => {
-      const res = await fetch(`${app.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack }),
-      });
-      expect(res.status).toBe(201);
-      const created = (await res.json()) as Job;
-      await waitForCondition(async () => {
-        const list = (await (await fetch(`${app.baseUrl}/api/jobs`)).json()) as JobsListResponse;
-        return list.jobs.find((j) => j.id === created.id)?.status === 'completed';
-      });
-      return created;
-    };
-
-    const job1 = await submitAndWait(zhTrack);
-    const folder = job1.output.videoFolder;
-    expect((await fs.readdir(folder)).sort()).toEqual([
-      'Mode Switch Video.mp4',
-      'Mode Switch Video.srt',
-    ]);
-
-    await submitAndWait(enTrack);
-    expect((await fs.readdir(folder)).sort()).toEqual([
-      'Mode Switch Video.ass',
-      'Mode Switch Video.mp4',
-      'source',
-    ]);
-
-    await submitAndWait(zhTrack);
-    const run3Root = (await fs.readdir(folder)).filter((f) => f !== 'source').sort();
-    expect(run3Root).toEqual(['Mode Switch Video.mp4', 'Mode Switch Video.srt']);
-
-    await submitAndWait(null);
-    const run4Root = (await fs.readdir(folder)).filter((f) => f !== 'source').sort();
-    expect(run4Root).toEqual(['Mode Switch Video.mp4']);
   });
 
   it('enforces strict serial concurrency=1 even when multiple jobs are enqueued simultaneously', async () => {

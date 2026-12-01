@@ -123,7 +123,7 @@
     "no-non-null-assertion": 1
   },
   "tests/server/review-fixes.test.ts": {
-    "consistent-type-assertions": 8,
+    "consistent-type-assertions": 6,
     "no-non-null-assertion": 1
   },
   "tests/server/settings.test.ts": {

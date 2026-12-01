@@ -119,7 +119,7 @@
     "no-non-null-assertion": 5
   },
   "tests/server/jobs-lifecycle-cancel.test.ts": {
-    "consistent-type-assertions": 11
+    "consistent-type-assertions": 1
   },
   "tests/server/jobs-lifecycle-delete.test.ts": {
     "consistent-type-assertions": 12

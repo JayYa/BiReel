@@ -10,6 +10,7 @@ import type {
 export type JobLifecycleErrorCode =
   | 'JOB_NOT_CANCELLABLE'
   | 'JOB_IS_ACTIVE'
+  | 'JOB_NOT_QUEUED_FOR_DOWNLOAD'
   | 'JOB_NOT_DOWNLOADING'
   | 'JOB_NOT_TRANSLATING'
   | 'VIDEO_FOLDER_NOT_FOUND'
@@ -224,6 +225,31 @@ export function retryTranslationTransition(
       translationProgress: null,
     },
   };
+}
+
+export function beginDownloadTransition(job: Job): JobTransition {
+  if (job.status !== 'queued_download') {
+    return reject('JOB_NOT_QUEUED_FOR_DOWNLOAD', '任务已不在下载队列中，不再开始下载。');
+  }
+  return {
+    ok: true,
+    job: {
+      ...job,
+      status: 'downloading',
+      errorMessage: null,
+      downloadProgress: { ...emptyDownloadProgress(), percent: 0 },
+    },
+  };
+}
+
+export function downloadProgressTransition(
+  job: Job,
+  downloadProgress: JobDownloadProgress,
+): JobTransition {
+  if (job.status !== 'downloading') {
+    return reject('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载进度不再写入。');
+  }
+  return { ok: true, job: { ...job, downloadProgress } };
 }
 
 export interface DownloadedFiles extends VideoFolderLocation {

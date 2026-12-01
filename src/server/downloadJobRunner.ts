@@ -1,10 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {
-  downloadOutcomeTransition,
-  emptyDownloadProgress,
-  type DownloadOutcome,
-} from '../shared/jobLifecycle.js';
+import type { DownloadOutcome } from '../shared/jobLifecycle.js';
 import type { Job, JobDownloadProgress } from '../shared/types.js';
 import {
   findDownloadedSourceSubtitle,
@@ -13,34 +9,30 @@ import {
   removeIntermediateSubtitleFiles,
   resolveProducedVideoFile,
 } from './downloadArtifacts.js';
-import { applyJobTransition, type JobRunContext } from './jobRunContext.js';
-import { isoNow } from './clock.js';
+import type { Clock } from './clock.js';
+import type { SettingsStore } from './settingsStore.js';
+import type { StageRun } from './stageRun.js';
 import { JobValidationError, validateDefaultDownloadDir } from './jobValidation.js';
 import { cleanupPartFiles, normalizeSubtitleToSrt, resolveVideoFolderLayout } from './mediaFiles.js';
 import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
 
-export interface DownloadJobContext extends JobRunContext {
+export interface DownloadJobContext {
+  settingsStore: SettingsStore;
   ytDlp: YtDlp;
-  handOffToTranslation: (job: Job) => void;
+  clock: Clock;
+  isShuttingDown: () => boolean;
 }
+
+export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome>;
 
 export async function runDownloadJob(
   ctx: DownloadJobContext,
   initialJob: Job,
   signal: AbortSignal,
+  run: DownloadStageRun,
 ): Promise<void> {
-  const stopped = () => ctx.isShuttingDown() || signal.aborted;
-  const { job: downloadingJob, updated: enteredDownloading } = await ctx.updateJobIf(
-    initialJob.id,
-    (current) => current.status === 'queued_download',
-    (current) => ({
-      ...current,
-      status: 'downloading',
-      errorMessage: null,
-      downloadProgress: { ...emptyDownloadProgress(), percent: 0 },
-    }),
-  );
-  if (!downloadingJob || !enteredDownloading || stopped()) {
+  const downloadingJob = await run.begin();
+  if (!downloadingJob) {
     return;
   }
 
@@ -48,9 +40,6 @@ export async function runDownloadJob(
   let currentProgress: JobDownloadProgress = structuredClone(downloadingJob.downloadProgress);
 
   const handleProgress = (progress: YtDlpProgress) => {
-    if (stopped()) {
-      return;
-    }
     currentProgress = {
       ...currentProgress,
       percent: Math.round(progress.percent * 10) / 10,
@@ -66,12 +55,7 @@ export async function runDownloadJob(
       lastBroadcastAt === 0;
     if (shouldPush) {
       lastBroadcastAt = now;
-      const snapshotProgress = structuredClone(currentProgress);
-      void ctx.updateJobIf(
-        initialJob.id,
-        (current) => current.status === 'downloading',
-        (current) => ({ ...current, downloadProgress: snapshotProgress }),
-      );
+      run.progress(structuredClone(currentProgress));
     }
   };
 
@@ -94,7 +78,7 @@ export async function runDownloadJob(
       await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
     }
 
-    if (stopped()) {
+    if (run.stopped()) {
       return;
     }
 
@@ -109,7 +93,7 @@ export async function runDownloadJob(
       { signal, onProgress: handleProgress },
     );
 
-    if (stopped()) {
+    if (run.stopped()) {
       return;
     }
 
@@ -119,7 +103,7 @@ export async function runDownloadJob(
       beforeVideoFiles,
     );
     if (!videoFilePath) {
-      await applyDownloadOutcome(ctx, initialJob.id, {
+      await run.settle({
         kind: 'failed',
         errorMessage: '下载进程已结束，但未在目标目录中找到生成的视频文件（.mp4 / .mkv）。',
         produced: null,
@@ -136,10 +120,7 @@ export async function runDownloadJob(
     if (!initialJob.subtitleTrack) {
       await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
       await removeConflictingRootSubtitles(layout, 'none');
-      if (stopped()) {
-        return;
-      }
-      await applyDownloadOutcome(ctx, initialJob.id, { kind: 'no_subtitle', ...files });
+      await run.settle({ kind: 'no_subtitle', ...files });
       return;
     }
 
@@ -149,11 +130,11 @@ export async function runDownloadJob(
       layout.baseFileName,
       subtitleTrack.languageCode,
     );
-    if (stopped()) {
+    if (run.stopped()) {
       return;
     }
     if (!downloadedSourceSubtitlePath) {
-      await applyDownloadOutcome(ctx, initialJob.id, {
+      await run.settle({
         kind: 'failed',
         errorMessage: `未找到下载的字幕文件（${subtitleTrack.languageCode}），请重试或更换字幕轨道。`,
         produced: files,
@@ -162,7 +143,7 @@ export async function runDownloadJob(
     }
 
     const sourceSubtitleContent = await fs.readFile(downloadedSourceSubtitlePath, 'utf8');
-    if (stopped()) {
+    if (run.stopped()) {
       return;
     }
     const normalizedSrt = normalizeSubtitleToSrt(sourceSubtitleContent);
@@ -175,11 +156,7 @@ export async function runDownloadJob(
       }
       await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
       await removeConflictingRootSubtitles(layout, 'chinese');
-      if (stopped()) {
-        return;
-      }
-
-      await applyDownloadOutcome(ctx, initialJob.id, {
+      await run.settle({
         kind: 'chinese',
         ...files,
         chineseSubtitlePath: layout.chineseSubtitlePath,
@@ -192,29 +169,13 @@ export async function runDownloadJob(
     await fs.rm(downloadedSourceSubtitlePath, { force: true }).catch(() => {});
     await removeIntermediateSubtitleFiles(layout.videoFolder, layout.baseFileName);
     await removeConflictingRootSubtitles(layout, 'none');
-    if (stopped()) {
-      return;
-    }
-
-    const { job: queuedForTranslationJob, updated: queuedForTranslation } =
-      await applyDownloadOutcome(ctx, initialJob.id, {
-        kind: 'source_subtitle',
-        ...files,
-        sourceSubtitlePath,
-      });
-
-    if (queuedForTranslationJob && queuedForTranslation && !ctx.isShuttingDown()) {
-      ctx.handOffToTranslation(queuedForTranslationJob);
-    }
+    await run.settle({ kind: 'source_subtitle', ...files, sourceSubtitlePath });
   } catch (err) {
-    if (stopped()) {
-      return;
-    }
     const message =
       err instanceof JobValidationError || err instanceof YtDlpError
         ? err.message
         : `下载失败：${err instanceof Error ? err.message : String(err)}`;
-    await applyDownloadOutcome(ctx, initialJob.id, {
+    await run.settle({
       kind: 'failed',
       errorMessage: message,
       produced: null,
@@ -224,13 +185,4 @@ export async function runDownloadJob(
       await cleanupPartFiles(activeVideoFolder, ctx.clock);
     }
   }
-}
-
-function applyDownloadOutcome(
-  ctx: JobRunContext,
-  jobId: string,
-  outcome: DownloadOutcome,
-): Promise<{ job: Job | null; updated: boolean }> {
-  const now = isoNow(ctx.clock);
-  return applyJobTransition(ctx, jobId, (current) => downloadOutcomeTransition(current, outcome, now));
 }

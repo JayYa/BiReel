@@ -21,36 +21,4 @@ export function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVid
   };
 }
 
-export function extractOutputBase(args: string[]): string {
-  const idx = args.indexOf('-o');
-  return args[idx + 1]!.replace(/\.%\(ext\)s$/, '');
-}
-
-export function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
-  const payload = bodyJson as { messages?: Array<{ role: string; content: string }> };
-  const userMsg = payload.messages?.find((m) => m.role === 'user')?.content ?? '';
-  const marker = 'TARGET_CUES_JSON:';
-  const idx = userMsg.indexOf(marker);
-  if (idx === -1) return [];
-  return JSON.parse(userMsg.slice(idx + marker.length).trim()) as Array<{ index: number; text: string }>;
-}
-
-export function createDeferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
-export async function waitForCondition(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 5000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`);
-}
+export { createDeferred, extractOutputBase, extractTargetCues, waitForCondition } from './lifecycleJobs.js';

@@ -32,16 +32,6 @@
     "consistent-type-assertions": 3,
     "no-non-null-assertion": 1
   },
-  "tests/helpers/fakeHostPlatform.ts": {
-    "consistent-type-assertions": 3
-  },
-  "tests/helpers/lifecycleJobs.ts": {
-    "consistent-type-assertions": 2
-  },
-  "tests/helpers/translationJobs.ts": {
-    "consistent-type-assertions": 2,
-    "no-non-null-assertion": 1
-  },
   "tests/server/binary-lookup.test.ts": {
     "no-non-null-assertion": 2
   },

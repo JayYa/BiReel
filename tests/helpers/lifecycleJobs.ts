@@ -1,6 +1,8 @@
 import http from 'node:http';
 import { afterEach } from 'vitest';
+import { arrayOf, isNumber, isRecord, isString, objectOf } from '../../src/shared/guards.js';
 import type { SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
+import { parseJson } from './narrow.js';
 import type { TestAppHarness } from './testEnv.js';
 
 export function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
@@ -42,19 +44,28 @@ export function makeEnglishTrack(origin: 'manual' | 'auto' = 'manual'): Subtitle
 
 export function extractOutputBase(args: string[]): string {
   const idx = args.indexOf('-o');
-  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
+  const template = idx === -1 ? undefined : args[idx + 1];
+  if (template === undefined) {
+    throw new Error(`Expected yt-dlp argv to contain -o <template>, got ${JSON.stringify(args)}`);
+  }
+  return template.replace(/\.%\(ext\)s$/, '');
 }
 
-export function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
-  const payload = bodyJson as { messages?: Array<{ role: string; content: string }> };
-  const userMsg = payload.messages?.find((m) => m.role === 'user')?.content ?? '';
+export interface TargetCue {
+  index: number;
+  text: string;
+}
+
+const isChatMessages = arrayOf(objectOf<{ role: string; content: string }>({ role: isString, content: isString }));
+const isTargetCues = arrayOf(objectOf<TargetCue>({ index: isNumber, text: isString }));
+
+export function extractTargetCues(bodyJson: unknown): TargetCue[] {
+  const messages = isRecord(bodyJson) && isChatMessages(bodyJson.messages) ? bodyJson.messages : [];
+  const userMsg = messages.find((m) => m.role === 'user')?.content ?? '';
   const marker = 'TARGET_CUES_JSON:';
   const idx = userMsg.indexOf(marker);
   if (idx === -1) return [];
-  return JSON.parse(userMsg.slice(idx + marker.length).trim()) as Array<{
-    index: number;
-    text: string;
-  }>;
+  return parseJson(userMsg.slice(idx + marker.length).trim(), isTargetCues, 'TARGET_CUES_JSON');
 }
 
 export function createDeferred<T = void>() {

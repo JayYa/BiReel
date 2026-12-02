@@ -4,7 +4,7 @@ The judgement calls no check makes. Everything mechanical is a check in `pnpm ch
 
 ## Checks
 
-- **Fix the code, not the check**: Turn a red check green by changing the code. A lint rule, a `tsconfig.json` flag, the file size limit, or a test changes only in its own commit, and that commit's message says why.
+- **Fix the code, not the check**: Turn a red check green by changing the code.
 
 ## Names
 

@@ -15,6 +15,7 @@ import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { atomicWriteText } from './atomicWrite.js';
+import { readRecord } from './record.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
 import type { Clock } from './clock.js';
 
@@ -24,10 +25,6 @@ function isSupportedBrowser(value: unknown): value is SupportedBrowser {
 
 function toRecord(input: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input));
-}
-
-function readRecord(input: unknown): Record<string, unknown> {
-  return input && typeof input === 'object' && !Array.isArray(input) ? toRecord(input) : {};
 }
 
 export function isTranslationConfigured(config: AppConfig): boolean {
@@ -385,7 +382,7 @@ export class SettingsStore {
       }
 
       if (patch.cookieSource !== undefined) {
-        next.cookieSource = validateCookieSourceInput(patch.cookieSource);
+        next.cookieSource = patch.cookieSource;
         next.cookieMigrationNotice = false;
       }
 

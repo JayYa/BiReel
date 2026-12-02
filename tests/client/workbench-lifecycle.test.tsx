@@ -196,7 +196,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
         },
         async download(call) {
           const outputBase = extractOutputBase(call.argv);
-          const url = call.url ?? call.infoJsonPath ?? '';
+          const url = call.url ?? call.inspectionSnapshotPath ?? '';
           await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
           if (url.includes('uiTrans0001')) {
             await fs.writeFile(

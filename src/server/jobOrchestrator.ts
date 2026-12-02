@@ -130,14 +130,15 @@ export class JobOrchestrator {
     this.downloadQueue = new SerialJobQueue({
       isShuttingDown: () => this.shuttingDown,
       loadJob: (jobId) => this.jobLedger.getById(jobId),
-      runJob: (job, signal) =>
-        runDownloadJob(
+      runJob: (job, signal) => {
+        const isManualRetry = this.manualDownloadRetries.delete(job.id);
+        return runDownloadJob(
           {
             settingsStore: this.settingsStore,
             ytDlp: this.ytDlp,
             clock: this.clock,
             videoFolders: this.videoFolders,
-            mayUseInspectionSnapshot: !this.manualDownloadRetries.delete(job.id),
+            mayUseInspectionSnapshot: !isManualRetry,
           },
           job,
           this.stageRun(job.id, signal, {
@@ -152,7 +153,8 @@ export class JobOrchestrator {
               }
             },
           }),
-        ),
+        );
+      },
     });
 
     this.translationQueue = new SerialJobQueue({

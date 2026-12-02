@@ -29,7 +29,7 @@ export interface YtDlpCall {
   argv: string[];
   cwd: string | undefined;
   url: string | undefined;
-  infoJsonPath: string | undefined;
+  inspectionSnapshotPath: string | undefined;
   cookies: YtDlpCookiesArg | undefined;
   jsRuntime: string | undefined;
   ffmpegLocation: string | undefined;
@@ -147,7 +147,7 @@ export function parseYtDlpArgv(
     argv: [...argv],
     cwd: meta.cwd,
     url: positional[0],
-    infoJsonPath: takeValue(argv, '--load-info-json'),
+    inspectionSnapshotPath: takeValue(argv, '--load-info-json'),
     cookies,
     jsRuntime: takeValue(argv, '--js-runtimes'),
     ffmpegLocation: takeValue(argv, '--ffmpeg-location'),

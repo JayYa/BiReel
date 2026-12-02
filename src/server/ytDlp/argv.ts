@@ -43,7 +43,7 @@ export function versionArgv(): string[] {
   return ['--version'];
 }
 
-export type DownloadSource = { kind: 'url'; url: string } | { kind: 'snapshot'; infoJsonPath: string };
+export type DownloadSource = { kind: 'url'; url: string } | { kind: 'snapshot'; snapshotPath: string };
 
 export function downloadArgv(options: {
   source: DownloadSource;
@@ -79,7 +79,7 @@ export function downloadArgv(options: {
         ]
       : []),
     ...(options.source.kind === 'snapshot'
-      ? ['--load-info-json', options.source.infoJsonPath]
+      ? ['--load-info-json', options.source.snapshotPath]
       : ['--', options.source.url]),
   ];
 }

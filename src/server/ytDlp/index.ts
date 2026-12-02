@@ -31,7 +31,7 @@ export interface YtDlpDownloadRequest {
   subtitleTrack: SubtitleTrack | null;
   outputDir: string;
   baseFileName: string;
-  inspectionSnapshot?: { videoId: string };
+  inspectionSnapshotVideoId: string | null;
 }
 
 export type YtDlpContainer = 'mp4' | 'mkv';
@@ -146,29 +146,30 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         const container = MERGED_CONTAINER_RE.exec(line.trim())?.[1]?.toLowerCase();
         if (container === 'mp4' || container === 'mkv') merged = container;
       };
-      const attempt = (source: DownloadSource, mergeOutputFormat: string) =>
-        runStreamed(host, binary, downloadArgv({ ...baseArgs, source, mergeOutputFormat }), {
+      const attempt = (source: DownloadSource, mergeOutputFormat: string) => {
+        merged = undefined;
+        return runStreamed(host, binary, downloadArgv({ ...baseArgs, source, mergeOutputFormat }), {
           cwd: request.outputDir,
           signal,
           onLine,
         });
+      };
       const downloadFrom = async (source: DownloadSource) => {
         let requested: YtDlpContainer = 'mp4';
-        merged = undefined;
         let run = await attempt(source, 'mp4/mkv');
         if (run.exitCode !== 0 && !signal.aborted && MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(run.output))) {
           requested = 'mkv';
-          merged = undefined;
           run = await attempt(source, 'mkv');
         }
         return { run, requested };
       };
 
-      const infoJsonPath = request.inspectionSnapshot
-        ? await snapshots.find(request.inspectionSnapshot.videoId, cookieSource.mode)
-        : null;
-      if (infoJsonPath) {
-        const fromSnapshot = await downloadFrom({ kind: 'snapshot', infoJsonPath }).catch(() => null);
+      const snapshotPath =
+        request.inspectionSnapshotVideoId === null
+          ? null
+          : await snapshots.find(request.inspectionSnapshotVideoId, cookieSource.mode);
+      if (snapshotPath) {
+        const fromSnapshot = await downloadFrom({ kind: 'snapshot', snapshotPath }).catch(() => null);
         throwIfAborted(signal);
         if (fromSnapshot?.run.exitCode === 0) {
           return { container: merged ?? fromSnapshot.requested };

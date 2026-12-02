@@ -124,8 +124,9 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
         subtitleTrack: null,
         outputDir: h.settingsStore.dataDir,
         baseFileName: 'clip',
+        inspectionSnapshotVideoId: null,
       }, { signal: new AbortController().signal, onProgress: () => {} });
-      return h.fake.calls[0]!.argv;
+      return h.fake.calls[0]?.argv ?? [];
     } finally {
       await h.cleanup();
     }

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
-import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, SourceVideo } from '../../src/shared/types.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CookieSource, Job, SourceVideo } from '../../src/shared/types.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp, type FakeYtDlpHandlers, type YtDlpCall } from '../helpers/fakeYtDlp.js';
@@ -26,39 +26,46 @@ function rawInspection(title = 'Snapshot Demo'): Record<string, unknown> {
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
-describe('Job download reuses the Inspection Snapshot', () => {
-  const harnesses: TestAppHarness[] = [];
+const harnesses: TestAppHarness[] = [];
 
-  afterEach(async () => {
-    while (harnesses.length > 0) {
-      await harnesses.pop()?.cleanup();
-    }
+afterEach(async () => {
+  vi.restoreAllMocks();
+  while (harnesses.length > 0) {
+    await harnesses.pop()?.cleanup();
+  }
+});
+
+async function startApp(handlers: FakeYtDlpHandlers = {}, clock = createFakeClock()) {
+  const fakeYtDlp = createFakeYtDlp({
+    inspect: (call) => ({ json: { ...rawInspection(), id: new URL(call.url ?? '').searchParams.get('v') } }),
+    download: (_call, ctx) => ({ files: { [ctx.outputPath('mp4')]: 'video' } }),
+    ...handlers,
   });
+  const harness = await createTestApp({ fakeYtDlp, hostPlatform: createFakeHostPlatform('linux', { clock }) });
+  harnesses.push(harness);
+  return { harness, fakeYtDlp, clock };
+}
 
-  async function startApp(handlers: FakeYtDlpHandlers, options: { clock?: ReturnType<typeof createFakeClock> } = {}) {
-    const fakeYtDlp = createFakeYtDlp({
-      inspect: () => ({ json: rawInspection() }),
-      download: (_call, ctx) => ({ files: { [ctx.outputPath('mp4')]: 'video' } }),
-      ...handlers,
-    });
-    const harness = await createTestApp({
-      fakeYtDlp,
-      ...(options.clock ? { hostPlatform: createFakeHostPlatform('linux', { clock: options.clock }) } : {}),
-    });
-    harnesses.push(harness);
-    return { harness, fakeYtDlp };
-  }
+async function inspect(harness: TestAppHarness, videoId = VIDEO_ID): Promise<SourceVideo> {
+  const res = await fetch(`${harness.baseUrl}/api/videos/inspect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${videoId}` }),
+  });
+  expect(res.status).toBe(200);
+  return readJson<SourceVideo>(res);
+}
 
-  async function inspect(harness: TestAppHarness): Promise<SourceVideo> {
-    const res = await fetch(`${harness.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: VIDEO_URL }),
-    });
-    expect(res.status).toBe(200);
-    return readJson<SourceVideo>(res);
-  }
+async function putCookieSource(harness: TestAppHarness, cookieSource: CookieSource): Promise<void> {
+  const res = await fetch(`${harness.baseUrl}/api/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cookieSource }),
+  });
+  expect(res.status).toBe(200);
+}
 
+describe('Job download reuses the Inspection Snapshot', () => {
   async function createJob(harness: TestAppHarness, video: SourceVideo): Promise<Job> {
     const res = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
@@ -73,11 +80,15 @@ describe('Job download reuses the Inspection Snapshot', () => {
     return calls.filter((call) => call.action === 'download');
   }
 
+  async function post(harness: TestAppHarness, route: string): Promise<Response> {
+    return fetch(`${harness.baseUrl}${route}`, { method: 'POST' });
+  }
+
   it('downloads from the snapshot instead of the URL right after an inspection', async () => {
     let snapshotContent: string | null = null;
     const { harness, fakeYtDlp } = await startApp({
       async download(call, ctx) {
-        if (call.infoJsonPath) snapshotContent = await fs.readFile(call.infoJsonPath, 'utf8');
+        if (call.inspectionSnapshotPath) snapshotContent = await fs.readFile(call.inspectionSnapshotPath, 'utf8');
         return { files: { [ctx.outputPath('mp4')]: 'video' } };
       },
     });
@@ -89,13 +100,13 @@ describe('Job download reuses the Inspection Snapshot', () => {
     const [download, ...rest] = downloads(fakeYtDlp.calls);
     expect(rest).toEqual([]);
     expect(download?.url).toBeUndefined();
-    expect(download?.infoJsonPath).toEqual(expect.any(String));
+    expect(download?.inspectionSnapshotPath).toEqual(expect.any(String));
     expect(JSON.parse(snapshotContent ?? 'null')).toEqual(rawInspection());
   });
 
   it('downloads from the URL when the snapshot is more than an hour old', async () => {
     const clock = createFakeClock();
-    const { harness, fakeYtDlp } = await startApp({}, { clock });
+    const { harness, fakeYtDlp } = await startApp({}, clock);
 
     const video = await inspect(harness);
     await clock.advance(ONE_HOUR_MS + 1);
@@ -104,34 +115,47 @@ describe('Job download reuses the Inspection Snapshot', () => {
 
     const [download] = downloads(fakeYtDlp.calls);
     expect(download?.url).toBe(VIDEO_URL);
-    expect(download?.infoJsonPath).toBeUndefined();
+    expect(download?.inspectionSnapshotPath).toBeUndefined();
   });
 
   it('downloads from the URL when the Cookie Source changed after the inspection', async () => {
-    const { harness, fakeYtDlp } = await startApp({});
+    const { harness, fakeYtDlp } = await startApp();
 
     const video = await inspect(harness);
-    const settingsRes = await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'firefox' } }),
-    });
-    expect(settingsRes.status).toBe(200);
+    await putCookieSource(harness, { mode: 'browser', browser: 'firefox' });
     const job = await createJob(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const [download] = downloads(fakeYtDlp.calls);
     expect(download?.url).toBe(VIDEO_URL);
-    expect(download?.infoJsonPath).toBeUndefined();
+    expect(download?.inspectionSnapshotPath).toBeUndefined();
   });
-  async function post(harness: TestAppHarness, route: string): Promise<Response> {
-    return fetch(`${harness.baseUrl}${route}`, { method: 'POST' });
-  }
+
+  it('downloads from the URL when a re-inspection under another Cookie Source could not finish saving its snapshot', async () => {
+    const { harness, fakeYtDlp } = await startApp();
+    const video = await inspect(harness);
+    await putCookieSource(harness, { mode: 'browser', browser: 'firefox' });
+    const realRename = fs.rename.bind(fs);
+    vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('.meta.json')) throw Object.assign(new Error('EIO: rename'), { code: 'EIO' });
+      return realRename(from, to);
+    });
+    await inspect(harness);
+    vi.restoreAllMocks();
+    await putCookieSource(harness, { mode: 'none' });
+
+    const job = await createJob(harness, video);
+    await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
+
+    const [download] = downloads(fakeYtDlp.calls);
+    expect(download?.url).toBe(VIDEO_URL);
+    expect(download?.inspectionSnapshotPath).toBeUndefined();
+  });
 
   it('falls back once to a URL download when the snapshot download fails', async () => {
     const { harness, fakeYtDlp } = await startApp({
       download(call, ctx) {
-        if (call.infoJsonPath) return { stderr: 'ERROR: snapshot stream expired', exitCode: 1 };
+        if (call.inspectionSnapshotPath) return { stderr: 'ERROR: snapshot stream expired', exitCode: 1 };
         return { files: { [ctx.outputPath('mp4')]: 'video' } };
       },
     });
@@ -139,14 +163,14 @@ describe('Job download reuses the Inspection Snapshot', () => {
     const job = await createJob(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
-    const sources = downloads(fakeYtDlp.calls).map((call) => (call.infoJsonPath ? 'snapshot' : call.url));
+    const sources = downloads(fakeYtDlp.calls).map((call) => (call.inspectionSnapshotPath ? 'snapshot' : call.url));
     expect(sources).toEqual(['snapshot', VIDEO_URL]);
   });
 
   it('reports the URL download error when both the snapshot and the URL downloads fail', async () => {
     const { harness, fakeYtDlp } = await startApp({
       download(call) {
-        return call.infoJsonPath
+        return call.inspectionSnapshotPath
           ? { stderr: 'ERROR: snapshot stream expired', exitCode: 1 }
           : { stderr: 'ERROR: url extraction timed out', exitCode: 1 };
       },
@@ -173,7 +197,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
     const job = await createJob(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
-    const attempts = downloads(fakeYtDlp.calls).map((call) => [call.mergeOutputFormat, call.infoJsonPath !== undefined]);
+    const attempts = downloads(fakeYtDlp.calls).map((call) => [call.mergeOutputFormat, call.inspectionSnapshotPath !== undefined]);
     expect(attempts).toEqual([
       ['mp4/mkv', true],
       ['mkv', true],
@@ -198,18 +222,18 @@ describe('Job download reuses the Inspection Snapshot', () => {
     expect((await post(harness, `/api/jobs/${job.id}/cancel`)).status).toBe(200);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'cancelled');
 
-    expect(downloads(fakeYtDlp.calls).map((call) => call.infoJsonPath !== undefined)).toEqual([true]);
+    expect(downloads(fakeYtDlp.calls).map((call) => call.inspectionSnapshotPath !== undefined)).toEqual([true]);
   });
 
   it('downloads from the URL on a manual download retry', async () => {
     let failNext = true;
     const { harness, fakeYtDlp } = await startApp({
       download(call, ctx) {
-        if (failNext && !call.infoJsonPath) {
+        if (failNext && !call.inspectionSnapshotPath) {
           failNext = false;
           return { stderr: 'ERROR: url extraction timed out', exitCode: 1 };
         }
-        if (call.infoJsonPath) return { stderr: 'ERROR: snapshot stream expired', exitCode: 1 };
+        if (call.inspectionSnapshotPath) return { stderr: 'ERROR: snapshot stream expired', exitCode: 1 };
         return { files: { [ctx.outputPath('mp4')]: 'video' } };
       },
     });
@@ -221,7 +245,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const retried = downloads(fakeYtDlp.calls).slice(before);
-    expect(retried.map((call) => [call.url, call.infoJsonPath])).toEqual([[VIDEO_URL, undefined]]);
+    expect(retried.map((call) => [call.url, call.inspectionSnapshotPath])).toEqual([[VIDEO_URL, undefined]]);
   });
 
   it('downloads from the newest snapshot after the video is inspected again', async () => {
@@ -233,7 +257,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
         return { json: rawInspection(`Snapshot Demo v${inspections}`) };
       },
       async download(call, ctx) {
-        if (call.infoJsonPath) snapshotText = await fs.readFile(call.infoJsonPath, 'utf8');
+        if (call.inspectionSnapshotPath) snapshotText = await fs.readFile(call.inspectionSnapshotPath, 'utf8');
         return { files: { [ctx.outputPath('mp4')]: 'video' } };
       },
     });
@@ -247,7 +271,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
   });
 
   it('still downloads from a fresh snapshot after the app restarts', async () => {
-    const { harness, fakeYtDlp } = await startApp({});
+    const { harness, fakeYtDlp } = await startApp();
 
     const video = await inspect(harness);
     await harness.restart();
@@ -256,11 +280,11 @@ describe('Job download reuses the Inspection Snapshot', () => {
 
     const [download] = downloads(fakeYtDlp.calls);
     expect(download?.url).toBeUndefined();
-    expect(download?.infoJsonPath).toEqual(expect.any(String));
+    expect(download?.inspectionSnapshotPath).toEqual(expect.any(String));
   });
 
   it('keeps the snapshot out of jobs.json and passes no player_client to yt-dlp', async () => {
-    const { harness, fakeYtDlp } = await startApp({});
+    const { harness, fakeYtDlp } = await startApp();
 
     const job = await createJob(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
@@ -276,36 +300,6 @@ describe('Job download reuses the Inspection Snapshot', () => {
 });
 
 describe('Expired Inspection Snapshots are pruned', () => {
-  const harnesses: TestAppHarness[] = [];
-
-  afterEach(async () => {
-    while (harnesses.length > 0) {
-      await harnesses.pop()?.cleanup();
-    }
-  });
-
-  async function startApp() {
-    const clock = createFakeClock();
-    const fakeYtDlp = createFakeYtDlp({
-      inspect: (call) => ({ json: { ...rawInspection(), id: new URL(call.url ?? '').searchParams.get('v') } }),
-    });
-    const harness = await createTestApp({
-      fakeYtDlp,
-      hostPlatform: createFakeHostPlatform('linux', { clock }),
-    });
-    harnesses.push(harness);
-    return { harness, clock };
-  }
-
-  async function inspectVideo(harness: TestAppHarness, videoId: string): Promise<void> {
-    const res = await fetch(`${harness.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${videoId}` }),
-    });
-    expect(res.status).toBe(200);
-  }
-
   async function snapshotFiles(harness: TestAppHarness): Promise<string[]> {
     const entries = await fs.readdir(`${harness.dataDir}/inspection-snapshots`);
     return entries.filter((name) => !name.endsWith('.tmp')).sort();
@@ -314,9 +308,9 @@ describe('Expired Inspection Snapshots are pruned', () => {
   it('deletes snapshots older than an hour when another video is inspected', async () => {
     const { harness, clock } = await startApp();
 
-    await inspectVideo(harness, 'oldVideo001');
+    await inspect(harness, 'oldVideo001');
     await clock.advance(ONE_HOUR_MS + 1);
-    await inspectVideo(harness, 'newVideo001');
+    await inspect(harness, 'newVideo001');
 
     expect(await snapshotFiles(harness)).toEqual(['newVideo001.info.json', 'newVideo001.meta.json']);
   });
@@ -324,11 +318,11 @@ describe('Expired Inspection Snapshots are pruned', () => {
   it('keeps other videos snapshots that are under an hour old', async () => {
     const { harness, clock } = await startApp();
 
-    await inspectVideo(harness, 'staleVid001');
+    await inspect(harness, 'staleVid001');
     await clock.advance(30 * 60 * 1000);
-    await inspectVideo(harness, 'freshVid001');
+    await inspect(harness, 'freshVid001');
     await clock.advance(30 * 60 * 1000 + 1);
-    await inspectVideo(harness, 'latestVid01');
+    await inspect(harness, 'latestVid01');
 
     expect(await snapshotFiles(harness)).toEqual([
       'freshVid001.info.json',
@@ -341,9 +335,9 @@ describe('Expired Inspection Snapshots are pruned', () => {
   it('deletes expired snapshots at startup and keeps fresh ones', async () => {
     const { harness, clock } = await startApp();
 
-    await inspectVideo(harness, 'staleVid001');
+    await inspect(harness, 'staleVid001');
     await clock.advance(30 * 60 * 1000);
-    await inspectVideo(harness, 'freshVid001');
+    await inspect(harness, 'freshVid001');
     await clock.advance(30 * 60 * 1000 + 1);
     await harness.restart();
 
@@ -354,15 +348,15 @@ describe('Expired Inspection Snapshots are pruned', () => {
     const { harness, clock } = await startApp();
     const lockedInfo = `${harness.dataDir}/inspection-snapshots/aLockedVid1.info.json`;
 
-    await inspectVideo(harness, 'aLockedVid1');
-    await inspectVideo(harness, 'staleVid001');
+    await inspect(harness, 'aLockedVid1');
+    await inspect(harness, 'staleVid001');
     await fs.rm(lockedInfo);
     await fs.mkdir(lockedInfo);
     await fs.writeFile(`${lockedInfo}/in-use`, 'busy');
     await clock.advance(ONE_HOUR_MS + 1);
-    await inspectVideo(harness, 'newVideo001');
+    await inspect(harness, 'newVideo001');
     await harness.restart();
-    await inspectVideo(harness, 'newVideo002');
+    await inspect(harness, 'newVideo002');
 
     expect(await snapshotFiles(harness)).toEqual([
       'aLockedVid1.info.json',
@@ -371,6 +365,30 @@ describe('Expired Inspection Snapshots are pruned', () => {
       'newVideo001.meta.json',
       'newVideo002.info.json',
       'newVideo002.meta.json',
+    ]);
+  });
+
+  it('deletes snapshot files left without a record once they are over an hour old', async () => {
+    const { harness, clock } = await startApp();
+    const dir = `${harness.dataDir}/inspection-snapshots`;
+    await inspect(harness, 'keptVideo01');
+    const leftover = async (name: string, ageMs: number) => {
+      await fs.writeFile(`${dir}/${name}`, '{}');
+      const modifiedAt = new Date(clock.now() - ageMs);
+      await fs.utimes(`${dir}/${name}`, modifiedAt, modifiedAt);
+    };
+    await leftover('crashedVid1.info.json', ONE_HOUR_MS + 1000);
+    await leftover('crashedVid1.meta.json.1.2.abc.tmp', ONE_HOUR_MS + 1000);
+    await leftover('recentVid01.info.json', 60_000);
+
+    await inspect(harness, 'newVideo001');
+
+    expect((await fs.readdir(dir)).sort()).toEqual([
+      'keptVideo01.info.json',
+      'keptVideo01.meta.json',
+      'newVideo001.info.json',
+      'newVideo001.meta.json',
+      'recentVid01.info.json',
     ]);
   });
 });

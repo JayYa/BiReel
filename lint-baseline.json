@@ -74,7 +74,7 @@
     "no-non-null-assertion": 1
   },
   "tests/server/binary-lookup.test.ts": {
-    "no-non-null-assertion": 3
+    "no-non-null-assertion": 2
   },
   "tests/server/cookies.test.ts": {
     "consistent-type-assertions": 5

@@ -77,7 +77,7 @@ export async function runDownloadJob(
           subtitleTrack: initialJob.subtitleTrack,
           outputDir: target.outputDir,
           baseFileName: target.baseFileName,
-          ...(ctx.mayUseInspectionSnapshot ? { inspectionSnapshot: { videoId: initialJob.videoId } } : {}),
+          inspectionSnapshotVideoId: ctx.mayUseInspectionSnapshot ? initialJob.videoId : null,
         },
         { signal: run.signal, onProgress: handleProgress },
       );

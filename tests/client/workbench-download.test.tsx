@@ -66,7 +66,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
         }),
         async download(call, ctx) {
           const outputBase = extractOutputBase(call.argv);
-          const urlArg = call.url ?? call.infoJsonPath ?? '';
+          const urlArg = call.url ?? call.inspectionSnapshotPath ?? '';
           if (urlArg.includes('vidA1111111')) {
             firstStarted.resolve();
             await ctx.print('[download]  48.5% of 52.40MiB at    3.25MiB/s ETA 00:09');

@@ -1,38 +1,34 @@
+import { Button } from '@ui-sdk/react/button';
 import { AlertCircle, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
 import type { BiReelApiClient } from '../../api.js';
-import './CompanionExtensionInstallGuide.css';
 
 export interface CompanionExtensionInstallGuideProps {
   api: BiReelApiClient;
 }
 
 export function CompanionExtensionInstallGuide({ api }: CompanionExtensionInstallGuideProps) {
-  const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
 
   const handleOpenFolder = async () => {
-    setOpening(true);
     setOpenError(null);
     try {
       await api.openCompanionExtensionFolder();
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : '打开扩展文件夹失败');
-    } finally {
-      setOpening(false);
     }
   };
 
   return (
-    <div className="extension-install-guide">
-      <div className="extension-install-header">
-        <span className="extension-install-title">安装配套扩展</span>
-        <button type="button" className="btn btn-secondary" onClick={() => void handleOpenFolder()} disabled={opening}>
-          <FolderOpen size={15} />
+    <div>
+      <div>
+        <strong>安装配套扩展</strong>
+        <Button onClick={handleOpenFolder}>
+          <FolderOpen />
           打开扩展文件夹
-        </button>
+        </Button>
       </div>
-      <ol className="extension-install-steps" aria-label="安装配套扩展">
+      <ol aria-label="安装配套扩展">
         <li>
           在 Edge、Chrome 或 Brave 中打开扩展管理页（地址栏输入 edge://extensions、chrome://extensions 或
           brave://extensions）。
@@ -42,8 +38,8 @@ export function CompanionExtensionInstallGuide({ api }: CompanionExtensionInstal
         <li>保持浏览器登录 YouTube，扩展会自动把登录态同步到 BiReel。</li>
       </ol>
       {openError && (
-        <div className="inline-feedback inline-feedback-error" role="status">
-          <AlertCircle size={16} />
+        <div role="status">
+          <AlertCircle />
           <span>{openError}</span>
         </div>
       )}

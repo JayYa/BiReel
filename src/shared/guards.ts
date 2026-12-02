@@ -39,6 +39,10 @@ export function objectOf<T>(shape: Shape<T>): Guard<T> {
   return (value): value is T => isRecord(value) && entries.every(([key, guard]) => guard(value[key]));
 }
 
+export function allOf<A, B>(first: Guard<A>, second: Guard<B>): Guard<A & B> {
+  return (value): value is A & B => first(value) && second(value);
+}
+
 export function oneOf<T>(...guards: Guard<T>[]): Guard<T> {
   return (value): value is T => guards.some((guard) => guard(value));
 }

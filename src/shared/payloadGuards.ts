@@ -1,4 +1,5 @@
 import {
+  allOf,
   arrayOf,
   isBoolean,
   isNumber,
@@ -10,53 +11,54 @@ import {
   optional,
   type Guard,
 } from './guards.js';
-import type {
-  BinaryHealth,
-  BinaryPathsConfig,
-  CookieSource,
-  CookiesTestResponse,
-  DeepSeekPublicConfig,
-  DeepSeekTestResponse,
-  DeleteJobResponse,
-  FolderPickerHealth,
-  HealthResponse,
-  Job,
-  JobDownloadProgress,
-  JobOutputFiles,
-  JobSseEvent,
-  JobsListResponse,
-  JobTranslationProgress,
-  OpenCompanionExtensionFolderResponse,
-  OpenVideoFolderResponse,
-  PickFolderResponse,
-  PublicSettings,
-  SourceVideo,
-  SubtitleTrack,
-  SyncedCookiesStatus,
-  VideoQuality,
-  YtDlpFailure,
+import {
+  BROWSERLESS_COOKIE_MODES,
+  COOKIE_MODES,
+  FOLDER_PICKER_TOOLS,
+  HEALTH_STATUSES,
+  HOST_PLATFORM_NAMES,
+  JOB_STATUSES,
+  SUBTITLE_ORIGINS,
+  SUPPORTED_BROWSERS,
+  YT_DLP_FAILURE_KINDS,
+  type BinaryHealth,
+  type BinaryPathsConfig,
+  type CookieSource,
+  type CookiesTestResponse,
+  type DeepSeekPublicConfig,
+  type DeepSeekTestResponse,
+  type DeleteJobResponse,
+  type FolderPickerHealth,
+  type HealthResponse,
+  type Job,
+  type JobDownloadProgress,
+  type JobOutputFiles,
+  type JobSseEvent,
+  type JobsListResponse,
+  type JobTranslationProgress,
+  type OpenCompanionExtensionFolderResponse,
+  type OpenVideoFolderResponse,
+  type PickFolderResponse,
+  type PublicSettings,
+  type SourceVideo,
+  type SubtitleTrack,
+  type SyncedCookiesStatus,
+  type VideoQuality,
+  type YtDlpFailure,
 } from './types.js';
 
-const isCookieMode = literal('none', 'extension', 'browser');
+const isCookieMode = literal(...COOKIE_MODES);
 
 export const isCookieSource = oneOf<CookieSource>(
-  objectOf<{ mode: 'none' }>({ mode: literal('none') }),
-  objectOf<{ mode: 'extension' }>({ mode: literal('extension') }),
-  objectOf<{ mode: 'browser'; browser: 'firefox' }>({ mode: literal('browser'), browser: literal('firefox') }),
+  objectOf<Exclude<CookieSource, { mode: 'browser' }>>({ mode: literal(...BROWSERLESS_COOKIE_MODES) }),
+  objectOf<Extract<CookieSource, { mode: 'browser' }>>({
+    mode: literal('browser'),
+    browser: literal(...SUPPORTED_BROWSERS),
+  }),
 );
 
 export const isYtDlpFailure = objectOf<YtDlpFailure>({
-  kind: literal(
-    'yt_dlp_missing',
-    'synced_cookies_missing',
-    'login_required',
-    'browser_locked_or_encrypted',
-    'browser_not_found',
-    'video_unavailable',
-    'ffmpeg_missing',
-    'js_challenge_unsolved',
-    'unknown',
-  ),
+  kind: literal(...YT_DLP_FAILURE_KINDS),
   message: isString,
   hint: optional(isString),
   detail: optional(isString),
@@ -74,13 +76,13 @@ const isBinaryHealth = objectOf<BinaryHealth>({
 });
 
 export const isHealthResponse = objectOf<HealthResponse>({
-  status: literal('ready', 'missing_dependencies'),
-  platform: literal('win32', 'darwin', 'linux'),
+  status: literal(...HEALTH_STATUSES),
+  platform: literal(...HOST_PLATFORM_NAMES),
   ytDlp: isBinaryHealth,
   ffmpeg: isBinaryHealth,
   folderPicker: objectOf<FolderPickerHealth>({
     available: isBoolean,
-    tool: nullable(literal('powershell', 'osascript', 'zenity', 'kdialog')),
+    tool: nullable(literal(...FOLDER_PICKER_TOOLS)),
   }),
 });
 
@@ -131,16 +133,15 @@ export const isSubtitleTrack = objectOf<SubtitleTrack>({
   id: isString,
   languageCode: isString,
   languageName: isString,
-  origin: literal('manual', 'auto'),
+  origin: literal(...SUBTITLE_ORIGINS),
   isChinese: isBoolean,
 });
 
-export const isSourceVideo = objectOf<SourceVideo>({
-  videoId: isString,
-  canonicalUrl: isString,
+type SourceVideoIdentity = Pick<SourceVideo, 'videoId' | 'canonicalUrl' | 'title'>;
+
+export const isSourceVideoDetails = objectOf<Omit<SourceVideo, keyof SourceVideoIdentity>>({
   originalUrl: isString,
   strippedPlaylist: isBoolean,
-  title: isString,
   channel: nullable(isString),
   thumbnailUrl: nullable(isString),
   durationSeconds: nullable(isNumber),
@@ -159,6 +160,11 @@ export const isSourceVideo = objectOf<SourceVideo>({
   defaultSubtitleTrackId: nullable(isString),
 });
 
+export const isSourceVideo: Guard<SourceVideo> = allOf(
+  objectOf<SourceVideoIdentity>({ videoId: isString, canonicalUrl: isString, title: isString }),
+  isSourceVideoDetails,
+);
+
 export const isJob = objectOf<Job>({
   id: isString,
   videoId: isString,
@@ -171,16 +177,7 @@ export const isJob = objectOf<Job>({
   qualityHeight: isNumber,
   qualityLabel: isString,
   subtitleTrack: nullable(isSubtitleTrack),
-  status: literal(
-    'queued_download',
-    'downloading',
-    'queued_translation',
-    'translating',
-    'completed',
-    'download_failed',
-    'translation_failed',
-    'cancelled',
-  ),
+  status: literal(...JOB_STATUSES),
   downloadProgress: objectOf<JobDownloadProgress>({
     percent: nullable(isNumber),
     speedText: nullable(isString),

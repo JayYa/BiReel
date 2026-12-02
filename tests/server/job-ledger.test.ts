@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { JobLedger } from '../../src/server/jobLedger.js';
+import { isRecord } from '../../src/shared/guards.js';
+import { isJob } from '../../src/shared/payloadGuards.js';
 import { cancelTransition, retryDownloadTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { readJson } from '../helpers/companionExtension.js';
@@ -186,6 +192,45 @@ describe('Job Ledger (direct)', () => {
       ]);
     } finally {
       sse.close();
+    }
+  });
+});
+
+describe('Job Ledger (persisted file)', () => {
+  it('skips unreadable entries on load but keeps them in jobs.json across saves', async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-ledger-'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const seeded = makeSeedJob({
+        id: 'ledger-legacy',
+        videoId: 'ledgerLeg01',
+        defaultDownloadDir: dataDir,
+        status: 'downloading',
+      });
+      const legacy = Object.fromEntries(Object.entries(seeded).filter(([key]) => key !== 'revision'));
+      const broken = { id: 'ledger-broken', status: 'mystery' };
+      await fs.writeFile(
+        path.join(dataDir, 'jobs.json'),
+        JSON.stringify({ version: 1, revision: 2, jobs: [legacy, broken, 'not a job'] }),
+        'utf8',
+      );
+
+      const ledger = new JobLedger(dataDir, createFakeClock());
+      const listed = await ledger.list();
+      await ledger.flush();
+
+      expect(listed.map((job) => [job.id, job.status, job.revision])).toEqual([
+        ['ledger-legacy', 'download_failed', 3],
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      const persisted: unknown = JSON.parse(await fs.readFile(path.join(dataDir, 'jobs.json'), 'utf8'));
+      const persistedJobs: unknown[] = isRecord(persisted) && Array.isArray(persisted.jobs) ? persisted.jobs : [];
+      expect(persistedJobs.filter(isJob).map((job) => job.id)).toEqual(['ledger-legacy']);
+      expect(persistedJobs.slice(1)).toEqual([broken, 'not a job']);
+    } finally {
+      warn.mockRestore();
+      await fs.rm(dataDir, { recursive: true, force: true });
     }
   });
 });

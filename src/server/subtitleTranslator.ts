@@ -80,10 +80,10 @@ function classifyHttpStatusError(status: number, body: unknown, model: string): 
 }
 
 function extractAssistantContent(body: unknown): string {
-  if (!body || typeof body !== 'object') {
+  if (!isRecord(body)) {
     throw new DeepSeekTranslationError('DeepSeek 返回了空的响应体，无法解析翻译结果', true);
   }
-  const choices = isRecord(body) ? body.choices : undefined;
+  const choices = body.choices;
   if (!Array.isArray(choices) || choices.length === 0) {
     throw new DeepSeekTranslationError('DeepSeek 响应缺少 choices 字段，无法解析翻译结果', true);
   }

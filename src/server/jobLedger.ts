@@ -3,6 +3,8 @@ import path from 'node:path';
 import type { Response } from 'express';
 import { deleteTransition, interruptedRecoveryTransition } from '../shared/jobLifecycle.js';
 import type { JobLifecycleRejection } from '../shared/jobLifecycle.js';
+import { isRecord } from '../shared/guards.js';
+import { isJob } from '../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../shared/types.js';
 import { atomicWriteJson } from './atomicWrite.js';
 import { isoNow, type Clock } from './clock.js';
@@ -19,11 +21,19 @@ export type JobLedgerWrite<Rejection extends { ok: false }> =
 interface PersistedJobsFile {
   version: 1;
   revision?: number;
-  jobs: Job[];
+  jobs: unknown[];
 }
 
 function revisionOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function storedJob(item: unknown): Job | null {
+  if (!isRecord(item)) {
+    return null;
+  }
+  const candidate = { ...item, revision: revisionOrZero(item.revision) };
+  return isJob(candidate) ? candidate : null;
 }
 
 export class JobLedger {
@@ -31,6 +41,7 @@ export class JobLedger {
   readonly jobsFilePath: string;
   private readonly events: JobEventStream;
   private jobs: Job[] = [];
+  private unreadableEntries: unknown[] = [];
   private revision = 0;
   private loaded = false;
   private loadPromise: Promise<Job[]> | null = null;
@@ -62,12 +73,22 @@ export class JobLedger {
         const rawJobs: unknown[] = 'jobs' in file && Array.isArray(file.jobs) ? file.jobs : [];
         const fileRevision = 'revision' in file ? file.revision : undefined;
         const now = isoNow(this.clock);
-        const storedJobs = rawJobs
-          .filter(
-            (item): item is Job =>
-              typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string',
-          )
-          .map((stored): Job => ({ ...stored, revision: revisionOrZero(stored.revision) }));
+        const storedJobs: Job[] = [];
+        const unreadable: unknown[] = [];
+        for (const item of rawJobs) {
+          const job = storedJob(item);
+          if (job === null) {
+            unreadable.push(item);
+          } else {
+            storedJobs.push(job);
+          }
+        }
+        if (unreadable.length > 0) {
+          console.warn(
+            `[BiReel] 任务记录中有 ${unreadable.length} 条格式无法识别，已跳过但仍保留在文件中：${this.jobsFilePath}`,
+          );
+        }
+        this.unreadableEntries = unreadable;
         this.revision = storedJobs.reduce(
           (max, job) => Math.max(max, job.revision),
           revisionOrZero(fileRevision),
@@ -213,7 +234,7 @@ export class JobLedger {
     const snapshot: PersistedJobsFile = {
       version: 1,
       revision: this.revision,
-      jobs: structuredClone(this.jobs),
+      jobs: [...structuredClone(this.jobs), ...structuredClone(this.unreadableEntries)],
     };
     const nextWrite = this.writeChain.then(() =>
       atomicWriteJson(this.jobsFilePath, snapshot, { clock: this.clock }),

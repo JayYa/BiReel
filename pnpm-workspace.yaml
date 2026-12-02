@@ -1,4 +1,7 @@
 allowBuilds:
   esbuild: true
 engineStrict: false
+permissions:
+  '@ui-sdk/core':
+    skills: true
 savePrefix: ''

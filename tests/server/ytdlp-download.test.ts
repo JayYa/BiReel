@@ -37,6 +37,7 @@ describe('yt-dlp module download', () => {
       subtitleTrack: null,
       outputDir: path.join(h.settingsStore.dataDir, 'out'),
       baseFileName: 'Clip',
+      inspectionSnapshotVideoId: null,
       ...overrides,
     };
   }
@@ -268,7 +269,7 @@ describe('yt-dlp module download process handling', () => {
   }
 
   function downloadRequest(h: YtDlpModuleHarness): YtDlpDownloadRequest {
-    return { url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip' };
+    return { url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip', inspectionSnapshotVideoId: null };
   }
 
   it('joins progress lines split across output chunks', async () => {

@@ -8,12 +8,16 @@ Personal tool for downloading single YouTube videos together with bilingual Chin
 A single YouTube video identified by its video ID and URL, from which selectable **Video Quality** options and **Subtitle Tracks** are inspected.
 _Avoid_: Clip, media, playlist item
 
+**Inspection Snapshot**:
+The complete information YouTube returned when a **Source Video** was last inspected, together with the **Cookie Source** it was inspected under; for a short while it lets a **Job**'s first download skip inspecting the video again.
+_Avoid_: Info JSON, inspection cache, metadata dump
+
 **Video Quality**:
 A user-facing resolution tier (such as 1080p or 2160p) available for a **Source Video**, abstracting over underlying separate video and audio streams.
 _Avoid_: Format ID, stream, resolution option
 
 **Subtitle Track**:
-A subtitle stream available on a **Source Video**, distinguished by its language and **Subtitle Origin**.
+A subtitle stream available on a **Source Video**, distinguished by its language and **Subtitle Origin**. YouTube's on-the-fly machine translations of another track into other languages are not Subtitle Tracks.
 _Avoid_: Caption, CC, sub
 
 **Subtitle Origin**:

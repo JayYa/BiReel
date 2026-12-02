@@ -15,6 +15,7 @@ import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { atomicWriteText } from './atomicWrite.js';
+import { readRecord } from './record.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
 import type { Clock } from './clock.js';
 
@@ -24,10 +25,6 @@ function isSupportedBrowser(value: unknown): value is SupportedBrowser {
 
 function toRecord(input: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input));
-}
-
-function readRecord(input: unknown): Record<string, unknown> {
-  return input && typeof input === 'object' && !Array.isArray(input) ? toRecord(input) : {};
 }
 
 export function isTranslationConfigured(config: AppConfig): boolean {
@@ -145,6 +142,29 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
     };
   }
   throw new Error('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
+}
+
+function stringFields<K extends string>(input: unknown, keys: readonly K[]): Partial<Record<K, string>> | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const record = readRecord(input);
+  const fields: Partial<Record<K, string>> = {};
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string') fields[key] = value;
+  }
+  return fields;
+}
+
+export function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
+  const raw = readRecord(body);
+  const deepseek = stringFields(raw.deepseek, ['apiKey', 'baseUrl', 'model']);
+  const binaries = stringFields(raw.binaries, ['ytDlpPath', 'ffmpegPath']);
+  return {
+    ...(typeof raw.defaultDownloadDir === 'string' ? { defaultDownloadDir: raw.defaultDownloadDir } : {}),
+    ...(deepseek ? { deepseek } : {}),
+    ...(binaries ? { binaries } : {}),
+    ...(raw.cookieSource !== undefined ? { cookieSource: validateCookieSourceInput(raw.cookieSource) } : {}),
+  };
 }
 
 export interface SettingsStoreOptions {
@@ -362,7 +382,7 @@ export class SettingsStore {
       }
 
       if (patch.cookieSource !== undefined) {
-        next.cookieSource = validateCookieSourceInput(patch.cookieSource);
+        next.cookieSource = patch.cookieSource;
         next.cookieMigrationNotice = false;
       }
 

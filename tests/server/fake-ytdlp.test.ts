@@ -127,7 +127,7 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
         const controller = new AbortController();
         const download = h.ytDlp
           .download(
-            { url: 'https://www.youtube.com/watch?v=abc', qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'clip' },
+            { url: 'https://www.youtube.com/watch?v=abc', qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'clip', inspectionSnapshotVideoId: null },
             { signal: controller.signal, onProgress: () => {} },
           )
           .catch((err: unknown) => err);

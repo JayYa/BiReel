@@ -12,6 +12,7 @@ export interface DownloadJobContext {
   ytDlp: YtDlp;
   clock: Clock;
   videoFolders: VideoFolders;
+  mayUseInspectionSnapshot: boolean;
 }
 
 export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome>;
@@ -76,6 +77,7 @@ export async function runDownloadJob(
           subtitleTrack: initialJob.subtitleTrack,
           outputDir: target.outputDir,
           baseFileName: target.baseFileName,
+          inspectionSnapshotVideoId: ctx.mayUseInspectionSnapshot ? initialJob.videoId : null,
         },
         { signal: run.signal, onProgress: handleProgress },
       );

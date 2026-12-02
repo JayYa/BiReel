@@ -419,7 +419,7 @@ describe('yt-dlp failure rules for download', () => {
 
     const error: unknown = await h.ytDlp
       .download(
-        { url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip' },
+        { url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip', inspectionSnapshotVideoId: null },
         { signal: new AbortController().signal, onProgress: () => {} },
       )
       .then(

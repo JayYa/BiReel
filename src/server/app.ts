@@ -15,7 +15,6 @@ import type {
   JobsListResponse,
   OpenVideoFolderResponse,
   PickFolderResponse,
-  SettingsUpdateInput,
   YtDlpFailureKind,
 } from '../shared/types.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
@@ -36,7 +35,7 @@ import {
 } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsStore } from './settingsStore.js';
+import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import {
   normalizeYouTubeUrl,
@@ -234,9 +233,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.put('/api/settings', async (req: Request, res: Response) => {
-    const patch = (req.body ?? {}) as SettingsUpdateInput;
     try {
-      const updated = await settingsStore.update(patch);
+      const updated = await settingsStore.update(settingsUpdateInputOf(req.body));
       res.json(updated);
     } catch (err) {
       const message = err instanceof Error ? err.message : '保存设置失败';
@@ -406,6 +404,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     await settingsStore.ensureDataDir();
     await settingsStore.ensureLoaded();
     await jobLedger.ensureLoaded();
+    await ytDlp.pruneExpiredInspectionSnapshots();
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {
         server.off('listening', onListening);

@@ -112,6 +112,8 @@ export class JobOrchestrator {
 
   private shuttingDown = false;
 
+  private readonly manualDownloadRetries = new Set<string>();
+
   private readonly clock: Clock;
 
   constructor(options: JobOrchestratorOptions) {
@@ -128,13 +130,15 @@ export class JobOrchestrator {
     this.downloadQueue = new SerialJobQueue({
       isShuttingDown: () => this.shuttingDown,
       loadJob: (jobId) => this.jobLedger.getById(jobId),
-      runJob: (job, signal) =>
-        runDownloadJob(
+      runJob: (job, signal) => {
+        const isManualRetry = this.manualDownloadRetries.delete(job.id);
+        return runDownloadJob(
           {
             settingsStore: this.settingsStore,
             ytDlp: this.ytDlp,
             clock: this.clock,
             videoFolders: this.videoFolders,
+            mayUseInspectionSnapshot: !isManualRetry,
           },
           job,
           this.stageRun(job.id, signal, {
@@ -149,7 +153,8 @@ export class JobOrchestrator {
               }
             },
           }),
-        ),
+        );
+      },
     });
 
     this.translationQueue = new SerialJobQueue({
@@ -310,6 +315,7 @@ export class JobOrchestrator {
         this.videoFolders.locate(downloadDir, current),
       ),
     );
+    this.manualDownloadRetries.add(updated.id);
     this.enqueueDownload(updated.id);
     return updated;
   }

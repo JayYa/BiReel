@@ -226,11 +226,12 @@ export function selectDefaultQualityHeight(qualities: VideoQuality[]): number | 
   const notHigherThan1080 = qualities
     .filter((q) => q.height <= 1080)
     .sort((a, b) => b.height - a.height);
-  if (notHigherThan1080.length > 0) {
-    return notHigherThan1080[0]!.height;
+  const highestNotAbove1080 = notHigherThan1080[0];
+  if (highestNotAbove1080) {
+    return highestNotAbove1080.height;
   }
   const ascending = [...qualities].sort((a, b) => a.height - b.height);
-  return ascending[0]!.height;
+  return ascending[0]?.height ?? null;
 }
 
 function asPositiveNumber(value: unknown): number | null {
@@ -422,6 +423,27 @@ function subtitleLanguagePriority(
   return 10;
 }
 
+function isMachineTranslationEntry(entry: RawYtDlpSubtitleEntry): boolean {
+  if (typeof entry.url !== 'string') {
+    return false;
+  }
+  try {
+    return new URL(entry.url).searchParams.has('tlang');
+  } catch {
+    return false;
+  }
+}
+
+function dropDuplicatedOrigTracks(autoTracks: SubtitleTrack[]): SubtitleTrack[] {
+  const origBases = new Set(
+    autoTracks
+      .map((track) => track.languageCode)
+      .filter((code) => code.endsWith('-orig'))
+      .map((code) => code.slice(0, -'-orig'.length)),
+  );
+  return autoTracks.filter((track) => !origBases.has(track.languageCode));
+}
+
 function collectSubtitleMap(
   source: unknown,
   origin: SubtitleOrigin,
@@ -437,9 +459,13 @@ function collectSubtitleMap(
     if (!Array.isArray(entries) || entries.length === 0) {
       continue;
     }
-    const firstValid = entries.find(
+    const validEntries = entries.filter(
       (entry): entry is RawYtDlpSubtitleEntry => Boolean(entry) && typeof entry === 'object',
     );
+    if (validEntries.some(isMachineTranslationEntry)) {
+      continue;
+    }
+    const firstValid = validEntries[0];
     const rawName = typeof firstValid?.name === 'string' ? firstValid.name : undefined;
     tracks.push({
       id: `${origin}:${languageCode}`,
@@ -458,7 +484,7 @@ function extractSubtitleTracks(
   videoLanguage: string | null,
 ): SubtitleTrack[] {
   const manualTracks = collectSubtitleMap(subtitles, 'manual');
-  const autoTracks = collectSubtitleMap(automaticCaptions, 'auto');
+  const autoTracks = dropDuplicatedOrigTracks(collectSubtitleMap(automaticCaptions, 'auto'));
 
   const compareWithinOrigin = (a: SubtitleTrack, b: SubtitleTrack): number => {
     const priorityDiff =

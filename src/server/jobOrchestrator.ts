@@ -142,7 +142,7 @@ export class JobOrchestrator {
       resolveLayout: (downloadDir) => this.videoFolders.locate(downloadDir, input.video),
     });
     const persisted = appliedJob(await this.jobLedger.create(created));
-    this.downloadStage.enqueue(persisted.id);
+    this.downloadStage.enqueue(persisted.id, { mayUseInspectionSnapshot: true });
     return persisted;
   }
 

@@ -51,7 +51,7 @@ export type VideoFolderResolver = (downloadDir: string) => VideoFolderLocation;
 
 export type RetryTranslationFacts = Pick<JobCommandFacts, 'translationConfigured' | 'sourceSubtitleOnDisk'>;
 
-export type BeginTranslationFacts = RetryTranslationFacts;
+export type BeginTranslationFacts = ({ ok: true } & RetryTranslationFacts) | { ok: false; message: string };
 
 export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
 
@@ -366,6 +366,9 @@ export function openVideoFolderTransition(job: Job, facts: OpenVideoFolderFacts)
 export function beginTranslationTransition(job: Job, facts: BeginTranslationFacts): JobTransition {
   if (job.status !== 'queued_translation') {
     return reject('JOB_NOT_QUEUED_FOR_TRANSLATION', '任务已不在翻译队列中，不再开始翻译。');
+  }
+  if (!facts.ok) {
+    return { ok: true, job: { ...job, status: 'translation_failed', errorMessage: facts.message } };
   }
   const ready = translationPreconditions(job, facts, '无法翻译非中文字幕');
   if (!ready.ok) {

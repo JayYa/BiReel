@@ -16,7 +16,7 @@ export interface DownloadJobContext {
 }
 
 export type DownloadStageRun = StageRun<
-  [BeginDownloadFacts, VideoFolderResolver],
+  [facts: BeginDownloadFacts, resolveLayout: VideoFolderResolver],
   JobDownloadProgress,
   DownloadOutcome
 >;

@@ -1,4 +1,4 @@
-import type { Job, JobTranslationProgress } from '../../shared/types.js';
+import type { AppConfig, Job, JobTranslationProgress } from '../../shared/types.js';
 import {
   SOURCE_SUBTITLE_MISSING_MESSAGE,
   type BeginTranslationFacts,
@@ -7,7 +7,7 @@ import {
 import { isTranslationConfigured, type SettingsStore } from '../settingsStore.js';
 import type { Clock } from '../clock.js';
 import type { StageRun } from './stageRun.js';
-import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
+import { SourceSubtitleMissingError, type VideoFolder, type VideoFolders } from '../videoFolder/index.js';
 import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from '../subtitlePipeline.js';
 import { createDeepSeekAdapter } from '../deepseek.js';
 import { translateSubtitleCues, type TranslationPipelineOptions } from '../subtitleTranslator.js';
@@ -21,21 +21,40 @@ interface TranslationJobContext {
 
 type TranslationStageRun = StageRun<[facts: BeginTranslationFacts], JobTranslationProgress, TranslationOutcome>;
 
+type TranslationSetup =
+  | { facts: Extract<BeginTranslationFacts, { ok: true }>; config: AppConfig; folder: VideoFolder }
+  | { facts: Extract<BeginTranslationFacts, { ok: false }> };
+
+async function prepareTranslation(ctx: TranslationJobContext, job: Job): Promise<TranslationSetup> {
+  try {
+    const config = await ctx.settingsStore.getConfig();
+    const folder = ctx.videoFolders.at(job.output);
+    return {
+      facts: {
+        ok: true,
+        translationConfigured: isTranslationConfigured(config),
+        sourceSubtitleOnDisk: await folder.hasSourceSubtitle(),
+      },
+      config,
+      folder,
+    };
+  } catch (err) {
+    return { facts: { ok: false, message: `翻译失败：${err instanceof Error ? err.message : String(err)}` } };
+  }
+}
+
 export async function runTranslationJob(
   ctx: TranslationJobContext,
   initialJob: Job,
   run: TranslationStageRun,
 ): Promise<void> {
-  const config = await ctx.settingsStore.getConfig();
-  const folder = ctx.videoFolders.at(initialJob.output);
-  const translatingJob = await run.begin({
-    translationConfigured: isTranslationConfigured(config),
-    sourceSubtitleOnDisk: await folder.hasSourceSubtitle(),
-  });
+  const setup = await prepareTranslation(ctx, initialJob);
+  const translatingJob = await run.begin(setup.facts);
   const subtitleTrack = translatingJob?.subtitleTrack;
-  if (translatingJob?.status !== 'translating' || !subtitleTrack) {
+  if (translatingJob?.status !== 'translating' || !subtitleTrack || !('folder' in setup)) {
     return;
   }
+  const { config, folder } = setup;
 
   try {
     const sourceSubtitleContent = await folder.readSourceSubtitle();

@@ -131,6 +131,19 @@ describe('Translation Stage begin', () => {
     await waitForJob(harness.baseUrl, blocker.id, (job) => job.status === 'completed');
   });
 
+  it('a queued Job fails with the settings read error, not the missing-key prompt, when settings cannot be read at begin', async () => {
+    const { harness, releaseBlocker, blocker, queued } = await queueBehindBlockedTranslation('cfgFail0001');
+
+    vi.spyOn(harness.app.settingsStore, 'getConfig').mockRejectedValueOnce(
+      Object.assign(new Error("EACCES: permission denied, open 'settings.json'"), { code: 'EACCES' }),
+    );
+    releaseBlocker.resolve();
+
+    const failed = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'translation_failed');
+    expect(failed.errorMessage).toBe("翻译失败：EACCES: permission denied, open 'settings.json'");
+    await waitForJob(harness.baseUrl, blocker.id, (job) => job.status === 'completed');
+  });
+
   it('streams translating first, then 0/N progress, then completion', async () => {
     const { harness, releaseBlocker } = await startTranslatingApp();
     releaseBlocker.resolve();

@@ -102,7 +102,7 @@ describe('translation stage outcome', () => {
 });
 
 describe('translation stage begin', () => {
-  const READY = { translationConfigured: true, sourceSubtitleOnDisk: true };
+  const READY = { ok: true, translationConfigured: true, sourceSubtitleOnDisk: true } as const;
   const CHINESE = {
     id: 'zh-Hans',
     languageCode: 'zh-Hans',
@@ -145,7 +145,9 @@ describe('translation stage begin', () => {
 
   it('a Job fails translation with the missing-key prompt when DeepSeek is not configured', () => {
     const job = makeJob('queued_translation');
-    expect(beginTranslationTransition(job, { translationConfigured: false, sourceSubtitleOnDisk: false })).toEqual(
+    expect(
+      beginTranslationTransition(job, { ok: true, translationConfigured: false, sourceSubtitleOnDisk: false }),
+    ).toEqual(
       failedWith(job, '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。'),
     );
   });
@@ -158,7 +160,7 @@ describe('translation stage begin', () => {
     (_label, sourceSubtitlePath, sourceSubtitleOnDisk) => {
       const base = makeJob('queued_translation');
       const job = { ...base, output: { ...base.output, sourceSubtitlePath } };
-      expect(beginTranslationTransition(job, { translationConfigured: true, sourceSubtitleOnDisk })).toEqual(
+      expect(beginTranslationTransition(job, { ok: true, translationConfigured: true, sourceSubtitleOnDisk })).toEqual(
         failedWith(job, '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。'),
       );
     },

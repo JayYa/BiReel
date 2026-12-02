@@ -9,11 +9,9 @@ import type { JobLedger } from '../jobLedger.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { TranslationPipelineOptions } from '../subtitleTranslator.js';
 import type { VideoFolders } from '../videoFolder/index.js';
-import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
+import { CANCEL_WAIT_MS, SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun } from './stageRun.js';
 import { runTranslationJob } from './translationJobRunner.js';
-
-const CANCEL_WAIT_MS = 2000;
 
 export interface TranslationStageOptions {
   jobLedger: JobLedger;

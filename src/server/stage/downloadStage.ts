@@ -10,11 +10,9 @@ import type { SettingsStore } from '../settingsStore.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import { runDownloadJob } from './downloadJobRunner.js';
-import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
+import { CANCEL_WAIT_MS, SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun } from './stageRun.js';
 import type { TranslationStage } from './translationStage.js';
-
-const CANCEL_WAIT_MS = 2000;
 
 export interface DownloadEnqueueOptions {
   mayUseInspectionSnapshot: boolean;
@@ -30,7 +28,7 @@ export interface DownloadStageOptions {
 }
 
 export interface DownloadStage {
-  enqueue(jobId: string, options?: DownloadEnqueueOptions): void;
+  enqueue(jobId: string, options: DownloadEnqueueOptions): void;
   abort(jobId: string): void;
   cancel(job: Job): Promise<void>;
   shutdown(): Promise<void>;
@@ -75,7 +73,7 @@ export function createDownloadStage(options: DownloadStageOptions): DownloadStag
   });
 
   return {
-    enqueue: (jobId, enqueueOptions = { mayUseInspectionSnapshot: true }) => {
+    enqueue: (jobId, enqueueOptions) => {
       queue.enqueue(jobId, enqueueOptions);
     },
     abort: (jobId) => {

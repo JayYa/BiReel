@@ -40,7 +40,7 @@ async function readMeta(filePath: string): Promise<SnapshotMeta | null> {
 }
 
 export interface InspectionSnapshots {
-  save(rawJson: string, cookieMode: CookieSourceMode): Promise<void>;
+  save(videoId: string, rawJson: string, cookieMode: CookieSourceMode): Promise<void>;
   find(videoId: string, cookieMode: CookieSourceMode): Promise<string | null>;
   pruneExpired(): Promise<void>;
 }
@@ -79,8 +79,8 @@ export function createInspectionSnapshots(deps: { dataDir: string; clock: Clock 
   }
 
   return {
-    async save(rawJson, cookieMode) {
-      const videoId = parseVideoId(readRecord(parseJson(rawJson)).id);
+    async save(rawVideoId, rawJson, cookieMode) {
+      const videoId = parseVideoId(rawVideoId);
       if (!videoId) return;
       await fs.rm(metaPath(videoId), { force: true });
       await atomicWriteText(snapshotPath(videoId), rawJson, { clock: deps.clock });

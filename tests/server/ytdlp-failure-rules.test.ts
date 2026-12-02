@@ -3,8 +3,10 @@ import { YtDlpError } from '../../src/server/ytDlp/index.js';
 import type { CookieSource, YtDlpFailure, YtDlpFailureKind } from '../../src/shared/types.js';
 import type { FakeYtDlpHandler } from '../helpers/fakeYtDlp.js';
 import { createYtDlpModuleHarness, type YtDlpModuleHarness } from '../helpers/ytDlpModule.js';
+import { normalizeYouTubeUrl } from '../../src/server/sourceVideo.js';
 
 const URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+const VIDEO = normalizeYouTubeUrl(URL);
 const UPGRADE_COMMAND = 'pip install -U "yt-dlp[default]"';
 
 const BOT_CHECK =
@@ -171,7 +173,7 @@ describe('yt-dlp failure rules for inspect', () => {
     harnesses.push(h);
     await h.syncCookies();
     await h.useCookieSource(cookieSource);
-    const error: unknown = await h.ytDlp.inspect(URL).then(
+    const error: unknown = await h.ytDlp.inspect(VIDEO).then(
       () => new Error('inspect unexpectedly succeeded'),
       (err: unknown) => err,
     );
@@ -201,7 +203,7 @@ describe('yt-dlp failure rules for inspect', () => {
     harnesses.push(h);
     await h.useCookieSource(EXTENSION);
 
-    const error: unknown = await h.ytDlp.inspect(URL).catch((err: unknown) => err);
+    const error: unknown = await h.ytDlp.inspect(VIDEO).catch((err: unknown) => err);
 
     if (!(error instanceof YtDlpError)) throw new Error(`expected a YtDlpError, got ${String(error)}`);
     const { failure } = error;
@@ -216,7 +218,7 @@ describe('yt-dlp failure rules for inspect', () => {
     harnesses.push(h);
     await h.useCookieSource(EXTENSION);
 
-    const error: unknown = await h.ytDlp.inspect(URL).catch((err: unknown) => err);
+    const error: unknown = await h.ytDlp.inspect(VIDEO).catch((err: unknown) => err);
 
     if (!(error instanceof YtDlpError)) throw new Error(`expected a YtDlpError, got ${String(error)}`);
     expect(error.failure.kind).toBe('yt_dlp_missing');
@@ -232,7 +234,7 @@ describe('yt-dlp failure rules for inspect', () => {
     harnesses.push(h);
     const controller = new AbortController();
 
-    const pending = h.ytDlp.inspect(URL, { signal: controller.signal }).catch((err: unknown) => err);
+    const pending = h.ytDlp.inspect(VIDEO, { signal: controller.signal }).catch((err: unknown) => err);
     await expect.poll(() => h.fake.calls.length).toBe(1);
     controller.abort();
     const error = await pending;
@@ -336,7 +338,7 @@ describe('yt-dlp failure rules for the cookie test', () => {
     const h = await createYtDlpModuleHarness({ inspect: failsWith(HTTP_403) });
     harnesses.push(h);
 
-    const error: unknown = await h.ytDlp.inspect(URL).catch((err: unknown) => err);
+    const error: unknown = await h.ytDlp.inspect(VIDEO).catch((err: unknown) => err);
 
     if (!(error instanceof YtDlpError)) throw new Error(`expected a YtDlpError, got ${String(error)}`);
     expect(error.failure.kind).toBe('unknown');

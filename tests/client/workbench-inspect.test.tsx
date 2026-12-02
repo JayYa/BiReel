@@ -1,10 +1,12 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { instanceOf } from '../helpers/narrow.js';
+import { createDeferred } from '../helpers/lifecycleJobs.js';
+import { chooseOption, readOptionNames } from '../helpers/uiSelect.js';
 
 const RICH_VIDEO_JSON = JSON.stringify({
   id: 'dQw4w9WgXcQ',
@@ -94,17 +96,17 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(screen.getAllByText('12:34').length).toBeGreaterThan(0);
     expect(screen.getByText(/已自动忽略.*播放列表/)).toBeInTheDocument();
 
-    const qualitySelect = instanceOf(screen.getByLabelText('视频清晰度'), HTMLSelectElement);
-    expect(qualitySelect.value).toBe('1080');
-    const qualityOptionTexts = Array.from(qualitySelect.options).map((o) => o.textContent ?? '');
+    const qualitySelect = screen.getByRole('combobox', { name: '视频清晰度' });
+    expect(qualitySelect).toHaveTextContent('1080p');
+    const qualityOptionTexts = await readOptionNames(user, qualitySelect);
     expect(qualityOptionTexts).toHaveLength(3);
     expect(qualityOptionTexts[1]).toContain('1080p');
     expect(qualityOptionTexts[1]).toContain('60fps');
     expect(qualityOptionTexts[1]).toContain('MB');
 
-    const subtitleSelect = instanceOf(screen.getByLabelText('字幕轨道'), HTMLSelectElement);
-    expect(subtitleSelect.value).toBe('manual:en');
-    const subOptionTexts = Array.from(subtitleSelect.options).map((o) => o.textContent ?? '');
+    const subtitleSelect = screen.getByRole('combobox', { name: '字幕轨道' });
+    expect(subtitleSelect).toHaveTextContent(/人工.*\(en\)/);
+    const subOptionTexts = await readOptionNames(user, subtitleSelect);
     expect(subOptionTexts.some((t) => t.includes('人工') && t.includes('en'))).toBe(true);
     expect(subOptionTexts.some((t) => t.includes('自动') && t.includes('ja'))).toBe(true);
     expect(subOptionTexts.some((t) => t.includes('不下载字幕'))).toBe(true);
@@ -112,13 +114,13 @@ describe('Workbench video inspect & preview card UI', () => {
     const translationHint = screen.getByRole('status', { name: '字幕处理模式提示' });
     expect(translationHint).toHaveTextContent(/DeepSeek.*双语.*\.ass/);
 
-    await user.selectOptions(subtitleSelect, 'manual:zh-Hant');
+    await chooseOption(user, subtitleSelect, /人工.*\(zh-Hant\)/);
     expect(translationHint).toHaveTextContent(/直接下载.*跳过.*翻译/);
 
-    await user.selectOptions(subtitleSelect, 'auto:zh-Hans');
+    await chooseOption(user, subtitleSelect, /自动生成.*\(zh-Hans\)/);
     expect(translationHint).toHaveTextContent(/直接下载.*跳过.*翻译/);
 
-    await user.selectOptions(subtitleSelect, 'none');
+    await chooseOption(user, subtitleSelect, /不下载字幕/);
     expect(translationHint).toHaveTextContent(/仅下载视频/);
   });
 
@@ -137,7 +139,7 @@ describe('Workbench video inspect & preview card UI', () => {
     await user.click(screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/仅支持 YouTube/)).toBeInTheDocument();
+      expect(urlInput).toHaveAccessibleDescription(/仅支持 YouTube/);
     });
 
     await user.clear(urlInput);
@@ -148,11 +150,8 @@ describe('Workbench video inspect & preview card UI', () => {
       expect(screen.getByText('Silent Nature Footage')).toBeInTheDocument();
     });
 
-    const qualitySelect = instanceOf(screen.getByLabelText('视频清晰度'), HTMLSelectElement);
-    expect(qualitySelect.value).toBe('720');
-
-    const subtitleSelect = instanceOf(screen.getByLabelText('字幕轨道'), HTMLSelectElement);
-    expect(subtitleSelect.value).toBe('none');
+    expect(screen.getByRole('combobox', { name: '视频清晰度' })).toHaveTextContent('720p');
+    expect(screen.getByRole('combobox', { name: '字幕轨道' })).toHaveTextContent(/不下载字幕/);
     expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent(/仅下载视频/);
   });
 
@@ -176,10 +175,57 @@ describe('Workbench video inspect & preview card UI', () => {
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    const alert = await screen.findByRole('alert');
-    const message = within(alert).getByText(/登录或人机验证/);
-    const hint = within(alert).getByText(/重新登录 YouTube.*「立即同步」/);
+    const urlInput = screen.getByLabelText('YouTube 视频链接');
+    await waitFor(() => {
+      expect(urlInput).toHaveAccessibleDescription(/登录或人机验证.*重新登录 YouTube.*「立即同步」/);
+    });
+    const message = screen.getByText(/登录或人机验证/);
+    const hint = screen.getByText(/重新登录 YouTube.*「立即同步」/);
     expect(message).not.toBe(hint);
     expect(message).not.toHaveTextContent('立即同步');
+  });
+
+  it('keeps 解析 pending while the inspection runs so a second press sends no second inspection', async () => {
+    const user = userEvent.setup();
+    const inspectGate = createDeferred<void>();
+    const fakeYtDlp = createFakeYtDlp({
+      inspect: async () => {
+        await inspectGate.promise;
+        return { stdout: NO_SUBTITLE_VIDEO_JSON };
+      },
+    });
+    const backend = await createTestApp({ fakeYtDlp });
+    harnesses.push(backend);
+
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/jNQXAC9IVRw');
+    const inspectButton = screen.getByRole('button', { name: '解析' });
+    expect(inspectButton).toBeEnabled();
+    await user.click(inspectButton);
+
+    await waitFor(() => {
+      expect(fakeYtDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(1);
+    });
+    expect(inspectButton).toHaveAttribute('aria-busy', 'true');
+    await user.click(inspectButton);
+    await user.type(screen.getByLabelText('YouTube 视频链接'), '{Enter}');
+
+    inspectGate.resolve();
+    expect(await screen.findByText('Silent Nature Footage')).toBeInTheDocument();
+    expect(inspectButton).not.toHaveAttribute('aria-busy');
+    expect(fakeYtDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(1);
+  });
+
+  it('inspects the URL when Enter is pressed in the link input', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: NO_SUBTITLE_VIDEO_JSON }) }),
+    });
+    harnesses.push(backend);
+
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/jNQXAC9IVRw{Enter}');
+
+    expect(await screen.findByText('Silent Nature Footage')).toBeInTheDocument();
   });
 });

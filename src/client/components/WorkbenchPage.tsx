@@ -1,5 +1,8 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, FolderOpen, KeyRound, Loader2, Search } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
+import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field';
+import { Input } from '@ui-sdk/react/input';
+import { AlertTriangle, ArrowRight, CheckCircle2, FolderOpen, KeyRound, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
   DEFAULT_DEEPSEEK_MODEL,
   type HealthResponse,
@@ -13,7 +16,6 @@ import { ApiRequestError, type BiReelApiClient } from '../api.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { NO_SUBTITLE_VALUE, VideoPreviewCard } from './workbench/VideoPreviewCard.js';
-import './workbench/InspectFeedback.css';
 
 interface InspectErrorView {
   message: string;
@@ -45,7 +47,6 @@ export interface WorkbenchPageProps {
   onRetryDownload?: (jobId: string) => void | Promise<void>;
   onRetryTranslation?: (jobId: string) => void | Promise<void>;
   onDeleteJob?: (jobId: string, options: { deleteFiles: boolean }) => void | Promise<void>;
-  startingDownload?: boolean;
 }
 
 export function WorkbenchPage({
@@ -60,10 +61,8 @@ export function WorkbenchPage({
   onRetryDownload,
   onRetryTranslation,
   onDeleteJob,
-  startingDownload = false,
 }: WorkbenchPageProps) {
   const [urlInput, setUrlInput] = useState('');
-  const [inspecting, setInspecting] = useState(false);
   const [inspectError, setInspectError] = useState<InspectErrorView | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
@@ -91,8 +90,7 @@ export function WorkbenchPage({
     return video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null;
   }, [video, selectedSubtitleId]);
 
-  const handleInspect = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleInspect = async () => {
     setInspectError(null);
     setSubmitError(null);
 
@@ -102,7 +100,6 @@ export function WorkbenchPage({
       return;
     }
 
-    setInspecting(true);
     try {
       const inspected = await api.inspectVideo(trimmed);
       setVideo(inspected);
@@ -110,8 +107,6 @@ export function WorkbenchPage({
       setSelectedSubtitleId(inspected.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
     } catch (err) {
       setInspectError(inspectErrorView(err));
-    } finally {
-      setInspecting(false);
     }
   };
 
@@ -139,12 +134,11 @@ export function WorkbenchPage({
     }
   };
 
-  const handleConfirmDelete = async (job: Job, options: { deleteFiles: boolean }) => {
-    if (!onDeleteJob) {
+  const handleConfirmDelete = async (options: { deleteFiles: boolean }) => {
+    if (!onDeleteJob || !deleteTargetJob) {
       return;
     }
-    await onDeleteJob(job.id, options);
-    setDeleteTargetJob(null);
+    await onDeleteJob(deleteTargetJob.id, options);
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
@@ -152,77 +146,50 @@ export function WorkbenchPage({
   const needsApiKey = missingApiKey !== null;
 
   return (
-    <div className="page-stack">
+    <div className="stack">
       {missingTools.length > 0 && (
-        <div className="alert-banner alert-banner-warning" role="alert">
-          <div className="alert-banner-content">
-            <AlertTriangle size={18} className="alert-icon" />
-            <div>
-              <div className="alert-title">本机缺少必要依赖：{missingTools.join('、')}</div>
-              <div className="alert-desc">
-                下载与无损封装依赖本机 yt-dlp 与 ffmpeg，请先查看安装指引或配置自定义路径。
-              </div>
-            </div>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={onNavigateSettings}>
+        <div role="alert">
+          <p>
+            <AlertTriangle aria-hidden="true" />
+            <strong>本机缺少必要依赖：{missingTools.join('、')}</strong>
+          </p>
+          <p>下载与无损封装依赖本机 yt-dlp 与 ffmpeg，请先查看安装指引或配置自定义路径。</p>
+          <Button onClick={onNavigateSettings}>
             前往设置
-            <ArrowRight size={15} />
-          </button>
+            <ArrowRight aria-hidden="true" />
+          </Button>
         </div>
       )}
 
-      <section className="card hero-card">
-        <div className="hero-header">
-          <div>
-            <span className="pill pill-accent">单视频工作台</span>
-            <h1 className="hero-title">粘贴 YouTube 链接，解析清晰度与双语字幕</h1>
-            <p className="hero-subtitle">
-              支持标准播放页、<code>youtu.be</code> 短链与 Shorts 链接；若携带 <code>list=</code>{' '}
-              参数，将仅解析当前单个视频。
-            </p>
-          </div>
-        </div>
+      <section>
+        <p>单视频工作台</p>
+        <h1>粘贴 YouTube 链接，解析清晰度与双语字幕</h1>
+        <p>
+          支持标准播放页、<code>youtu.be</code> 短链与 Shorts 链接；若携带 <code>list=</code>{' '}
+          参数，将仅解析当前单个视频。
+        </p>
 
-        <form className="inspect-form" onSubmit={(e) => void handleInspect(e)}>
-          <div className="field">
-            <label htmlFor="video-url-input">YouTube 视频链接</label>
-            <div className="input-with-action">
-              <input
-                id="video-url-input"
-                type="text"
-                className="input"
-                placeholder="粘贴单个 YouTube 链接，例如 https://www.youtube.com/watch?v=..."
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                disabled={inspecting}
-                autoComplete="off"
-              />
-              <button type="submit" className="btn btn-primary" disabled={inspecting}>
-                {inspecting ? (
-                  <>
-                    <Loader2 size={15} className="spin" />
-                    解析中…
-                  </>
-                ) : (
-                  <>
-                    <Search size={15} />
-                    解析
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
+        <form onSubmit={(event) => event.preventDefault()}>
+          <Field invalid={inspectError ? true : undefined}>
+            <FieldLabel>YouTube 视频链接</FieldLabel>
+            <Input
+              type="text"
+              placeholder="粘贴单个 YouTube 链接，例如 https://www.youtube.com/watch?v=..."
+              value={urlInput}
+              onValueChange={setUrlInput}
+              autoComplete="off"
+            />
+            {inspectError && (
+              <FieldError match>
+                <span>{inspectError.message}</span> {inspectError.hint && <span>{inspectError.hint}</span>}
+              </FieldError>
+            )}
+          </Field>
+          <Button type="submit" onClick={handleInspect} pendingAnnouncement="解析中">
+            <Search aria-hidden="true" />
+            解析
+          </Button>
         </form>
-
-        {inspectError && (
-          <div className="inline-feedback inline-feedback-error inspect-feedback" role="alert">
-            <AlertTriangle size={16} />
-            <div className="inspect-feedback-body">
-              <span>{inspectError.message}</span>
-              {inspectError.hint && <span className="inspect-feedback-hint">{inspectError.hint}</span>}
-            </div>
-          </div>
-        )}
       </section>
 
       {video && (
@@ -246,8 +213,7 @@ export function WorkbenchPage({
           needsApiKey={needsApiKey}
           submitError={submitError}
           canStartDownload={Boolean(onStartDownload)}
-          startingDownload={startingDownload}
-          onStartDownload={() => void handleStartDownload()}
+          onStartDownload={handleStartDownload}
           onNavigateSettings={onNavigateSettings}
         />
       )}
@@ -263,55 +229,38 @@ export function WorkbenchPage({
         onRequestDelete={onDeleteJob ? setDeleteTargetJob : undefined}
       />
 
-      <section className="card">
-        <div className="card-header">
+      <section>
+        <h2>当前运行状态</h2>
+        <p>快速确认本地保存目录、环境工具与翻译配置是否就绪</p>
+        <Button onClick={onNavigateSettings}>调整配置</Button>
+
+        <div className="columns">
           <div>
-            <h2 className="card-title">当前运行状态</h2>
-            <p className="card-subtitle">快速确认本地保存目录、环境工具与翻译配置是否就绪</p>
-          </div>
-          <button type="button" className="btn btn-ghost" onClick={onNavigateSettings}>
-            调整配置
-          </button>
-        </div>
-
-        <div className="status-grid">
-          <div className="status-tile">
-            <div className="status-tile-label">
-              <FolderOpen size={15} />
+            <p>
+              <FolderOpen aria-hidden="true" />
               默认下载路径
-            </div>
-            <div className="status-tile-value mono" title={settings?.defaultDownloadDir ?? ''}>
-              {settings?.defaultDownloadDir ?? '加载中…'}
-            </div>
+            </p>
+            <p title={settings?.defaultDownloadDir ?? ''}>{settings?.defaultDownloadDir ?? '加载中…'}</p>
           </div>
 
-          <div className="status-tile">
-            <div className="status-tile-label">
-              <KeyRound size={15} />
+          <div>
+            <p>
+              <KeyRound aria-hidden="true" />
               DeepSeek 翻译配置
-            </div>
-            <div className="status-tile-value">
-              {settings?.deepseek.hasApiKey ? (
-                <span className="inline-status inline-status-ok">
-                  <CheckCircle2 size={15} />
-                  已配置（{settings.deepseek.model}）
-                </span>
-              ) : (
-                <span className="inline-status inline-status-muted">未配置 API Key（仅影响非中文字幕翻译）</span>
-              )}
-            </div>
+            </p>
+            {settings?.deepseek.hasApiKey ? (
+              <p>
+                <CheckCircle2 aria-hidden="true" />
+                已配置（{settings.deepseek.model}）
+              </p>
+            ) : (
+              <p>未配置 API Key（仅影响非中文字幕翻译）</p>
+            )}
           </div>
         </div>
       </section>
 
-      {deleteTargetJob && (
-        <DeleteJobDialog
-          key={deleteTargetJob.id}
-          job={deleteTargetJob}
-          onClose={() => setDeleteTargetJob(null)}
-          onConfirm={(options) => handleConfirmDelete(deleteTargetJob, options)}
-        />
-      )}
+      <DeleteJobDialog job={deleteTargetJob} onClose={() => setDeleteTargetJob(null)} onConfirm={handleConfirmDelete} />
     </div>
   );
 }

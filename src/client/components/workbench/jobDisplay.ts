@@ -1,14 +1,14 @@
 import type { JobStatus, SubtitleTrack } from '../../../shared/types.js';
 
-export const JOB_STATUS_META: Record<JobStatus, { label: string; pillClass: string }> = {
-  queued_download: { label: '排队下载中', pillClass: 'pill-neutral' },
-  downloading: { label: '下载中', pillClass: 'pill-accent' },
-  queued_translation: { label: '等待翻译', pillClass: 'pill-accent' },
-  translating: { label: '翻译中', pillClass: 'pill-accent' },
-  completed: { label: '已完成', pillClass: 'pill-success' },
-  download_failed: { label: '下载失败', pillClass: 'pill-danger' },
-  translation_failed: { label: '翻译失败', pillClass: 'pill-danger' },
-  cancelled: { label: '已取消', pillClass: 'pill-warning' },
+export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+  queued_download: '排队下载中',
+  downloading: '下载中',
+  queued_translation: '等待翻译',
+  translating: '翻译中',
+  completed: '已完成',
+  download_failed: '下载失败',
+  translation_failed: '翻译失败',
+  cancelled: '已取消',
 };
 
 export function formatJobSubtitleSummary(track: SubtitleTrack | null): string {

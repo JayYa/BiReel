@@ -3,9 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { instanceOf } from '../helpers/narrow.js';
 
-const missing = async (customPath?: string) => ({
+const binaryNotFound = async (customPath?: string) => ({
   available: false,
   version: null,
   resolvedPath: customPath || 'missing',
@@ -25,7 +24,7 @@ describe('SettingsPage install guidance for missing binaries', () => {
   it('offers a copyable command for yt-dlp but only the distro hint for ffmpeg on linux', async () => {
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: { checkYtDlp: missing, checkFfmpeg: missing },
+      hostOverrides: { checkYtDlp: binaryNotFound, checkFfmpeg: binaryNotFound },
     });
     harnesses.push(backend);
 
@@ -37,11 +36,8 @@ describe('SettingsPage install guidance for missing binaries', () => {
     expect(screen.getByText('pipx install yt-dlp')).toBeInTheDocument();
     const copyButtons = screen.getAllByRole('button', { name: '复制命令' });
     expect(copyButtons).toHaveLength(1);
-    const ffmpegGuide = instanceOf(
-      screen.getByText(/用发行版包管理器安装/).closest('.install-guide'),
-      HTMLElement,
-      'ffmpeg install guide',
-    );
+    const ffmpegGuide = screen.getByRole('region', { name: 'ffmpeg' });
+    expect(within(ffmpegGuide).getByText(/用发行版包管理器安装/)).toBeInTheDocument();
     expect(within(ffmpegGuide).queryByRole('button')).toBeNull();
   });
 });

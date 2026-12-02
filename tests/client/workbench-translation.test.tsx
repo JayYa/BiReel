@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { chooseOption } from '../helpers/uiSelect.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { createDeferred, extractOutputBase, extractTargetCues } from '../helpers/lifecycleJobs.js';
 import { required } from '../helpers/narrow.js';
@@ -108,7 +109,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
       expect(screen.getByText('API Key Guard Demo')).toBeInTheDocument();
     });
 
-    await user.selectOptions(screen.getByLabelText('字幕轨道'), 'manual:zh-Hans');
+    await chooseOption(user, screen.getByRole('combobox', { name: '字幕轨道' }), /人工.*\(zh-Hans\)/);
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
@@ -230,6 +231,11 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
         expect(within(jobList).getByText(/20\s*\/\s*25\s*条/)).toBeInTheDocument();
         expect(within(jobList).getByRole('progressbar', { name: '翻译进度' })).toBeInTheDocument();
       });
+      const translationBar = within(jobList).getByRole('progressbar', { name: '翻译进度' });
+      expect(translationBar).toHaveAttribute('aria-valuenow', '20');
+      expect(translationBar).toHaveAttribute('aria-valuemin', '0');
+      expect(translationBar).toHaveAttribute('aria-valuemax', '25');
+      expect(translationBar).toHaveAttribute('aria-valuetext', '80%');
 
       batch2Gate.resolve();
 

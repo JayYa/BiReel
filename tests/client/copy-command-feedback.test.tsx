@@ -1,11 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { instanceOf, required } from '../helpers/narrow.js';
 
-const missing = async (customPath?: string) => ({
+const binaryNotFound = async (customPath?: string) => ({
   available: false,
   version: null,
   resolvedPath: customPath || 'missing',
@@ -41,7 +40,7 @@ describe('SettingsPage copy-command feedback', () => {
   async function renderSettingsWithMissingBinaries() {
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('darwin'),
-      hostOverrides: { checkYtDlp: missing, checkFfmpeg: missing },
+      hostOverrides: { checkYtDlp: binaryNotFound, checkFfmpeg: binaryNotFound },
     });
     harnesses.push(backend);
 
@@ -53,25 +52,29 @@ describe('SettingsPage copy-command feedback', () => {
     expect(screen.getByText('brew install ffmpeg')).toBeInTheDocument();
   }
 
-  function copyButtonFor(command: string): HTMLElement {
-    const box = required(screen.getByText(command).closest('.command-box'), `command box for ${command}`);
-    return instanceOf(box.querySelector('button'), HTMLElement, `copy button for ${command}`);
+  function copyButtonFor(binary: string): HTMLElement {
+    return within(screen.getByRole('region', { name: binary })).getByRole('button', { name: '复制命令' });
+  }
+
+  async function findToast(text: string): Promise<HTMLElement> {
+    const region = await screen.findByRole('region', { name: '通知' });
+    return within(region).findByText(text);
+  }
+
+  function toastRegionText(): string {
+    return screen.queryByRole('region', { name: '通知' })?.textContent ?? '';
   }
 
   it('reports failure and selects the command when the Clipboard API is missing', async () => {
     stubClipboard(undefined);
     await renderSettingsWithMissingBinaries();
 
-    const button = copyButtonFor('brew install yt-dlp');
-    expect(button).toBeEnabled();
-    fireEvent.click(button);
+    expect(copyButtonFor('yt-dlp')).toBeEnabled();
+    fireEvent.click(copyButtonFor('yt-dlp'));
 
-    await waitFor(() => {
-      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制失败');
-    });
-    expect(screen.queryByText('已复制')).toBeNull();
+    expect(await findToast('复制失败')).toBeInTheDocument();
+    expect(toastRegionText()).not.toContain('已复制');
     expect(window.getSelection()?.toString()).toBe('brew install yt-dlp');
-    expect(copyButtonFor('brew install ffmpeg')).toHaveTextContent('复制命令');
   });
 
   it('reports failure and selects the command when writeText rejects', async () => {
@@ -79,17 +82,13 @@ describe('SettingsPage copy-command feedback', () => {
     stubClipboard({ writeText });
     await renderSettingsWithMissingBinaries();
 
-    const button = copyButtonFor('brew install ffmpeg');
-    expect(button).toBeEnabled();
-    fireEvent.click(button);
+    expect(copyButtonFor('ffmpeg')).toBeEnabled();
+    fireEvent.click(copyButtonFor('ffmpeg'));
 
-    await waitFor(() => {
-      expect(copyButtonFor('brew install ffmpeg')).toHaveTextContent('复制失败');
-    });
+    expect(await findToast('复制失败')).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith('brew install ffmpeg');
-    expect(screen.queryByText('已复制')).toBeNull();
+    expect(toastRegionText()).not.toContain('已复制');
     expect(window.getSelection()?.toString()).toBe('brew install ffmpeg');
-    expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制命令');
   });
 
   it('reports success only after writeText resolves with the exact command', async () => {
@@ -97,48 +96,16 @@ describe('SettingsPage copy-command feedback', () => {
     stubClipboard({ writeText });
     await renderSettingsWithMissingBinaries();
 
-    const button = copyButtonFor('brew install yt-dlp');
-    expect(button).toBeEnabled();
-    fireEvent.click(button);
+    expect(copyButtonFor('yt-dlp')).toBeEnabled();
+    fireEvent.click(copyButtonFor('yt-dlp'));
 
-    await waitFor(() => {
-      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('已复制');
-    });
+    expect(await findToast('已复制')).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith('brew install yt-dlp');
-    expect(screen.queryByText('复制失败')).toBeNull();
-    expect(copyButtonFor('brew install ffmpeg')).toHaveTextContent('复制命令');
+    expect(toastRegionText()).not.toContain('复制失败');
   });
 
-  it('returns the success label to the default after two seconds', async () => {
-    stubClipboard({ writeText: vi.fn<Clipboard['writeText']>().mockResolvedValue(undefined) });
-    await renderSettingsWithMissingBinaries();
-
-    expect(copyButtonFor('brew install yt-dlp')).toBeEnabled();
-    fireEvent.click(copyButtonFor('brew install yt-dlp'));
-    await waitFor(() => {
-      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('已复制');
-    });
-    await waitFor(() => {
-      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制命令');
-    });
-  });
-
-  it('returns the failure label to the default after two seconds', async () => {
-    stubClipboard(undefined);
-    await renderSettingsWithMissingBinaries();
-
-    expect(copyButtonFor('brew install yt-dlp')).toBeEnabled();
-    fireEvent.click(copyButtonFor('brew install yt-dlp'));
-    await waitFor(() => {
-      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制失败');
-    });
-    await waitFor(() => {
-      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('复制命令');
-    });
-  });
-
-  it('keeps the success label on one box when another box fails to copy', async () => {
+  it('shows one toast per copy when one command copies and another fails', async () => {
     const writeText = vi.fn<Clipboard['writeText']>(async (text) => {
       if (text === 'brew install ffmpeg') {
         throw new DOMException('denied', 'NotAllowedError');
@@ -147,17 +114,13 @@ describe('SettingsPage copy-command feedback', () => {
     stubClipboard({ writeText });
     await renderSettingsWithMissingBinaries();
 
-    expect(copyButtonFor('brew install yt-dlp')).toBeEnabled();
-    fireEvent.click(copyButtonFor('brew install yt-dlp'));
-    await waitFor(() => {
-      expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('已复制');
-    });
+    expect(copyButtonFor('yt-dlp')).toBeEnabled();
+    fireEvent.click(copyButtonFor('yt-dlp'));
+    expect(await findToast('已复制')).toBeInTheDocument();
 
-    expect(copyButtonFor('brew install ffmpeg')).toBeEnabled();
-    fireEvent.click(copyButtonFor('brew install ffmpeg'));
-    await waitFor(() => {
-      expect(copyButtonFor('brew install ffmpeg')).toHaveTextContent('复制失败');
-    });
-    expect(copyButtonFor('brew install yt-dlp')).toHaveTextContent('已复制');
+    expect(copyButtonFor('ffmpeg')).toBeEnabled();
+    fireEvent.click(copyButtonFor('ffmpeg'));
+    expect(await findToast('复制失败')).toBeInTheDocument();
+    expect(await findToast('已复制')).toBeInTheDocument();
   });
 });

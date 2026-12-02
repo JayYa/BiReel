@@ -1,4 +1,6 @@
 import { AlertTriangle, CheckCircle2, Clapperboard, LayoutDashboard, Settings } from 'lucide-react';
+import { Button } from '@ui-sdk/react/button';
+import { ToastRegion } from '@ui-sdk/react/toast';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { HealthResponse, JobSseEvent, PublicSettings } from '../shared/types.js';
 import { createApiClient } from './api.js';
@@ -32,8 +34,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [jobList, dispatchJobList] = useReducer(reduceJobList, initialJobListState);
   const jobs = useMemo(() => selectJobs(jobList), [jobList]);
-  const [startingDownload, setStartingDownload] = useState(false);
-  const [healthLoading, setHealthLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const settingsMutatedRef = useRef(false);
@@ -47,7 +47,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   const refreshHealth = useCallback(async () => {
     if (!mountedRef.current) return;
-    setHealthLoading(true);
     try {
       const nextHealth = await api.fetchHealth();
       if (!mountedRef.current) return;
@@ -55,17 +54,11 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     } catch (err) {
       if (!mountedRef.current) return;
       setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
-    } finally {
-      if (mountedRef.current) {
-        setHealthLoading(false);
-      }
     }
   }, [api]);
 
   const loadInitialData = useCallback(async () => {
     if (!mountedRef.current) return;
-    setLoadError(null);
-    setHealthLoading(true);
     try {
       const [nextSettings, nextHealth, nextJobs] = await Promise.all([
         api.fetchSettings(),
@@ -73,16 +66,13 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
         api.fetchJobs(),
       ]);
       if (!mountedRef.current) return;
+      setLoadError(null);
       setSettings(nextSettings);
       setHealth(nextHealth);
       dispatchJobList({ type: 'snapshot', ...nextJobs });
     } catch (err) {
       if (!mountedRef.current) return;
       setLoadError(err instanceof Error ? err.message : '加载配置失败');
-    } finally {
-      if (mountedRef.current) {
-        setHealthLoading(false);
-      }
     }
   }, [api]);
 
@@ -102,11 +92,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
       .catch((err: unknown) => {
         if (cancelled) return;
         setLoadError(err instanceof Error ? err.message : '加载配置失败');
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setHealthLoading(false);
-        }
       });
     return () => {
       cancelled = true;
@@ -121,17 +106,12 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   const handleStartDownload = useCallback(
     async (selection: StartDownloadSelection) => {
-      setStartingDownload(true);
-      try {
-        const created = await api.createJob({
-          video: selection.video,
-          qualityHeight: selection.qualityHeight,
-          subtitleTrack: selection.subtitleTrack,
-        });
-        dispatchJobList({ type: 'job', job: created });
-      } finally {
-        setStartingDownload(false);
-      }
+      const created = await api.createJob({
+        video: selection.video,
+        qualityHeight: selection.qualityHeight,
+        subtitleTrack: selection.subtitleTrack,
+      });
+      dispatchJobList({ type: 'job', job: created });
     },
     [api],
   );
@@ -176,74 +156,57 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   );
 
   return (
-    <div className="app-shell">
+    <div className="app">
       <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
-            <div className="brand-mark">
-              <Clapperboard size={18} />
-            </div>
-            <div>
-              <div className="brand-name">BiReel</div>
-              <div className="brand-tagline">YouTube 双语字幕视频下载</div>
-            </div>
-          </div>
+        <div>
+          <p>
+            <Clapperboard aria-hidden="true" />
+            <strong>BiReel</strong>
+          </p>
+          <p>YouTube 双语字幕视频下载</p>
+        </div>
 
-          <nav className="nav-tabs" aria-label="主导航">
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'workbench' ? 'nav-tab-active' : ''}`}
-              aria-current={activeTab === 'workbench' ? 'page' : undefined}
-              onClick={() => setActiveTab('workbench')}
-            >
-              <LayoutDashboard size={15} />
-              工作台
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'settings' ? 'nav-tab-active' : ''}`}
-              aria-current={activeTab === 'settings' ? 'page' : undefined}
-              onClick={() => setActiveTab('settings')}
-            >
-              <Settings size={15} />
-              设置
-            </button>
-          </nav>
+        <nav aria-label="主导航">
+          <Button
+            aria-current={activeTab === 'workbench' ? 'page' : undefined}
+            onClick={() => setActiveTab('workbench')}
+          >
+            <LayoutDashboard />
+            工作台
+          </Button>
+          <Button aria-current={activeTab === 'settings' ? 'page' : undefined} onClick={() => setActiveTab('settings')}>
+            <Settings />
+            设置
+          </Button>
+        </nav>
 
-          <div className="topbar-status">
-            {health ? (
-              health.status === 'ready' ? (
-                <span className="pill pill-success">
-                  <CheckCircle2 size={13} />
-                  环境就绪
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="pill pill-warning pill-clickable"
-                  onClick={() => setActiveTab('settings')}
-                >
-                  <AlertTriangle size={13} />
-                  环境待配置
-                </button>
-              )
+        <div>
+          {health ? (
+            health.status === 'ready' ? (
+              <span>
+                <CheckCircle2 aria-hidden="true" />
+                环境就绪
+              </span>
             ) : (
-              <span className="pill pill-neutral">体检中…</span>
-            )}
-          </div>
+              <Button onClick={() => setActiveTab('settings')}>
+                <AlertTriangle aria-hidden="true" />
+                环境待配置
+              </Button>
+            )
+          ) : (
+            <span>体检中…</span>
+          )}
         </div>
       </header>
 
-      <main className="main-container">
+      <main className="stack">
         {loadError && (
-          <div className="alert-banner alert-banner-danger" role="alert">
-            <div className="alert-banner-content">
-              <AlertTriangle size={18} />
-              <span>{loadError}</span>
-            </div>
-            <button type="button" className="btn btn-secondary" onClick={() => void loadInitialData()}>
-              重试
-            </button>
+          <div role="alert">
+            <p>
+              <AlertTriangle aria-hidden="true" />
+              {loadError}
+            </p>
+            <Button onClick={loadInitialData}>重试</Button>
           </div>
         )}
 
@@ -253,7 +216,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             health={health}
             settings={settings}
             jobs={jobs}
-            startingDownload={startingDownload}
             onStartDownload={handleStartDownload}
             onOpenVideoFolder={handleOpenVideoFolder}
             onCancelJob={handleCancelJob}
@@ -267,7 +229,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             api={api}
             health={health}
             settings={settings}
-            healthLoading={healthLoading}
             onRefreshHealth={refreshHealth}
             onSettingsSaved={(updated) => {
               settingsMutatedRef.current = true;
@@ -276,6 +237,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           />
         )}
       </main>
+
+      <ToastRegion aria-label="通知" />
     </div>
   );
 }

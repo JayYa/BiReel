@@ -1,3 +1,7 @@
+import { Button } from '@ui-sdk/react/button';
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
+import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
 import { Cookie, Info, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
@@ -11,7 +15,6 @@ import type { BiReelApiClient } from '../../api.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
 import { buildSelectedCookieSource, getBrowserLabel } from './cookieSource.js';
-import './CookieSourceSection.css';
 
 export interface CookieSourceSectionProps {
   api: BiReelApiClient;
@@ -23,6 +26,12 @@ export interface CookieSourceSectionProps {
   onSelectCookieBrowser: (browser: SupportedBrowser) => void;
 }
 
+const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string; description: string }[] = [
+  { value: 'none', label: '不使用', description: '默认匿名访问，不向 yt-dlp 传递额外 Cookies 参数' },
+  { value: 'extension', label: '扩展同步（推荐）', description: '由配套扩展自动同步浏览器中的 YouTube 登录态' },
+  { value: 'browser', label: '从 Firefox 读取', description: '由 yt-dlp 直接读取本机 Firefox 中的 YouTube 登录态' },
+];
+
 export function CookieSourceSection({
   api,
   settings,
@@ -32,7 +41,6 @@ export function CookieSourceSection({
   onSelectCookieMode,
   onSelectCookieBrowser,
 }: CookieSourceSectionProps) {
-  const [testingCookies, setTestingCookies] = useState(false);
   const [cookieTestResult, setCookieTestResult] = useState<CookiesTestResponse | null>(null);
   const [showMigrationNotice, setShowMigrationNotice] = useState(false);
   const [migrationNoticeShown, setMigrationNoticeShown] = useState(false);
@@ -55,7 +63,6 @@ export function CookieSourceSection({
   };
 
   const handleTestCookies = async () => {
-    setTestingCookies(true);
     setCookieTestResult(null);
     try {
       const result = await api.testCookies({
@@ -73,46 +80,37 @@ export function CookieSourceSection({
         },
         latencyMs: 0,
       });
-    } finally {
-      setTestingCookies(false);
     }
   };
 
   return (
-    <section className="card">
-      <div className="card-header">
+    <section>
+      <div>
         <div>
-          <h2 className="card-title">
-            <Cookie size={17} />
+          <h2>
+            <Cookie />
             YouTube Cookie Source
           </h2>
-          <p className="card-subtitle">
-            用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径
-          </p>
+          <p>用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径</p>
         </div>
-        <div className="cookie-header-actions">
-          {settings?.cookieSource.mode === 'browser' ? (
-            <span className="pill pill-success">浏览器：{getBrowserLabel(settings.cookieSource.browser)}</span>
-          ) : settings?.cookieSource.mode === 'extension' ? (
-            <span className="pill pill-success">扩展同步</span>
-          ) : (
-            <span className="pill pill-neutral">未使用</span>
-          )}
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void handleTestCookies()}
-            disabled={testingCookies}
-          >
-            <ShieldCheck size={15} />
-            {testingCookies ? '检测中…' : '检测 Cookies'}
-          </button>
+        <div>
+          <span>
+            {settings?.cookieSource.mode === 'browser'
+              ? `浏览器：${getBrowserLabel(settings.cookieSource.browser)}`
+              : settings?.cookieSource.mode === 'extension'
+                ? '扩展同步'
+                : '未使用'}
+          </span>
+          <Button onClick={handleTestCookies} pendingAnnouncement="检测中">
+            <ShieldCheck />
+            检测 Cookies
+          </Button>
         </div>
       </div>
 
       {showMigrationNotice && (
-        <div className="inline-feedback inline-feedback-info" role="note" aria-label="Cookie Source 已迁移">
-          <Info size={16} />
+        <div role="note" aria-label="Cookie Source 已迁移">
+          <Info />
           <span>
             BiReel 不再支持上传 cookies.txt，也不再读取 Edge、Chrome 等 Chromium 内核浏览器的
             Cookies，原有设置已切换为「不使用」。推荐安装配套扩展（Companion
@@ -121,86 +119,53 @@ export function CookieSourceSection({
         </div>
       )}
 
-      <div className="cookie-mode-grid" role="radiogroup" aria-label="YouTube Cookie Source 模式">
-        <label className={`cookie-mode-option ${cookieMode === 'none' ? 'cookie-mode-option-active' : ''}`}>
-          <input
-            type="radio"
-            name="cookie-source-mode"
-            value="none"
-            checked={cookieMode === 'none'}
-            onChange={() => {
-              selectCookieMode('none');
-            }}
-          />
-          <div>
-            <div className="cookie-mode-title">不使用</div>
-            <div className="cookie-mode-desc">默认匿名访问，不向 yt-dlp 传递额外 Cookies 参数</div>
-          </div>
-        </label>
-
-        <label className={`cookie-mode-option ${cookieMode === 'extension' ? 'cookie-mode-option-active' : ''}`}>
-          <input
-            type="radio"
-            name="cookie-source-mode"
-            value="extension"
-            checked={cookieMode === 'extension'}
-            onChange={() => {
-              selectCookieMode('extension');
-            }}
-          />
-          <div>
-            <div className="cookie-mode-title">
-              扩展同步 <span className="pill pill-success">推荐</span>
-            </div>
-            <div className="cookie-mode-desc">由配套扩展自动同步浏览器中的 YouTube 登录态</div>
-          </div>
-        </label>
-
-        <label className={`cookie-mode-option ${cookieMode === 'browser' ? 'cookie-mode-option-active' : ''}`}>
-          <input
-            type="radio"
-            name="cookie-source-mode"
-            value="browser"
-            checked={cookieMode === 'browser'}
-            onChange={() => {
-              selectCookieMode('browser');
-            }}
-          />
-          <div>
-            <div className="cookie-mode-title">从 Firefox 读取</div>
-            <div className="cookie-mode-desc">由 yt-dlp 直接读取本机 Firefox 中的 YouTube 登录态</div>
-          </div>
-        </label>
-      </div>
+      <RadioGroup
+        aria-label="YouTube Cookie Source 模式"
+        value={cookieMode}
+        onValueChange={(mode) => {
+          if (mode) selectCookieMode(mode);
+        }}
+      >
+        {COOKIE_MODE_OPTIONS.map((option) => (
+          <Field key={option.value}>
+            <Radio value={option.value}>
+              <RadioIndicator />
+            </Radio>
+            <FieldLabel>{option.label}</FieldLabel>
+            <FieldDescription>{option.description}</FieldDescription>
+          </Field>
+        ))}
+      </RadioGroup>
 
       {cookieMode === 'extension' && <SyncedCookiesPanel api={api} syncedCookies={settings?.syncedCookies ?? null} />}
 
       {cookieMode === 'browser' && (
-        <div className="cookie-panel">
-          <div className="field">
-            <label htmlFor="cookie-browser-select">选择浏览器</label>
-            <select
-              id="cookie-browser-select"
-              className="input"
-              value={cookieBrowser}
-              onChange={(e) => {
-                const browser = SUPPORTED_BROWSER_OPTIONS.find((option) => option.value === e.target.value)?.value;
-                if (!browser) return;
-                onSelectCookieBrowser(browser);
-                setCookieTestResult(null);
-              }}
-            >
+        <Field>
+          <FieldLabel>选择浏览器</FieldLabel>
+          <Select
+            items={[...SUPPORTED_BROWSER_OPTIONS]}
+            value={cookieBrowser}
+            onValueChange={(browser) => {
+              if (!browser) return;
+              onSelectCookieBrowser(browser);
+              setCookieTestResult(null);
+            }}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
               {SUPPORTED_BROWSER_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
+                <SelectItem key={option.value} value={option.value}>
                   {option.label}
-                </option>
+                </SelectItem>
               ))}
-            </select>
-            <div className="field-hint">
-              Edge、Chrome 等 Chromium 内核浏览器在 Windows 下会锁定并加密 Cookies，请改用「扩展同步」。
-            </div>
-          </div>
-        </div>
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            Edge、Chrome 等 Chromium 内核浏览器在 Windows 下会锁定并加密 Cookies，请改用「扩展同步」。
+          </FieldDescription>
+        </Field>
       )}
 
       {cookieTestResult && (

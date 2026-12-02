@@ -139,12 +139,11 @@ export function WorkbenchPage({
     }
   };
 
-  const handleConfirmDelete = async (job: Job, options: { deleteFiles: boolean }) => {
-    if (!onDeleteJob) {
+  const handleConfirmDelete = async (options: { deleteFiles: boolean }) => {
+    if (!onDeleteJob || !deleteTargetJob) {
       return;
     }
-    await onDeleteJob(job.id, options);
-    setDeleteTargetJob(null);
+    await onDeleteJob(deleteTargetJob.id, options);
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
@@ -304,14 +303,7 @@ export function WorkbenchPage({
         </div>
       </section>
 
-      {deleteTargetJob && (
-        <DeleteJobDialog
-          key={deleteTargetJob.id}
-          job={deleteTargetJob}
-          onClose={() => setDeleteTargetJob(null)}
-          onConfirm={(options) => handleConfirmDelete(deleteTargetJob, options)}
-        />
-      )}
+      <DeleteJobDialog job={deleteTargetJob} onClose={() => setDeleteTargetJob(null)} onConfirm={handleConfirmDelete} />
     </div>
   );
 }

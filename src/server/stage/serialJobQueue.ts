@@ -35,6 +35,7 @@ export class SerialJobQueue<RunOptions> {
       isShuttingDown: () => boolean;
       loadJob: (jobId: string) => Promise<Job | null>;
       runJob: (job: Job, options: RunOptions, signal: AbortSignal) => Promise<void>;
+      onRunError: (jobId: string, err: unknown) => void;
     },
   ) {}
 
@@ -111,6 +112,10 @@ export class SerialJobQueue<RunOptions> {
     if (this.options.isShuttingDown() || signal.aborted || !job) {
       return;
     }
-    await this.options.runJob(job, run.options, signal);
+    try {
+      await this.options.runJob(job, run.options, signal);
+    } catch (err) {
+      this.options.onRunError(run.jobId, err);
+    }
   }
 }

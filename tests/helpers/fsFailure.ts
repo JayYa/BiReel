@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { vi } from 'vitest';
 
-type FailableFsMethod = 'readdir' | 'lstat' | 'rm' | 'readFile';
+type FailableFsMethod = 'readdir' | 'lstat' | 'rm' | 'readFile' | 'rename';
 
 export function failFsCallFor(
   method: FailableFsMethod,
@@ -31,6 +31,13 @@ export function failFsCallFor(
       const error = failNow(target);
       if (error) throw error;
       return real(target);
+    });
+  } else if (method === 'rename') {
+    const real = fs.rename.bind(fs);
+    vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      const error = failNow(to);
+      if (error) throw error;
+      return real(from, to);
     });
   } else if (method === 'readFile') {
     const real = fs.readFile.bind(fs);

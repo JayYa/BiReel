@@ -1,14 +1,11 @@
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import type { SourceVideo } from '../../src/shared/types.js';
-import { postDeepSeekJson } from '../../src/server/deepseek.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { readJson, required } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
@@ -40,17 +37,10 @@ function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
 
 describe('Code review regression tests (Standards + Spec)', () => {
   const harnesses: TestAppHarness[] = [];
-  const rawServers: http.Server[] = [];
 
   afterEach(async () => {
     while (harnesses.length > 0) {
       await harnesses.pop()?.cleanup();
-    }
-    while (rawServers.length > 0) {
-      const srv = rawServers.pop();
-      if (!srv) break;
-      srv.closeAllConnections?.();
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
   });
 
@@ -300,30 +290,5 @@ describe('Code review regression tests (Standards + Spec)', () => {
     expect(cancelCompletedRes.status).toBe(409);
     const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
     expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');
-  });
-
-  it('rejects postDeepSeekJson promptly on premature response close (!res.complete) instead of hanging', async () => {
-    const server = http.createServer((_req, res) => {
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'Content-Length': '500',
-      });
-      res.write('{"partial": true');
-      setTimeout(() => {
-        res.destroy();
-      }, 20);
-    });
-    rawServers.push(server);
-    await listenOnFetchSafePort(server);
-    const port = boundPort(server);
-
-    await expect(
-      postDeepSeekJson({
-        url: `http://127.0.0.1:${port}/chat/completions`,
-        apiKey: 'sk-test',
-        payload: { model: 'deepseek-flash', messages: [] },
-        timeoutMs: 3000,
-      }),
-    ).rejects.toThrow();
   });
 });

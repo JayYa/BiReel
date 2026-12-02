@@ -9,6 +9,7 @@ import type { Clock } from './clock.js';
 import type { StageRun } from './stageRun.js';
 import { MISSING_SOURCE_SUBTITLE, type VideoFolders } from './videoFolder/index.js';
 import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from './subtitlePipeline.js';
+import { createDeepSeekAdapter } from './deepseek.js';
 import { translateSubtitleCues, type TranslationPipelineOptions } from './subtitleTranslator.js';
 
 export interface TranslationJobContext {
@@ -70,7 +71,7 @@ export async function runTranslationJob(
       cues: preparedCues,
       sourceLanguage: `${subtitleTrack.languageName} (${subtitleTrack.languageCode})`,
       videoTitle: initialJob.title,
-      config: config.deepseek,
+      deepSeek: createDeepSeekAdapter(config.deepseek, { clock: ctx.clock }),
       signal: run.signal,
       ...ctx.translationOptions,
       onProgress: (progress) => {

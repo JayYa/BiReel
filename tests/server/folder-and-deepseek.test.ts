@@ -227,4 +227,64 @@ describe('POST /api/settings/deepseek/test', () => {
     expect(authBody.ok).toBe(false);
     expect(authBody.message).toContain('401');
   });
+
+  async function testConnection(app: TestAppHarness, body: Record<string, string>) {
+    const res = await fetch(`${app.baseUrl}/api/settings/deepseek/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    return readJson(res, isDeepSeekTestResponse);
+  }
+
+  it('returns a failed result with the reason when the unsaved Base URL is invalid', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    const invalid = await testConnection(app, { apiKey: 'sk-key', baseUrl: 'not-a-valid-url' });
+    expect(invalid).toMatchObject({ ok: false, baseUrl: 'not-a-valid-url', latencyMs: 0 });
+    expect(invalid.message).toContain('格式不正确');
+
+    const ftp = await testConnection(app, { apiKey: 'sk-key', baseUrl: 'ftp://example.com' });
+    expect(ftp.ok).toBe(false);
+    expect(ftp.message).toContain('仅支持 http:// 或 https://');
+  });
+
+  it('requests the same completions URL for a saved Base URL that already ends in /chat/completions', async () => {
+    const stub = await createDeepSeekStubServer();
+    stubs.push(stub);
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-saved', baseUrl: `${stub.baseUrl}/chat/completions/` } }),
+    });
+
+    expect((await testConnection(app, {})).ok).toBe(true);
+    expect(stub.requests.map((r) => r.url)).toEqual(['/chat/completions']);
+  });
+
+  it('explains key, balance, model, rate limit and server errors in the test-connection wording', async () => {
+    let status = 0;
+    const stub = await createDeepSeekStubServer(() => ({ status, body: { error: { message: 'detail' } } }));
+    stubs.push(stub);
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    const cases = [
+      [401, '认证失败（HTTP 401）：请检查 DeepSeek API Key 是否正确（detail）'],
+      [402, '账户余额不足（HTTP 402）：请前往 DeepSeek 控制台充值后重试（detail）'],
+      [404, '接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「deepseek-chat」（detail）'],
+      [429, '触发接口限流（HTTP 429）：请稍后再试（detail）'],
+      [500, 'DeepSeek 接口返回错误（HTTP 500）（detail）'],
+    ] as const;
+    for (const [nextStatus, message] of cases) {
+      status = nextStatus;
+      const result = await testConnection(app, { apiKey: 'sk-key', baseUrl: stub.baseUrl, model: 'deepseek-chat' });
+      expect(result).toMatchObject({ ok: false, message, model: 'deepseek-chat', baseUrl: stub.baseUrl });
+    }
+  });
 });

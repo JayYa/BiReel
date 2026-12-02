@@ -34,9 +34,3 @@
   max-width: 20rem;
   height: auto;
 }
-
-:where(:not([data-slot])) > svg {
-  width: 1em;
-  height: 1em;
-  vertical-align: -0.125em;
-}

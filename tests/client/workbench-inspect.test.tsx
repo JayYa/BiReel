@@ -212,7 +212,7 @@ describe('Workbench video inspect & preview card UI', () => {
 
     inspectGate.resolve();
     expect(await screen.findByText('Silent Nature Footage')).toBeInTheDocument();
-    expect(inspectButton).not.toHaveAttribute('aria-busy', 'true');
+    expect(inspectButton).not.toHaveAttribute('aria-busy');
     expect(fakeYtDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(1);
   });
 

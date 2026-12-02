@@ -1,4 +1,3 @@
-import http from 'node:http';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { toast } from '@ui-sdk/react/toast';
@@ -6,52 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
-import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
+import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
 import { createTestApp } from '../helpers/testEnv.js';
 
-const missing = async (customPath?: string) => ({
+const ytDlpNotFound = async (customPath?: string) => ({
   available: false,
   version: null,
   resolvedPath: customPath || 'missing',
   error: '未找到可执行文件（ENOENT）',
 });
-
-async function startFlakySettingsProxy(rawServers: http.Server[], targetBaseUrl: string, retryGate: Promise<void>) {
-  const target = new URL(targetBaseUrl);
-  let settingsRequests = 0;
-  const proxy = http.createServer((req, res) => {
-    const forward = () => {
-      const upstream = http.request(
-        {
-          hostname: target.hostname,
-          port: target.port,
-          path: req.url,
-          method: req.method,
-          headers: { ...req.headers, host: target.host },
-        },
-        (upstreamRes) => {
-          res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
-          upstreamRes.pipe(res);
-        },
-      );
-      req.pipe(upstream);
-    };
-    if (req.method === 'GET' && req.url === '/api/settings') {
-      settingsRequests += 1;
-      if (settingsRequests === 1) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: '配置暂不可用' }));
-        return;
-      }
-      retryGate.then(forward, () => res.destroy());
-      return;
-    }
-    forward();
-  });
-  rawServers.push(proxy);
-  await listenOnFetchSafePort(proxy);
-  return `http://127.0.0.1:${boundPort(proxy)}`;
-}
 
 describe('App shell', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
@@ -106,7 +68,7 @@ describe('App shell', () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: { checkYtDlp: missing },
+      hostOverrides: { checkYtDlp: ytDlpNotFound },
     });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
@@ -123,7 +85,18 @@ describe('App shell', () => {
     const backend = await createTestApp();
     harnesses.push(backend);
     const retryGate = createDeferred();
-    const proxyUrl = await startFlakySettingsProxy(rawServers, backend.baseUrl, retryGate.promise);
+    let settingsRequests = 0;
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
+      if (req.method !== 'GET' || req.url !== '/api/settings') return false;
+      settingsRequests += 1;
+      if (settingsRequests === 1) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '配置暂不可用' }));
+      } else {
+        holdUntil(retryGate.promise, res, forward);
+      }
+      return true;
+    });
     render(<App apiBaseUrl={proxyUrl} />);
 
     const main = screen.getByRole('main');

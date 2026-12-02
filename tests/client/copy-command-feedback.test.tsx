@@ -4,7 +4,7 @@ import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
-const missing = async (customPath?: string) => ({
+const binaryNotFound = async (customPath?: string) => ({
   available: false,
   version: null,
   resolvedPath: customPath || 'missing',
@@ -40,7 +40,7 @@ describe('SettingsPage copy-command feedback', () => {
   async function renderSettingsWithMissingBinaries() {
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('darwin'),
-      hostOverrides: { checkYtDlp: missing, checkFfmpeg: missing },
+      hostOverrides: { checkYtDlp: binaryNotFound, checkFfmpeg: binaryNotFound },
     });
     harnesses.push(backend);
 

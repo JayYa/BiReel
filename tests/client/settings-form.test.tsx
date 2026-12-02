@@ -1,19 +1,17 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
-import { createDeferred } from '../helpers/lifecycleJobs.js';
-import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
+import { createTestApp } from '../helpers/testEnv.js';
 
 describe('设置页表单', () => {
-  const harnesses: TestAppHarness[] = [];
+  const { harnesses } = trackLifecycleResources();
 
-  afterEach(async () => {
+  afterEach(() => {
+    vi.useRealTimers();
     cleanup();
-    while (harnesses.length > 0) {
-      await harnesses.pop()?.cleanup();
-    }
   });
 
   async function renderSettings(hostOverrides?: Partial<HostAdapter>) {
@@ -86,20 +84,19 @@ describe('设置页表单', () => {
   });
 
   it('confirms a successful save with a 设置已保存 toast that goes away on its own', async () => {
-    const user = userEvent.setup();
     await renderSettings();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
     expect(saveButton()).toBeEnabled();
     await user.click(saveButton());
 
     const region = await screen.findByRole('region', { name: '通知' });
     expect(await within(region).findByText('设置已保存')).toBeInTheDocument();
-    await waitFor(
-      () => {
-        expect(within(region).queryByText('设置已保存')).toBeNull();
-      },
-      { timeout: 8000 },
-    );
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(within(region).queryByText('设置已保存')).toBeNull();
   });
 
   it('shows a failed save inline instead of as a toast', async () => {
@@ -140,7 +137,7 @@ describe('设置页表单', () => {
     const region = await screen.findByRole('region', { name: '通知' });
     expect(await within(region).findByText('设置已保存')).toBeInTheDocument();
     await waitFor(() => {
-      expect(saveButton()).not.toHaveAttribute('data-pending');
+      expect(saveButton()).not.toHaveAttribute('aria-busy');
     });
     expect(backend.hostCalls.checkYtDlpPaths.length).toBe(checksBefore + 1);
     expect(within(region).getAllByText('设置已保存')).toHaveLength(1);
@@ -162,7 +159,7 @@ describe('设置页表单', () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue('E:\\Picked');
-      expect(pick).not.toHaveAttribute('data-pending');
+      expect(pick).not.toHaveAttribute('aria-busy');
     });
     expect(backend.hostCalls.pickFolderInitialDirs).toHaveLength(1);
   });

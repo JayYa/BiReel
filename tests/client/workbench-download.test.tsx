@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { chooseOption } from '../helpers/uiSelect.js';
-import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { createDeferred, extractOutputBase } from '../helpers/lifecycleJobs.js';
+import { createTestApp } from '../helpers/testEnv.js';
+import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
+import { createDeferred, extractOutputBase, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 
 function makeVideoMetadata(videoId: string, title: string, includeSubtitles = true) {
   return JSON.stringify({
@@ -40,13 +41,10 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
 }
 
 describe('Workbench download queue, live SSE progress, error state, and open folder UI', () => {
-  const harnesses: TestAppHarness[] = [];
+  const { harnesses, rawServers } = trackLifecycleResources();
 
-  afterEach(async () => {
+  afterEach(() => {
     cleanup();
-    while (harnesses.length > 0) {
-      await harnesses.pop()?.cleanup();
-    }
   });
 
   it('starts a download from preview card, streams real-time SSE percent/speed, completes, and opens the VideoFolder', async () => {
@@ -185,5 +183,43 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     await waitFor(() => {
       expect(screen.getByText(/默认下载路径指向的不是文件夹/)).toBeInTheDocument();
     });
+  });
+
+  it('keeps 开始下载 pending while the Job is being created so a second press creates no second Job', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stdout: makeVideoMetadata('pendDl00001', 'Pending Start Video', false) }),
+        download: () => ({ exitCode: 1, stderr: 'ERROR: stop here' }),
+      }),
+    });
+    harnesses.push(backend);
+    const gate = createDeferred();
+    const createRequests: string[] = [];
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
+      if (req.method !== 'POST' || req.url !== '/api/jobs') return false;
+      createRequests.push(req.url);
+      holdUntil(gate.promise, res, forward);
+      return true;
+    });
+
+    render(<App apiBaseUrl={proxyUrl} />);
+    await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://www.youtube.com/watch?v=pendDl00001');
+    await user.click(screen.getByRole('button', { name: '解析' }));
+    expect(await screen.findByText('Pending Start Video')).toBeInTheDocument();
+
+    const startBtn = screen.getByRole('button', { name: '开始下载' });
+    expect(startBtn).toBeEnabled();
+    await user.click(startBtn);
+    await waitFor(() => expect(createRequests).toHaveLength(1));
+    expect(startBtn).toHaveAttribute('aria-busy', 'true');
+    await user.click(startBtn);
+
+    gate.resolve();
+    const jobList = screen.getByRole('region', { name: '任务列表' });
+    expect(await within(jobList).findByText('Pending Start Video')).toBeInTheDocument();
+    await waitFor(() => expect(startBtn).not.toHaveAttribute('aria-busy'));
+    expect(createRequests).toHaveLength(1);
+    expect(within(jobList).getAllByText('Pending Start Video')).toHaveLength(1);
   });
 });

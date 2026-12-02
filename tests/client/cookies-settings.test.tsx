@@ -120,7 +120,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
       expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(/耗时 \d+ ms/);
     });
     await waitFor(() => {
-      expect(testButton).not.toHaveAttribute('aria-busy', 'true');
+      expect(testButton).not.toHaveAttribute('aria-busy');
     });
     expect(ytDlp.calls.filter((call) => call.action === 'cookieTest')).toHaveLength(1);
   });

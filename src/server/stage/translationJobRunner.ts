@@ -8,15 +8,13 @@ import { isTranslationConfigured, type SettingsStore } from '../settingsStore.js
 import type { Clock } from '../clock.js';
 import type { StageRun } from './stageRun.js';
 import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
-import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from '../subtitlePipeline.js';
+import { buildBilingualSubtitle } from '../subtitles/index.js';
 import { createDeepSeekAdapter } from '../deepseek.js';
-import { translateSubtitleCues, type TranslationPipelineOptions } from '../subtitleTranslator.js';
 
 interface TranslationJobContext {
   settingsStore: SettingsStore;
   clock: Clock;
   videoFolders: VideoFolders;
-  translationOptions: TranslationPipelineOptions;
 }
 
 type TranslationStageRun = StageRun<[facts: BeginTranslationFacts], JobTranslationProgress, TranslationOutcome>;
@@ -38,24 +36,13 @@ export async function runTranslationJob(
   }
 
   try {
-    const sourceSubtitleContent = await folder.readSourceSubtitle();
-
-    const parsedCues = parseSubtitleCues(sourceSubtitleContent);
-    const preparedCues = preprocessSubtitleCues(parsedCues, subtitleTrack.origin);
-    if (preparedCues.length === 0) {
-      throw new Error('预处理后的字幕内容为空，无法翻译。');
-    }
-
-    run.progress({ completedCues: 0, totalCues: preparedCues.length });
-
-    const bilingualCues = await translateSubtitleCues({
-      clock: ctx.clock,
-      cues: preparedCues,
-      sourceLanguage: `${subtitleTrack.languageName} (${subtitleTrack.languageCode})`,
+    const bilingual = await buildBilingualSubtitle({
+      sourceSubtitle: await folder.readSourceSubtitle(),
+      subtitleTrack,
       videoTitle: translatingJob.title,
       deepSeek: createDeepSeekAdapter(config.deepseek, { clock: ctx.clock }),
+      clock: ctx.clock,
       signal: run.signal,
-      ...ctx.translationOptions,
       onProgress: (progress) => {
         run.progress({ ...progress });
       },
@@ -65,13 +52,12 @@ export async function runTranslationJob(
       return;
     }
 
-    const assContent = renderBilingualAss(bilingualCues, { title: translatingJob.title });
-    const bilingualSubtitlePath = await folder.writeBilingual(assContent);
+    const bilingualSubtitlePath = await folder.writeBilingual(bilingual.assContent);
 
     await run.settle({
       kind: 'completed',
       bilingualSubtitlePath,
-      totalCues: preparedCues.length,
+      totalCues: bilingual.totalCues,
     });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {

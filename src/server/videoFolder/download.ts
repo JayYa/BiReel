@@ -4,7 +4,7 @@ import type { DownloadedFiles, DownloadOutcome } from '../../shared/jobLifecycle
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
-import { normalizeSubtitleToSrt } from '../subtitlePipeline.js';
+import { normalizeSubtitleToSrt } from '../subtitles/index.js';
 import { sourceSubtitlePathOf, type FolderPaths } from './naming.js';
 import { overwrite, removeWithRetry } from './removal.js';
 
@@ -181,16 +181,24 @@ export async function receiveDownload(
     };
   }
 
-  const normalizedSrt = normalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
+  const normalized = normalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
+  if (normalized.kind === 'no_usable_cue') {
+    await removeIntermediateSubtitles(paths, clock);
+    return {
+      kind: 'failed',
+      errorMessage: `所选字幕轨道（${track.languageCode}）内容为空或无法解析，请重试或更换字幕轨道。`,
+      produced: files,
+    };
+  }
 
   if (track.isChinese) {
-    await keepSubtitle(paths, paths.chineseSubtitle, normalizedSrt, 'chinese', clock);
+    await keepSubtitle(paths, paths.chineseSubtitle, normalized.srt, 'chinese', clock);
     return { kind: 'chinese', ...files, chineseSubtitlePath: paths.chineseSubtitle };
   }
 
   const sourceSubtitlePath = sourceSubtitlePathOf(paths, track.languageCode);
   await fs.mkdir(paths.sourceDir, { recursive: true });
-  await keepSubtitle(paths, sourceSubtitlePath, normalizedSrt, 'none', clock);
+  await keepSubtitle(paths, sourceSubtitlePath, normalized.srt, 'none', clock);
   return { kind: 'source_subtitle', ...files, sourceSubtitlePath };
 }
 

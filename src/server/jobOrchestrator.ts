@@ -28,7 +28,6 @@ import {
   type TranslationStage,
 } from './stage/index.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
-import type { TranslationPipelineOptions } from './subtitleTranslator.js';
 import {
   invalidVideoFolderPathError,
   isSameVideoFolderPath,
@@ -45,7 +44,6 @@ export interface JobOrchestratorOptions {
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   hostPlatform?: HostPlatform;
-  translationOptions?: TranslationPipelineOptions;
 }
 
 function translationFactsOf(config: AppConfig): TranslationFacts {
@@ -95,7 +93,6 @@ export class JobOrchestrator {
       settingsStore: this.settingsStore,
       videoFolders: this.videoFolders,
       clock: this.clock,
-      translationOptions: options.translationOptions ?? {},
     });
     this.downloadStage = createDownloadStage({
       jobLedger: this.jobLedger,

@@ -1,4 +1,4 @@
-import type { SubtitleOrigin } from '../shared/types.js';
+import type { SubtitleOrigin } from '../../shared/types.js';
 
 export interface SubtitleCue {
   index: number;
@@ -54,6 +54,13 @@ function cleanCueTextLine(line: string): string {
     .replace(/<\d{2}:\d{2}[.,]\d{1,3}>/g, '')
     .replace(/<\/?(?:c|b|i|u|v|lang|ruby|rt)(?:\.[^>]*)?(?:\s[^>]*)?>/gi, '');
   return decodeSubtitleEntities(withoutTags).trim();
+}
+
+export class NoUsableCueError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NoUsableCueError';
+  }
 }
 
 export function parseSubtitleCues(
@@ -123,7 +130,7 @@ export function parseSubtitleCues(
   }
 
   if (cues.length === 0) {
-    throw new Error(emptyErrorMessage);
+    throw new NoUsableCueError(emptyErrorMessage);
   }
 
   return cues;
@@ -413,8 +420,22 @@ function formatSrtTimestampFromMs(ms: number): string {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(millis).padStart(3, '0')}`;
 }
 
-export function normalizeSubtitleToSrt(rawContent: string): string {
-  const cues = parseSubtitleCues(rawContent, '字幕文件内容为空或格式无法解析，无法规范化为 .srt');
+export type NormalizedSubtitle = { kind: 'srt'; srt: string } | { kind: 'no_usable_cue' };
+
+export function normalizeSubtitleToSrt(rawContent: string): NormalizedSubtitle {
+  let cues: SubtitleCue[];
+  try {
+    cues = parseSubtitleCues(rawContent);
+  } catch (err) {
+    if (err instanceof NoUsableCueError) {
+      return { kind: 'no_usable_cue' };
+    }
+    throw err;
+  }
+  return { kind: 'srt', srt: renderSrt(cues) };
+}
+
+function renderSrt(cues: SubtitleCue[]): string {
   return `${cues
     .map(
       (cue) =>

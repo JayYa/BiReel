@@ -5,7 +5,6 @@ import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
-import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';
@@ -123,7 +122,6 @@ export async function createTestApp(options?: {
   hostOverrides?: Partial<HostAdapter>;
   baseHostAdapter?: HostAdapter;
   staticDir?: string;
-  translationOptions?: TranslationPipelineOptions;
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
   fakeYtDlp?: FakeYtDlp;
@@ -148,7 +146,6 @@ export async function createTestApp(options?: {
     defaultDownloadDir,
     hostAdapter: hostBundle.adapter,
     staticDir: options?.staticDir,
-    translationOptions: options?.translationOptions,
     hostPlatform,
   });
   if (!options?.freshInstall) {
@@ -177,7 +174,6 @@ export async function createTestApp(options?: {
         defaultDownloadDir,
         hostAdapter: hostBundle.adapter,
         staticDir: options?.staticDir,
-        translationOptions: options?.translationOptions,
         hostPlatform,
       });
       started = await startAppOnFetchSafePort(instance);

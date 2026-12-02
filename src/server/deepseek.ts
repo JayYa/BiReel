@@ -7,6 +7,7 @@ import {
   type DeepSeekTestResponse,
 } from '../shared/types.js';
 import type { Clock } from './clock.js';
+import { DeepSeekPortFailure, type DeepSeekPort } from './subtitles/index.js';
 import { isRecord } from '../shared/guards.js';
 
 function parseDeepSeekBaseUrl(trimmedBaseUrl: string): URL {
@@ -67,32 +68,14 @@ function completionsUrlOf(baseUrl: string): URL {
   return parsed;
 }
 
-export interface DeepSeekMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-}
-
-export interface DeepSeekCompleteOptions {
-  timeoutMs: number;
-  signal: AbortSignal;
-}
-
-export interface DeepSeekAdapter {
+export interface DeepSeekAdapter extends DeepSeekPort {
   testConnection(): Promise<DeepSeekTestResponse>;
-  complete(messages: readonly DeepSeekMessage[], options: DeepSeekCompleteOptions): Promise<string>;
 }
 
-export function isRetryableDeepSeekError(err: unknown): err is DeepSeekCompletionError {
-  return err instanceof DeepSeekCompletionError && err.retryable;
-}
-
-export class DeepSeekCompletionError extends Error {
-  readonly retryable: boolean;
-
+export class DeepSeekCompletionError extends DeepSeekPortFailure {
   constructor(message: string, retryable: boolean) {
-    super(message);
+    super(message, retryable);
     this.name = 'DeepSeekCompletionError';
-    this.retryable = retryable;
   }
 }
 

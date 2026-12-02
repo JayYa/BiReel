@@ -41,7 +41,6 @@ function makeJob(status: JobStatus, videoFolder: string): Job {
   };
 }
 
-
 const FOLDER = '/downloads/Lifecycle Video [lcVid000001]';
 
 describe('Job lifecycle: opening the Video Folder', () => {

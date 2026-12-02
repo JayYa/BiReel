@@ -191,10 +191,7 @@ interface WorkingAutoCue {
   lastRawLines: string[];
 }
 
-export function preprocessSubtitleCues(
-  cues: readonly SubtitleCue[],
-  origin: SubtitleOrigin,
-): SubtitleCue[] {
+export function preprocessSubtitleCues(cues: readonly SubtitleCue[], origin: SubtitleOrigin): SubtitleCue[] {
   if (cues.length === 0) {
     return [];
   }
@@ -251,14 +248,9 @@ export function preprocessSubtitleCues(
 
       const isPrefixGrowth =
         normCurr.length > normPrev.length &&
-        (normCurr.startsWith(`${normPrev} `) ||
-          (isPredominantlyCjk(currText) && normCurr.startsWith(normPrev)));
+        (normCurr.startsWith(`${normPrev} `) || (isPredominantlyCjk(currText) && normCurr.startsWith(normPrev)));
 
-      if (
-        isPrefixGrowth &&
-        cue.startMs <= prev.endMs + 300 &&
-        cue.endMs - prev.startMs <= MAX_MERGED_DURATION_MS
-      ) {
+      if (isPrefixGrowth && cue.startMs <= prev.endMs + 300 && cue.endMs - prev.startMs <= MAX_MERGED_DURATION_MS) {
         prev.text = currText;
         prev.endMs = Math.max(prev.endMs, cue.endMs);
         prev.lastRawLines = rawLines;
@@ -267,8 +259,7 @@ export function preprocessSubtitleCues(
 
       if (
         cue.startMs <= prev.endMs + 300 &&
-        (normPrev.endsWith(` ${normCurr}`) ||
-          (isPredominantlyCjk(prev.text) && normPrev.endsWith(normCurr)))
+        (normPrev.endsWith(` ${normCurr}`) || (isPredominantlyCjk(prev.text) && normPrev.endsWith(normCurr)))
       ) {
         prev.lastRawLines = rawLines;
         continue;
@@ -291,13 +282,11 @@ export function preprocessSubtitleCues(
     }
   }
 
-  const nonOverlapping: Array<{ startMs: number; endMs: number; text: string }> = deduped.map(
-    (item) => ({
-      startMs: Math.max(0, item.startMs),
-      endMs: Math.max(item.endMs, Math.max(0, item.startMs) + MIN_CUE_DURATION_MS),
-      text: item.text,
-    }),
-  );
+  const nonOverlapping: Array<{ startMs: number; endMs: number; text: string }> = deduped.map((item) => ({
+    startMs: Math.max(0, item.startMs),
+    endMs: Math.max(item.endMs, Math.max(0, item.startMs) + MIN_CUE_DURATION_MS),
+    text: item.text,
+  }));
 
   let previous: (typeof nonOverlapping)[number] | undefined;
   for (const curr of nonOverlapping) {
@@ -329,9 +318,7 @@ export function preprocessSubtitleCues(
     const gapMs = curr.startMs - prev.endMs;
     const mergedDurationMs = curr.endMs - prev.startMs;
     const candidateText = joinSubtitleFragments(prev.text, curr.text);
-    const maxChars = isPredominantlyCjk(candidateText)
-      ? MAX_MERGED_CHARS_CJK
-      : MAX_MERGED_CHARS_LATIN;
+    const maxChars = isPredominantlyCjk(candidateText) ? MAX_MERGED_CHARS_CJK : MAX_MERGED_CHARS_LATIN;
 
     const shouldMerge =
       gapMs <= MAX_MERGE_GAP_MS &&
@@ -372,12 +359,7 @@ export function escapeAssText(rawText: string): string {
   const normalized = rawText.replace(/\r\n?/g, '\n');
   return normalized
     .split('\n')
-    .map((line) =>
-      line
-        .replace(/\{/g, '｛')
-        .replace(/\}/g, '｝')
-        .replace(/\\/g, '\\\u2060'),
-    )
+    .map((line) => line.replace(/\{/g, '｛').replace(/\}/g, '｝').replace(/\\/g, '\\\u2060'))
     .join('\\N');
 }
 
@@ -385,10 +367,7 @@ function sanitizeAssHeaderValue(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim() || 'BiReel Bilingual Subtitle';
 }
 
-export function renderBilingualAss(
-  cues: readonly BilingualCue[],
-  options: RenderBilingualAssOptions = {},
-): string {
+export function renderBilingualAss(cues: readonly BilingualCue[], options: RenderBilingualAssOptions = {}): string {
   const title = sanitizeAssHeaderValue(options.title ?? 'BiReel Bilingual Subtitle');
 
   const lines: string[] = [
@@ -435,10 +414,7 @@ function formatSrtTimestampFromMs(ms: number): string {
 }
 
 export function normalizeSubtitleToSrt(rawContent: string): string {
-  const cues = parseSubtitleCues(
-    rawContent,
-    '字幕文件内容为空或格式无法解析，无法规范化为 .srt',
-  );
+  const cues = parseSubtitleCues(rawContent, '字幕文件内容为空或格式无法解析，无法规范化为 .srt');
   return `${cues
     .map(
       (cue) =>

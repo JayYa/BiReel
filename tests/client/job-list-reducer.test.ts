@@ -2,12 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialJobListState, reduceJobList, selectJobs } from '../../src/client/jobList.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
 
-function makeJob(
-  id: string,
-  status: JobStatus,
-  revision: number,
-  createdAt = '2026-01-01T00:00:00.000Z',
-): Job {
+function makeJob(id: string, status: JobStatus, revision: number, createdAt = '2026-01-01T00:00:00.000Z'): Job {
   return {
     id,
     videoId: 'jlVid000001',

@@ -16,8 +16,24 @@ const RICH_VIDEO_JSON = JSON.stringify({
   formats: [
     { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 12_000_000 },
     { format_id: '313', ext: 'webm', vcodec: 'vp9', acodec: 'none', height: 2160, fps: 60, filesize: 320_000_000 },
-    { format_id: '137', ext: 'mp4', vcodec: 'avc1.640028', acodec: 'none', height: 1080, fps: 30, filesize: 90_000_000 },
-    { format_id: '299', ext: 'mp4', vcodec: 'avc1.64002a', acodec: 'none', height: 1080, fps: 60, filesize: 130_000_000 },
+    {
+      format_id: '137',
+      ext: 'mp4',
+      vcodec: 'avc1.640028',
+      acodec: 'none',
+      height: 1080,
+      fps: 30,
+      filesize: 90_000_000,
+    },
+    {
+      format_id: '299',
+      ext: 'mp4',
+      vcodec: 'avc1.64002a',
+      acodec: 'none',
+      height: 1080,
+      fps: 60,
+      filesize: 130_000_000,
+    },
     { format_id: '298', ext: 'mp4', vcodec: 'avc1.4d4020', acodec: 'none', height: 720, fps: 60, filesize: 55_000_000 },
   ],
   subtitles: {
@@ -64,10 +80,7 @@ describe('Workbench video inspect & preview card UI', () => {
     render(<App apiBaseUrl={backend.baseUrl} />);
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
-    await user.type(
-      urlInput,
-      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest123&index=2',
-    );
+    await user.type(urlInput, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest123&index=2');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => {
@@ -140,9 +153,7 @@ describe('Workbench video inspect & preview card UI', () => {
 
     const subtitleSelect = instanceOf(screen.getByLabelText('字幕轨道'), HTMLSelectElement);
     expect(subtitleSelect.value).toBe('none');
-    expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent(
-      /仅下载视频/,
-    );
+    expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent(/仅下载视频/);
   });
 
   it('shows the failure message and the next-step hint separately when yt-dlp hits a bot check', async () => {

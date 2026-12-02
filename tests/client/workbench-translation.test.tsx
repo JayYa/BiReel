@@ -20,7 +20,15 @@ function makeVideoMetadata(videoId: string, title: string) {
     language: 'en',
     formats: [
       { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 4_000_000 },
-      { format_id: '137', ext: 'mp4', vcodec: 'avc1.640028', acodec: 'none', height: 1080, fps: 30, filesize: 40_000_000 },
+      {
+        format_id: '137',
+        ext: 'mp4',
+        vcodec: 'avc1.640028',
+        acodec: 'none',
+        height: 1080,
+        fps: 30,
+        filesize: 40_000_000,
+      },
     ],
     subtitles: {
       en: [{ ext: 'vtt', name: 'English' }],
@@ -118,50 +126,54 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     const server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => void (async () => {
-        batchRequests += 1;
-        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        const cues = extractTargetCues(body);
+      req.on(
+        'end',
+        () =>
+          void (async () => {
+            batchRequests += 1;
+            const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            const cues = extractTargetCues(body);
 
-        if (cues.some((c) => c.index === 1)) {
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(
-            JSON.stringify({
-              choices: [
-                {
-                  message: {
-                    role: 'assistant',
-                    content: JSON.stringify({
-                      translations: cues.map((c) => ({ index: c.index, text: `译文 ${c.index}` })),
-                    }),
+            if (cues.some((c) => c.index === 1)) {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(
+                JSON.stringify({
+                  choices: [
+                    {
+                      message: {
+                        role: 'assistant',
+                        content: JSON.stringify({
+                          translations: cues.map((c) => ({ index: c.index, text: `译文 ${c.index}` })),
+                        }),
+                      },
+                    },
+                  ],
+                }),
+              );
+              batch1Done.resolve();
+              return;
+            }
+
+            await batch2Gate.promise;
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(
+              JSON.stringify({
+                choices: [
+                  {
+                    message: {
+                      role: 'assistant',
+                      content: JSON.stringify({
+                        translations: cues.map((c) => ({ index: c.index, text: `译文 ${c.index}` })),
+                      }),
+                    },
                   },
-                },
-              ],
-            }),
-          );
-          batch1Done.resolve();
-          return;
-        }
-
-        await batch2Gate.promise;
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  role: 'assistant',
-                  content: JSON.stringify({
-                    translations: cues.map((c) => ({ index: c.index, text: `译文 ${c.index}` })),
-                  }),
-                },
-              },
-            ],
-          }),
-        );
-      })());
+                ],
+              }),
+            );
+          })(),
+      );
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
@@ -201,10 +213,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
         expect(screen.getByText(/已配置/)).toBeInTheDocument();
       });
 
-      await user.type(
-        screen.getByLabelText('YouTube 视频链接'),
-        'https://www.youtube.com/watch?v=progUI00001',
-      );
+      await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://www.youtube.com/watch?v=progUI00001');
       await user.click(screen.getByRole('button', { name: '解析' }));
 
       await waitFor(() => {

@@ -18,11 +18,7 @@ const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
 };
 
 export function jobLifecycleError(rejection: JobLifecycleRejection): JobValidationError {
-  return new JobValidationError(
-    rejection.message,
-    JOB_LIFECYCLE_HTTP_STATUS[rejection.code],
-    rejection.code,
-  );
+  return new JobValidationError(rejection.message, JOB_LIFECYCLE_HTTP_STATUS[rejection.code], rejection.code);
 }
 
 const VIDEO_FOLDER_ERROR_RESPONSE: Record<VideoFolderErrorKind, { status: number; code: string }> = {

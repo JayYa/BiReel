@@ -47,8 +47,7 @@ async function fileExists(filePath: string): Promise<boolean> {
 export function fallbackBinaryCandidates(binaryName: ManagedBinaryName, host: HostPlatform): string[] {
   if (host.platform === 'win32') {
     const exeName = `${binaryName}.exe`;
-    const { LOCALAPPDATA: localAppData, USERPROFILE: userProfile, ProgramData: programData } =
-      host.env;
+    const { LOCALAPPDATA: localAppData, USERPROFILE: userProfile, ProgramData: programData } = host.env;
     return [
       ...(localAppData ? [path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exeName)] : []),
       ...(userProfile ? [path.join(userProfile, 'scoop', 'shims', exeName)] : []),
@@ -66,10 +65,7 @@ export function fallbackBinaryCandidates(binaryName: ManagedBinaryName, host: Ho
   return [...new Set(dirs.map((dir) => path.posix.join(dir, binaryName)))];
 }
 
-export async function findFallbackBinary(
-  binaryName: ManagedBinaryName,
-  host: HostPlatform,
-): Promise<string | null> {
+export async function findFallbackBinary(binaryName: ManagedBinaryName, host: HostPlatform): Promise<string | null> {
   for (const candidate of fallbackBinaryCandidates(binaryName, host)) {
     if (await fileExists(candidate)) {
       return candidate;
@@ -78,10 +74,7 @@ export async function findFallbackBinary(
   return host.platform === 'win32' ? findInWinGetPackages(binaryName, host.env) : null;
 }
 
-async function findInWinGetPackages(
-  binaryName: ManagedBinaryName,
-  hostEnv: HostEnv,
-): Promise<string | null> {
+async function findInWinGetPackages(binaryName: ManagedBinaryName, hostEnv: HostEnv): Promise<string | null> {
   const localAppData = hostEnv.LOCALAPPDATA;
   if (!localAppData) {
     return null;
@@ -121,10 +114,7 @@ async function findInWinGetPackages(
     }
     for (const sub of subEntries) {
       if (!sub.isDirectory()) continue;
-      const nestedCandidates = [
-        path.join(pkgDir, sub.name, 'bin', exeName),
-        path.join(pkgDir, sub.name, exeName),
-      ];
+      const nestedCandidates = [path.join(pkgDir, sub.name, 'bin', exeName), path.join(pkgDir, sub.name, exeName)];
       for (const candidate of nestedCandidates) {
         if (await fileExists(candidate)) {
           return candidate;

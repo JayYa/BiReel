@@ -15,7 +15,13 @@ import {
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
-import { createDeferred, extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
+import {
+  createDeferred,
+  extractOutputBase,
+  extractTargetCues,
+  makeSourceVideo,
+  waitForCondition,
+} from '../helpers/translationJobs.js';
 
 describe('DeepSeek translation queue and retries (integration)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -46,34 +52,38 @@ describe('DeepSeek translation queue and retries (integration)', () => {
       maxTranslationConcurrency = Math.max(maxTranslationConcurrency, activeTranslations);
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => void (async () => {
-        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        const targetCues = extractTargetCues(body);
-        const isVideoA = targetCues.some((c) => c.text.includes('VideoA'));
+      req.on(
+        'end',
+        () =>
+          void (async () => {
+            const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            const targetCues = extractTargetCues(body);
+            const isVideoA = targetCues.some((c) => c.text.includes('VideoA'));
 
-        if (isVideoA) {
-          transAStarted.resolve();
-          await transAGate.promise;
-        }
+            if (isVideoA) {
+              transAStarted.resolve();
+              await transAGate.promise;
+            }
 
-        activeTranslations -= 1;
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  role: 'assistant',
-                  content: JSON.stringify({
-                    translations: targetCues.map((c) => ({ index: c.index, text: `中:${c.text}` })),
-                  }),
-                },
-              },
-            ],
-          }),
-        );
-      })());
+            activeTranslations -= 1;
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(
+              JSON.stringify({
+                choices: [
+                  {
+                    message: {
+                      role: 'assistant',
+                      content: JSON.stringify({
+                        translations: targetCues.map((c) => ({ index: c.index, text: `中:${c.text}` })),
+                      }),
+                    },
+                  },
+                ],
+              }),
+            );
+          })(),
+      );
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
@@ -282,17 +292,18 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     expect(transientCalls).toBe(2);
 
     const list = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
-    const failedState = required(list.find((j) => j.id === failJob.id), `job ${failJob.id}`);
+    const failedState = required(
+      list.find((j) => j.id === failJob.id),
+      `job ${failJob.id}`,
+    );
     expect(failedState.errorMessage).toMatch(/余额不足|402/);
     expect(failedState.output.bilingualSubtitlePath).toBeNull();
 
     const failFolder = path.join(harness.defaultDownloadDir, 'Balance Failure [permFail002]');
     expect((await fs.readdir(failFolder)).sort()).toEqual(['Balance Failure.mp4', 'source']);
-    expect(await fs.readFile(path.join(failFolder, 'Balance Failure.mp4'), 'utf8')).toBe(
-      'precious-video-data',
+    expect(await fs.readFile(path.join(failFolder, 'Balance Failure.mp4'), 'utf8')).toBe('precious-video-data');
+    expect(await fs.readFile(path.join(failFolder, 'source', 'Balance Failure.en.srt'), 'utf8')).toContain(
+      'FailPermanently',
     );
-    expect(
-      await fs.readFile(path.join(failFolder, 'source', 'Balance Failure.en.srt'), 'utf8'),
-    ).toContain('FailPermanently');
   });
 });

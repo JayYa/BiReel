@@ -37,9 +37,7 @@ export function createFakeClock(startMs = FAKE_CLOCK_START_MS): FakeClock {
   };
 
   const nextDue = (until: number): ScheduledTimer | undefined =>
-    [...timers.values()]
-      .filter((timer) => timer.dueAt <= until)
-      .sort((a, b) => a.dueAt - b.dueAt || a.id - b.id)[0];
+    [...timers.values()].filter((timer) => timer.dueAt <= until).sort((a, b) => a.dueAt - b.dueAt || a.id - b.id)[0];
 
   return {
     now: () => nowMs,

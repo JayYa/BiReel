@@ -47,9 +47,7 @@ export function createStageRun<BeginArgs extends unknown[], Progress, Outcome>(
     },
     settle: async (outcome) => {
       const now = isoNow(clock);
-      const settled = await commit(jobId, stopped, (current) =>
-        transitions.settle(current, outcome, now),
-      );
+      const settled = await commit(jobId, stopped, (current) => transitions.settle(current, outcome, now));
       if (settled) {
         onSettled(settled);
       }

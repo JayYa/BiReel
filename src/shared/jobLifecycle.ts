@@ -47,10 +47,7 @@ export type DownloadFacts = Pick<JobCommandFacts, 'translationConfigured' | 'dow
 
 export type VideoFolderResolver = (downloadDir: string) => VideoFolderLocation;
 
-export type RetryTranslationFacts = Pick<
-  JobCommandFacts,
-  'translationConfigured' | 'sourceSubtitleOnDisk'
->;
+export type RetryTranslationFacts = Pick<JobCommandFacts, 'translationConfigured' | 'sourceSubtitleOnDisk'>;
 
 export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
 
@@ -105,10 +102,7 @@ export function interruptedRecoveryTransition(job: Job): Job | null {
 
 export function deleteTransition(job: Job): JobTransition {
   if (isActiveJob(job)) {
-    return reject(
-      'JOB_IS_ACTIVE',
-      '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',
-    );
+    return reject('JOB_IS_ACTIVE', '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。');
   }
   return { ok: true, job };
 }
@@ -243,10 +237,7 @@ export function retryDownloadTransition(
 
 export const TRANSLATION_NOT_APPLICABLE_MESSAGE = '该任务未选择非中文字幕，无需执行翻译。';
 
-export function retryTranslationTransition(
-  job: Job,
-  facts: RetryTranslationFacts,
-): JobTransition {
+export function retryTranslationTransition(job: Job, facts: RetryTranslationFacts): JobTransition {
   if (isActiveJob(job)) {
     return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   }
@@ -295,10 +286,7 @@ export function beginDownloadTransition(job: Job): JobTransition {
   };
 }
 
-export function downloadProgressTransition(
-  job: Job,
-  downloadProgress: JobDownloadProgress,
-): JobTransition {
+export function downloadProgressTransition(job: Job, downloadProgress: JobDownloadProgress): JobTransition {
   if (job.status !== 'downloading') {
     return reject('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载进度不再写入。');
   }
@@ -315,11 +303,7 @@ export type DownloadOutcome =
   | ({ kind: 'source_subtitle'; sourceSubtitlePath: string } & DownloadedFiles)
   | { kind: 'failed'; errorMessage: string; produced: DownloadedFiles | null };
 
-export function downloadOutcomeTransition(
-  job: Job,
-  outcome: DownloadOutcome,
-  now: string,
-): JobTransition {
+export function downloadOutcomeTransition(job: Job, outcome: DownloadOutcome, now: string): JobTransition {
   if (job.status !== 'downloading') {
     return reject('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载结果不再写入。');
   }
@@ -382,10 +366,7 @@ export function beginTranslationTransition(job: Job, totalCues: number): JobTran
   };
 }
 
-export function translationProgressTransition(
-  job: Job,
-  translationProgress: JobTranslationProgress,
-): JobTransition {
+export function translationProgressTransition(job: Job, translationProgress: JobTranslationProgress): JobTransition {
   if (job.status !== 'translating') {
     return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译进度不再写入。');
   }
@@ -400,11 +381,7 @@ export type TranslationOutcome =
   | { kind: 'completed'; bilingualSubtitlePath: string; totalCues: number }
   | { kind: 'failed'; errorMessage: string };
 
-export function translationOutcomeTransition(
-  job: Job,
-  outcome: TranslationOutcome,
-  now: string,
-): JobTransition {
+export function translationOutcomeTransition(job: Job, outcome: TranslationOutcome, now: string): JobTransition {
   if (outcome.kind === 'failed') {
     if (job.status !== 'queued_translation' && job.status !== 'translating') {
       return notTranslating();

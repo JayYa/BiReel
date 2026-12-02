@@ -62,11 +62,7 @@ const FINISHED_PROGRESS = {
 
 describe('Download stage outcome', () => {
   it('a download without a Subtitle Track completes with only the video', () => {
-    const result = downloadOutcomeTransition(
-      makeJob(),
-      { kind: 'no_subtitle', ...FOLDER, videoFilePath: VIDEO },
-      NOW,
-    );
+    const result = downloadOutcomeTransition(makeJob(), { kind: 'no_subtitle', ...FOLDER, videoFilePath: VIDEO }, NOW);
     expect(result).toEqual({
       ok: true,
       job: {
@@ -173,11 +169,7 @@ describe('Download stage outcome', () => {
 
   it.each(NOT_DOWNLOADING)('a download outcome for a %s Job is refused', (status) => {
     expect(
-      downloadOutcomeTransition(
-        makeJob(status),
-        { kind: 'no_subtitle', ...FOLDER, videoFilePath: VIDEO },
-        NOW,
-      ),
+      downloadOutcomeTransition(makeJob(status), { kind: 'no_subtitle', ...FOLDER, videoFilePath: VIDEO }, NOW),
     ).toEqual({
       ok: false,
       code: 'JOB_NOT_DOWNLOADING',

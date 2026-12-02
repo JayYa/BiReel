@@ -9,11 +9,7 @@ export interface AtomicWriteOptions {
   mode?: number;
 }
 
-export async function atomicWriteText(
-  filePath: string,
-  content: string,
-  options: AtomicWriteOptions,
-): Promise<void> {
+export async function atomicWriteText(filePath: string, content: string, options: AtomicWriteOptions): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
   const tempFile = `${filePath}.${process.pid}.${options.clock.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
@@ -50,10 +46,6 @@ export async function atomicWriteText(
   throw lastError;
 }
 
-export async function atomicWriteJson(
-  filePath: string,
-  payload: unknown,
-  options: AtomicWriteOptions,
-): Promise<void> {
+export async function atomicWriteJson(filePath: string, payload: unknown, options: AtomicWriteOptions): Promise<void> {
   await atomicWriteText(filePath, JSON.stringify(payload, null, 2), options);
 }

@@ -27,9 +27,7 @@ function openRawEventStream(url: string): RawEventStream {
   return {
     text: () => received,
     waitFor: (predicate) =>
-      predicate(received)
-        ? Promise.resolve()
-        : new Promise((resolve) => waiters.push({ predicate, resolve })),
+      predicate(received) ? Promise.resolve() : new Promise((resolve) => waiters.push({ predicate, resolve })),
     close: () => req.destroy(),
   };
 }

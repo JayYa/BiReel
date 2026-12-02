@@ -14,8 +14,24 @@ const SAMPLE_YTDLP_JSON = JSON.stringify({
   language: 'en',
   formats: [
     { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 15_000_000 },
-    { format_id: '137', ext: 'mp4', vcodec: 'avc1.640028', acodec: 'none', height: 1080, fps: 30, filesize: 100_000_000 },
-    { format_id: '299', ext: 'mp4', vcodec: 'avc1.64002a', acodec: 'none', height: 1080, fps: 60, filesize: 140_000_000 },
+    {
+      format_id: '137',
+      ext: 'mp4',
+      vcodec: 'avc1.640028',
+      acodec: 'none',
+      height: 1080,
+      fps: 30,
+      filesize: 100_000_000,
+    },
+    {
+      format_id: '299',
+      ext: 'mp4',
+      vcodec: 'avc1.64002a',
+      acodec: 'none',
+      height: 1080,
+      fps: 60,
+      filesize: 140_000_000,
+    },
     { format_id: '298', ext: 'mp4', vcodec: 'avc1.4d4020', acodec: 'none', height: 720, fps: 60, filesize: 60_000_000 },
   ],
   subtitles: {
@@ -233,16 +249,12 @@ describe('POST /api/videos/inspect', () => {
           subtitles: {
             en: [{ ext: 'vtt', name: 'English', url: timedtext('lang=en&name=English') }],
             'zh-Hans': [{ ext: 'vtt', name: 'Chinese (Simplified)', url: timedtext('lang=zh-Hans') }],
-            'en-fr': [
-              { ext: 'vtt', name: 'English - French', url: timedtext('lang=en&name=English&tlang=fr') },
-            ],
+            'en-fr': [{ ext: 'vtt', name: 'English - French', url: timedtext('lang=en&name=English&tlang=fr') }],
           },
           automatic_captions: {
             'en-orig': [{ ext: 'vtt', name: 'English (Original)', url: timedtext('kind=asr&lang=en') }],
             en: [{ ext: 'vtt', name: 'English', url: timedtext('kind=asr&lang=en') }],
-            'zh-Hans': [
-              { ext: 'vtt', name: 'Chinese (Simplified)', url: timedtext('kind=asr&lang=en&tlang=zh-Hans') },
-            ],
+            'zh-Hans': [{ ext: 'vtt', name: 'Chinese (Simplified)', url: timedtext('kind=asr&lang=en&tlang=zh-Hans') }],
             'zh-Hant': [
               { ext: 'vtt', name: 'Chinese (Traditional)', url: timedtext('kind=asr&lang=en&tlang=zh-Hant') },
             ],
@@ -262,11 +274,7 @@ describe('POST /api/videos/inspect', () => {
 
     expect(res.status).toBe(200);
     const video = await readSourceVideo(res);
-    expect(video.subtitleTracks.map((t) => t.id)).toEqual([
-      'manual:en',
-      'manual:zh-Hans',
-      'auto:en-orig',
-    ]);
+    expect(video.subtitleTracks.map((t) => t.id)).toEqual(['manual:en', 'manual:zh-Hans', 'auto:en-orig']);
     expect(video.subtitleTracks.find((t) => t.id === 'manual:zh-Hans')).toMatchObject({
       origin: 'manual',
       isChinese: true,
@@ -285,9 +293,27 @@ describe('POST /api/videos/inspect', () => {
           formats: [{ format_id: '137', ext: 'mp4', vcodec: 'avc1', acodec: 'none', height: 1080 }],
           subtitles: {},
           automatic_captions: {
-            ja: [{ ext: 'vtt', name: 'Japanese', url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&fmt=vtt' }],
-            'ja-orig': [{ ext: 'vtt', name: 'Japanese (Original)', url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&fmt=vtt' }],
-            en: [{ ext: 'vtt', name: 'English', url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&tlang=en&fmt=vtt' }],
+            ja: [
+              {
+                ext: 'vtt',
+                name: 'Japanese',
+                url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&fmt=vtt',
+              },
+            ],
+            'ja-orig': [
+              {
+                ext: 'vtt',
+                name: 'Japanese (Original)',
+                url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&fmt=vtt',
+              },
+            ],
+            en: [
+              {
+                ext: 'vtt',
+                name: 'English',
+                url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&tlang=en&fmt=vtt',
+              },
+            ],
           },
         },
       }),

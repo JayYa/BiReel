@@ -49,7 +49,9 @@ function InstallCommandBox({ command, status, onCopy }: InstallCommandBoxProps) 
   const { Icon, label } = COPY_BUTTON_CONTENT[status ?? 'idle'];
   return (
     <div className="command-box">
-      <code ref={codeRef} className="mono">{command}</code>
+      <code ref={codeRef} className="mono">
+        {command}
+      </code>
       <button
         type="button"
         className={`btn btn-xs btn-ghost${status === 'failed' ? ' copy-failed' : ''}`}
@@ -87,9 +89,7 @@ function BinaryStatusRow({ name, data, copyStatuses, onCopyCommand }: BinaryRowP
         {data?.version && <span className="mono version-tag">{data.version}</span>}
       </div>
 
-      {data?.available && (
-        <div className="binary-meta mono">路径：{data.resolvedPath}</div>
-      )}
+      {data?.available && <div className="binary-meta mono">路径：{data.resolvedPath}</div>}
 
       {data && !data.available && (
         <div className="install-guide">
@@ -197,18 +197,8 @@ export function EnvironmentCheckSection({
       </div>
 
       <div className="binary-list">
-        <BinaryStatusRow
-          name="yt-dlp"
-          data={health?.ytDlp}
-          copyStatuses={copyStatuses}
-          onCopyCommand={copyCommand}
-        />
-        <BinaryStatusRow
-          name="ffmpeg"
-          data={health?.ffmpeg}
-          copyStatuses={copyStatuses}
-          onCopyCommand={copyCommand}
-        />
+        <BinaryStatusRow name="yt-dlp" data={health?.ytDlp} copyStatuses={copyStatuses} onCopyCommand={copyCommand} />
+        <BinaryStatusRow name="ffmpeg" data={health?.ffmpeg} copyStatuses={copyStatuses} onCopyCommand={copyCommand} />
       </div>
 
       <div className="field-grid two-cols">

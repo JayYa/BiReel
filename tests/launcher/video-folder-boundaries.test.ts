@@ -36,7 +36,11 @@ function importDiagnostics(): { filename: string; message: string }[] {
   });
   const report = parseJson(
     result.stdout,
-    objectOf({ diagnostics: arrayOf(objectOf({ filename: isString, code: isString, message: isString, help: optional(isString) })) }),
+    objectOf({
+      diagnostics: arrayOf(
+        objectOf({ filename: isString, code: isString, message: isString, help: optional(isString) }),
+      ),
+    }),
     'oxlint report',
   );
   return report.diagnostics

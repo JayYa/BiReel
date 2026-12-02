@@ -273,18 +273,12 @@ describe('Subtitle normalization to SRT', () => {
   });
 
   it('normalizes existing SRT files with clean sequential numbering and LF line endings', () => {
-    const rawSrt = '\uFEFF10\r\n00:00:01,000 --> 00:00:03,000\r\n你好，世界\r\n\r\n20\r\n00:00:04,500 --> 00:00:06,200\r\n第二句\r\n';
+    const rawSrt =
+      '\uFEFF10\r\n00:00:01,000 --> 00:00:03,000\r\n你好，世界\r\n\r\n20\r\n00:00:04,500 --> 00:00:06,200\r\n第二句\r\n';
     expect(normalizeSubtitleToSrt(rawSrt)).toBe(
-      [
-        '1',
-        '00:00:01,000 --> 00:00:03,000',
-        '你好，世界',
-        '',
-        '2',
-        '00:00:04,500 --> 00:00:06,200',
-        '第二句',
-        '',
-      ].join('\n'),
+      ['1', '00:00:01,000 --> 00:00:03,000', '你好，世界', '', '2', '00:00:04,500 --> 00:00:06,200', '第二句', ''].join(
+        '\n',
+      ),
     );
   });
 });

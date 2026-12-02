@@ -94,12 +94,7 @@ describe('Folder picker on Linux', () => {
     expect(commands.commands.map((c) => [c.command, c.args])).toEqual([
       [
         'zenity',
-        [
-          '--file-selection',
-          '--directory',
-          `--title=${PROMPT}`,
-          `--filename=${initialDir.replace(/\/*$/, '/')}`,
-        ],
+        ['--file-selection', '--directory', `--title=${PROMPT}`, `--filename=${initialDir.replace(/\/*$/, '/')}`],
       ],
     ]);
   });
@@ -136,21 +131,18 @@ describe('Folder picker on Linux', () => {
     await expect(adapter.pickFolder()).resolves.toBeNull();
   });
 
-  it.each(['zenity', 'kdialog'])(
-    'raises an error when %s exits 1 with an error message',
-    async (tool) => {
-      const commands = createFakeCommandRunner({
-        async execFile(command) {
-          if (command !== tool) throw enoent(command);
-          throw exitError(1, `${tool}: cannot open display: `);
-        },
-      });
-      const host = createFakeHostPlatform('linux', { commands });
-      const adapter = createSystemHostAdapter({ hostPlatform: host });
+  it.each(['zenity', 'kdialog'])('raises an error when %s exits 1 with an error message', async (tool) => {
+    const commands = createFakeCommandRunner({
+      async execFile(command) {
+        if (command !== tool) throw enoent(command);
+        throw exitError(1, `${tool}: cannot open display: `);
+      },
+    });
+    const host = createFakeHostPlatform('linux', { commands });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-      await expect(adapter.pickFolder()).rejects.toThrow('exit code 1');
-    },
-  );
+    await expect(adapter.pickFolder()).rejects.toThrow('exit code 1');
+  });
 
   it('reports FOLDER_PICKER_UNAVAILABLE when neither zenity nor kdialog exists', async () => {
     const host = createFakeHostPlatform('linux');

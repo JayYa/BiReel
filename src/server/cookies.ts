@@ -1,7 +1,4 @@
-import {
-  SUPPORTED_BROWSER_OPTIONS,
-  type SupportedBrowser,
-} from '../shared/types.js';
+import { SUPPORTED_BROWSER_OPTIONS, type SupportedBrowser } from '../shared/types.js';
 
 const BROWSER_LABELS = new Map<SupportedBrowser, string>(
   SUPPORTED_BROWSER_OPTIONS.map((item) => [item.value, item.label]),

@@ -192,9 +192,7 @@ export const isJob = objectOf<Job>({
     downloadedText: nullable(isString),
     etaText: nullable(isString),
   }),
-  translationProgress: nullable(
-    objectOf<JobTranslationProgress>({ completedCues: isNumber, totalCues: isNumber }),
-  ),
+  translationProgress: nullable(objectOf<JobTranslationProgress>({ completedCues: isNumber, totalCues: isNumber })),
   output: objectOf<JobOutputFiles>({
     videoFolder: isString,
     baseFileName: isString,
@@ -229,8 +227,7 @@ const isFolderOpened = objectOf<OpenVideoFolderResponse>({ ok: literal(true), fo
 
 export const isOpenVideoFolderResponse: Guard<OpenVideoFolderResponse> = isFolderOpened;
 
-export const isOpenCompanionExtensionFolderResponse: Guard<OpenCompanionExtensionFolderResponse> =
-  isFolderOpened;
+export const isOpenCompanionExtensionFolderResponse: Guard<OpenCompanionExtensionFolderResponse> = isFolderOpened;
 
 export const isDeleteJobResponse = objectOf<DeleteJobResponse>({
   ok: literal(true),

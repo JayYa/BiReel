@@ -138,19 +138,12 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       const j1 = list.jobs.find((j) => j.id === zhJob.id);
       const j2 = list.jobs.find((j) => j.id === enJob.id);
-      return (
-        j1?.status === 'completed' &&
-        j2?.status === 'queued_translation' &&
-        queuedForTranslation.length === 1
-      );
+      return j1?.status === 'completed' && j2?.status === 'queued_translation' && queuedForTranslation.length === 1;
     });
 
     const zhFolder = path.join(harness.defaultDownloadDir, 'Design Patterns Part 1 [zhVid000001]');
     const zhEntries = await fs.readdir(zhFolder);
-    expect(zhEntries.sort()).toEqual([
-      'Design Patterns Part 1.mkv',
-      'Design Patterns Part 1.srt',
-    ]);
+    expect(zhEntries.sort()).toEqual(['Design Patterns Part 1.mkv', 'Design Patterns Part 1.srt']);
     const zhSrt = await fs.readFile(path.join(zhFolder, 'Design Patterns Part 1.srt'), 'utf8');
     expect(zhSrt).toBe('1\n00:00:01,000 --> 00:00:03,500\n繁體中文字幕\n');
 
@@ -159,10 +152,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(enRootEntries.sort()).toEqual(['Rust Async Deep Dive.mp4', 'source']);
     const enSourceEntries = await fs.readdir(path.join(enFolder, 'source'));
     expect(enSourceEntries).toEqual(['Rust Async Deep Dive.en.srt']);
-    const enSourceSrt = await fs.readFile(
-      path.join(enFolder, 'source', 'Rust Async Deep Dive.en.srt'),
-      'utf8',
-    );
+    const enSourceSrt = await fs.readFile(path.join(enFolder, 'source', 'Rust Async Deep Dive.en.srt'), 'utf8');
     expect(enSourceSrt).toBe('1\n00:00:02,000 --> 00:00:05,250\nHello world\n');
 
     expect(queuedForTranslation).toHaveLength(1);
@@ -331,8 +321,14 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(afterRestart.jobs.find((j) => j.id === doneJob.id)?.status).toBe('completed');
     expect(afterRestart.jobs.find((j) => j.id === failJob.id)?.status).toBe('download_failed');
 
-    const recoveredInflight = required(afterRestart.jobs.find((j) => j.id === inflightJob.id), `job ${inflightJob.id}`);
-    const recoveredQueued = required(afterRestart.jobs.find((j) => j.id === queuedJob.id), `job ${queuedJob.id}`);
+    const recoveredInflight = required(
+      afterRestart.jobs.find((j) => j.id === inflightJob.id),
+      `job ${inflightJob.id}`,
+    );
+    const recoveredQueued = required(
+      afterRestart.jobs.find((j) => j.id === queuedJob.id),
+      `job ${queuedJob.id}`,
+    );
     expect(recoveredInflight.status).toBe('download_failed');
     expect(recoveredInflight.errorMessage).toMatch(/重启.*中断/);
     expect(recoveredQueued.status).toBe('download_failed');
@@ -426,10 +422,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     ]);
 
     const zhAutoFolder = path.join(harness.defaultDownloadDir, 'Codec Fallback Demo [mkvRetry001]');
-    expect((await fs.readdir(zhAutoFolder)).sort()).toEqual([
-      'Codec Fallback Demo.mkv',
-      'Codec Fallback Demo.srt',
-    ]);
+    expect((await fs.readdir(zhAutoFolder)).sort()).toEqual(['Codec Fallback Demo.mkv', 'Codec Fallback Demo.srt']);
 
     const missingOpenRes = await fetch(`${harness.baseUrl}/api/jobs/non-existent-id/open-folder`, {
       method: 'POST',
@@ -438,7 +431,10 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
 
     await harness.restart();
     const afterList = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
-    const recoveredJa = required(afterList.find((j) => j.id === jaJob.id), `job ${jaJob.id}`);
+    const recoveredJa = required(
+      afterList.find((j) => j.id === jaJob.id),
+      `job ${jaJob.id}`,
+    );
     expect(recoveredJa.status).toBe('translation_failed');
     expect(recoveredJa.errorMessage).toMatch(/重启.*中断/);
     expect(recoveredJa.output.videoFilePath).toMatch(/Japanese Lesson\.mp4$/);

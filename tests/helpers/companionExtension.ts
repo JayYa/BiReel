@@ -13,8 +13,24 @@ export async function companionExtensionOrigin(): Promise<string> {
 }
 
 export const LOGIN_COOKIES: PushedCookie[] = [
-  { domain: '.youtube.com', path: '/', name: 'SID', value: 'sid-v1', secure: true, httpOnly: false, expirationDate: 1893456000.5 },
-  { domain: '.youtube.com', path: '/', name: 'HSID', value: 'hsid-v1', secure: true, httpOnly: true, expirationDate: 1893456000 },
+  {
+    domain: '.youtube.com',
+    path: '/',
+    name: 'SID',
+    value: 'sid-v1',
+    secure: true,
+    httpOnly: false,
+    expirationDate: 1893456000.5,
+  },
+  {
+    domain: '.youtube.com',
+    path: '/',
+    name: 'HSID',
+    value: 'hsid-v1',
+    secure: true,
+    httpOnly: true,
+    expirationDate: 1893456000,
+  },
   { domain: 'www.youtube.com', path: '/feed', name: 'PREF', value: 'f6=8', secure: false, httpOnly: false },
 ];
 

@@ -19,8 +19,7 @@ const JS_CHALLENGE_FAILURES = [
   ['the EJS solver script was skipped', EJS_SKIPPED],
 ] as const;
 
-const JS_WARNING =
-  'WARNING: [youtube] dQw4w9WgXcQ: n challenge solving failed: Some formats may be missing.';
+const JS_WARNING = 'WARNING: [youtube] dQw4w9WgXcQ: n challenge solving failed: Some formats may be missing.';
 const FFMPEG_MISSING_AFTER_JS_WARNING = `${JS_WARNING}\nERROR: Postprocessing: ffmpeg not found. Please install or provide the path using --ffmpeg-location`;
 const NETWORK_FAILURE_AFTER_JS_WARNING = `${JS_WARNING}\nERROR: [youtube] dQw4w9WgXcQ: Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>`;
 const DEBUG_EJS_VERSION =
@@ -35,21 +34,20 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
     }
   });
 
-  it.each(JS_CHALLENGE_FAILURES)('a failed download tells the user to upgrade yt-dlp when %s', async (_name, stderr) => {
-    const app = await createTestApp({
-      fakeYtDlp: createFakeYtDlp({ download: () => ({ exitCode: 1, stderr }) }),
-    });
-    harnesses.push(app);
+  it.each(JS_CHALLENGE_FAILURES)(
+    'a failed download tells the user to upgrade yt-dlp when %s',
+    async (_name, stderr) => {
+      const app = await createTestApp({
+        fakeYtDlp: createFakeYtDlp({ download: () => ({ exitCode: 1, stderr }) }),
+      });
+      harnesses.push(app);
 
-    const job = await createDownloadJob(app.baseUrl);
-    const failed = await waitForJob(
-      app.baseUrl,
-      job.id,
-      (current) => current.status === 'download_failed',
-    );
+      const job = await createDownloadJob(app.baseUrl);
+      const failed = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
 
-    expect(failed.errorMessage).toContain(UPGRADE_COMMAND);
-  });
+      expect(failed.errorMessage).toContain(UPGRADE_COMMAND);
+    },
+  );
 
   it.each(JS_CHALLENGE_FAILURES)('the cookie test tells the user to upgrade yt-dlp when %s', async (_name, stderr) => {
     const app = await createTestApp({
@@ -77,11 +75,7 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
     });
     harnesses.push(app);
     const job = await createDownloadJob(app.baseUrl);
-    const failed = await waitForJob(
-      app.baseUrl,
-      job.id,
-      (current) => current.status === 'download_failed',
-    );
+    const failed = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
     return failed.errorMessage;
   }
 
@@ -104,5 +98,4 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
 
     expect(message).not.toContain(UPGRADE_COMMAND);
   });
-
 });

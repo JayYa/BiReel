@@ -11,8 +11,7 @@ async function main(): Promise<void> {
   const hostPlatform = currentHostPlatform();
   const { env } = hostPlatform;
   const cliArgs = new Set(process.argv.slice(2));
-  const noOpen =
-    cliArgs.has('--no-open') || env.BIREEL_NO_OPEN === '1' || env.BIREEL_NO_OPEN === 'true';
+  const noOpen = cliArgs.has('--no-open') || env.BIREEL_NO_OPEN === '1' || env.BIREEL_NO_OPEN === 'true';
 
   const port = parsePort(env.PORT);
   const started = await startBiReelServer({

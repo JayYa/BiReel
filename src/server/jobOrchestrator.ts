@@ -1,11 +1,6 @@
 import crypto from 'node:crypto';
 import type { Response } from 'express';
-import type {
-  AppConfig,
-  DeleteJobResponse,
-  Job,
-  JobsListResponse,
-} from '../shared/types.js';
+import type { AppConfig, DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
 import {
   beginDownloadTransition,
   beginTranslationTransition,
@@ -32,11 +27,7 @@ import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
-import {
-  JobValidationError,
-  checkDefaultDownloadDir,
-  validateCreateJobInput,
-} from './jobValidation.js';
+import { JobValidationError, checkDefaultDownloadDir, validateCreateJobInput } from './jobValidation.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
@@ -200,9 +191,8 @@ export class JobOrchestrator {
     isStopped: () => boolean,
     transition: (current: Job) => JobTransition,
   ): Promise<Job | null> {
-    const written = await this.jobLedger.transition<JobLifecycleRejection | StageStopped>(
-      jobId,
-      (current) => (isStopped() ? STAGE_STOPPED : transition(current)),
+    const written = await this.jobLedger.transition<JobLifecycleRejection | StageStopped>(jobId, (current) =>
+      isStopped() ? STAGE_STOPPED : transition(current),
     );
     return written.kind === 'applied' ? written.job : null;
   }
@@ -244,10 +234,7 @@ export class JobOrchestrator {
     return job;
   }
 
-  private async transitionJob(
-    jobId: string,
-    transition: (current: Job) => JobTransition,
-  ): Promise<Job> {
+  private async transitionJob(jobId: string, transition: (current: Job) => JobTransition): Promise<Job> {
     return appliedJob(await this.jobLedger.transition(jobId, transition));
   }
 
@@ -310,9 +297,7 @@ export class JobOrchestrator {
     await this.requireJob(jobId);
     const facts = await downloadFactsOf(await this.settingsStore.getConfig());
     const updated = await this.transitionJob(jobId, (current) =>
-      retryDownloadTransition(current, facts, (downloadDir) =>
-        this.videoFolders.locate(downloadDir, current),
-      ),
+      retryDownloadTransition(current, facts, (downloadDir) => this.videoFolders.locate(downloadDir, current)),
     );
     this.manualDownloadRetries.add(updated.id);
     this.enqueueDownload(updated.id);
@@ -341,10 +326,7 @@ export class JobOrchestrator {
     return updated;
   }
 
-  async deleteJob(
-    jobId: string,
-    options: { deleteFiles?: boolean } = {},
-  ): Promise<DeleteJobResponse> {
+  async deleteJob(jobId: string, options: { deleteFiles?: boolean } = {}): Promise<DeleteJobResponse> {
     const job = await this.requireJob(jobId);
     const deletion = deleteTransition(job);
     if (!deletion.ok) {
@@ -402,9 +384,7 @@ export class JobOrchestrator {
   async openVideoFolder(jobId: string): Promise<string> {
     const job = await this.requireJob(jobId);
     const opened = openVideoFolderTransition(job, {
-      videoFolderOnDisk: job.output.videoFolder
-        ? await this.videoFolders.at(job.output).exists()
-        : false,
+      videoFolderOnDisk: job.output.videoFolder ? await this.videoFolders.at(job.output).exists() : false,
     });
     if (!opened.ok) {
       throw jobLifecycleError(opened);
@@ -421,10 +401,7 @@ export class JobOrchestrator {
 
     const activeDownload = this.downloadQueue.shutdown();
     const activeTranslation = this.translationQueue.shutdown();
-    await Promise.all([
-      activeDownload?.catch(() => {}),
-      activeTranslation?.catch(() => {}),
-    ]);
+    await Promise.all([activeDownload?.catch(() => {}), activeTranslation?.catch(() => {})]);
 
     this.jobLedger.closeSseClients();
 

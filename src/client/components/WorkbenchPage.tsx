@@ -1,12 +1,4 @@
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  FolderOpen,
-  KeyRound,
-  Loader2,
-  Search,
-} from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, FolderOpen, KeyRound, Loader2, Search } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
 import {
   DEFAULT_DEEPSEEK_MODEL,
@@ -114,9 +106,7 @@ export function WorkbenchPage({
     try {
       const inspected = await api.inspectVideo(trimmed);
       setVideo(inspected);
-      setSelectedQualityHeight(
-        inspected.defaultQualityHeight !== null ? String(inspected.defaultQualityHeight) : '',
-      );
+      setSelectedQualityHeight(inspected.defaultQualityHeight !== null ? String(inspected.defaultQualityHeight) : '');
       setSelectedSubtitleId(inspected.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
     } catch (err) {
       setInspectError(inspectErrorView(err));
@@ -158,10 +148,7 @@ export function WorkbenchPage({
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
-  const missingApiKey = translationKeyCheck(
-    selectedTrack,
-    settings?.deepseek.hasApiKey ?? true,
-  );
+  const missingApiKey = translationKeyCheck(selectedTrack, settings?.deepseek.hasApiKey ?? true);
   const needsApiKey = missingApiKey !== null;
 
   return (
@@ -190,8 +177,8 @@ export function WorkbenchPage({
             <span className="pill pill-accent">单视频工作台</span>
             <h1 className="hero-title">粘贴 YouTube 链接，解析清晰度与双语字幕</h1>
             <p className="hero-subtitle">
-              支持标准播放页、<code>youtu.be</code> 短链与 Shorts 链接；若携带{' '}
-              <code>list=</code> 参数，将仅解析当前单个视频。
+              支持标准播放页、<code>youtu.be</code> 短链与 Shorts 链接；若携带 <code>list=</code>{' '}
+              参数，将仅解析当前单个视频。
             </p>
           </div>
         </div>
@@ -310,9 +297,7 @@ export function WorkbenchPage({
                   已配置（{settings.deepseek.model}）
                 </span>
               ) : (
-                <span className="inline-status inline-status-muted">
-                  未配置 API Key（仅影响非中文字幕翻译）
-                </span>
+                <span className="inline-status inline-status-muted">未配置 API Key（仅影响非中文字幕翻译）</span>
               )}
             </div>
           </div>

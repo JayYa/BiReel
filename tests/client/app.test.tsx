@@ -108,9 +108,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
 
     await waitFor(() => {
-      expect(instanceOf(screen.getByLabelText('默认下载路径'), HTMLInputElement).value).toBe(
-        'E:\\YouTube\\BiReel',
-      );
+      expect(instanceOf(screen.getByLabelText('默认下载路径'), HTMLInputElement).value).toBe('E:\\YouTube\\BiReel');
       expect(screen.getByText('已配置')).toBeInTheDocument();
       expect(screen.getByText('sk-f****9876')).toBeInTheDocument();
     });

@@ -20,27 +20,15 @@ import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { FolderPickerUnavailableError } from './folderPicker.js';
-import {
-  createSystemHostAdapter,
-  type BinaryVersionResult,
-  type HostAdapter,
-} from './hostAdapter.js';
+import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { installGuidanceFor } from './installGuidance.js';
-import {
-  JobOrchestrator,
-  JobValidationError,
-  type JobQueuedForTranslationHandler,
-} from './jobOrchestrator.js';
+import { JobOrchestrator, JobValidationError, type JobQueuedForTranslationHandler } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
-import {
-  normalizeYouTubeUrl,
-  parseYtDlpMetadata,
-  VideoInspectError,
-} from './videoInspector.js';
+import { normalizeYouTubeUrl, parseYtDlpMetadata, VideoInspectError } from './videoInspector.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp, YtDlpError } from './ytDlp/index.js';
 
@@ -67,11 +55,7 @@ export interface BiReelApp {
   stop: () => Promise<void>;
 }
 
-function sendJobRouteError(
-  res: Response<ApiErrorResponse>,
-  err: unknown,
-  fallbackMessage: string,
-): void {
+function sendJobRouteError(res: Response<ApiErrorResponse>, err: unknown, fallbackMessage: string): void {
   if (err instanceof JobValidationError) {
     res.status(err.statusCode).json({ error: err.message, code: err.code });
     return;
@@ -132,9 +116,7 @@ async function settleBinaryCheck(
   }
 }
 
-async function settleFolderPickerCheck(
-  check: Promise<FolderPickerHealth>,
-): Promise<FolderPickerHealth> {
+async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Promise<FolderPickerHealth> {
   try {
     return await check;
   } catch (err) {
@@ -268,24 +250,18 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     },
   );
 
-  expressApp.post(
-    '/api/settings/deepseek/test',
-    async (req: Request, res: Response<DeepSeekTestResponse>) => {
-      const body: unknown = req.body;
-      const config = await settingsStore.getConfig();
-      const apiKey = deepSeekTestField(body, 'apiKey') ?? config.deepseek.apiKey;
-      const baseUrl = deepSeekTestField(body, 'baseUrl') ?? config.deepseek.baseUrl;
-      const model = deepSeekTestField(body, 'model') ?? config.deepseek.model;
+  expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
+    const body: unknown = req.body;
+    const config = await settingsStore.getConfig();
+    const apiKey = deepSeekTestField(body, 'apiKey') ?? config.deepseek.apiKey;
+    const baseUrl = deepSeekTestField(body, 'baseUrl') ?? config.deepseek.baseUrl;
+    const model = deepSeekTestField(body, 'model') ?? config.deepseek.model;
 
-      const result = await testDeepSeekConnection({ apiKey, baseUrl, model, clock: hostPlatform.clock });
-      res.json(result);
-    },
-  );
+    const result = await testDeepSeekConnection({ apiKey, baseUrl, model, clock: hostPlatform.clock });
+    res.json(result);
+  });
 
-  const handleInspectVideo = async (
-    req: Request,
-    res: Response<InspectVideoResponse | ApiErrorResponse>,
-  ) => {
+  const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse | ApiErrorResponse>) => {
     const body: unknown = req.body;
     const rawUrl =
       typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
@@ -390,12 +366,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.status(404).json({ error: '接口不存在' });
   });
 
-  expressApp.use(
-    (err: unknown, _req: Request, res: Response<ApiErrorResponse>, _next: NextFunction) => {
-      const message = err instanceof Error ? err.message : '服务器内部错误';
-      res.status(500).json({ error: message });
-    },
-  );
+  expressApp.use((err: unknown, _req: Request, res: Response<ApiErrorResponse>, _next: NextFunction) => {
+    const message = err instanceof Error ? err.message : '服务器内部错误';
+    res.status(500).json({ error: message });
+  });
 
   const server = http.createServer(expressApp);
 

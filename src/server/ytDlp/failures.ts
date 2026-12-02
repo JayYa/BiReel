@@ -178,13 +178,12 @@ export function classifyFailure(
   cookieSource: CookieSource,
   failed: { exitOutput: string } | { error: unknown },
 ): YtDlpFailure {
-  const { errorCode, output } = 'error' in failed ? processOutput(failed.error) : { errorCode: undefined, output: failed.exitOutput };
+  const { errorCode, output } =
+    'error' in failed ? processOutput(failed.error) : { errorCode: undefined, output: failed.exitOutput };
   const ctx: FailureContext = { scenario, cookieSource: cookieSourceProfile(cookieSource), errorCode, output };
   const rule =
     RULES.find(
-      (candidate) =>
-        (!candidate.scenarios || candidate.scenarios.includes(ctx.scenario)) &&
-        candidate.matches(ctx),
+      (candidate) => (!candidate.scenarios || candidate.scenarios.includes(ctx.scenario)) && candidate.matches(ctx),
     ) ?? FALLBACK_RULE;
   const { message, hint } = rule.describe(ctx);
   const detail = ctx.output.trim().slice(-MAX_DETAIL_CHARS);
@@ -203,9 +202,6 @@ function processOutput(err: unknown): { errorCode: unknown; output: string } {
   const code: unknown = Reflect.get(err, 'code');
   const stderr: unknown = Reflect.get(err, 'stderr');
   const message: unknown = Reflect.get(err, 'message');
-  const output =
-    (typeof stderr === 'string' && stderr.trim()) ||
-    (typeof message === 'string' && message.trim()) ||
-    '';
+  const output = (typeof stderr === 'string' && stderr.trim()) || (typeof message === 'string' && message.trim()) || '';
   return { errorCode: code, output };
 }

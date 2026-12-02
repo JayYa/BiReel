@@ -95,11 +95,7 @@ function intermediateSubtitleNames(names: string[], baseFileName: string): strin
   const rootChineseSrt = `${baseFileName}.srt`.toLowerCase();
   return names.filter((name) => {
     const lower = name.toLowerCase();
-    return (
-      lower !== rootChineseSrt &&
-      lower.startsWith(prefix) &&
-      SUBTITLE_EXTS.includes(path.extname(lower))
-    );
+    return lower !== rootChineseSrt && lower.startsWith(prefix) && SUBTITLE_EXTS.includes(path.extname(lower));
   });
 }
 
@@ -114,8 +110,7 @@ async function findDownloadedSubtitle(paths: FolderPaths, languageCode: string):
   const candidates = intermediateSubtitleNames(await fs.readdir(paths.videoFolder), paths.baseFileName);
   const prefixLength = `${paths.baseFileName}.`.toLowerCase().length;
   const langLower = languageCode.trim().toLowerCase();
-  const languageOf = (name: string) =>
-    name.toLowerCase().slice(prefixLength, name.length - path.extname(name).length);
+  const languageOf = (name: string) => name.toLowerCase().slice(prefixLength, name.length - path.extname(name).length);
 
   const exact = candidates.filter((name) => languageOf(name) === langLower);
   const prefixed = candidates.filter((name) => languageOf(name).startsWith(langLower));

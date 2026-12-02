@@ -140,7 +140,9 @@ describe('yt-dlp module download', () => {
     });
     const controller = new AbortController();
 
-    const pending = h.ytDlp.download(request(h), runOptions({ signal: controller.signal })).catch((err: unknown) => err);
+    const pending = h.ytDlp
+      .download(request(h), runOptions({ signal: controller.signal }))
+      .catch((err: unknown) => err);
     await expect.poll(() => h.fake.calls.length).toBe(1);
     controller.abort();
     const error = await pending;
@@ -252,7 +254,11 @@ describe('yt-dlp module download process handling', () => {
     }
   });
 
-  const RAW_BINARY = { win32: String.raw`C:\Tools\yt-dlp-raw.exe`, darwin: '/opt/yt-dlp-raw', linux: '/opt/yt-dlp-raw' };
+  const RAW_BINARY = {
+    win32: String.raw`C:\Tools\yt-dlp-raw.exe`,
+    darwin: '/opt/yt-dlp-raw',
+    linux: '/opt/yt-dlp-raw',
+  };
 
   async function rawHarness(platform: 'win32' | 'darwin' | 'linux') {
     const base = createFakeHostPlatform(platform);
@@ -269,7 +275,14 @@ describe('yt-dlp module download process handling', () => {
   }
 
   function downloadRequest(h: YtDlpModuleHarness): YtDlpDownloadRequest {
-    return { url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip', inspectionSnapshotVideoId: null };
+    return {
+      url: URL,
+      qualityHeight: 720,
+      subtitleTrack: null,
+      outputDir: h.settingsStore.dataDir,
+      baseFileName: 'Clip',
+      inspectionSnapshotVideoId: null,
+    };
   }
 
   it('joins progress lines split across output chunks', async () => {
@@ -293,7 +306,9 @@ describe('yt-dlp module download process handling', () => {
     const { h, commands } = await rawHarness('win32');
     const controller = new AbortController();
 
-    const download = h.ytDlp.download(downloadRequest(h), runOptions({ signal: controller.signal })).catch((e: unknown) => e);
+    const download = h.ytDlp
+      .download(downloadRequest(h), runOptions({ signal: controller.signal }))
+      .catch((e: unknown) => e);
     await expect.poll(() => commands.children.length).toBe(1);
     const ytDlp = childAt(commands, 0);
     controller.abort();
@@ -315,7 +330,9 @@ describe('yt-dlp module download process handling', () => {
     const { h, commands } = await rawHarness('win32');
     const controller = new AbortController();
 
-    const download = h.ytDlp.download(downloadRequest(h), runOptions({ signal: controller.signal })).catch((e: unknown) => e);
+    const download = h.ytDlp
+      .download(downloadRequest(h), runOptions({ signal: controller.signal }))
+      .catch((e: unknown) => e);
     await expect.poll(() => commands.children.length).toBe(1);
     const ytDlp = childAt(commands, 0);
     controller.abort();
@@ -331,7 +348,9 @@ describe('yt-dlp module download process handling', () => {
     const { h, commands } = await rawHarness(platform);
     const controller = new AbortController();
 
-    const download = h.ytDlp.download(downloadRequest(h), runOptions({ signal: controller.signal })).catch((e: unknown) => e);
+    const download = h.ytDlp
+      .download(downloadRequest(h), runOptions({ signal: controller.signal }))
+      .catch((e: unknown) => e);
     await expect.poll(() => commands.children.length).toBe(1);
     const ytDlp = childAt(commands, 0);
     controller.abort();

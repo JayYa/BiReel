@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  normalizeYouTubeUrl,
-  VideoInspectError,
-} from '../../src/server/videoInspector.js';
+import { normalizeYouTubeUrl, VideoInspectError } from '../../src/server/videoInspector.js';
 
 describe('normalizeYouTubeUrl', () => {
   it('accepts standard youtube.com/watch URLs and returns canonical single-video URL', () => {
@@ -16,12 +13,8 @@ describe('normalizeYouTubeUrl', () => {
   });
 
   it('accepts mobile and music youtube watch URLs', () => {
-    expect(normalizeYouTubeUrl('https://m.youtube.com/watch?v=jNQXAC9IVRw').videoId).toBe(
-      'jNQXAC9IVRw',
-    );
-    expect(normalizeYouTubeUrl('https://music.youtube.com/watch?v=jNQXAC9IVRw').videoId).toBe(
-      'jNQXAC9IVRw',
-    );
+    expect(normalizeYouTubeUrl('https://m.youtube.com/watch?v=jNQXAC9IVRw').videoId).toBe('jNQXAC9IVRw');
+    expect(normalizeYouTubeUrl('https://music.youtube.com/watch?v=jNQXAC9IVRw').videoId).toBe('jNQXAC9IVRw');
     expect(normalizeYouTubeUrl('youtube.com/watch?v=jNQXAC9IVRw').canonicalUrl).toBe(
       'https://www.youtube.com/watch?v=jNQXAC9IVRw',
     );
@@ -48,9 +41,7 @@ describe('normalizeYouTubeUrl', () => {
   });
 
   it('strips list= playlist parameters while preserving the single Source Video', () => {
-    const watchWithList = normalizeYouTubeUrl(
-      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1234567890&index=3',
-    );
+    const watchWithList = normalizeYouTubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1234567890&index=3');
     expect(watchWithList).toEqual({
       videoId: 'dQw4w9WgXcQ',
       canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -58,15 +49,11 @@ describe('normalizeYouTubeUrl', () => {
       strippedPlaylist: true,
     });
 
-    const shortWithList = normalizeYouTubeUrl(
-      'https://youtu.be/jNQXAC9IVRw?list=RDjNQXAC9IVRw&start_radio=1',
-    );
+    const shortWithList = normalizeYouTubeUrl('https://youtu.be/jNQXAC9IVRw?list=RDjNQXAC9IVRw&start_radio=1');
     expect(shortWithList.canonicalUrl).toBe('https://www.youtube.com/watch?v=jNQXAC9IVRw');
     expect(shortWithList.strippedPlaylist).toBe(true);
 
-    const shortsWithList = normalizeYouTubeUrl(
-      'https://www.youtube.com/shorts/jNQXAC9IVRw?list=PL999',
-    );
+    const shortsWithList = normalizeYouTubeUrl('https://www.youtube.com/shorts/jNQXAC9IVRw?list=PL999');
     expect(shortsWithList.canonicalUrl).toBe('https://www.youtube.com/watch?v=jNQXAC9IVRw');
     expect(shortsWithList.strippedPlaylist).toBe(true);
   });
@@ -77,22 +64,12 @@ describe('normalizeYouTubeUrl', () => {
 
     expect(() => normalizeYouTubeUrl('not a valid url')).toThrow(/格式无效|有效/);
 
-    expect(() => normalizeYouTubeUrl('https://www.bilibili.com/video/BV1xx411c7mD')).toThrow(
-      /仅支持 YouTube/,
-    );
-    expect(() => normalizeYouTubeUrl('https://evil-youtube.com/watch?v=dQw4w9WgXcQ')).toThrow(
-      /仅支持 YouTube/,
-    );
+    expect(() => normalizeYouTubeUrl('https://www.bilibili.com/video/BV1xx411c7mD')).toThrow(/仅支持 YouTube/);
+    expect(() => normalizeYouTubeUrl('https://evil-youtube.com/watch?v=dQw4w9WgXcQ')).toThrow(/仅支持 YouTube/);
 
-    expect(() =>
-      normalizeYouTubeUrl('https://www.youtube.com/playlist?list=PL1234567890'),
-    ).toThrow(/播放列表/);
+    expect(() => normalizeYouTubeUrl('https://www.youtube.com/playlist?list=PL1234567890')).toThrow(/播放列表/);
 
-    expect(() => normalizeYouTubeUrl('https://www.youtube.com/@SomeChannel')).toThrow(
-      /视频 ID|单个视频/,
-    );
-    expect(() => normalizeYouTubeUrl('https://www.youtube.com/watch?v=short')).toThrow(
-      /视频 ID|有效/,
-    );
+    expect(() => normalizeYouTubeUrl('https://www.youtube.com/@SomeChannel')).toThrow(/视频 ID|单个视频/);
+    expect(() => normalizeYouTubeUrl('https://www.youtube.com/watch?v=short')).toThrow(/视频 ID|有效/);
   });
 });

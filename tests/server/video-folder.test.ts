@@ -21,9 +21,7 @@ describe('locate', () => {
   it('names the Video Folder `<title> [<videoId>]` under the download dir with a portable base file name', () => {
     const rootDir = path.resolve('D:/Downloads/BiReel');
 
-    expect(
-      makeVideoFolders().locate(rootDir, { title: 'Intro: TypeScript / V2?', videoId: 'abcDEF12345' }),
-    ).toEqual({
+    expect(makeVideoFolders().locate(rootDir, { title: 'Intro: TypeScript / V2?', videoId: 'abcDEF12345' })).toEqual({
       videoFolder: path.join(rootDir, 'Intro TypeScript V2 [abcDEF12345]'),
       baseFileName: 'Intro TypeScript V2',
     });
@@ -33,9 +31,7 @@ describe('locate', () => {
     const baseOf = (title: string, videoId = 'abcDEF12345') =>
       makeVideoFolders().locate('/downloads', { title, videoId }).baseFileName;
 
-    expect(baseOf('  How: To <Build> "AI" / Agents? *Yes* | Now...  ')).toBe(
-      'How To Build AI Agents Yes Now',
-    );
+    expect(baseOf('  How: To <Build> "AI" / Agents? *Yes* | Now...  ')).toBe('How To Build AI Agents Yes Now');
     expect(baseOf('Tab\tBell\u0007Del\u007fC1\u0085End')).toBe('Tab Bell Del C1 End');
     expect(baseOf('back\\slash')).toBe('back slash');
     expect(baseOf('CON')).toBe('_CON');
@@ -57,12 +53,8 @@ describe('locate', () => {
 
   it('strips unsafe characters from the video id and falls back to `video`', () => {
     const videos = makeVideoFolders();
-    expect(path.basename(videos.locate('/d', { title: 'T', videoId: ' ab/c..d ' }).videoFolder)).toBe(
-      'T [abcd]',
-    );
-    expect(path.basename(videos.locate('/d', { title: '', videoId: '../' }).videoFolder)).toBe(
-      'video [video]',
-    );
+    expect(path.basename(videos.locate('/d', { title: 'T', videoId: ' ab/c..d ' }).videoFolder)).toBe('T [abcd]');
+    expect(path.basename(videos.locate('/d', { title: '', videoId: '../' }).videoFolder)).toBe('video [video]');
   });
 });
 
@@ -134,11 +126,7 @@ describe('receiveDownload', () => {
       videoFilePath: fx.file('Demo Video.mp4'),
       sourceSubtitlePath: fx.file('source/Demo Video.en.srt'),
     });
-    await expect(fx.listing()).resolves.toEqual([
-      'Demo Video.mp4',
-      'source',
-      'source/Demo Video.en.srt',
-    ]);
+    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4', 'source', 'source/Demo Video.en.srt']);
     await expect(fs.readFile(fx.file('source/Demo Video.en.srt'), 'utf8')).resolves.toBe(
       '1\n00:00:01,000 --> 00:00:02,000\nHello\n',
     );
@@ -169,9 +157,7 @@ describe('receiveDownload', () => {
         'Demo Video.en-US.srt': cue('prefix srt'),
       }),
     );
-    await expect(fs.readFile(fx.file('source/Demo Video.en.srt'), 'utf8')).resolves.toBe(
-      cue('exact srt'),
-    );
+    await expect(fs.readFile(fx.file('source/Demo Video.en.srt'), 'utf8')).resolves.toBe(cue('exact srt'));
 
     await fx.folder.receiveDownload(
       EN_TRACK,
@@ -181,9 +167,7 @@ describe('receiveDownload', () => {
         'Demo Video.en-US.vtt': `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nprefix vtt\n`,
       }),
     );
-    await expect(fs.readFile(fx.file('source/Demo Video.en.srt'), 'utf8')).resolves.toBe(
-      cue('prefix vtt'),
-    );
+    await expect(fs.readFile(fx.file('source/Demo Video.en.srt'), 'utf8')).resolves.toBe(cue('prefix vtt'));
   });
 
   it('falls back to any downloaded subtitle when no language code matches', async () => {
@@ -198,11 +182,7 @@ describe('receiveDownload', () => {
     );
 
     expect(outcome).toMatchObject({ kind: 'source_subtitle' });
-    await expect(fx.listing()).resolves.toEqual([
-      'Demo Video.mp4',
-      'source',
-      'source/Demo Video.en.srt',
-    ]);
+    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4', 'source', 'source/Demo Video.en.srt']);
   });
 
   it('replaces the old container when a re-download produces a different one', async () => {
@@ -290,11 +270,7 @@ describe('receiveDownload', () => {
     });
 
     expect(outcome).toEqual({ kind: 'stopped' });
-    await expect(fx.listing()).resolves.toEqual([
-      'Demo Video.ass',
-      'Demo Video.mkv',
-      'Demo Video.mp4',
-    ]);
+    await expect(fx.listing()).resolves.toEqual(['Demo Video.ass', 'Demo Video.mkv', 'Demo Video.mp4']);
   });
 
   it('retries removing a subtitle held by a Windows file lock', async () => {

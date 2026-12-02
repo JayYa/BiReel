@@ -24,10 +24,7 @@ export interface FakeHostAdapterBundle {
   calls: RecordedHostCalls;
 }
 
-export function createFakeHostAdapter(
-  overrides: Partial<HostAdapter> = {},
-  base?: HostAdapter,
-): FakeHostAdapterBundle {
+export function createFakeHostAdapter(overrides: Partial<HostAdapter> = {}, base?: HostAdapter): FakeHostAdapterBundle {
   const calls: RecordedHostCalls = {
     checkYtDlpPaths: [],
     checkFfmpegPaths: [],
@@ -197,11 +194,7 @@ export async function createTestApp(options?: {
 async function seedJobsFile(dataDir: string, jobs: Job[]): Promise<void> {
   await fs.mkdir(dataDir, { recursive: true });
   const revision = jobs.reduce((max, job) => Math.max(max, job.revision), 0);
-  await fs.writeFile(
-    path.join(dataDir, 'jobs.json'),
-    JSON.stringify({ version: 1, revision, jobs }, null, 2),
-    'utf8',
-  );
+  await fs.writeFile(path.join(dataDir, 'jobs.json'), JSON.stringify({ version: 1, revision, jobs }, null, 2), 'utf8');
 }
 
 export interface RecordedHttpRequest {

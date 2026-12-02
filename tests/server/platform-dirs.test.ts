@@ -2,10 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  resolveDefaultDataDir,
-  resolveDefaultDownloadDir,
-} from '../../src/server/settingsStore.js';
+import { resolveDefaultDataDir, resolveDefaultDownloadDir } from '../../src/server/settingsStore.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 
 const home = path.join(os.tmpdir(), 'bireel-platform-home');
@@ -16,9 +13,7 @@ describe('Default data directory follows platform conventions', () => {
       homedir: home,
       env: { XDG_CONFIG_HOME: path.join(home, 'xdg'), APPDATA: path.join(home, 'roaming') },
     });
-    expect(resolveDefaultDataDir(host)).toBe(
-      path.join(home, 'Library', 'Application Support', 'BiReel'),
-    );
+    expect(resolveDefaultDataDir(host)).toBe(path.join(home, 'Library', 'Application Support', 'BiReel'));
   });
 
   it('uses $XDG_CONFIG_HOME/BiReel on Linux when it is an absolute path', () => {

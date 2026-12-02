@@ -46,12 +46,9 @@ function resolveSafeTarget(folderPath: string, options: RemoveOptions, context: 
     throw unsafe('检测到危险的磁盘根目录路径，已阻止删除磁盘目录。');
   }
 
-  const protectedDirs = [
-    options.defaultDownloadDir,
-    context.dataDir,
-    context.host.homedir,
-    context.host.cwd,
-  ].filter((dir) => dir.trim().length > 0);
+  const protectedDirs = [options.defaultDownloadDir, context.dataDir, context.host.homedir, context.host.cwd].filter(
+    (dir) => dir.trim().length > 0,
+  );
   if (protectedDirs.some((dir) => isSameOrAncestorDir(resolved, dir))) {
     throw unsafe('检测到父级或受保护系统目录，已阻止删除磁盘目录以防误删其他文件。');
   }

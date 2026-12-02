@@ -50,12 +50,7 @@ export function DeleteJobDialog({ job: deleteTargetJob, onClose, onConfirm }: De
         }
       }}
     >
-      <div
-        className="modal-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-job-dialog-title"
-      >
+      <div className="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-job-dialog-title">
         <div className="modal-header">
           <h2 id="delete-job-dialog-title" className="modal-title">
             删除任务记录
@@ -79,9 +74,7 @@ export function DeleteJobDialog({ job: deleteTargetJob, onClose, onConfirm }: De
             <span className="modal-checkbox-text">
               <span className="modal-checkbox-label">同时删除本地文件夹</span>
               {deleteTargetJob.output.videoFolder && (
-                <span className="modal-checkbox-path mono">
-                  {deleteTargetJob.output.videoFolder}
-                </span>
+                <span className="modal-checkbox-path mono">{deleteTargetJob.output.videoFolder}</span>
               )}
             </span>
           </label>
@@ -102,12 +95,7 @@ export function DeleteJobDialog({ job: deleteTargetJob, onClose, onConfirm }: De
         </div>
 
         <div className="modal-footer">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={closeDeleteDialog}
-            disabled={deleteSubmitting}
-          >
+          <button type="button" className="btn btn-secondary" onClick={closeDeleteDialog} disabled={deleteSubmitting}>
             取消
           </button>
           <button

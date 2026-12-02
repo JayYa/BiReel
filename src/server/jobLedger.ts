@@ -89,10 +89,7 @@ export class JobLedger {
           );
         }
         this.unreadableEntries = unreadable;
-        this.revision = storedJobs.reduce(
-          (max, job) => Math.max(max, job.revision),
-          revisionOrZero(fileRevision),
-        );
+        this.revision = storedJobs.reduce((max, job) => Math.max(max, job.revision), revisionOrZero(fileRevision));
 
         this.jobs = storedJobs.map((job) => {
           const recovered = interruptedRecoveryTransition(job);
@@ -236,9 +233,7 @@ export class JobLedger {
       revision: this.revision,
       jobs: [...structuredClone(this.jobs), ...structuredClone(this.unreadableEntries)],
     };
-    const nextWrite = this.writeChain.then(() =>
-      atomicWriteJson(this.jobsFilePath, snapshot, { clock: this.clock }),
-    );
+    const nextWrite = this.writeChain.then(() => atomicWriteJson(this.jobsFilePath, snapshot, { clock: this.clock }));
     this.writeChain = nextWrite.catch(() => {});
     await nextWrite;
   }

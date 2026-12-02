@@ -5,11 +5,7 @@ import { isRecord } from '../shared/guards.js';
 import { isSourceVideoDetails } from '../shared/payloadGuards.js';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
-import {
-  isChineseSubtitleLanguage,
-  normalizeYouTubeUrl,
-  VideoInspectError,
-} from './videoInspector.js';
+import { isChineseSubtitleLanguage, normalizeYouTubeUrl, VideoInspectError } from './videoInspector.js';
 
 export class JobValidationError extends Error {
   readonly statusCode: number;
@@ -39,16 +35,12 @@ export async function checkDefaultDownloadDir(rawDir: string): Promise<DownloadD
   try {
     const stat = await fs.stat(trimmed);
     if (!stat.isDirectory()) {
-      return invalidDir(
-        `默认下载路径指向的不是文件夹（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
-      );
+      return invalidDir(`默认下载路径指向的不是文件夹（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`);
     }
     return { ok: true, path: trimmed };
   } catch (err) {
     if (!isErrnoCode(err, 'ENOENT')) {
-      return invalidDir(
-        `无法访问默认下载路径（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
-      );
+      return invalidDir(`无法访问默认下载路径（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`);
     }
   }
 
@@ -56,9 +48,7 @@ export async function checkDefaultDownloadDir(rawDir: string): Promise<DownloadD
     await fs.mkdir(trimmed, { recursive: true });
     return { ok: true, path: trimmed };
   } catch {
-    return invalidDir(
-      `无法创建默认下载目录（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`,
-    );
+    return invalidDir(`无法创建默认下载目录（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`);
   }
 }
 
@@ -86,9 +76,7 @@ export function validateCreateJobInput(input: unknown): CreateJobRequest {
     normalizedUrl = normalizeYouTubeUrl(canonicalUrl);
   } catch (err) {
     const message =
-      err instanceof VideoInspectError
-        ? err.message
-        : '视频链接无效，请重新解析有效的 YouTube 单个视频链接。';
+      err instanceof VideoInspectError ? err.message : '视频链接无效，请重新解析有效的 YouTube 单个视频链接。';
     throw new JobValidationError(message, 400, 'INVALID_VIDEO_URL');
   }
 
@@ -114,11 +102,7 @@ export function validateCreateJobInput(input: unknown): CreateJobRequest {
     }
     const languageCode = rawTrack.languageCode.trim();
     if (!SUBTITLE_LANGUAGE_CODE_RE.test(languageCode)) {
-      throw new JobValidationError(
-        '字幕语言代码格式无效，请重新选择字幕轨道。',
-        400,
-        'INVALID_SUBTITLE_TRACK',
-      );
+      throw new JobValidationError('字幕语言代码格式无效，请重新选择字幕轨道。', 400, 'INVALID_SUBTITLE_TRACK');
     }
     subtitleTrack = {
       id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : `${rawTrack.origin}:${languageCode}`,

@@ -6,9 +6,7 @@ export interface InstallGuidance {
   installHint: string;
 }
 
-type InstallMethod =
-  | { kind: 'command'; command: string }
-  | { kind: 'distroPackage'; example: string };
+type InstallMethod = { kind: 'command'; command: string } | { kind: 'distroPackage'; example: string };
 
 const INSTALL_METHODS: Record<HostPlatformName, Record<ManagedBinaryName, InstallMethod>> = {
   win32: {
@@ -25,10 +23,7 @@ const INSTALL_METHODS: Record<HostPlatformName, Record<ManagedBinaryName, Instal
   },
 };
 
-export function installGuidanceFor(
-  platform: HostPlatformName,
-  binary: ManagedBinaryName,
-): InstallGuidance {
+export function installGuidanceFor(platform: HostPlatformName, binary: ManagedBinaryName): InstallGuidance {
   const method = INSTALL_METHODS[platform][binary];
   const instruction =
     method.kind === 'command'

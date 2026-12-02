@@ -9,8 +9,7 @@ const FORMAT_LOST_TO_JS_CHALLENGE = /requested format is not available/i;
 
 const YT_DLP_UPGRADE_WITH_EXTRAS_COMMAND = 'pip install -U "yt-dlp[default]"';
 
-const JS_CHALLENGE_FAILURE_SUMMARY =
-  'YouTube 要求 yt-dlp 解 JS 挑战，但当前 yt-dlp 缺少 EJS 解题脚本';
+const JS_CHALLENGE_FAILURE_SUMMARY = 'YouTube 要求 yt-dlp 解 JS 挑战，但当前 yt-dlp 缺少 EJS 解题脚本';
 
 const JS_CHALLENGE_UPGRADE_HINT = `请在终端运行 ${YT_DLP_UPGRADE_WITH_EXTRAS_COMMAND}（会一并安装 yt-dlp-ejs）后重试。`;
 
@@ -48,8 +47,5 @@ export function isJsChallengeFailure(ytDlpOutput: string): boolean {
     return true;
   }
   const errors = failures.filter((line) => /^error:/i.test(line));
-  return (
-    warnings.some(mentionsJsChallenge) &&
-    errors.every((line) => FORMAT_LOST_TO_JS_CHALLENGE.test(line))
-  );
+  return warnings.some(mentionsJsChallenge) && errors.every((line) => FORMAT_LOST_TO_JS_CHALLENGE.test(line));
 }

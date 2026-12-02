@@ -92,9 +92,7 @@ export function CookieSourceSection({
         </div>
         <div className="cookie-header-actions">
           {settings?.cookieSource.mode === 'browser' ? (
-            <span className="pill pill-success">
-              浏览器：{getBrowserLabel(settings.cookieSource.browser)}
-            </span>
+            <span className="pill pill-success">浏览器：{getBrowserLabel(settings.cookieSource.browser)}</span>
           ) : settings?.cookieSource.mode === 'extension' ? (
             <span className="pill pill-success">扩展同步</span>
           ) : (
@@ -113,22 +111,18 @@ export function CookieSourceSection({
       </div>
 
       {showMigrationNotice && (
-        <div
-          className="inline-feedback inline-feedback-info"
-          role="note"
-          aria-label="Cookie Source 已迁移"
-        >
+        <div className="inline-feedback inline-feedback-info" role="note" aria-label="Cookie Source 已迁移">
           <Info size={16} />
           <span>
-            BiReel 不再支持上传 cookies.txt，也不再读取 Edge、Chrome 等 Chromium 内核浏览器的 Cookies，原有设置已切换为「不使用」。推荐安装配套扩展（Companion Extension）并选择「扩展同步」，由扩展自动同步 YouTube 登录态。
+            BiReel 不再支持上传 cookies.txt，也不再读取 Edge、Chrome 等 Chromium 内核浏览器的
+            Cookies，原有设置已切换为「不使用」。推荐安装配套扩展（Companion
+            Extension）并选择「扩展同步」，由扩展自动同步 YouTube 登录态。
           </span>
         </div>
       )}
 
       <div className="cookie-mode-grid" role="radiogroup" aria-label="YouTube Cookie Source 模式">
-        <label
-          className={`cookie-mode-option ${cookieMode === 'none' ? 'cookie-mode-option-active' : ''}`}
-        >
+        <label className={`cookie-mode-option ${cookieMode === 'none' ? 'cookie-mode-option-active' : ''}`}>
           <input
             type="radio"
             name="cookie-source-mode"
@@ -144,9 +138,7 @@ export function CookieSourceSection({
           </div>
         </label>
 
-        <label
-          className={`cookie-mode-option ${cookieMode === 'extension' ? 'cookie-mode-option-active' : ''}`}
-        >
+        <label className={`cookie-mode-option ${cookieMode === 'extension' ? 'cookie-mode-option-active' : ''}`}>
           <input
             type="radio"
             name="cookie-source-mode"
@@ -164,9 +156,7 @@ export function CookieSourceSection({
           </div>
         </label>
 
-        <label
-          className={`cookie-mode-option ${cookieMode === 'browser' ? 'cookie-mode-option-active' : ''}`}
-        >
+        <label className={`cookie-mode-option ${cookieMode === 'browser' ? 'cookie-mode-option-active' : ''}`}>
           <input
             type="radio"
             name="cookie-source-mode"
@@ -181,12 +171,9 @@ export function CookieSourceSection({
             <div className="cookie-mode-desc">由 yt-dlp 直接读取本机 Firefox 中的 YouTube 登录态</div>
           </div>
         </label>
-
       </div>
 
-      {cookieMode === 'extension' && (
-        <SyncedCookiesPanel api={api} syncedCookies={settings?.syncedCookies ?? null} />
-      )}
+      {cookieMode === 'extension' && <SyncedCookiesPanel api={api} syncedCookies={settings?.syncedCookies ?? null} />}
 
       {cookieMode === 'browser' && (
         <div className="cookie-panel">

@@ -11,12 +11,7 @@ import {
   Sparkles,
   Subtitles,
 } from 'lucide-react';
-import type {
-  PublicSettings,
-  SourceVideo,
-  SubtitleTrack,
-  VideoQuality,
-} from '../../../shared/types.js';
+import type { PublicSettings, SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 
 export const NO_SUBTITLE_VALUE = 'none';
 
@@ -86,11 +81,7 @@ export function VideoPreviewCard({
       <div className="preview-top">
         <div className="preview-thumbnail-wrap">
           {video.thumbnailUrl ? (
-            <img
-              src={video.thumbnailUrl}
-              alt={video.title}
-              className="preview-thumbnail"
-            />
+            <img src={video.thumbnailUrl} alt={video.title} className="preview-thumbnail" />
           ) : (
             <div className="preview-thumbnail-placeholder" aria-label="暂无封面">
               <Film size={28} />
@@ -116,8 +107,7 @@ export function VideoPreviewCard({
             </span>
             <span>
               <Subtitles size={14} />
-              可用字幕：{video.subtitleTracks.length} 条（人工 {manualTracks.length} / 自动{' '}
-              {autoTracks.length}）
+              可用字幕：{video.subtitleTracks.length} 条（人工 {manualTracks.length} / 自动 {autoTracks.length}）
             </span>
           </div>
         </div>
@@ -145,9 +135,7 @@ export function VideoPreviewCard({
               ))
             )}
           </select>
-          <span className="field-hint">
-            已按分辨率高度去重，默认优先选中 1080p（下载时自动搭配最佳音频无损封装）。
-          </span>
+          <span className="field-hint">已按分辨率高度去重，默认优先选中 1080p（下载时自动搭配最佳音频无损封装）。</span>
         </div>
 
         <div className="field">
@@ -209,8 +197,7 @@ export function VideoPreviewCard({
             <>
               <CheckCircle2 size={16} className="translation-hint-icon" />
               <span>
-                检测到中文字幕（简体/繁体）：将直接下载原始 <code>.srt</code>{' '}
-                字幕并跳过 DeepSeek 翻译。
+                检测到中文字幕（简体/繁体）：将直接下载原始 <code>.srt</code> 字幕并跳过 DeepSeek 翻译。
               </span>
             </>
           ) : (
@@ -230,11 +217,7 @@ export function VideoPreviewCard({
               <AlertTriangle size={15} />
               <span>尚未配置 DeepSeek API Key，提交非中文字幕翻译前请先完成配置。</span>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              onClick={onNavigateSettings}
-            >
+            <button type="button" className="btn btn-secondary btn-xs" onClick={onNavigateSettings}>
               前往设置
               <ArrowRight size={13} />
             </button>
@@ -277,11 +260,7 @@ export function VideoPreviewCard({
             <span>{submitError}</span>
           </div>
           {submitError.includes('设置') && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              onClick={onNavigateSettings}
-            >
+            <button type="button" className="btn btn-secondary btn-xs" onClick={onNavigateSettings}>
               前往设置
               <ArrowRight size={13} />
             </button>

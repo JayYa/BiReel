@@ -1,9 +1,4 @@
-import type {
-  SourceVideo,
-  SubtitleOrigin,
-  SubtitleTrack,
-  VideoQuality,
-} from '../shared/types.js';
+import type { SourceVideo, SubtitleOrigin, SubtitleTrack, VideoQuality } from '../shared/types.js';
 import { isRecord } from '../shared/guards.js';
 
 export interface NormalizedYouTubeUrl {
@@ -24,12 +19,7 @@ export class VideoInspectError extends Error {
 }
 
 const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-const YOUTUBE_WATCH_HOSTS = new Set([
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'music.youtube.com',
-]);
+const YOUTUBE_WATCH_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
 const YOUTU_BE_HOSTS = new Set(['youtu.be', 'www.youtu.be']);
 const SCHEMELESS_YOUTUBE_RE = /^(?:(?:www|m|music)\.)?youtube\.com\/|^(?:www\.)?youtu\.be\//i;
 const CHINESE_LANGUAGE_RE = /^(?:zh|cmn|yue)(?:[-_].*)?$/i;
@@ -123,17 +113,11 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
   try {
     parsed = new URL(candidate);
   } catch {
-    throw new VideoInspectError(
-      '链接格式无效，请输入有效的 YouTube 单个视频链接',
-      400,
-    );
+    throw new VideoInspectError('链接格式无效，请输入有效的 YouTube 单个视频链接', 400);
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new VideoInspectError(
-      '仅支持 http:// 或 https:// 协议的 YouTube 视频链接',
-      400,
-    );
+    throw new VideoInspectError('仅支持 http:// 或 https:// 协议的 YouTube 视频链接', 400);
   }
 
   const hostname = parsed.hostname.toLowerCase();
@@ -141,10 +125,7 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
   const isShortHost = YOUTU_BE_HOSTS.has(hostname);
 
   if (!isYoutubeHost && !isShortHost) {
-    throw new VideoInspectError(
-      '仅支持 YouTube 单个视频链接（支持 youtube.com/watch、youtu.be 与 Shorts）',
-      400,
-    );
+    throw new VideoInspectError('仅支持 YouTube 单个视频链接（支持 youtube.com/watch、youtu.be 与 Shorts）', 400);
   }
 
   const strippedPlaylist = parsed.searchParams.has('list');
@@ -156,10 +137,7 @@ export function normalizeYouTubeUrl(rawInput: string): NormalizedYouTubeUrl {
   } else {
     const first = segments[0]?.toLowerCase() ?? '';
     if (first === 'playlist') {
-      throw new VideoInspectError(
-        '暂不支持播放列表链接，请粘贴单个 YouTube 视频链接',
-        400,
-      );
+      throw new VideoInspectError('暂不支持播放列表链接，请粘贴单个 YouTube 视频链接', 400);
     }
     if (first === 'watch') {
       videoId = parsed.searchParams.get('v');
@@ -224,9 +202,7 @@ export function selectDefaultQualityHeight(qualities: VideoQuality[]): number | 
   if (qualities.some((q) => q.height === 1080)) {
     return 1080;
   }
-  const notHigherThan1080 = qualities
-    .filter((q) => q.height <= 1080)
-    .sort((a, b) => b.height - a.height);
+  const notHigherThan1080 = qualities.filter((q) => q.height <= 1080).sort((a, b) => b.height - a.height);
   const highestNotAbove1080 = notHigherThan1080[0];
   if (highestNotAbove1080) {
     return highestNotAbove1080.height;
@@ -249,8 +225,7 @@ function estimateStreamSize(format: RawYtDlpFormat, durationSeconds: number | nu
     return Math.round(approx);
   }
   if (durationSeconds !== null && durationSeconds > 0) {
-    const bitrateKbps =
-      asPositiveNumber(format.tbr) ?? asPositiveNumber(format.vbr) ?? asPositiveNumber(format.abr);
+    const bitrateKbps = asPositiveNumber(format.tbr) ?? asPositiveNumber(format.vbr) ?? asPositiveNumber(format.abr);
     if (bitrateKbps !== null) {
       return Math.round(((bitrateKbps * 1000) / 8) * durationSeconds);
     }
@@ -265,16 +240,11 @@ function isStoryboardFormat(format: RawYtDlpFormat): boolean {
   return ext === 'mhtml' || protocol === 'mhtml' || note.includes('storyboard');
 }
 
-function extractQualities(
-  rawFormats: unknown,
-  durationSeconds: number | null,
-): VideoQuality[] {
+function extractQualities(rawFormats: unknown, durationSeconds: number | null): VideoQuality[] {
   if (!Array.isArray(rawFormats)) {
     return [];
   }
-  const formats = rawFormats.filter(
-    (entry): entry is RawYtDlpFormat => Boolean(entry) && typeof entry === 'object',
-  );
+  const formats = rawFormats.filter((entry): entry is RawYtDlpFormat => Boolean(entry) && typeof entry === 'object');
 
   let bestAudioBitrate = -1;
   let bestAudioSize: number | null = null;
@@ -289,10 +259,7 @@ function extractQualities(
     }
     const bitrate = asPositiveNumber(format.abr) ?? asPositiveNumber(format.tbr) ?? 0;
     const size = estimateStreamSize(format, durationSeconds);
-    if (
-      bitrate > bestAudioBitrate ||
-      (bitrate === bestAudioBitrate && (size ?? 0) > (bestAudioSize ?? 0))
-    ) {
+    if (bitrate > bestAudioBitrate || (bitrate === bestAudioBitrate && (size ?? 0) > (bestAudioSize ?? 0))) {
       bestAudioBitrate = bitrate;
       bestAudioSize = size;
     }
@@ -322,16 +289,10 @@ function extractQualities(
     const rawFps = asPositiveNumber(format.fps);
     const fps = rawFps !== null ? Math.round(rawFps) : null;
     const isVideoOnly =
-      typeof format.acodec !== 'string' ||
-      format.acodec.trim().length === 0 ||
-      format.acodec === 'none';
+      typeof format.acodec !== 'string' || format.acodec.trim().length === 0 || format.acodec === 'none';
     const videoSize = estimateStreamSize(format, durationSeconds);
     const estimatedSizeBytes =
-      videoSize !== null
-        ? isVideoOnly && bestAudioSize !== null
-          ? videoSize + bestAudioSize
-          : videoSize
-        : null;
+      videoSize !== null ? (isVideoOnly && bestAudioSize !== null ? videoSize + bestAudioSize : videoSize) : null;
     const bitrate = asPositiveNumber(format.tbr) ?? asPositiveNumber(format.vbr) ?? 0;
 
     const existing = byHeight.get(height);
@@ -340,9 +301,8 @@ function extractQualities(
       (fps ?? 0) > (existing.fps ?? 0) ||
       ((fps ?? 0) === (existing.fps ?? 0) &&
         ((estimatedSizeBytes !== null && existing.estimatedSizeBytes === null) ||
-          (bitrate > existing.bitrate) ||
-          (bitrate === existing.bitrate &&
-            (estimatedSizeBytes ?? 0) > (existing.estimatedSizeBytes ?? 0))));
+          bitrate > existing.bitrate ||
+          (bitrate === existing.bitrate && (estimatedSizeBytes ?? 0) > (existing.estimatedSizeBytes ?? 0))));
 
     if (shouldReplace) {
       byHeight.set(height, {
@@ -387,10 +347,7 @@ function baseLanguageTag(code: string): string {
   return withoutOrig.split('-')[0] ?? withoutOrig;
 }
 
-function subtitleLanguagePriority(
-  languageCode: string,
-  videoLanguage: string | null,
-): number {
+function subtitleLanguagePriority(languageCode: string, videoLanguage: string | null): number {
   const normalized = languageCode.trim().toLowerCase().replace(/_/g, '-');
   const isOrig = normalized.endsWith('-orig');
   const withoutOrig = isOrig ? normalized.slice(0, -5) : normalized;
@@ -445,10 +402,7 @@ function dropDuplicatedOrigTracks(autoTracks: SubtitleTrack[]): SubtitleTrack[] 
   return autoTracks.filter((track) => !origBases.has(track.languageCode));
 }
 
-function collectSubtitleMap(
-  source: unknown,
-  origin: SubtitleOrigin,
-): SubtitleTrack[] {
+function collectSubtitleMap(source: unknown, origin: SubtitleOrigin): SubtitleTrack[] {
   if (!isRecord(source)) {
     return [];
   }
@@ -489,8 +443,7 @@ function extractSubtitleTracks(
 
   const compareWithinOrigin = (a: SubtitleTrack, b: SubtitleTrack): number => {
     const priorityDiff =
-      subtitleLanguagePriority(a.languageCode, videoLanguage) -
-      subtitleLanguagePriority(b.languageCode, videoLanguage);
+      subtitleLanguagePriority(a.languageCode, videoLanguage) - subtitleLanguagePriority(b.languageCode, videoLanguage);
     if (priorityDiff !== 0) {
       return priorityDiff;
     }
@@ -521,30 +474,20 @@ function pickThumbnailUrl(raw: RawYtDlpMetadata): string | null {
   return null;
 }
 
-export function parseYtDlpMetadata(
-  rawStdout: string,
-  normalized: NormalizedYouTubeUrl,
-): SourceVideo {
+export function parseYtDlpMetadata(rawStdout: string, normalized: NormalizedYouTubeUrl): SourceVideo {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawStdout);
   } catch {
-    throw new VideoInspectError(
-      '解析 yt-dlp 返回的视频信息失败，请稍后重试或升级 yt-dlp',
-      502,
-    );
+    throw new VideoInspectError('解析 yt-dlp 返回的视频信息失败，请稍后重试或升级 yt-dlp', 502);
   }
 
   if (!isRecord(parsed)) {
-    throw new VideoInspectError(
-      'yt-dlp 返回的视频元数据格式异常，请稍后重试',
-      502,
-    );
+    throw new VideoInspectError('yt-dlp 返回的视频元数据格式异常，请稍后重试', 502);
   }
 
   const raw: RawYtDlpMetadata = parsed;
-  const videoId =
-    typeof raw.id === 'string' && raw.id.trim().length > 0 ? raw.id.trim() : normalized.videoId;
+  const videoId = typeof raw.id === 'string' && raw.id.trim().length > 0 ? raw.id.trim() : normalized.videoId;
   const title =
     (typeof raw.title === 'string' && raw.title.trim()) ||
     (typeof raw.fulltitle === 'string' && raw.fulltitle.trim()) ||
@@ -554,19 +497,12 @@ export function parseYtDlpMetadata(
     (typeof raw.uploader === 'string' && raw.uploader.trim()) ||
     null;
   const durationSeconds =
-    typeof raw.duration === 'number' && Number.isFinite(raw.duration) && raw.duration >= 0
-      ? raw.duration
-      : null;
-  const videoLanguage =
-    typeof raw.language === 'string' && raw.language.trim().length > 0 ? raw.language.trim() : null;
+    typeof raw.duration === 'number' && Number.isFinite(raw.duration) && raw.duration >= 0 ? raw.duration : null;
+  const videoLanguage = typeof raw.language === 'string' && raw.language.trim().length > 0 ? raw.language.trim() : null;
 
   const qualities = extractQualities(raw.formats, durationSeconds);
   const defaultQualityHeight = selectDefaultQualityHeight(qualities);
-  const subtitleTracks = extractSubtitleTracks(
-    raw.subtitles,
-    raw.automatic_captions,
-    videoLanguage,
-  );
+  const subtitleTracks = extractSubtitleTracks(raw.subtitles, raw.automatic_captions, videoLanguage);
   const defaultSubtitleTrackId = subtitleTracks[0]?.id ?? null;
 
   return {

@@ -1,10 +1,4 @@
-import {
-  execFile,
-  spawn,
-  type ChildProcess,
-  type ExecFileOptions,
-  type SpawnOptions,
-} from 'node:child_process';
+import { execFile, spawn, type ChildProcess, type ExecFileOptions, type SpawnOptions } from 'node:child_process';
 import os from 'node:os';
 import { promisify } from 'node:util';
 import { systemClock, type Clock } from './clock.js';

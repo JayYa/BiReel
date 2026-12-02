@@ -24,9 +24,9 @@ describe('pure helpers', () => {
 
   it('parses yt-dlp and ffmpeg version strings cleanly', () => {
     expect(parseYtDlpVersion('2026.08.19\r\n')).toBe('2026.08.19');
-    expect(
-      parseFfmpegVersion('ffmpeg version 7.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2025\n'),
-    ).toBe('7.1.1-essentials_build-www.gyan.dev');
+    expect(parseFfmpegVersion('ffmpeg version 7.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2025\n')).toBe(
+      '7.1.1-essentials_build-www.gyan.dev',
+    );
   });
 
   it('masks API keys safely for UI display', () => {

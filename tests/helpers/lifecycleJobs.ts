@@ -80,10 +80,7 @@ export function createDeferred<T = void>() {
   return { promise, resolve };
 }
 
-export async function waitForCondition(
-  predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 5000,
-): Promise<void> {
+export async function waitForCondition(predicate: () => Promise<boolean> | boolean, timeoutMs = 5000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await predicate()) return;

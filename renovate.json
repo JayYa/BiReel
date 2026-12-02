@@ -1,9 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:best-practices",
-    "group:allNonMajor"
-  ],
+  "extends": ["config:best-practices", "group:allNonMajor"],
   "rangeStrategy": "pin",
   "minimumReleaseAge": "3 days",
   "dependencyDashboard": {
@@ -14,12 +11,7 @@
     {
       "groupName": "vite ecosystem",
       "groupSlug": "vite-ecosystem",
-      "matchPackageNames": [
-        "vite",
-        "vitest",
-        "/^@vitejs\\//",
-        "/^@vitest\\//"
-      ]
+      "matchPackageNames": ["vite", "vitest", "/^@vitejs\\//", "/^@vitest\\//"]
     }
   ]
 }

@@ -127,9 +127,7 @@ export function DeepSeekSection({
           )}
         </div>
         {clearSavedApiKey && (
-          <div className="field-hint field-hint-warn">
-            点击下方「保存设置」后将清除已保存的 DeepSeek API Key。
-          </div>
+          <div className="field-hint field-hint-warn">点击下方「保存设置」后将清除已保存的 DeepSeek API Key。</div>
         )}
       </div>
 

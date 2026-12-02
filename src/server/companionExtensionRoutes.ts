@@ -38,12 +38,9 @@ export function registerCompanionExtensionRoutes(
     },
   );
 
-  expressApp.get(
-    '/api/extension/identity',
-    (_req: Request, res: Response<CompanionExtensionIdentity>) => {
-      res.json({ app: 'BiReel', protocol: 1 });
-    },
-  );
+  expressApp.get('/api/extension/identity', (_req: Request, res: Response<CompanionExtensionIdentity>) => {
+    res.json({ app: 'BiReel', protocol: 1 });
+  });
 
   expressApp.post(
     '/api/extension/cookies',

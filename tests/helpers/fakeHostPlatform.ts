@@ -65,9 +65,11 @@ export interface FakeCommandRunner extends CommandRunner {
   readonly children: FakeChildProcess[];
 }
 
-export function createFakeCommandRunner(handlers: {
-  execFile?: (command: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
-} = {}): FakeCommandRunner {
+export function createFakeCommandRunner(
+  handlers: {
+    execFile?: (command: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
+  } = {},
+): FakeCommandRunner {
   const commands: RecordedCommand[] = [];
   const children: FakeChildProcess[] = [];
   return {
@@ -99,8 +101,7 @@ export function createFakeHostPlatform(
     platform,
     env: {},
     homedir: platform === 'win32' ? 'C:\\Users\\tester' : '/home/tester',
-    nodeExecutable:
-      platform === 'win32' ? 'C:\\Program Files\\nodejs\\node.exe' : '/usr/local/bin/node',
+    nodeExecutable: platform === 'win32' ? 'C:\\Program Files\\nodejs\\node.exe' : '/usr/local/bin/node',
     ...overrides,
     commands,
   });

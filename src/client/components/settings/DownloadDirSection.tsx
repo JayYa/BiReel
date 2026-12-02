@@ -1,10 +1,6 @@
 import { FolderOpen } from 'lucide-react';
 import { useState } from 'react';
-import {
-  FOLDER_PICKER_UNAVAILABLE_MESSAGE,
-  type HealthResponse,
-  type PublicSettings,
-} from '../../../shared/types.js';
+import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type HealthResponse, type PublicSettings } from '../../../shared/types.js';
 import type { BiReelApiClient } from '../../api.js';
 import type { SettingsFeedback } from './settingsFeedback.js';
 
@@ -82,9 +78,7 @@ export function DownloadDirSection({
             {pickingFolder ? '等待选择…' : '选择文件夹'}
           </button>
         </div>
-        {folderPickerUnavailable && (
-          <div className="field-hint">{FOLDER_PICKER_UNAVAILABLE_MESSAGE}</div>
-        )}
+        {folderPickerUnavailable && <div className="field-hint">{FOLDER_PICKER_UNAVAILABLE_MESSAGE}</div>}
         {settings?.dataDir && (
           <div className="field-hint">
             应用数据目录：<span className="mono">{settings.dataDir}</span>

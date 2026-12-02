@@ -126,16 +126,10 @@ describe('Job lifecycle: cancel (integration)', () => {
         return foundB?.status === 'completed';
       });
 
-      expect(
-        fakeYtDlp.calls.some((call) =>
-          call.argv.some((arg) => arg.includes('queuedC0003')),
-        ),
-      ).toBe(false);
+      expect(fakeYtDlp.calls.some((call) => call.argv.some((arg) => arg.includes('queuedC0003')))).toBe(false);
 
       await waitForCondition(() =>
-        sse.events.some(
-          (ev) => ev.type === 'job_updated' && ev.job.id === jobA.id && ev.job.status === 'cancelled',
-        ),
+        sse.events.some((ev) => ev.type === 'job_updated' && ev.job.id === jobA.id && ev.job.status === 'cancelled'),
       );
 
       const cancelCompletedRes = await fetch(`${harness.baseUrl}/api/jobs/${jobB.id}/cancel`, {
@@ -214,11 +208,7 @@ describe('Job lifecycle: cancel (integration)', () => {
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
         await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-        await fs.writeFile(
-          `${outputBase}.en.srt`,
-          '1\n00:00:01,000 --> 00:00:03,000\nHello world.\n',
-          'utf8',
-        );
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nHello world.\n', 'utf8');
         return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
@@ -302,11 +292,7 @@ describe('Job lifecycle: cancel (integration)', () => {
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
         await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-        await fs.writeFile(
-          `${outputBase}.en.srt`,
-          '1\n00:00:01,000 --> 00:00:03,000\nHello world.\n',
-          'utf8',
-        );
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nHello world.\n', 'utf8');
         return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });

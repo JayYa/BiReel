@@ -1,8 +1,4 @@
-import {
-  SUPPORTED_BROWSER_OPTIONS,
-  type CookieSource,
-  type SupportedBrowser,
-} from '../../../shared/types.js';
+import { SUPPORTED_BROWSER_OPTIONS, type CookieSource, type SupportedBrowser } from '../../../shared/types.js';
 
 export function getBrowserLabel(browser: SupportedBrowser): string {
   return SUPPORTED_BROWSER_OPTIONS.find((item) => item.value === browser)?.label ?? browser;

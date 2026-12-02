@@ -13,10 +13,7 @@ const LEGACY_COOKIES = [
   '',
 ].join('\n');
 
-async function seedLegacySettings(
-  app: TestAppHarness,
-  cookieSource: Record<string, unknown>,
-): Promise<void> {
+async function seedLegacySettings(app: TestAppHarness, cookieSource: Record<string, unknown>): Promise<void> {
   await fs.mkdir(app.dataDir, { recursive: true });
   await fs.writeFile(
     path.join(app.dataDir, 'settings.json'),
@@ -87,9 +84,7 @@ describe('migrating Cookie Sources BiReel no longer supports', () => {
       body: JSON.stringify({ fileName: 'cookies.txt', content: LEGACY_COOKIES }),
     });
     expect(upload.status).toBe(404);
-    expect(
-      (await putCookieSource({ mode: 'file', fileName: 'cookies.txt', uploadedAt: '' })).status,
-    ).toBe(400);
+    expect((await putCookieSource({ mode: 'file', fileName: 'cookies.txt', uploadedAt: '' })).status).toBe(400);
     for (const browser of ['edge', 'chrome', 'brave']) {
       expect((await putCookieSource({ mode: 'browser', browser })).status).toBe(400);
     }

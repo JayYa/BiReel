@@ -56,8 +56,7 @@ function resolveXdgConfigHome(host: HostPlatform): string {
 
 export function resolveDefaultDownloadDir(host: HostPlatform = currentHostPlatform()): string {
   const downloads =
-    (host.platform === 'linux' ? readXdgDownloadDir(host) : undefined) ??
-    path.join(host.homedir, 'Downloads');
+    (host.platform === 'linux' ? readXdgDownloadDir(host) : undefined) ?? path.join(host.homedir, 'Downloads');
   return path.join(downloads, 'BiReel');
 }
 
@@ -115,10 +114,7 @@ function isRetiredCookieSource(input: unknown): boolean {
     return false;
   }
   const candidate = toRecord(input);
-  return (
-    candidate.mode === 'file' ||
-    (candidate.mode === 'browser' && !isSupportedBrowser(candidate.browser))
-  );
+  return candidate.mode === 'file' || (candidate.mode === 'browser' && !isSupportedBrowser(candidate.browser));
 }
 
 export function validateCookieSourceInput(input: unknown): CookieSource {
@@ -208,11 +204,7 @@ export class SettingsStore {
 
   private async writePrivateText(filePath: string, content: string): Promise<void> {
     await this.ensureDataDir();
-    await atomicWriteText(
-      filePath,
-      content,
-      { clock: this.clock, mode: this.privateModes?.file },
-    );
+    await atomicWriteText(filePath, content, { clock: this.clock, mode: this.privateModes?.file });
   }
 
   private async runExclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -275,10 +267,8 @@ export class SettingsStore {
                 : DEFAULT_DEEPSEEK_MODEL,
           },
           binaries: {
-            ytDlpPath:
-              typeof storedBinaries.ytDlpPath === 'string' ? storedBinaries.ytDlpPath.trim() : '',
-            ffmpegPath:
-              typeof storedBinaries.ffmpegPath === 'string' ? storedBinaries.ffmpegPath.trim() : '',
+            ytDlpPath: typeof storedBinaries.ytDlpPath === 'string' ? storedBinaries.ytDlpPath.trim() : '',
+            ffmpegPath: typeof storedBinaries.ffmpegPath === 'string' ? storedBinaries.ffmpegPath.trim() : '',
           },
           cookieSource: sanitizeCookieSource(parsed.cookieSource),
           cookieMigrationNotice: parsed.cookieMigrationNotice === true,

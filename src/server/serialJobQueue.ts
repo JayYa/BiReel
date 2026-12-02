@@ -1,11 +1,7 @@
 import type { Job } from '../shared/types.js';
 import type { Clock } from './clock.js';
 
-export function waitBounded(
-  clock: Clock,
-  promise: Promise<unknown> | null,
-  timeoutMs: number,
-): Promise<void> {
+export function waitBounded(clock: Clock, promise: Promise<unknown> | null, timeoutMs: number): Promise<void> {
   if (!promise) {
     return Promise.resolve();
   }
@@ -39,8 +35,7 @@ export class SerialJobQueue {
     if (this.options.isShuttingDown()) {
       return;
     }
-    const isActivelyRunning =
-      this.activeJobId === jobId && !this.activeAbortController?.signal.aborted;
+    const isActivelyRunning = this.activeJobId === jobId && !this.activeAbortController?.signal.aborted;
     if (!this.queue.includes(jobId) && !isActivelyRunning) {
       this.queue.push(jobId);
     }

@@ -2,11 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { SubtitleTrack } from '../../src/shared/types.js';
-import {
-  createVideoFolders,
-  type VideoFolder,
-  type VideoFolders,
-} from '../../src/server/videoFolder/index.js';
+import { createVideoFolders, type VideoFolder, type VideoFolders } from '../../src/server/videoFolder/index.js';
 import { systemClock, type Clock } from '../../src/server/clock.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 

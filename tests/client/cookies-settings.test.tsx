@@ -45,7 +45,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     expect([...browserSelect.options].map((option) => option.value)).toEqual(['firefox']);
 
     await user.click(screen.getByRole('button', { name: '检测 Cookies' }));
-    const feedback = await screen.findByRole('status');
+    const feedback = await within(screen.getByRole('main')).findByRole('status');
     await waitFor(() => {
       expect(feedback).toHaveTextContent(/无法读取 .*Firefox 的 Cookies/);
     });

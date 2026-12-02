@@ -176,7 +176,7 @@ describe('Workbench video inspect & preview card UI', () => {
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    const alert = await screen.findByRole('alert');
+    const alert = await within(screen.getByRole('main')).findByRole('alert');
     const message = within(alert).getByText(/登录或人机验证/);
     const hint = within(alert).getByText(/重新登录 YouTube.*「立即同步」/);
     expect(message).not.toBe(hint);

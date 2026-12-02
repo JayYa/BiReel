@@ -1,4 +1,6 @@
 import { AlertTriangle, CheckCircle2, Clapperboard, LayoutDashboard, Settings } from 'lucide-react';
+import { Button } from '@ui-sdk/react/button';
+import { ToastRegion } from '@ui-sdk/react/toast';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { HealthResponse, JobSseEvent, PublicSettings } from '../shared/types.js';
 import { createApiClient } from './api.js';
@@ -189,25 +191,21 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             </div>
           </div>
 
-          <nav className="nav-tabs" aria-label="主导航">
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'workbench' ? 'nav-tab-active' : ''}`}
+          <nav aria-label="主导航">
+            <Button
               aria-current={activeTab === 'workbench' ? 'page' : undefined}
               onClick={() => setActiveTab('workbench')}
             >
-              <LayoutDashboard size={15} />
+              <LayoutDashboard />
               工作台
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'settings' ? 'nav-tab-active' : ''}`}
+            </Button>
+            <Button
               aria-current={activeTab === 'settings' ? 'page' : undefined}
               onClick={() => setActiveTab('settings')}
             >
-              <Settings size={15} />
+              <Settings />
               设置
-            </button>
+            </Button>
           </nav>
 
           <div className="topbar-status">
@@ -276,6 +274,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           />
         )}
       </main>
+
+      <ToastRegion aria-label="通知" />
     </div>
   );
 }

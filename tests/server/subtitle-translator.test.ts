@@ -1,10 +1,12 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isRecord } from '../../src/shared/guards.js';
 import type { SubtitleCue } from '../../src/server/subtitlePipeline.js';
 import { translateSubtitleCues } from '../../src/server/subtitleTranslator.js';
 import { createDeepSeekStubServer, type DeepSeekStubServer } from '../helpers/testEnv.js';
-import { listenOnFetchSafePort } from '../helpers/ports.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
+import { extractTargetCues, extractUserMessage } from '../helpers/lifecycleJobs.js';
+import { parseJson, required } from '../helpers/narrow.js';
 import { systemClock } from '../../src/server/clock.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 
@@ -18,16 +20,7 @@ function makeCues(count: number): SubtitleCue[] {
 }
 
 function extractTargetIndicesFromPrompt(bodyJson: unknown): number[] {
-  const payload = bodyJson as { messages?: Array<{ role: string; content: string }> };
-  const userMsg = payload.messages?.find((m) => m.role === 'user')?.content ?? '';
-  const marker = 'TARGET_CUES_JSON:';
-  const markerIdx = userMsg.indexOf(marker);
-  if (markerIdx === -1) {
-    return [];
-  }
-  const jsonPart = userMsg.slice(markerIdx + marker.length).trim();
-  const parsed = JSON.parse(jsonPart) as Array<{ index: number; text: string }>;
-  return parsed.map((item) => item.index);
+  return extractTargetCues(bodyJson).map((item) => item.index);
 }
 
 function createDeferred<T = void>() {
@@ -44,10 +37,9 @@ describe('DeepSeek batched subtitle translator', () => {
 
   afterEach(async () => {
     while (stubs.length > 0) {
-      await stubs.pop()!.close();
+      await stubs.pop()?.close();
     }
-    while (rawServers.length > 0) {
-      const srv = rawServers.pop()!;
+    for (let srv = rawServers.pop(); srv !== undefined; srv = rawServers.pop()) {
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
@@ -60,8 +52,8 @@ describe('DeepSeek batched subtitle translator', () => {
     const releaseFirstTwo = createDeferred<void>();
     const observedUserMessages: string[] = [];
     const observedRequests: Array<{
-      model: string;
-      thinking?: { type: string };
+      model: unknown;
+      thinking: unknown;
       authorization?: string;
     }> = [];
 
@@ -71,18 +63,14 @@ describe('DeepSeek batched subtitle translator', () => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => void (async () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-          model: string;
-          thinking?: { type: string };
-          messages: Array<{ role: string; content: string }>;
-        };
+        const body = parseJson(Buffer.concat(chunks).toString('utf8'), isRecord, 'DeepSeek request body');
         observedRequests.push({
           model: body.model,
           thinking: body.thinking,
           authorization: req.headers.authorization,
         });
 
-        const userContent = body.messages.find((m) => m.role === 'user')?.content ?? '';
+        const userContent = extractUserMessage(body);
         observedUserMessages.push(userContent);
 
         const indices = extractTargetIndicesFromPrompt(body);
@@ -120,7 +108,7 @@ describe('DeepSeek batched subtitle translator', () => {
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const port = (server.address() as AddressInfo).port;
+    const port = boundPort(server);
 
     const progressUpdates: Array<{ completedCues: number; totalCues: number }> = [];
     let result;
@@ -154,12 +142,15 @@ describe('DeepSeek batched subtitle translator', () => {
 
     expect(result).toHaveLength(10);
     expect(result.map((c) => c.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(result[0]!.translation).toBe('中文第 1 句');
-    expect(result[9]!.translation).toBe('中文第 10 句');
+    expect(result[0]?.translation).toBe('中文第 1 句');
+    expect(result[9]?.translation).toBe('中文第 10 句');
     expect(maxActiveRequests).toBeLessThanOrEqual(2);
     expect(maxActiveRequests).toBe(2);
 
-    const batch2Prompt = observedUserMessages.find((msg) => msg.includes('"index":4'))!;
+    const batch2Prompt = required(
+      observedUserMessages.find((msg) => msg.includes('"index":4')),
+      'batch 2 prompt',
+    );
     expect(batch2Prompt).toContain('Sentence number 2.');
     expect(batch2Prompt).toContain('Sentence number 3.');
     expect(batch2Prompt).toContain('Sentence number 7.');
@@ -252,8 +243,9 @@ describe('DeepSeek batched subtitle translator', () => {
       '中文 5',
       '中文 6',
     ]);
-    expect(stub.requests[0]!.url).toBe('/v1/chat/completions');
-    expect(stub.requests[0]!.bodyJson).toMatchObject({
+    const request = required(stub.requests[0], 'DeepSeek request');
+    expect(request.url).toBe('/v1/chat/completions');
+    expect(request.bodyJson).toMatchObject({
       model: 'custom-deepseek-model',
       thinking: { type: 'disabled' },
     });
@@ -288,7 +280,7 @@ describe('DeepSeek batched subtitle translator', () => {
     });
     rawServers.push(hangServer);
     await listenOnFetchSafePort(hangServer);
-    const hangPort = (hangServer.address() as AddressInfo).port;
+    const hangPort = boundPort(hangServer);
 
     const controller = new AbortController();
     void requestArrived.promise.then(() => controller.abort());

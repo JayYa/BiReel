@@ -2,6 +2,7 @@ import os from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { required } from '../helpers/narrow.js';
 
 const PROMPT = '选择 BiReel 默认下载目录';
 
@@ -28,7 +29,7 @@ describe('Folder picker on macOS', () => {
 
     expect(picked).toBe('/Users/tester/Movies/BiReel');
     expect(commands.commands).toHaveLength(1);
-    const { command, args } = commands.commands[0]!;
+    const { command, args } = required(commands.commands[0], 'picker command');
     expect(command).toBe('osascript');
     const script = args.filter((_, i) => args[i - 1] === '-e').join('\n');
     expect(script).toContain('choose folder');
@@ -48,7 +49,7 @@ describe('Folder picker on macOS', () => {
 
     await adapter.pickFolder('/definitely/not/here/bireel');
 
-    expect(commands.commands[0]!.args).not.toContain('/definitely/not/here/bireel');
+    expect(required(commands.commands[0], 'picker command').args).not.toContain('/definitely/not/here/bireel');
   });
 
   it('returns null when the user cancels the macOS dialog', async () => {

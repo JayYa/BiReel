@@ -3,9 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
-import type { HealthResponse } from '../../src/shared/types.js';
+import { isHealthResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
+import { readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('GET /api/health', () => {
@@ -16,10 +17,10 @@ describe('GET /api/health', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
-    while (tempRoots.length > 0) {
-      await fs.rm(tempRoots.pop()!, { recursive: true, force: true });
+    for (let tempRoot = tempRoots.pop(); tempRoot !== undefined; tempRoot = tempRoots.pop()) {
+      await fs.rm(tempRoot, { recursive: true, force: true });
     }
   });
 
@@ -62,7 +63,7 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(body.status).toBe('ready');
     expect(body.ytDlp).toMatchObject({ available: true, version: '2026.08.19', resolvedPath: ytDlp });
@@ -93,7 +94,7 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(body.status).toBe('missing_dependencies');
     expect(body.ytDlp).toMatchObject({ available: true, resolvedPath: ytDlp });
@@ -120,7 +121,7 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(body.status).toBe('missing_dependencies');
     for (const [entry, binary] of [
@@ -153,7 +154,7 @@ describe('GET /api/health', () => {
     });
     harnesses.push(app);
 
-    const body = (await (await fetch(`${app.baseUrl}/api/health`)).json()) as HealthResponse;
+    const body = await readJson(await fetch(`${app.baseUrl}/api/health`), isHealthResponse);
 
     expect(body.ytDlp).toMatchObject({ available: true, resolvedPath: '/usr/bin/yt-dlp' });
     expect(body.ffmpeg).toMatchObject({ available: false, error: 'homedir unavailable' });
@@ -173,7 +174,7 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(body.status).toBe('missing_dependencies');
     expect(body.ytDlp).toMatchObject({ available: true, version: '2026.08.19' });
@@ -200,11 +201,11 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(body.status).toBe('ready');
     expect(body.folderPicker).toEqual({ available: false, tool: null });
-    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*spawn which EACCES/);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*spawn which EACCES/);
   });
 
   it('reports ready when both yt-dlp and ffmpeg are detected', async () => {
@@ -230,7 +231,7 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(body.status).toBe('ready');
     expect(body.ytDlp.available).toBe(true);
@@ -264,7 +265,7 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(body.status).toBe('missing_dependencies');
     expect(body.ytDlp.available).toBe(true);
@@ -309,7 +310,7 @@ describe('GET /api/health', () => {
       harnesses.push(app);
 
       const res = await fetch(`${app.baseUrl}/api/health`);
-      const body = (await res.json()) as HealthResponse;
+      const body = await readJson(res, isHealthResponse);
 
       expect(body.platform).toBe(platform);
       expect(body.ytDlp.installCommand).toBe(ytDlpCommand);
@@ -342,7 +343,7 @@ describe('GET /api/health', () => {
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
 
     expect(app.hostCalls.checkYtDlpPaths.at(-1)).toBe('C:\\Tools\\yt-dlp.exe');
     expect(app.hostCalls.checkFfmpegPaths.at(-1)).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');

@@ -31,49 +31,5 @@
   "tests/client/workbench-translation.test.tsx": {
     "consistent-type-assertions": 3,
     "no-non-null-assertion": 1
-  },
-  "tests/server/binary-lookup.test.ts": {
-    "no-non-null-assertion": 2
-  },
-  "tests/server/cookies.test.ts": {
-    "consistent-type-assertions": 5
-  },
-  "tests/server/file-permissions.test.ts": {
-    "no-non-null-assertion": 1
-  },
-  "tests/server/folder-and-deepseek.test.ts": {
-    "consistent-type-assertions": 8,
-    "no-non-null-assertion": 7
-  },
-  "tests/server/folder-picker.test.ts": {
-    "no-non-null-assertion": 2
-  },
-  "tests/server/health.test.ts": {
-    "consistent-type-assertions": 10,
-    "no-non-null-assertion": 3
-  },
-  "tests/server/review-fixes.test.ts": {
-    "consistent-type-assertions": 4,
-    "no-non-null-assertion": 1
-  },
-  "tests/server/settings.test.ts": {
-    "consistent-type-assertions": 5,
-    "no-non-null-assertion": 1
-  },
-  "tests/server/startup.test.ts": {
-    "no-non-null-assertion": 1
-  },
-  "tests/server/subtitle-pipeline.test.ts": {
-    "no-non-null-assertion": 8
-  },
-  "tests/server/subtitle-translator.test.ts": {
-    "consistent-type-assertions": 5,
-    "no-non-null-assertion": 7
-  },
-  "tests/server/video-inspect-api.test.ts": {
-    "consistent-type-assertions": 2
-  },
-  "tests/server/video-metadata.test.ts": {
-    "no-non-null-assertion": 2
   }
 }

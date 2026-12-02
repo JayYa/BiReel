@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, JobsListResponse, SourceVideo } from '../../src/shared/types.js';
+import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import type { SourceVideo } from '../../src/shared/types.js';
 import { postDeepSeekJson } from '../../src/server/deepseek.js';
-import { readJson } from '../helpers/companionExtension.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
+import { readJson, required } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
@@ -118,15 +119,15 @@ describe('Code review regression tests (Standards + Spec)', () => {
       }),
     });
     expect(validRes.status).toBe(201);
-    const created = await readJson<Job>(validRes);
+    const created = await readJson(validRes, isJob);
     expect(created.canonicalUrl).toBe('https://www.youtube.com/watch?v=safeUrl0001');
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${app.baseUrl}/api/jobs`)).json()) as JobsListResponse;
+      const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
       return list.jobs.find((j) => j.id === created.id)?.status === 'completed';
     });
 
-    const argv = fakeYtDlp.calls[0]!.argv;
+    const { argv } = required(fakeYtDlp.calls[0], 'yt-dlp call');
     expect(argv.slice(-2)).toEqual(['--', 'https://www.youtube.com/watch?v=safeUrl0001']);
     expect(argv.filter((a) => a === '--')).toHaveLength(1);
   });
@@ -163,7 +164,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
       }),
     });
     expect(spoofedEnRes.status).toBe(400);
-    const spoofedErr = (await spoofedEnRes.json()) as { code?: string };
+    const spoofedErr = await readJson(spoofedEnRes, isApiErrorResponse);
     expect(spoofedErr.code).toBe('MISSING_DEEPSEEK_API_KEY');
 
     const spoofedZhRes = await fetch(`${app.baseUrl}/api/jobs`, {
@@ -182,11 +183,11 @@ describe('Code review regression tests (Standards + Spec)', () => {
       }),
     });
     expect(spoofedZhRes.status).toBe(201);
-    const createdZh = (await spoofedZhRes.json()) as Job;
+    const createdZh = await readJson(spoofedZhRes, isJob);
     expect(createdZh.subtitleTrack?.isChinese).toBe(true);
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${app.baseUrl}/api/jobs`)).json()) as JobsListResponse;
+      const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
       return list.jobs.find((j) => j.id === createdZh.id)?.status === 'completed';
     });
   });
@@ -224,12 +225,12 @@ describe('Code review regression tests (Standards + Spec)', () => {
           }),
         });
         expect(res.status).toBe(201);
-        return readJson<Job>(res);
+        return readJson(res, isJob);
       }),
     );
 
     await waitForCondition(async () => {
-      const list = await readJson<JobsListResponse>(await fetch(`${app.baseUrl}/api/jobs`));
+      const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
       return created.every(
         (job) => list.jobs.find((j) => j.id === job.id)?.status === 'completed',
       );
@@ -269,7 +270,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
           subtitleTrack: null,
         }),
       });
-      const job = await readJson<Job>(createRes);
+      const job = await readJson(createRes, isJob);
       await downloadStarted.promise;
 
       const cancelPromise = fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
@@ -304,7 +305,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
       method: 'POST',
     });
     expect(cancelCompletedRes.status).toBe(409);
-    const list = await readJson<JobsListResponse>(await fetch(`${app.baseUrl}/api/jobs`));
+    const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
     expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');
   });
 

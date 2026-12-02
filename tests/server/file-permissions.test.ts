@@ -33,8 +33,8 @@ describe.skipIf(process.platform === 'win32')('POSIX permissions on the real fil
   }
 
   afterEach(async () => {
-    while (tempDirs.length > 0) {
-      await fs.rm(tempDirs.pop()!, { recursive: true, force: true });
+    for (let dir = tempDirs.pop(); dir !== undefined; dir = tempDirs.pop()) {
+      await fs.rm(dir, { recursive: true, force: true });
     }
   });
 

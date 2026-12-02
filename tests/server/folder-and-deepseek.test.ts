@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
-import type {
-  ApiErrorResponse,
-  DeepSeekTestResponse,
-  HealthResponse,
-  PickFolderResponse,
-} from '../../src/shared/types.js';
+import {
+  isApiErrorResponse,
+  isDeepSeekTestResponse,
+  isHealthResponse,
+  isPickFolderResponse,
+} from '../../src/shared/payloadGuards.js';
+import { readJson, required } from '../helpers/narrow.js';
 import {
   createDeepSeekStubServer,
   createTestApp,
@@ -18,7 +19,7 @@ describe('POST /api/settings/pick-folder', () => {
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
@@ -39,7 +40,7 @@ describe('POST /api/settings/pick-folder', () => {
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as PickFolderResponse;
+    const body = await readJson(res, isPickFolderResponse);
     expect(body).toEqual({
       cancelled: false,
       path: 'D:\\Media\\BiReelVideos',
@@ -64,7 +65,7 @@ describe('POST /api/settings/pick-folder', () => {
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as PickFolderResponse;
+    const body = await readJson(res, isPickFolderResponse);
     expect(body).toEqual({
       cancelled: true,
       path: null,
@@ -88,7 +89,7 @@ describe('POST /api/settings/pick-folder', () => {
     });
 
     expect(res.status).toBe(503);
-    const body = (await res.json()) as ApiErrorResponse;
+    const body = await readJson(res, isApiErrorResponse);
     expect(body.code).toBe('FOLDER_PICKER_UNAVAILABLE');
     expect(body.error).toContain('请手动输入路径');
   });
@@ -104,7 +105,7 @@ describe('POST /api/settings/pick-folder', () => {
     harnesses.push(app);
 
     const res = await fetch(`${app.baseUrl}/api/health`);
-    const body = (await res.json()) as HealthResponse;
+    const body = await readJson(res, isHealthResponse);
     expect(body.folderPicker).toEqual({ available: false, tool: null });
   });
 });
@@ -115,10 +116,10 @@ describe('POST /api/settings/deepseek/test', () => {
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
     while (stubs.length > 0) {
-      await stubs.pop()!.close();
+      await stubs.pop()?.close();
     }
   });
 
@@ -147,13 +148,13 @@ describe('POST /api/settings/deepseek/test', () => {
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as DeepSeekTestResponse;
+    const body = await readJson(res, isDeepSeekTestResponse);
     expect(body.ok).toBe(true);
     expect(body.model).toBe('deepseek-flash');
     expect(body.latencyMs).toBeGreaterThanOrEqual(0);
 
     expect(stub.requests).toHaveLength(1);
-    const req = stub.requests[0]!;
+    const req = required(stub.requests[0], 'DeepSeek request');
     expect(req.method).toBe('POST');
     expect(req.url).toBe('/chat/completions');
     expect(req.headers.authorization).toBe('Bearer sk-test-valid-key');
@@ -181,14 +182,15 @@ describe('POST /api/settings/deepseek/test', () => {
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as DeepSeekTestResponse;
+    const body = await readJson(res, isDeepSeekTestResponse);
     expect(body.ok).toBe(true);
     expect(body.model).toBe('deepseek-chat');
 
     expect(stub.requests).toHaveLength(1);
-    expect(stub.requests[0]!.url).toBe('/v1/chat/completions');
-    expect(stub.requests[0]!.headers.authorization).toBe('Bearer sk-unsaved-preview-key');
-    expect(stub.requests[0]!.bodyJson).toMatchObject({
+    const req = required(stub.requests[0], 'DeepSeek request');
+    expect(req.url).toBe('/v1/chat/completions');
+    expect(req.headers.authorization).toBe('Bearer sk-unsaved-preview-key');
+    expect(req.bodyJson).toMatchObject({
       model: 'deepseek-chat',
       thinking: { type: 'disabled' },
     });
@@ -210,7 +212,7 @@ describe('POST /api/settings/deepseek/test', () => {
       body: JSON.stringify({ baseUrl: stub.baseUrl }),
     });
     expect(missingRes.status).toBe(200);
-    const missingBody = (await missingRes.json()) as DeepSeekTestResponse;
+    const missingBody = await readJson(missingRes, isDeepSeekTestResponse);
     expect(missingBody.ok).toBe(false);
     expect(missingBody.message).toContain('API Key');
     expect(stub.requests).toHaveLength(0);
@@ -221,7 +223,7 @@ describe('POST /api/settings/deepseek/test', () => {
       body: JSON.stringify({ apiKey: 'sk-bad-key', baseUrl: stub.baseUrl }),
     });
     expect(authRes.status).toBe(200);
-    const authBody = (await authRes.json()) as DeepSeekTestResponse;
+    const authBody = await readJson(authRes, isDeepSeekTestResponse);
     expect(authBody.ok).toBe(false);
     expect(authBody.message).toContain('401');
   });

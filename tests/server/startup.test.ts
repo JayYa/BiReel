@@ -12,8 +12,8 @@ describe('BiReel server startup and static hosting', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
-    while (cleanups.length > 0) {
-      await cleanups.pop()!();
+    for (let cleanup = cleanups.pop(); cleanup; cleanup = cleanups.pop()) {
+      await cleanup();
     }
   });
 

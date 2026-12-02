@@ -183,8 +183,8 @@ describe('GET /api/health', () => {
       version: null,
       resolvedPath: 'ffmpeg',
       error: 'EACCES: lookup failed',
-      installHint: expect.stringContaining('ffmpeg'),
     });
+    expect(body.ffmpeg.installHint).toContain('ffmpeg');
     expect(body.folderPicker).toEqual({ available: true, tool: 'powershell' });
   });
 

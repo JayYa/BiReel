@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
-import type { YtDlpDownloadOptions, YtDlpDownloadRequest } from '../../src/server/ytDlp/index.js';
+import { YtDlpError, type YtDlpDownloadOptions, type YtDlpDownloadRequest } from '../../src/server/ytDlp/index.js';
 import {
   createFakeChildProcess,
   createFakeHostPlatform,
@@ -9,6 +9,7 @@ import {
   type FakeCommandRunner,
 } from '../helpers/fakeHostPlatform.js';
 import { createYtDlpModuleHarness, type YtDlpModuleHarness } from '../helpers/ytDlpModule.js';
+import { instanceOf, rejection } from '../helpers/narrow.js';
 
 const URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 
@@ -177,10 +178,9 @@ describe('yt-dlp module download', () => {
     const h = await harness({}, { hostPlatform: spawnFails });
     await h.settingsStore.update({ binaries: { ytDlpPath: '/opt/missing' } });
 
-    await expect(h.ytDlp.download(request(h), runOptions())).rejects.toMatchObject({
-      name: 'YtDlpError',
-      failure: { kind: 'yt_dlp_missing', message: expect.stringContaining('无法下载') },
-    });
+    const error = instanceOf(await rejection(h.ytDlp.download(request(h), runOptions())), YtDlpError);
+    expect(error.failure.kind).toBe('yt_dlp_missing');
+    expect(error.failure.message).toContain('无法下载');
   });
 
   it('runs the custom yt-dlp and passes the custom ffmpeg from the saved settings', async () => {

@@ -72,28 +72,30 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     harnesses.push(app);
 
     const noneTest = await postCookieTest(app, {});
-    expect(noneTest).toEqual({
-      ok: true,
-      mode: 'none',
-      message: expect.stringContaining('直接访问 YouTube'),
-      latencyMs: expect.any(Number),
-    });
+    if (!noneTest.ok) {
+      throw new Error(`Expected the cookie test to pass, got ${noneTest.failure.kind}`);
+    }
+    const { latencyMs: noneLatencyMs, message: noneMessage, ...noneRest } = noneTest;
+    expect(noneRest).toEqual({ ok: true, mode: 'none' });
+    expect(noneMessage).toContain('直接访问 YouTube');
+    expect(typeof noneLatencyMs).toBe('number');
     expect(ytDlp.calls.at(-1)).toMatchObject({ action: 'cookieTest', command: 'yt-dlp', cookies: undefined });
 
     const firefoxTest = await postCookieTest(app, {
       cookieSource: { mode: 'browser', browser: 'firefox' },
       ytDlpPath: String.raw`  D:\Bin\yt-dlp.exe  `,
     });
-    expect(firefoxTest).toEqual({
-      ok: false,
-      mode: 'browser',
-      failure: expect.objectContaining({
-        kind: 'browser_locked_or_encrypted',
-        hint: expect.stringContaining('扩展同步'),
-        detail: 'ERROR: database is locked',
-      }),
-      latencyMs: expect.any(Number),
+    if (firefoxTest.ok) {
+      throw new Error(`Expected the cookie test to fail, got ${firefoxTest.message}`);
+    }
+    const { latencyMs: firefoxLatencyMs, failure: firefoxFailure, ...firefoxRest } = firefoxTest;
+    expect(firefoxRest).toEqual({ ok: false, mode: 'browser' });
+    expect(firefoxFailure).toMatchObject({
+      kind: 'browser_locked_or_encrypted',
+      detail: 'ERROR: database is locked',
     });
+    expect(firefoxFailure.hint).toContain('扩展同步');
+    expect(typeof firefoxLatencyMs).toBe('number');
     expect(ytDlp.calls.at(-1)).toMatchObject({
       command: String.raw`D:\Bin\yt-dlp.exe`,
       cookies: { kind: 'browser', browser: 'firefox' },

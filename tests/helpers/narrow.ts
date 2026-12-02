@@ -40,3 +40,12 @@ export function instanceOf<T>(value: unknown, ctor: abstract new (...args: never
   }
   return value;
 }
+
+export async function rejection(promise: Promise<unknown>, what = 'promise'): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error: unknown) {
+    return error;
+  }
+  throw new Error(`Expected ${what} to reject, but it resolved`);
+}

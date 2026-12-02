@@ -2,7 +2,7 @@ import os from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import { required } from '../helpers/narrow.js';
+import { instanceOf, rejection, required } from '../helpers/narrow.js';
 
 const PROMPT = '选择 BiReel 默认下载目录';
 
@@ -156,10 +156,9 @@ describe('Folder picker on Linux', () => {
     const host = createFakeHostPlatform('linux');
     const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.pickFolder()).rejects.toMatchObject({
-      code: 'FOLDER_PICKER_UNAVAILABLE',
-      message: expect.stringContaining('请手动输入路径'),
-    });
+    const error = await rejection(adapter.pickFolder());
+    expect(error).toMatchObject({ code: 'FOLDER_PICKER_UNAVAILABLE' });
+    expect(instanceOf(error, Error).message).toContain('请手动输入路径');
   });
 });
 

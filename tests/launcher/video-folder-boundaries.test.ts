@@ -3,6 +3,8 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { arrayOf, isRecord, isString, objectOf, optional } from '../../src/shared/guards.js';
+import { parseJson } from '../helpers/narrow.js';
 
 const OXLINT = resolve('node_modules/oxlint/bin/oxlint');
 const PLUGIN = resolve('scripts/lint/bireel-plugin.mjs');
@@ -11,7 +13,7 @@ let dir: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bireel-video-folder-boundaries-'));
-  const config = JSON.parse(await readFile(resolve('.oxlintrc.json'), 'utf8'));
+  const config = parseJson(await readFile(resolve('.oxlintrc.json'), 'utf8'), isRecord, '.oxlintrc.json');
   config.jsPlugins = [PLUGIN];
   delete config.$schema;
   await writeFile(join(dir, '.oxlintrc.json'), JSON.stringify(config));
@@ -32,8 +34,10 @@ function importDiagnostics(): { filename: string; message: string }[] {
     cwd: dir,
     encoding: 'utf8',
   });
-  const report: { diagnostics: { filename: string; code: string; message: string; help?: string }[] } = JSON.parse(
+  const report = parseJson(
     result.stdout,
+    objectOf({ diagnostics: arrayOf(objectOf({ filename: isString, code: isString, message: isString, help: optional(isString) })) }),
+    'oxlint report',
   );
   return report.diagnostics
     .filter((d) => d.code.includes('no-restricted-imports'))

@@ -5,7 +5,8 @@ import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp, type FakeYtDlpHandlers, type YtDlpCall } from '../helpers/fakeYtDlp.js';
 import { isJob, isSourceVideo } from '../../src/shared/payloadGuards.js';
-import { readJson } from '../helpers/narrow.js';
+import { parseJson, readJson } from '../helpers/narrow.js';
+import { arrayOf, isRecord, objectOf } from '../../src/shared/guards.js';
 import { waitForJob } from '../helpers/downloadJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -290,7 +291,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
     const job = await createJob(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
     const ledger = await fs.readFile(`${harness.dataDir}/jobs.json`, 'utf8');
-    const { jobs }: { jobs: Array<Record<string, unknown>> } = JSON.parse(ledger);
+    const { jobs } = parseJson(ledger, objectOf({ jobs: arrayOf(isRecord) }), 'jobs.json');
 
     expect(Object.keys(jobs[0] ?? {}).sort()).toEqual(Object.keys(job).sort());
     expect(ledger).not.toContain('inspection-snapshots');

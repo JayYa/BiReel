@@ -326,7 +326,7 @@ describe('Job lifecycle: cancel (integration)', () => {
     const releaseSettleWrite = createDeferred<void>();
     let settleWriteGated = false;
     const realWriteFile = fs.writeFile.bind(fs);
-    vi.spyOn(fs, 'writeFile').mockImplementation(async (...args: unknown[]) => {
+    vi.spyOn(fs, 'writeFile').mockImplementation(async (...args) => {
       const [target, data] = args;
       if (
         !settleWriteGated &&
@@ -339,13 +339,13 @@ describe('Job lifecycle: cancel (integration)', () => {
         settleWritten.resolve();
         await releaseSettleWrite.promise;
       }
-      return Reflect.apply(realWriteFile, fs, args);
+      return realWriteFile(...args);
     });
 
     let videoFolder = '';
     const releaseCleanup = createDeferred<void>();
     const realReaddir = fs.readdir.bind(fs);
-    vi.spyOn(fs, 'readdir').mockImplementation(async (...args: unknown[]) => {
+    vi.spyOn(fs, 'readdir').mockImplementation(async (...args) => {
       if (settleWriteGated && args[0] === videoFolder) {
         await releaseCleanup.promise;
       }

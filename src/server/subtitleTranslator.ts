@@ -1,5 +1,9 @@
-import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL, type DeepSeekConfig } from '../shared/types.js';
-import { classifyDeepSeekHttpError, normalizeDeepSeekCompletionsUrl, postDeepSeekJson } from './deepseek.js';
+import {
+  DeepSeekCompletionError,
+  isRetryableDeepSeekError,
+  type DeepSeekAdapter,
+  type DeepSeekMessage,
+} from './deepseek.js';
 import type { BilingualCue, SubtitleCue } from './subtitlePipeline.js';
 import type { Clock } from './clock.js';
 import { isRecord } from '../shared/guards.js';
@@ -17,7 +21,7 @@ export interface TranslateSubtitleCuesParams extends TranslationPipelineOptions 
   cues: readonly SubtitleCue[];
   sourceLanguage: string;
   videoTitle?: string;
-  config: DeepSeekConfig;
+  deepSeek: Pick<DeepSeekAdapter, 'complete'>;
   signal?: AbortSignal;
   onProgress?: (progress: { completedCues: number; totalCues: number }) => void;
 }
@@ -28,16 +32,6 @@ const DEFAULT_CONTEXT_SIZE = 3;
 const DEFAULT_MAX_BATCH_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 600;
 const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
-
-class DeepSeekTranslationError extends Error {
-  readonly retryable: boolean;
-
-  constructor(message: string, retryable: boolean) {
-    super(message);
-    this.name = 'DeepSeekTranslationError';
-    this.retryable = retryable;
-  }
-}
 
 function createAbortError(message = '翻译任务已取消'): Error {
   const err = new Error(message);
@@ -66,28 +60,6 @@ function sleepWithAbort(clock: Clock, ms: number, signal?: AbortSignal): Promise
   });
 }
 
-function classifyHttpStatusError(status: number, body: unknown, model: string): DeepSeekTranslationError {
-  const classified = classifyDeepSeekHttpError(status, body, model, 'translation');
-  return new DeepSeekTranslationError(classified.message, classified.retryable);
-}
-
-function extractAssistantContent(body: unknown): string {
-  if (!isRecord(body)) {
-    throw new DeepSeekTranslationError('DeepSeek 返回了空的响应体，无法解析翻译结果', true);
-  }
-  const choices = body.choices;
-  if (!Array.isArray(choices) || choices.length === 0) {
-    throw new DeepSeekTranslationError('DeepSeek 响应缺少 choices 字段，无法解析翻译结果', true);
-  }
-  const first: unknown = choices[0];
-  const message = isRecord(first) ? first.message : undefined;
-  const content = isRecord(message) ? message.content : undefined;
-  if (typeof content !== 'string' || !content.trim()) {
-    throw new DeepSeekTranslationError('DeepSeek 返回的翻译文本为空', true);
-  }
-  return content.trim();
-}
-
 function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonly number[]): Map<number, string> {
   let cleaned = rawContent.trim();
   const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
@@ -100,7 +72,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new DeepSeekTranslationError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译', true);
+    throw new DeepSeekCompletionError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译', true);
   }
 
   let items: unknown;
@@ -111,7 +83,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   }
 
   if (!Array.isArray(items)) {
-    throw new DeepSeekTranslationError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译', true);
+    throw new DeepSeekCompletionError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译', true);
   }
 
   const expectedSet = new Set(expectedIndices);
@@ -128,17 +100,17 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
       continue;
     }
     if (result.has(rawIdx)) {
-      throw new DeepSeekTranslationError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`, true);
+      throw new DeepSeekCompletionError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`, true);
     }
     if (!rawText) {
-      throw new DeepSeekTranslationError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`, true);
+      throw new DeepSeekCompletionError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`, true);
     }
     result.set(rawIdx, rawText);
   }
 
   const missingIndices = expectedIndices.filter((idx) => !result.has(idx));
   if (missingIndices.length > 0) {
-    throw new DeepSeekTranslationError(
+    throw new DeepSeekCompletionError(
       `DeepSeek 返回的字幕编号缺失（缺少 ${missingIndices.slice(0, 5).join(', ')}），时间轴对齐校验失败`,
       true,
     );
@@ -153,7 +125,7 @@ function buildTranslationMessages(params: {
   prevContext: readonly SubtitleCue[];
   targetCues: readonly SubtitleCue[];
   nextContext: readonly SubtitleCue[];
-}): Array<{ role: 'system' | 'user'; content: string }> {
+}): DeepSeekMessage[] {
   const systemPrompt = [
     '你是一名专业视频字幕翻译专家，负责将外语视频字幕翻译为自然、准确、简洁的简体中文。',
     '要求：',
@@ -196,7 +168,7 @@ function buildTranslationMessages(params: {
 }
 
 export async function translateSubtitleCues(params: TranslateSubtitleCuesParams): Promise<BilingualCue[]> {
-  const { cues, sourceLanguage, videoTitle, config, signal, onProgress } = params;
+  const { cues, sourceLanguage, videoTitle, deepSeek, signal, onProgress } = params;
   if (cues.length === 0) {
     return [];
   }
@@ -204,18 +176,6 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
   if (signal?.aborted) {
     throw createAbortError();
   }
-
-  const apiKey = config.apiKey.trim();
-  if (!apiKey) {
-    throw new DeepSeekTranslationError(
-      '尚未配置 DeepSeek API Key，请先前往「设置」页填写并保存 DeepSeek API Key。',
-      false,
-    );
-  }
-
-  const baseUrl = (config.baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL).replace(/\/+$/, '');
-  const model = config.model.trim() || DEFAULT_DEEPSEEK_MODEL;
-  const endpointUrl = normalizeDeepSeekCompletionsUrl(baseUrl);
 
   const batchSize = Math.max(1, params.batchSize ?? DEFAULT_BATCH_SIZE);
   const batchConcurrency = Math.max(1, params.batchConcurrency ?? DEFAULT_BATCH_CONCURRENCY);
@@ -274,51 +234,19 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
       }
 
       try {
-        const response = await postDeepSeekJson({
-          url: endpointUrl,
-          apiKey,
+        const content = await deepSeek.complete(messages, {
           timeoutMs: requestTimeoutMs,
           signal: internalAbortController.signal,
-          payload: {
-            model,
-            messages,
-            temperature: 0.2,
-            response_format: { type: 'json_object' },
-            thinking: { type: 'disabled' },
-          },
         });
-
-        if (response.status < 200 || response.status >= 300) {
-          throw classifyHttpStatusError(response.status, response.body, model);
-        }
-
-        const content = extractAssistantContent(response.body);
         return parseBatchTranslationsJson(content, expectedIndices);
       } catch (err) {
         if (isAbortError(err) || internalAbortController.signal.aborted) {
           throw createAbortError();
         }
 
-        if (err instanceof DeepSeekTranslationError) {
-          lastError = err;
-          if (!err.retryable || attempt === maxBatchRetries) {
-            throw err;
-          }
-          continue;
-        }
-
-        const rawMsg = err instanceof Error ? err.message : String(err);
-        const isTimeout =
-          (err instanceof Error && err.name === 'TimeoutError') || rawMsg.toLowerCase().includes('timeout');
-        const wrapped = new DeepSeekTranslationError(
-          isTimeout
-            ? 'DeepSeek 翻译请求超时（已自动重试），请检查网络连接后重试翻译'
-            : `DeepSeek 网络请求失败：${rawMsg}`,
-          true,
-        );
-        lastError = wrapped;
-        if (attempt === maxBatchRetries) {
-          throw wrapped;
+        lastError = err;
+        if (!isRetryableDeepSeekError(err) || attempt === maxBatchRetries) {
+          throw err;
         }
       }
     }
@@ -371,7 +299,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
     return cues.map((cue) => {
       const translation = translationsByIndex.get(cue.index);
       if (!translation) {
-        throw new DeepSeekTranslationError(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`, false);
+        throw new DeepSeekCompletionError(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`, false);
       }
       return {
         ...cue,

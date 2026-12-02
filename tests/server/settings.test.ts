@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
-import { isPublicSettings } from '../../src/shared/payloadGuards.js';
+import { isApiErrorResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
 import { SettingsStore } from '../../src/server/settingsStore.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
@@ -151,6 +151,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       body: JSON.stringify({ deepseek: { baseUrl: 'not-a-valid-url' } }),
     });
     expect(badUrlRes.status).toBe(400);
+    expect((await readJson(badUrlRes, isApiErrorResponse)).error).toContain('格式不正确');
 
     const ftpUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
@@ -158,6 +159,53 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       body: JSON.stringify({ deepseek: { baseUrl: 'ftp://example.com' } }),
     });
     expect(ftpUrlRes.status).toBe(400);
+    expect((await readJson(ftpUrlRes, isApiErrorResponse)).error).toContain('仅支持 http:// 或 https://');
+  });
+
+  it('saves the DeepSeek Base URL without a trailing slash and fills blank Base URL or model with defaults', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+    const put = (deepseek: Record<string, string>) =>
+      fetch(`${app.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deepseek }),
+      });
+
+    const slashRes = await put({ baseUrl: '  https://relay.example.com/v1/  ', model: 'deepseek-chat' });
+    expect(slashRes.status).toBe(200);
+    await app.restart();
+    const saved = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
+    expect(saved.deepseek.baseUrl).toBe('https://relay.example.com/v1');
+
+    const blankRes = await put({ baseUrl: '   ', model: '  ' });
+    expect(blankRes.status).toBe(200);
+    await app.restart();
+    const blank = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
+    expect(blank.deepseek.baseUrl).toBe('https://api.deepseek.com');
+    expect(blank.deepseek.model).toBe('deepseek-flash');
+  });
+
+  it('starts normally and reads back the default Base URL when settings.json holds an invalid one', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    for (const storedBaseUrl of ['not-a-valid-url', 'ftp://example.com']) {
+      await fs.writeFile(
+        path.join(app.dataDir, 'settings.json'),
+        JSON.stringify({
+          version: 1,
+          deepseek: { apiKey: 'sk-stored', baseUrl: storedBaseUrl, model: 'deepseek-chat' },
+        }),
+        'utf8',
+      );
+      await app.restart();
+
+      const settings = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
+      expect(settings.deepseek.baseUrl).toBe(DEFAULT_DEEPSEEK_BASE_URL);
+      expect(settings.deepseek.model).toBe('deepseek-chat');
+      expect(settings.deepseek.hasApiKey).toBe(true);
+    }
   });
 
   it('serializes concurrent SettingsStore updates cleanly without losing fields or leaking .tmp files', async () => {

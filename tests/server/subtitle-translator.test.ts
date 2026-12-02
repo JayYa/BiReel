@@ -8,6 +8,8 @@ import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { extractTargetCues, extractUserMessage } from '../helpers/lifecycleJobs.js';
 import { parseJson, required } from '../helpers/narrow.js';
 import { systemClock } from '../../src/server/clock.js';
+import { createDeepSeekAdapter, normalizeDeepSeekConfig } from '../../src/server/deepseek.js';
+import type { DeepSeekConfig } from '../../src/shared/types.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 
 function makeCues(count: number): SubtitleCue[] {
@@ -17,6 +19,10 @@ function makeCues(count: number): SubtitleCue[] {
     endMs: (idx + 1) * 2000,
     text: `Sentence number ${idx + 1}.`,
   }));
+}
+
+function deepSeekAdapter(config: DeepSeekConfig) {
+  return createDeepSeekAdapter(normalizeDeepSeekConfig(config), { clock: systemClock });
 }
 
 function extractTargetIndicesFromPrompt(bodyJson: unknown): number[] {
@@ -120,11 +126,11 @@ describe('DeepSeek batched subtitle translator', () => {
       result = await translateSubtitleCues({
         cues: makeCues(10),
         sourceLanguage: '英语 (en)',
-        config: {
+        deepSeek: deepSeekAdapter({
           apiKey: 'sk-translator-key',
           baseUrl: `http://127.0.0.1:${port}`,
           model: 'deepseek-flash',
-        },
+        }),
         batchSize: 3,
         batchConcurrency: 2,
         contextSize: 2,
@@ -219,11 +225,11 @@ describe('DeepSeek batched subtitle translator', () => {
     const translation = translateSubtitleCues({
       cues: makeCues(6),
       sourceLanguage: 'en',
-      config: {
+      deepSeek: deepSeekAdapter({
         apiKey: 'sk-retry-test',
         baseUrl: `${stub.baseUrl}/v1`,
         model: 'custom-deepseek-model',
-      },
+      }),
       batchSize: 3,
       batchConcurrency: 2,
       maxBatchRetries: 3,
@@ -259,11 +265,11 @@ describe('DeepSeek batched subtitle translator', () => {
       translateSubtitleCues({
         cues: makeCues(2),
         sourceLanguage: 'en',
-        config: {
+        deepSeek: deepSeekAdapter({
           apiKey: 'sk-bad',
           baseUrl: authStub.baseUrl,
           model: 'deepseek-flash',
-        },
+        }),
         batchSize: 2,
         maxBatchRetries: 3,
         clock: systemClock,
@@ -286,16 +292,39 @@ describe('DeepSeek batched subtitle translator', () => {
       translateSubtitleCues({
         cues: makeCues(2),
         sourceLanguage: 'en',
-        config: {
+        deepSeek: deepSeekAdapter({
           apiKey: 'sk-abort',
           baseUrl: `http://127.0.0.1:${hangPort}`,
           model: 'deepseek-flash',
-        },
+        }),
         batchSize: 2,
         requestTimeoutMs: 5000,
         clock: systemClock,
         signal: controller.signal,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('retries a batch that keeps hitting temporary server errors, then fails with the "已自动重试仍失败" wording', async () => {
+    const stub = await createDeepSeekStubServer(() => ({ status: 503, body: {} }));
+    stubs.push(stub);
+
+    const clock = createFakeClock();
+    const translation = translateSubtitleCues({
+      cues: makeCues(2),
+      sourceLanguage: 'en',
+      deepSeek: deepSeekAdapter({ apiKey: 'sk-503', baseUrl: stub.baseUrl, model: 'deepseek-flash' }),
+      batchSize: 2,
+      maxBatchRetries: 2,
+      clock,
+    });
+    const outcome = translation.catch((err: unknown) => err);
+
+    await clock.waitForTimer(600);
+    await clock.advance(600);
+    await clock.waitForTimer(1200);
+    await clock.advance(1200);
+    expect(await outcome).toMatchObject({ message: 'DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败' });
+    expect(stub.requests).toHaveLength(3);
   });
 });

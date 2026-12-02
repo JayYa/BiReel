@@ -257,8 +257,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     const baseUrl = deepSeekTestField(body, 'baseUrl') ?? config.deepseek.baseUrl;
     const model = deepSeekTestField(body, 'model') ?? config.deepseek.model;
 
-    const result = await testDeepSeekConnection({ apiKey, baseUrl, model, clock: hostPlatform.clock });
-    res.json(result);
+    res.json(await testDeepSeekConnection({ apiKey, baseUrl, model }, { clock: hostPlatform.clock }));
   });
 
   const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse | ApiErrorResponse>) => {

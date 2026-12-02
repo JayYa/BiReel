@@ -7,10 +7,12 @@ import {
   SUPPORTED_BROWSER_OPTIONS,
   type AppConfig,
   type CookieSource,
+  type DeepSeekConfig,
   type PublicSettings,
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
+import { normalizeDeepSeekConfig, normalizeDeepSeekConfigOrDefaultBaseUrl } from './deepseek.js';
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
@@ -18,6 +20,10 @@ import { atomicWriteText } from './atomicWrite.js';
 import { readRecord } from './record.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
 import type { Clock } from './clock.js';
+
+function loadDeepSeekConfig(stored: Record<string, unknown>): DeepSeekConfig {
+  return normalizeDeepSeekConfigOrDefaultBaseUrl(stringFields(stored, ['apiKey', 'baseUrl', 'model']) ?? {});
+}
 
 function isSupportedBrowser(value: unknown): value is SupportedBrowser {
   return SUPPORTED_BROWSER_OPTIONS.some((item) => item.value === value);
@@ -247,7 +253,6 @@ export class SettingsStore {
         const raw = await fs.readFile(this.settingsFilePath, 'utf8');
         const parsedJson: unknown = JSON.parse(raw);
         const parsed = readRecord(parsedJson);
-        const storedDeepseek = readRecord(parsed.deepseek);
         const storedBinaries = readRecord(parsed.binaries);
         this.config = {
           version: 1,
@@ -255,17 +260,7 @@ export class SettingsStore {
             typeof parsed.defaultDownloadDir === 'string' && parsed.defaultDownloadDir.trim()
               ? parsed.defaultDownloadDir.trim()
               : this.fallbackDownloadDir,
-          deepseek: {
-            apiKey: typeof storedDeepseek.apiKey === 'string' ? storedDeepseek.apiKey : '',
-            baseUrl:
-              typeof storedDeepseek.baseUrl === 'string' && storedDeepseek.baseUrl.trim()
-                ? storedDeepseek.baseUrl.trim()
-                : DEFAULT_DEEPSEEK_BASE_URL,
-            model:
-              typeof storedDeepseek.model === 'string' && storedDeepseek.model.trim()
-                ? storedDeepseek.model.trim()
-                : DEFAULT_DEEPSEEK_MODEL,
-          },
+          deepseek: loadDeepSeekConfig(readRecord(parsed.deepseek)),
           binaries: {
             ytDlpPath: typeof storedBinaries.ytDlpPath === 'string' ? storedBinaries.ytDlpPath.trim() : '',
             ffmpegPath: typeof storedBinaries.ffmpegPath === 'string' ? storedBinaries.ffmpegPath.trim() : '',
@@ -336,30 +331,11 @@ export class SettingsStore {
       }
 
       if (patch.deepseek) {
-        if (typeof patch.deepseek.apiKey === 'string') {
-          next.deepseek.apiKey = patch.deepseek.apiKey.trim();
-        }
-        if (typeof patch.deepseek.baseUrl === 'string') {
-          const trimmedUrl = patch.deepseek.baseUrl.trim();
-          if (!trimmedUrl) {
-            next.deepseek.baseUrl = DEFAULT_DEEPSEEK_BASE_URL;
-          } else {
-            let parsed: URL;
-            try {
-              parsed = new URL(trimmedUrl);
-            } catch {
-              throw new Error('DeepSeek Base URL 格式不正确，请填写有效的 http(s) 地址');
-            }
-            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-              throw new Error('DeepSeek Base URL 仅支持 http:// 或 https:// 协议');
-            }
-            next.deepseek.baseUrl = trimmedUrl.replace(/\/+$/, '');
-          }
-        }
-        if (typeof patch.deepseek.model === 'string') {
-          const trimmedModel = patch.deepseek.model.trim();
-          next.deepseek.model = trimmedModel || DEFAULT_DEEPSEEK_MODEL;
-        }
+        next.deepseek = normalizeDeepSeekConfig({
+          ...next.deepseek,
+          ...patch.deepseek,
+          apiKey: patch.deepseek.apiKey?.trim() ?? next.deepseek.apiKey,
+        });
       }
 
       if (patch.binaries) {

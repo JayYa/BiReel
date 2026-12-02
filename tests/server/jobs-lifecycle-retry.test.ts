@@ -40,7 +40,10 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
         }
 
         if (url.includes('cancelRet02')) {
-          if (!ctx.signal?.aborted && fakeYtDlp.calls.filter((c) => c.argv.some((a) => a.includes('cancelRet02'))).length === 1) {
+          if (
+            !ctx.signal?.aborted &&
+            fakeYtDlp.calls.filter((c) => c.argv.some((a) => a.includes('cancelRet02'))).length === 1
+          ) {
             cancelRet02Started.resolve();
             await new Promise<void>((resolve) => {
               ctx.signal?.addEventListener('abort', () => resolve(), { once: true });
@@ -48,11 +51,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
             return { exitCode: 1, stdout: '', stderr: 'aborted' };
           }
           await fs.writeFile(`${outputBase}.mp4`, 'recovered-after-cancel', 'utf8');
-          await fs.writeFile(
-            `${outputBase}.en.srt`,
-            '1\n00:00:01,000 --> 00:00:02,000\nRetry me.\n',
-            'utf8',
-          );
+          await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:02,000\nRetry me.\n', 'utf8');
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         }
 
@@ -152,10 +151,9 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
 
       await fetch(`${harness.baseUrl}/api/jobs/${cancelJob.id}/cancel`, { method: 'POST' });
 
-      const retryCancelRes = await fetch(
-        `${harness.baseUrl}/api/jobs/${cancelJob.id}/retry-download`,
-        { method: 'POST' },
-      );
+      const retryCancelRes = await fetch(`${harness.baseUrl}/api/jobs/${cancelJob.id}/retry-download`, {
+        method: 'POST',
+      });
       expect(retryCancelRes.status).toBe(200);
 
       await waitForCondition(async () => {
@@ -215,11 +213,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
         await fs.writeFile(`${outputBase}.mp4`, 'video-once', 'utf8');
-        await fs.writeFile(
-          `${outputBase}.en.srt`,
-          '1\n00:00:01,000 --> 00:00:03,000\nKeep the local video.\n',
-          'utf8',
-        );
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nKeep the local video.\n', 'utf8');
         return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
@@ -289,7 +283,10 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     expect(assV2).not.toContain('首次恢复译文 1');
 
     const latestList = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
-    const latestJob = required(latestList.jobs.find((j) => j.id === job.id), `job ${job.id}`);
+    const latestJob = required(
+      latestList.jobs.find((j) => j.id === job.id),
+      `job ${job.id}`,
+    );
     await fs.rm(required(latestJob.output.sourceSubtitlePath, 'sourceSubtitlePath'), { force: true });
 
     const missingSourceRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, {

@@ -13,9 +13,7 @@ function splitNul(output) {
 }
 
 function stagedTextFiles(cwd) {
-  const fields = splitNul(
-    git(cwd, ['diff', '--cached', '--numstat', '-z', '--no-renames', '--diff-filter=ACMR']),
-  );
+  const fields = splitNul(git(cwd, ['diff', '--cached', '--numstat', '-z', '--no-renames', '--diff-filter=ACMR']));
   return fields
     .map((field) => field.split('\t'))
     .filter(([added]) => added !== '-')
@@ -73,7 +71,7 @@ export function formatOversizedReport(oversized) {
     ...rows,
     '',
     'Split each file listed above before committing:',
-    '  1. Find the seams. Group the file\'s exports and helpers by the concept they serve',
+    "  1. Find the seams. Group the file's exports and helpers by the concept they serve",
     '     (parsing, state transitions, I/O, rendering, one React component, ...). Each group becomes a module.',
     '  2. Move each group into its own file named for that concept, e.g. src/server/jobOrchestrator.ts ->',
     '     src/server/jobOrchestrator/queue.ts and src/server/jobOrchestrator/translation.ts.',

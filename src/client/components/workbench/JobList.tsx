@@ -69,17 +69,13 @@ export function JobList({
             <ListVideo size={17} />
             任务列表
           </h2>
-          <p className="card-subtitle">
-            下载队列与翻译队列独立串行执行（互不阻塞），进度与状态通过实时推送同步
-          </p>
+          <p className="card-subtitle">下载队列与翻译队列独立串行执行（互不阻塞），进度与状态通过实时推送同步</p>
         </div>
         <span className="pill pill-neutral">共 {jobs.length} 条</span>
       </div>
 
       {jobs.length === 0 ? (
-        <div className="job-empty-state">
-          暂无下载任务。请在上方粘贴 YouTube 链接解析后点击「开始下载」。
-        </div>
+        <div className="job-empty-state">暂无下载任务。请在上方粘贴 YouTube 链接解析后点击「开始下载」。</div>
       ) : (
         <div className="job-list">
           {jobs.map((job) => (
@@ -90,30 +86,20 @@ export function JobList({
               actionError={jobActionErrors[job.id]}
               onNavigateSettings={onNavigateSettings}
               onCancel={
-                onCancelJob &&
-                (() => void runJobAction(job.id, 'cancel', '取消任务失败', () => onCancelJob(job.id)))
+                onCancelJob && (() => void runJobAction(job.id, 'cancel', '取消任务失败', () => onCancelJob(job.id)))
               }
               onRetryDownload={
                 onRetryDownload &&
-                (() =>
-                  void runJobAction(job.id, 'retry-download', '重试下载失败', () =>
-                    onRetryDownload(job.id),
-                  ))
+                (() => void runJobAction(job.id, 'retry-download', '重试下载失败', () => onRetryDownload(job.id)))
               }
               onRetryTranslation={
                 onRetryTranslation &&
-                (() =>
-                  void runJobAction(job.id, 'retry-translation', '重试翻译失败', () =>
-                    onRetryTranslation(job.id),
-                  ))
+                (() => void runJobAction(job.id, 'retry-translation', '重试翻译失败', () => onRetryTranslation(job.id)))
               }
               translationConfigured={translationConfigured}
               onOpenFolder={
                 onOpenVideoFolder &&
-                (() =>
-                  void runJobAction(job.id, 'open-folder', '打开所在文件夹失败', () =>
-                    onOpenVideoFolder(job.id),
-                  ))
+                (() => void runJobAction(job.id, 'open-folder', '打开所在文件夹失败', () => onOpenVideoFolder(job.id)))
               }
               onDelete={
                 onRequestDelete &&

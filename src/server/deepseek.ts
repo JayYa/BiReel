@@ -1,10 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
-import {
-  DEFAULT_DEEPSEEK_BASE_URL,
-  DEFAULT_DEEPSEEK_MODEL,
-  type DeepSeekTestResponse,
-} from '../shared/types.js';
+import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL, type DeepSeekTestResponse } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { isRecord } from '../shared/guards.js';
 
@@ -239,9 +235,7 @@ export function classifyDeepSeekHttpError(
   };
 }
 
-export async function testDeepSeekConnection(
-  params: DeepSeekTestParams,
-): Promise<DeepSeekTestResponse> {
+export async function testDeepSeekConnection(params: DeepSeekTestParams): Promise<DeepSeekTestResponse> {
   const apiKey = params.apiKey.trim();
   const baseUrl = (params.baseUrl?.trim() || DEFAULT_DEEPSEEK_BASE_URL).replace(/\/+$/, '');
   const model = params.model?.trim() || DEFAULT_DEEPSEEK_MODEL;
@@ -312,9 +306,7 @@ export async function testDeepSeekConnection(
       rawMsg.toLowerCase().includes('timeout');
     return {
       ok: false,
-      message: isTimeout
-        ? '连接 DeepSeek 超时，请检查网络连接或 Base URL 设置'
-        : `无法连接 DeepSeek 服务：${rawMsg}`,
+      message: isTimeout ? '连接 DeepSeek 超时，请检查网络连接或 Base URL 设置' : `无法连接 DeepSeek 服务：${rawMsg}`,
       model,
       baseUrl,
       latencyMs,

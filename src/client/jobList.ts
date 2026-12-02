@@ -53,7 +53,5 @@ function applyJob(state: JobListState, incoming: Job): JobListState {
 }
 
 export function selectJobs(state: JobListState): Job[] {
-  return state.jobs.toSorted(
-    (a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
-  );
+  return state.jobs.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 }

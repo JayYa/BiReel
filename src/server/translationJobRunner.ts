@@ -8,15 +8,8 @@ import { isTranslationConfigured, type SettingsStore } from './settingsStore.js'
 import type { Clock } from './clock.js';
 import type { StageRun } from './stageRun.js';
 import { MISSING_SOURCE_SUBTITLE, type VideoFolders } from './videoFolder/index.js';
-import {
-  parseSubtitleCues,
-  preprocessSubtitleCues,
-  renderBilingualAss,
-} from './subtitlePipeline.js';
-import {
-  translateSubtitleCues,
-  type TranslationPipelineOptions,
-} from './subtitleTranslator.js';
+import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from './subtitlePipeline.js';
+import { translateSubtitleCues, type TranslationPipelineOptions } from './subtitleTranslator.js';
 
 export interface TranslationJobContext {
   settingsStore: SettingsStore;

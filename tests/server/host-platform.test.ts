@@ -4,15 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
-import {
-  resolveDefaultDataDir,
-  resolveDefaultDownloadDir,
-  SettingsStore,
-} from '../../src/server/settingsStore.js';
-import {
-  createFakeCommandRunner,
-  createFakeHostPlatform,
-} from '../helpers/fakeHostPlatform.js';
+import { resolveDefaultDataDir, resolveDefaultDownloadDir, SettingsStore } from '../../src/server/settingsStore.js';
+import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
 
 describe('System HostAdapter with injected host platform', () => {
@@ -26,9 +19,7 @@ describe('System HostAdapter with injected host platform', () => {
 
     await adapter.openFolder(os.tmpdir());
 
-    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([
-      [expectedCommand, [os.tmpdir()]],
-    ]);
+    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, [os.tmpdir()]]]);
   });
 
   it.each([
@@ -41,9 +32,7 @@ describe('System HostAdapter with injected host platform', () => {
 
     await adapter.openBrowser('http://127.0.0.1:3179');
 
-    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([
-      [expectedCommand, expectedArgs],
-    ]);
+    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, expectedArgs]]);
   });
 
   it.each([
@@ -107,9 +96,9 @@ describe('Default directories with injected host platform', () => {
   it('uses %APPDATA% on win32 and falls back to AppData/Roaming under the host home directory', () => {
     const home = path.join(os.tmpdir(), 'home-win');
     const appData = path.join(os.tmpdir(), 'roaming');
-    expect(
-      resolveDefaultDataDir(createFakeHostPlatform('win32', { homedir: home, env: { APPDATA: appData } })),
-    ).toBe(path.join(appData, 'BiReel'));
+    expect(resolveDefaultDataDir(createFakeHostPlatform('win32', { homedir: home, env: { APPDATA: appData } }))).toBe(
+      path.join(appData, 'BiReel'),
+    );
     expect(resolveDefaultDataDir(createFakeHostPlatform('win32', { homedir: home }))).toBe(
       path.join(home, 'AppData', 'Roaming', 'BiReel'),
     );
@@ -132,9 +121,7 @@ describe('Default directories with injected host platform', () => {
 
       const store = new SettingsStore({ hostPlatform: host });
       expect(store.dataDir).toBe(path.join(root, 'data'));
-      expect((await store.getPublicSettings()).defaultDownloadDir).toBe(
-        path.join(root, 'home', 'Downloads', 'BiReel'),
-      );
+      expect((await store.getPublicSettings()).defaultDownloadDir).toBe(path.join(root, 'home', 'Downloads', 'BiReel'));
 
       const app = createApp({ hostPlatform: host, hostAdapter: createFakeHostAdapter().adapter });
       expect(app.dataDir).toBe(path.join(root, 'data'));

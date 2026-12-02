@@ -137,11 +137,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
         await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-        await fs.writeFile(
-          `${outputBase}.zh-Hans.vtt`,
-          'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n中文字幕\n',
-          'utf8',
-        );
+        await fs.writeFile(`${outputBase}.zh-Hans.vtt`, 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n中文字幕\n', 'utf8');
         return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
@@ -231,9 +227,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
 
     await waitForCondition(async () => {
       const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
-      return created.every(
-        (job) => list.jobs.find((j) => j.id === job.id)?.status === 'completed',
-      );
+      return created.every((job) => list.jobs.find((j) => j.id === job.id)?.status === 'completed');
     });
 
     expect(maxConcurrentDownloads).toBe(1);
@@ -286,7 +280,6 @@ describe('Code review regression tests (Standards + Spec)', () => {
       const latest = await app.app.jobLedger.getById(job.id);
       expect(latest?.status).toBe('cancelled');
       expect(latest?.errorMessage).toBeNull();
-
     } finally {
       allowDownloadReturn.resolve();
     }

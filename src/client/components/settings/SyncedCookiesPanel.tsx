@@ -20,15 +20,15 @@ export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelPro
             <div className="synced-cookies-status-row">
               <span className="pill pill-neutral">未登录</span>
               <span>
-                最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，但浏览器中未登录 YouTube，请登录后在扩展弹窗中点击「立即同步」
+                最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，但浏览器中未登录
+                YouTube，请登录后在扩展弹窗中点击「立即同步」
               </span>
             </div>
           ) : syncedCookies ? (
             <div className="synced-cookies-status-row">
               <span className="pill pill-success">已同步</span>
               <span>
-                最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个
-                Cookies
+                最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个 Cookies
               </span>
             </div>
           ) : (
@@ -38,7 +38,8 @@ export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelPro
             </div>
           )}
           <div className="field-hint">
-            配套扩展（Companion Extension）会在浏览器中自动把 youtube.com 的登录 Cookies 同步到 BiReel，解析与下载时交给 yt-dlp 使用。
+            配套扩展（Companion Extension）会在浏览器中自动把 youtube.com 的登录 Cookies 同步到 BiReel，解析与下载时交给
+            yt-dlp 使用。
           </div>
         </div>
       </div>

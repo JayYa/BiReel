@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  cancelTransition,
-  deleteTransition,
-  isActiveJob,
-} from '../../src/shared/jobLifecycle.js';
+import { cancelTransition, deleteTransition, isActiveJob } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
 import { ACTIVE_JOB_STATUSES, FINISHED_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
@@ -44,7 +40,6 @@ function makeJob(status: JobStatus): Job {
     revision: 0,
   };
 }
-
 
 describe('Job lifecycle', () => {
   it.each(ACTIVE_JOB_STATUSES)('a %s Job is active', (status) => {

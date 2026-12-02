@@ -6,19 +6,10 @@ import { removeVideoFolder, type RemoveOptions } from './deletion.js';
 import { receiveDownload, type DownloadRun, type ReceivedDownload } from './download.js';
 import { locateVideoFolder, pathsOf, type VideoIdentity } from './naming.js';
 import { cleanupPartials } from './partials.js';
-import {
-  folderExists,
-  hasSourceSubtitle,
-  readSourceSubtitle,
-  writeBilingual,
-} from './subtitles.js';
+import { folderExists, hasSourceSubtitle, readSourceSubtitle, writeBilingual } from './subtitles.js';
 
 export { isSameVideoFolderPath, type RemoveOptions } from './deletion.js';
-export {
-  invalidVideoFolderPathError,
-  VideoFolderError,
-  type VideoFolderErrorKind,
-} from './errors.js';
+export { invalidVideoFolderPathError, VideoFolderError, type VideoFolderErrorKind } from './errors.js';
 export { MISSING_SOURCE_SUBTITLE } from './subtitles.js';
 export type { DownloadRun, DownloadTarget, ReceivedDownload } from './download.js';
 export type { VideoIdentity } from './naming.js';

@@ -51,8 +51,7 @@ function parsePushedCookie(input: unknown): PushedCookie {
     !isCookieText(value) ||
     typeof secure !== 'boolean' ||
     typeof httpOnly !== 'boolean' ||
-    (expirationDate !== undefined &&
-      (typeof expirationDate !== 'number' || !Number.isFinite(expirationDate)))
+    (expirationDate !== undefined && (typeof expirationDate !== 'number' || !Number.isFinite(expirationDate)))
   ) {
     throw new SyncedCookiesInputError('Cookie 条目字段无效');
   }

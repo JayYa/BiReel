@@ -199,7 +199,10 @@ describe('Job download reuses the Inspection Snapshot', () => {
     const job = await createJob(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
-    const attempts = downloads(fakeYtDlp.calls).map((call) => [call.mergeOutputFormat, call.inspectionSnapshotPath !== undefined]);
+    const attempts = downloads(fakeYtDlp.calls).map((call) => [
+      call.mergeOutputFormat,
+      call.inspectionSnapshotPath !== undefined,
+    ]);
     expect(attempts).toEqual([
       ['mp4/mkv', true],
       ['mkv', true],

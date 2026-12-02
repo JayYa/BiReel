@@ -18,7 +18,15 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
     language: 'en',
     formats: [
       { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 5_000_000 },
-      { format_id: '137', ext: 'mp4', vcodec: 'avc1.640028', acodec: 'none', height: 1080, fps: 30, filesize: 50_000_000 },
+      {
+        format_id: '137',
+        ext: 'mp4',
+        vcodec: 'avc1.640028',
+        acodec: 'none',
+        height: 1080,
+        fps: 30,
+        filesize: 50_000_000,
+      },
     ],
     subtitles: includeSubtitles
       ? {
@@ -126,10 +134,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
       if (!alphaOpenButton) throw new Error('expected two open-folder buttons');
       await user.click(alphaOpenButton);
 
-      const expectedAlphaFolder = path.join(
-        backend.defaultDownloadDir,
-        'Alpha Video Live Progress [vidA1111111]',
-      );
+      const expectedAlphaFolder = path.join(backend.defaultDownloadDir, 'Alpha Video Live Progress [vidA1111111]');
       await waitFor(() => {
         expect(backend.hostCalls.openedFolders).toContain(expectedAlphaFolder);
       });

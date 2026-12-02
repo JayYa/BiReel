@@ -14,7 +14,13 @@ import {
   type TestAppHarness,
 } from '../helpers/testEnv.js';
 import { waitForJob } from '../helpers/downloadJobs.js';
-import { createDeferred, extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
+import {
+  createDeferred,
+  extractOutputBase,
+  extractTargetCues,
+  makeSourceVideo,
+  waitForCondition,
+} from '../helpers/translationJobs.js';
 
 describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (integration)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -222,7 +228,10 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       });
 
       const finalJobs = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
-      const doneJob = required(finalJobs.find((j) => j.id === created.id), `job ${created.id}`);
+      const doneJob = required(
+        finalJobs.find((j) => j.id === created.id),
+        `job ${created.id}`,
+      );
 
       expect(stub.requests).toHaveLength(1);
       expect(stub.requests[0]?.url).toBe('/chat/completions');
@@ -234,20 +243,12 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
 
       const videoFolder = path.join(harness.defaultDownloadDir, 'Auto Subtitles Test [autoEn00001]');
       const rootEntries = (await fs.readdir(videoFolder)).sort();
-      expect(rootEntries).toEqual([
-        'Auto Subtitles Test.ass',
-        'Auto Subtitles Test.mp4',
-        'source',
-      ]);
+      expect(rootEntries).toEqual(['Auto Subtitles Test.ass', 'Auto Subtitles Test.mp4', 'source']);
       const sourceEntries = await fs.readdir(path.join(videoFolder, 'source'));
       expect(sourceEntries).toEqual(['Auto Subtitles Test.en.srt']);
 
-      expect(doneJob.output.bilingualSubtitlePath).toBe(
-        path.join(videoFolder, 'Auto Subtitles Test.ass'),
-      );
-      expect(doneJob.output.sourceSubtitlePath).toBe(
-        path.join(videoFolder, 'source', 'Auto Subtitles Test.en.srt'),
-      );
+      expect(doneJob.output.bilingualSubtitlePath).toBe(path.join(videoFolder, 'Auto Subtitles Test.ass'));
+      expect(doneJob.output.sourceSubtitlePath).toBe(path.join(videoFolder, 'source', 'Auto Subtitles Test.en.srt'));
       expect(doneJob.translationProgress).toEqual({ completedCues: 2, totalCues: 2 });
 
       const assContent = await fs.readFile(path.join(videoFolder, 'Auto Subtitles Test.ass'), 'utf8');
@@ -334,11 +335,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       downloadGate.resolve();
     }
 
-    const failed = await waitForJob(
-      harness.baseUrl,
-      job.id,
-      (current) => current.status === 'translation_failed',
-    );
+    const failed = await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'translation_failed');
 
     const createRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',

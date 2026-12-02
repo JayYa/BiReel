@@ -36,11 +36,7 @@ describe('remove', () => {
     });
   }
 
-  async function removeAt(
-    setup: RemovalSetup,
-    videoFolder: string,
-    videoId = VIDEO_ID,
-  ): Promise<boolean> {
+  async function removeAt(setup: RemovalSetup, videoFolder: string, videoId = VIDEO_ID): Promise<boolean> {
     return videoFoldersFor(setup)
       .at({ videoFolder, baseFileName: 'Demo Video', sourceSubtitlePath: null })
       .remove({ defaultDownloadDir: setup.downloadDir, videoId });
@@ -67,9 +63,7 @@ describe('remove', () => {
   it('reports false when the Video Folder is already gone', async () => {
     const downloadDir = await makeDownloadDir();
 
-    await expect(removeAt({ downloadDir }, path.join(downloadDir, `Demo Video [${VIDEO_ID}]`))).resolves.toBe(
-      false,
-    );
+    await expect(removeAt({ downloadDir }, path.join(downloadDir, `Demo Video [${VIDEO_ID}]`))).resolves.toBe(false);
   });
 
   it('refuses an empty or relative path', async () => {
@@ -99,9 +93,15 @@ describe('remove', () => {
     const folder = await makeFolder(path.join(downloadDir, `Demo Video [${VIDEO_ID}]`));
 
     await expect(removeAt({ downloadDir, dataDir: folder }, folder)).rejects.toMatchObject(UNSAFE_PATH);
-    await expect(removeAt({ downloadDir, dataDir: path.join(folder, 'appdata') }, folder)).rejects.toMatchObject(UNSAFE_PATH);
-    await expect(removeAt({ downloadDir, homedir: path.join(folder, 'home') }, folder)).rejects.toMatchObject(UNSAFE_PATH);
-    await expect(removeAt({ downloadDir, cwd: path.join(folder, 'project') }, folder)).rejects.toMatchObject(UNSAFE_PATH);
+    await expect(removeAt({ downloadDir, dataDir: path.join(folder, 'appdata') }, folder)).rejects.toMatchObject(
+      UNSAFE_PATH,
+    );
+    await expect(removeAt({ downloadDir, homedir: path.join(folder, 'home') }, folder)).rejects.toMatchObject(
+      UNSAFE_PATH,
+    );
+    await expect(removeAt({ downloadDir, cwd: path.join(folder, 'project') }, folder)).rejects.toMatchObject(
+      UNSAFE_PATH,
+    );
     await expect(fs.access(folder)).resolves.toBeUndefined();
   });
 
@@ -109,7 +109,9 @@ describe('remove', () => {
     const downloadDir = await makeDownloadDir();
     const folder = await makeFolder(path.join(downloadDir, `demo video [${VIDEO_ID}]`));
 
-    await expect(removeAt({ downloadDir, dataDir: path.join(downloadDir, `DEMO VIDEO [${VIDEO_ID}]`, 'appdata') }, folder)).rejects.toMatchObject(UNSAFE_PATH);
+    await expect(
+      removeAt({ downloadDir, dataDir: path.join(downloadDir, `DEMO VIDEO [${VIDEO_ID}]`, 'appdata') }, folder),
+    ).rejects.toMatchObject(UNSAFE_PATH);
     await expect(fs.access(folder)).resolves.toBeUndefined();
   });
 

@@ -25,10 +25,7 @@ export function makeDownloadSourceVideo(overrides: Partial<SourceVideo> = {}): S
   };
 }
 
-export async function createDownloadJob(
-  baseUrl: string,
-  video: SourceVideo = makeSourceVideo(),
-): Promise<Job> {
+export async function createDownloadJob(baseUrl: string, video: SourceVideo = makeSourceVideo()): Promise<Job> {
   const res = await fetch(`${baseUrl}/api/jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -38,11 +35,7 @@ export async function createDownloadJob(
   return readJson(res, isJob);
 }
 
-export async function waitForJob(
-  baseUrl: string,
-  jobId: string,
-  predicate: (job: Job) => boolean,
-): Promise<Job> {
+export async function waitForJob(baseUrl: string, jobId: string, predicate: (job: Job) => boolean): Promise<Job> {
   return vi.waitFor(async () => {
     const { jobs } = await readJson(await fetch(`${baseUrl}/api/jobs`), isJobsListResponse);
     const job = jobs.find((candidate) => candidate.id === jobId);

@@ -128,9 +128,7 @@ describe('Serial download queue', () => {
       expect(firstCall?.subtitles).toBeUndefined();
 
       await waitForCondition(() =>
-        sse.events.some(
-          (ev) => ev.type === 'job_updated' && ev.job.id === job2.id && ev.job.status === 'completed',
-        ),
+        sse.events.some((ev) => ev.type === 'job_updated' && ev.job.id === job2.id && ev.job.status === 'completed'),
       );
       expect(sse.events.some((ev) => ev.type === 'snapshot')).toBe(true);
       expect(
@@ -143,9 +141,7 @@ describe('Serial download queue', () => {
         ),
       ).toBe(true);
       expect(
-        sse.events.some(
-          (ev) => ev.type === 'job_updated' && ev.job.id === job2.id && ev.job.status === 'completed',
-        ),
+        sse.events.some((ev) => ev.type === 'job_updated' && ev.job.id === job2.id && ev.job.status === 'completed'),
       ).toBe(true);
     } finally {
       firstGate.resolve();

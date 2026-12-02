@@ -54,7 +54,6 @@ function makeJob(status: JobStatus): Job {
   };
 }
 
-
 const completed = {
   kind: 'completed',
   bilingualSubtitlePath: `${FOLDER}/Translated Video [trVid000001].ass`,
@@ -86,12 +85,9 @@ describe('translation stage outcome', () => {
     });
   });
 
-  it.each(statusesExcept('translating'))(
-    'a completed translation is refused for a %s Job',
-    (status) => {
-      expect(translationOutcomeTransition(makeJob(status), completed, NOW)).toEqual(NOT_TRANSLATING);
-    },
-  );
+  it.each(statusesExcept('translating'))('a completed translation is refused for a %s Job', (status) => {
+    expect(translationOutcomeTransition(makeJob(status), completed, NOW)).toEqual(NOT_TRANSLATING);
+  });
 
   it.each(['queued_translation', 'translating'] as const)(
     'a failed translation marks a %s Job translation_failed with the error',

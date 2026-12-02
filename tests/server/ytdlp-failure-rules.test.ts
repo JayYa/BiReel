@@ -9,8 +9,7 @@ const UPGRADE_COMMAND = 'pip install -U "yt-dlp[default]"';
 
 const BOT_CHECK =
   "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.";
-const JS_WARNING =
-  'WARNING: [youtube] dQw4w9WgXcQ: n challenge solving failed: Some formats may be missing.';
+const JS_WARNING = 'WARNING: [youtube] dQw4w9WgXcQ: n challenge solving failed: Some formats may be missing.';
 const PAGE_RELOAD = 'ERROR: [youtube] dQw4w9WgXcQ: The page needs to be reloaded.';
 const N_CHALLENGE = `${JS_WARNING} Ensure you have a supported JavaScript runtime and challenge solver script distribution installed.\nERROR: [youtube] dQw4w9WgXcQ: Requested format is not available.`;
 const EJS_SKIPPED =
@@ -19,8 +18,7 @@ const PRIVATE_VIDEO =
   "ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if you've been granted access to this video";
 const MEMBERS_ONLY =
   'ERROR: [youtube] dQw4w9WgXcQ: Join this channel to get access to members-only content like this video, and other exclusive perks.';
-const REMOVED =
-  'ERROR: [youtube] dQw4w9WgXcQ: This video has been removed for violating YouTube\'s Terms of Service';
+const REMOVED = "ERROR: [youtube] dQw4w9WgXcQ: This video has been removed for violating YouTube's Terms of Service";
 const UNAVAILABLE = 'ERROR: [youtube] dQw4w9WgXcQ: Video unavailable';
 const NETWORK = 'ERROR: [youtube] dQw4w9WgXcQ: Unable to download webpage: <urlopen error timed out>';
 const FIREFOX_LOCKED = 'ERROR: database is locked';
@@ -106,12 +104,7 @@ const ROWS: Row[] = [
     failsWith(PRIVATE_VIDEO),
     { kind: 'video_unavailable', message: '无法访问该视频', notMessage: 'Cookie' },
   ],
-  [
-    'a members-only video',
-    NONE,
-    failsWith(MEMBERS_ONLY),
-    { kind: 'video_unavailable', message: '无法访问该视频' },
-  ],
+  ['a members-only video', NONE, failsWith(MEMBERS_ONLY), { kind: 'video_unavailable', message: '无法访问该视频' }],
   ['a removed video', NONE, failsWith(REMOVED), { kind: 'video_unavailable', message: '无法访问该视频' }],
   ['an unavailable video', NONE, failsWith(UNAVAILABLE), { kind: 'video_unavailable', message: '无法访问该视频' }],
   [
@@ -173,10 +166,7 @@ describe('yt-dlp failure rules for inspect', () => {
     }
   });
 
-  async function inspectFailure(
-    cookieSource: CookieSource,
-    handler: FakeYtDlpHandler,
-  ): Promise<YtDlpFailure> {
+  async function inspectFailure(cookieSource: CookieSource, handler: FakeYtDlpHandler): Promise<YtDlpFailure> {
     const h = await createYtDlpModuleHarness({ inspect: handler });
     harnesses.push(h);
     await h.syncCookies();
@@ -314,12 +304,7 @@ const COOKIE_TEST_ROWS: Row[] = [
     failsWith(N_CHALLENGE),
     { kind: 'js_challenge_unsolved', message: '无法完成 Cookies 有效性检测', hint: UPGRADE_COMMAND },
   ],
-  [
-    'a network failure',
-    NONE,
-    failsWith(NETWORK),
-    { kind: 'unknown', message: `Cookies 有效性检测失败：${NETWORK}` },
-  ],
+  ['a network failure', NONE, failsWith(NETWORK), { kind: 'unknown', message: `Cookies 有效性检测失败：${NETWORK}` }],
 ];
 
 describe('yt-dlp failure rules for the cookie test', () => {
@@ -387,12 +372,7 @@ const DOWNLOAD_ROWS: Row[] = [
     failsWith(BOT_CHECK),
     { kind: 'login_required', message: /登录或人机验证.*无法下载/, hint: /重新登录 YouTube.*「立即同步」/ },
   ],
-  [
-    'a private video',
-    NONE,
-    failsWith(PRIVATE_VIDEO),
-    { kind: 'video_unavailable', message: '无法访问该视频' },
-  ],
+  ['a private video', NONE, failsWith(PRIVATE_VIDEO), { kind: 'video_unavailable', message: '无法访问该视频' }],
   [
     'an unsolved n challenge',
     NONE,
@@ -419,7 +399,14 @@ describe('yt-dlp failure rules for download', () => {
 
     const error: unknown = await h.ytDlp
       .download(
-        { url: URL, qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'Clip', inspectionSnapshotVideoId: null },
+        {
+          url: URL,
+          qualityHeight: 720,
+          subtitleTrack: null,
+          outputDir: h.settingsStore.dataDir,
+          baseFileName: 'Clip',
+          inspectionSnapshotVideoId: null,
+        },
         { signal: new AbortController().signal, onProgress: () => {} },
       )
       .then(

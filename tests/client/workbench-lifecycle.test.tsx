@@ -21,7 +21,15 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
     language: 'en',
     formats: [
       { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 4_000_000 },
-      { format_id: '137', ext: 'mp4', vcodec: 'avc1.640028', acodec: 'none', height: 1080, fps: 30, filesize: 40_000_000 },
+      {
+        format_id: '137',
+        ext: 'mp4',
+        vcodec: 'avc1.640028',
+        acodec: 'none',
+        height: 1080,
+        fps: 30,
+        filesize: 40_000_000,
+      },
     ],
     subtitles: includeSubtitles
       ? {
@@ -82,10 +90,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     render(<App apiBaseUrl={backend.baseUrl} />);
 
-    await user.type(
-      screen.getByLabelText('YouTube 视频链接'),
-      'https://www.youtube.com/watch?v=uiCancel001',
-    );
+    await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://www.youtube.com/watch?v=uiCancel001');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => {
@@ -288,9 +293,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(
-        within(jobList).queryByRole('article', { name: '任务 UI Delete Files Video' }),
-      ).not.toBeInTheDocument();
+      expect(within(jobList).queryByRole('article', { name: '任务 UI Delete Files Video' })).not.toBeInTheDocument();
     });
     await expect(fs.access(job2Folder)).rejects.toThrow();
     await expect(fs.access(job1Folder)).resolves.toBeUndefined();
@@ -302,11 +305,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
         await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-        await fs.writeFile(
-          `${outputBase}.en.srt`,
-          '1\n00:00:01,000 --> 00:00:03,000\nNeed API key.\n',
-          'utf8',
-        );
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nNeed API key.\n', 'utf8');
         return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });

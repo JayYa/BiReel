@@ -3,11 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isApiErrorResponse, isCookiesTestResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
-import {
-  companionExtensionOrigin,
-  LOGIN_COOKIES,
-  pushCookies,
-} from '../helpers/companionExtension.js';
+import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';
 import { readJson } from '../helpers/narrow.js';
 import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
@@ -136,9 +132,7 @@ describe('extension Cookie Source', () => {
     }
   });
 
-  async function startExtensionModeApp(
-    ...args: Parameters<typeof createTestApp>
-  ): Promise<TestAppHarness> {
+  async function startExtensionModeApp(...args: Parameters<typeof createTestApp>): Promise<TestAppHarness> {
     const app = await createTestApp(...args);
     harnesses.push(app);
     const res = await fetch(`${app.baseUrl}/api/settings`, {

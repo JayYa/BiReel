@@ -4,11 +4,7 @@ export function jsRuntimeArgs(nodeExecutable: string): string[] {
   return ['--js-runtimes', `node:${nodeExecutable}`];
 }
 
-export function inspectArgv(options: {
-  url: string;
-  nodeExecutable: string;
-  cookieArgs: readonly string[];
-}): string[] {
+export function inspectArgv(options: { url: string; nodeExecutable: string; cookieArgs: readonly string[] }): string[] {
   return [
     ...jsRuntimeArgs(options.nodeExecutable),
     '--no-playlist',
@@ -22,10 +18,7 @@ export function inspectArgv(options: {
 
 export const YOUTUBE_COOKIE_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 
-export function cookieTestArgv(options: {
-  nodeExecutable: string;
-  cookieArgs: readonly string[];
-}): string[] {
+export function cookieTestArgv(options: { nodeExecutable: string; cookieArgs: readonly string[] }): string[] {
   return [
     ...jsRuntimeArgs(options.nodeExecutable),
     '--no-playlist',

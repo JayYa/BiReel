@@ -62,49 +62,53 @@ describe('DeepSeek batched subtitle translator', () => {
       maxActiveRequests = Math.max(maxActiveRequests, activeRequests);
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => void (async () => {
-        const body = parseJson(Buffer.concat(chunks).toString('utf8'), isRecord, 'DeepSeek request body');
-        observedRequests.push({
-          model: body.model,
-          thinking: body.thinking,
-          authorization: req.headers.authorization,
-        });
+      req.on(
+        'end',
+        () =>
+          void (async () => {
+            const body = parseJson(Buffer.concat(chunks).toString('utf8'), isRecord, 'DeepSeek request body');
+            observedRequests.push({
+              model: body.model,
+              thinking: body.thinking,
+              authorization: req.headers.authorization,
+            });
 
-        const userContent = extractUserMessage(body);
-        observedUserMessages.push(userContent);
+            const userContent = extractUserMessage(body);
+            observedUserMessages.push(userContent);
 
-        const indices = extractTargetIndicesFromPrompt(body);
-        const translations = indices.map((index) => ({
-          index,
-          text: `中文第 ${index} 句`,
-        }));
+            const indices = extractTargetIndicesFromPrompt(body);
+            const translations = indices.map((index) => ({
+              index,
+              text: `中文第 ${index} 句`,
+            }));
 
-        if (heldCount < 2) {
-          heldCount += 1;
-          if (heldCount === 2) {
-            releaseFirstTwo.resolve();
-          }
-          await releaseFirstTwo.promise;
-        }
+            if (heldCount < 2) {
+              heldCount += 1;
+              if (heldCount === 2) {
+                releaseFirstTwo.resolve();
+              }
+              await releaseFirstTwo.promise;
+            }
 
-        activeRequests -= 1;
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(
-          JSON.stringify({
-            id: 'chatcmpl-batch',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: JSON.stringify({ translations }),
-                },
-              },
-            ],
-          }),
-        );
-      })());
+            activeRequests -= 1;
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(
+              JSON.stringify({
+                id: 'chatcmpl-batch',
+                choices: [
+                  {
+                    index: 0,
+                    message: {
+                      role: 'assistant',
+                      content: JSON.stringify({ translations }),
+                    },
+                  },
+                ],
+              }),
+            );
+          })(),
+      );
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
@@ -235,14 +239,7 @@ describe('DeepSeek batched subtitle translator', () => {
     const result = await translation;
 
     expect(batch2Attempts).toBe(3);
-    expect(result.map((c) => c.translation)).toEqual([
-      '中文 1',
-      '中文 2',
-      '中文 3',
-      '中文 4',
-      '中文 5',
-      '中文 6',
-    ]);
+    expect(result.map((c) => c.translation)).toEqual(['中文 1', '中文 2', '中文 3', '中文 4', '中文 5', '中文 6']);
     const request = required(stub.requests[0], 'DeepSeek request');
     expect(request.url).toBe('/v1/chat/completions');
     expect(request.bodyJson).toMatchObject({

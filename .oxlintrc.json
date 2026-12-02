@@ -51,12 +51,7 @@
       }
     },
     {
-      "files": [
-        "src/server/**/*.ts",
-        "src/shared/**/*.ts",
-        "scripts/**/*.mjs",
-        "*.config.{js,ts}"
-      ],
+      "files": ["src/server/**/*.ts", "src/shared/**/*.ts", "scripts/**/*.mjs", "*.config.{js,ts}"],
       "env": {
         "node": true
       }
@@ -66,10 +61,26 @@
       "rules": {
         "no-restricted-properties": [
           "error",
-          { "object": "process", "property": "platform", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
-          { "object": "process", "property": "env", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
-          { "object": "process", "property": "cwd", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
-          { "object": "Date", "property": "now", "message": "Read the time from the Clock (HostPlatform.clock, src/server/clock.ts)." }
+          {
+            "object": "process",
+            "property": "platform",
+            "message": "Read it from HostPlatform (src/server/hostPlatform.ts)."
+          },
+          {
+            "object": "process",
+            "property": "env",
+            "message": "Read it from HostPlatform (src/server/hostPlatform.ts)."
+          },
+          {
+            "object": "process",
+            "property": "cwd",
+            "message": "Read it from HostPlatform (src/server/hostPlatform.ts)."
+          },
+          {
+            "object": "Date",
+            "property": "now",
+            "message": "Read the time from the Clock (HostPlatform.clock, src/server/clock.ts)."
+          }
         ],
         "no-restricted-imports": [
           "error",
@@ -77,8 +88,14 @@
             "paths": [
               { "name": "node:os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
               { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
-              { "name": "node:timers", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
-              { "name": "node:timers/promises", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." }
+              {
+                "name": "node:timers",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
+              },
+              {
+                "name": "node:timers/promises",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
+              }
             ],
             "patterns": [
               {
@@ -115,7 +132,11 @@
       }
     },
     {
-      "files": ["src/server/downloadJobRunner.ts", "src/server/translationJobRunner.ts", "src/server/jobOrchestrator.ts"],
+      "files": [
+        "src/server/downloadJobRunner.ts",
+        "src/server/translationJobRunner.ts",
+        "src/server/jobOrchestrator.ts"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -123,12 +144,30 @@
             "paths": [
               { "name": "node:os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
               { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
-              { "name": "node:timers", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
-              { "name": "node:timers/promises", "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)." },
-              { "name": "node:fs", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." },
-              { "name": "node:fs/promises", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." },
-              { "name": "fs", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." },
-              { "name": "fs/promises", "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)." }
+              {
+                "name": "node:timers",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
+              },
+              {
+                "name": "node:timers/promises",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
+              },
+              {
+                "name": "node:fs",
+                "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)."
+              },
+              {
+                "name": "fs",
+                "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)."
+              },
+              {
+                "name": "fs/promises",
+                "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)."
+              }
             ],
             "patterns": [
               {
@@ -156,9 +195,21 @@
       "rules": {
         "no-restricted-properties": [
           "error",
-          { "object": "process", "property": "platform", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
-          { "object": "process", "property": "env", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." },
-          { "object": "process", "property": "cwd", "message": "Read it from HostPlatform (src/server/hostPlatform.ts)." }
+          {
+            "object": "process",
+            "property": "platform",
+            "message": "Read it from HostPlatform (src/server/hostPlatform.ts)."
+          },
+          {
+            "object": "process",
+            "property": "env",
+            "message": "Read it from HostPlatform (src/server/hostPlatform.ts)."
+          },
+          {
+            "object": "process",
+            "property": "cwd",
+            "message": "Read it from HostPlatform (src/server/hostPlatform.ts)."
+          }
         ],
         "no-restricted-imports": "off",
         "no-restricted-globals": "off",
@@ -176,8 +227,16 @@
         "vitest/require-to-throw-message": "off",
         "no-restricted-properties": [
           "error",
-          { "object": "vi", "property": "mock", "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)." },
-          { "object": "vi", "property": "doMock", "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)." }
+          {
+            "object": "vi",
+            "property": "mock",
+            "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)."
+          },
+          {
+            "object": "vi",
+            "property": "doMock",
+            "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)."
+          }
         ]
       }
     }

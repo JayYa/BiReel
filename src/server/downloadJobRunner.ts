@@ -17,11 +17,7 @@ export interface DownloadJobContext {
 
 export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome>;
 
-export async function runDownloadJob(
-  ctx: DownloadJobContext,
-  initialJob: Job,
-  run: DownloadStageRun,
-): Promise<void> {
+export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, run: DownloadStageRun): Promise<void> {
   const downloadingJob = await run.begin();
   if (!downloadingJob) {
     return;
@@ -40,19 +36,14 @@ export async function runDownloadJob(
     };
 
     const now = ctx.clock.now();
-    const shouldPush =
-      now - lastBroadcastAt >= 80 ||
-      currentProgress.percent === 100 ||
-      lastBroadcastAt === 0;
+    const shouldPush = now - lastBroadcastAt >= 80 || currentProgress.percent === 100 || lastBroadcastAt === 0;
     if (shouldPush) {
       lastBroadcastAt = now;
       run.progress(structuredClone(currentProgress));
     }
   };
 
-  let activeFolder: VideoFolder | null = initialJob.output.videoFolder
-    ? ctx.videoFolders.at(initialJob.output)
-    : null;
+  let activeFolder: VideoFolder | null = initialJob.output.videoFolder ? ctx.videoFolders.at(initialJob.output) : null;
 
   try {
     const config = await ctx.settingsStore.getConfig();

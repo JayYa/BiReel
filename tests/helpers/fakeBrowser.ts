@@ -158,7 +158,8 @@ export function createFakeBrowser(options: { extensionOrigin: string }): FakeBro
       return new Promise((resolve, reject) => {
         waiters.push({
           key: 'lastSync',
-          resolve: (value) => (isSyncRecord(value) ? resolve(value) : reject(new Error('lastSync is not a sync record'))),
+          resolve: (value) =>
+            isSyncRecord(value) ? resolve(value) : reject(new Error('lastSync is not a sync record')),
         });
       });
     },

@@ -63,9 +63,7 @@ describe('Job Ledger (HTTP + SSE)', () => {
       );
 
       const updates = changeEvents(sse.events).map((event) =>
-        event.type === 'job_updated'
-          ? [event.job.status, event.job.revision, event.job.updatedAt]
-          : [event.type],
+        event.type === 'job_updated' ? [event.job.status, event.job.revision, event.job.updatedAt] : [event.type],
       );
       const stamped = new Date(FAKE_CLOCK_START_MS + 60_000).toISOString();
       expect(updates).toEqual([
@@ -98,10 +96,7 @@ describe('Job Ledger (HTTP + SSE)', () => {
       expect(retry.status).toBe(400);
       expect(await readJson(retry, isApiErrorResponse)).toMatchObject({ code: 'TRANSLATION_NOT_APPLICABLE' });
 
-      const listed = await readJson(
-        await fetch(`${harness.baseUrl}/api/jobs`),
-        isJobsListResponse,
-      );
+      const listed = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       expect(listed.revision).toBe(3);
       expect(listed.jobs[0]?.revision).toBe(3);
 

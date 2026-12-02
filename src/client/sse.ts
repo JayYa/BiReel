@@ -10,10 +10,7 @@ function parseSseData(raw: string): JobSseEvent | null {
   }
 }
 
-export function subscribeToJobEvents(
-  eventsUrl: string,
-  onEvent: (event: JobSseEvent) => void,
-): () => void {
+export function subscribeToJobEvents(eventsUrl: string, onEvent: (event: JobSseEvent) => void): () => void {
   const source = new EventSource(eventsUrl);
   const handleMessage = (ev: Event) => {
     if (!('data' in ev) || typeof ev.data !== 'string') {

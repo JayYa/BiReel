@@ -91,12 +91,8 @@ describe('Source Subtitle', () => {
 
     await expect(withSourceSubtitle(fx, null).hasSourceSubtitle()).resolves.toBe(false);
     await expect(fx.folder.hasSourceSubtitle()).resolves.toBe(false);
-    await expect(withSourceSubtitle(fx, fx.file('source/Demo Video.fr.srt')).hasSourceSubtitle()).resolves.toBe(
-      false,
-    );
-    await expect(withSourceSubtitle(fx, fx.file('source/Demo Video.en.srt')).hasSourceSubtitle()).resolves.toBe(
-      false,
-    );
+    await expect(withSourceSubtitle(fx, fx.file('source/Demo Video.fr.srt')).hasSourceSubtitle()).resolves.toBe(false);
+    await expect(withSourceSubtitle(fx, fx.file('source/Demo Video.en.srt')).hasSourceSubtitle()).resolves.toBe(false);
     await expect(withSourceSubtitle(fx, fx.file('source')).hasSourceSubtitle()).resolves.toBe(false);
   });
 

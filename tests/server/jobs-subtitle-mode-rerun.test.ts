@@ -5,7 +5,12 @@ import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { readJson } from '../helpers/narrow.js';
 import { makeDownloadSourceVideo } from '../helpers/downloadJobs.js';
-import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
+import {
+  createDeepSeekStubServer,
+  createTestApp,
+  type DeepSeekStubServer,
+  type TestAppHarness,
+} from '../helpers/testEnv.js';
 import { extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
 
 const zhTrack: SubtitleTrack = {

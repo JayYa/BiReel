@@ -48,15 +48,27 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
     const child = runner.spawn(
       '/opt/bin/yt-dlp',
       [
-        '--js-runtimes', 'node:/usr/bin/node',
-        '--ffmpeg-location', '/opt/bin/ffmpeg',
-        '--cookies', path.join(dir, 'missing-cookies.txt'),
-        '--no-playlist', '--newline',
-        '-f', 'bv*+ba/b',
-        '--merge-output-format', 'mkv',
-        '-o', path.join(dir, 'clip.%(ext)s'),
-        '--write-auto-subs', '--sub-langs', 'en-orig', '--sub-format', 'srt/vtt/best',
-        '--', 'https://www.youtube.com/watch?v=abc',
+        '--js-runtimes',
+        'node:/usr/bin/node',
+        '--ffmpeg-location',
+        '/opt/bin/ffmpeg',
+        '--cookies',
+        path.join(dir, 'missing-cookies.txt'),
+        '--no-playlist',
+        '--newline',
+        '-f',
+        'bv*+ba/b',
+        '--merge-output-format',
+        'mkv',
+        '-o',
+        path.join(dir, 'clip.%(ext)s'),
+        '--write-auto-subs',
+        '--sub-langs',
+        'en-orig',
+        '--sub-format',
+        'srt/vtt/best',
+        '--',
+        'https://www.youtube.com/watch?v=abc',
       ],
       { cwd: dir },
     );
@@ -65,9 +77,7 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
     const exitCode = await new Promise<number | null>((resolve) => child.on('close', resolve));
 
     expect(exitCode).toBe(3);
-    expect(await stdout).toBe(
-      '[download]  42.0% of 10.00MiB at 1.00MiB/s ETA 00:05\n[download] 100% of 10.00MiB\n',
-    );
+    expect(await stdout).toBe('[download]  42.0% of 10.00MiB at 1.00MiB/s ETA 00:05\n[download] 100% of 10.00MiB\n');
     expect(await stderr).toBe('WARNING: something\n');
     expect(await fs.readFile(path.join(dir, 'clip.mp4'), 'utf8')).toBe('video-bytes');
     expect(ytDlp.calls).toEqual([
@@ -129,7 +139,14 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
         const controller = new AbortController();
         const download = h.ytDlp
           .download(
-            { url: 'https://www.youtube.com/watch?v=abc', qualityHeight: 720, subtitleTrack: null, outputDir: h.settingsStore.dataDir, baseFileName: 'clip', inspectionSnapshotVideoId: null },
+            {
+              url: 'https://www.youtube.com/watch?v=abc',
+              qualityHeight: 720,
+              subtitleTrack: null,
+              outputDir: h.settingsStore.dataDir,
+              baseFileName: 'clip',
+              inspectionSnapshotVideoId: null,
+            },
             { signal: controller.signal, onProgress: () => {} },
           )
           .catch((err: unknown) => err);
@@ -153,11 +170,9 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
     const runner = ytDlp.wrap(createFakeCommandRunner());
     const controller = new AbortController();
 
-    const pending = runner.execFile(
-      'yt-dlp',
-      ['--dump-single-json', '--', 'https://www.youtube.com/watch?v=abc'],
-      { signal: controller.signal },
-    );
+    const pending = runner.execFile('yt-dlp', ['--dump-single-json', '--', 'https://www.youtube.com/watch?v=abc'], {
+      signal: controller.signal,
+    });
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });

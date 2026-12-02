@@ -48,11 +48,43 @@ describe('VideoQuality deduplication and 1080p default/fallback', () => {
         { format_id: 'sb0', ext: 'mhtml', vcodec: 'none', acodec: 'none', height: 45, format_note: 'storyboard' },
         { format_id: '140', ext: 'm4a', vcodec: 'none', acodec: 'mp4a.40.2', abr: 128, filesize: 10_000_000 },
         { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 12_000_000 },
-        { format_id: '137', ext: 'mp4', vcodec: 'avc1.640028', acodec: 'none', height: 1080, fps: 30, filesize: 80_000_000 },
-        { format_id: '299', ext: 'mp4', vcodec: 'avc1.64002a', acodec: 'none', height: 1080, fps: 59.94, filesize: 140_000_000 },
+        {
+          format_id: '137',
+          ext: 'mp4',
+          vcodec: 'avc1.640028',
+          acodec: 'none',
+          height: 1080,
+          fps: 30,
+          filesize: 80_000_000,
+        },
+        {
+          format_id: '299',
+          ext: 'mp4',
+          vcodec: 'avc1.64002a',
+          acodec: 'none',
+          height: 1080,
+          fps: 59.94,
+          filesize: 140_000_000,
+        },
         { format_id: '248', ext: 'webm', vcodec: 'vp9', acodec: 'none', height: 1080, fps: 30, filesize: 70_000_000 },
-        { format_id: '22', ext: 'mp4', vcodec: 'avc1.64001F', acodec: 'mp4a.40.2', height: 720, fps: 30, filesize: 52_428_800 },
-        { format_id: '313', ext: 'webm', vcodec: 'vp9', acodec: 'none', height: 2160, fps: 60, filesize_approx: 400_000_000 },
+        {
+          format_id: '22',
+          ext: 'mp4',
+          vcodec: 'avc1.64001F',
+          acodec: 'mp4a.40.2',
+          height: 720,
+          fps: 30,
+          filesize: 52_428_800,
+        },
+        {
+          format_id: '313',
+          ext: 'webm',
+          vcodec: 'vp9',
+          acodec: 'none',
+          height: 2160,
+          fps: 60,
+          filesize_approx: 400_000_000,
+        },
       ],
       subtitles: {},
       automatic_captions: {},
@@ -69,13 +101,19 @@ describe('VideoQuality deduplication and 1080p default/fallback', () => {
     expect(video.qualities.map((q) => q.height)).toEqual([2160, 1080, 720]);
     expect(video.defaultQualityHeight).toBe(1080);
 
-    const q1080 = required(video.qualities.find((q) => q.height === 1080), '1080p quality');
+    const q1080 = required(
+      video.qualities.find((q) => q.height === 1080),
+      '1080p quality',
+    );
     expect(q1080.label).toBe('1080p');
     expect(q1080.fps).toBe(60);
     expect(q1080.estimatedSizeBytes).toBe(152_000_000);
     expect(q1080.estimatedSizeText).toMatch(/MB/);
 
-    const q720 = required(video.qualities.find((q) => q.height === 720), '720p quality');
+    const q720 = required(
+      video.qualities.find((q) => q.height === 720),
+      '720p quality',
+    );
     expect(q720.estimatedSizeBytes).toBe(52_428_800);
     expect(q720.fps).toBe(30);
   });
@@ -103,9 +141,7 @@ describe('SubtitleTrack extraction, Chinese detection, and origin prioritization
       title: 'Me at the zoo',
       duration: 19,
       language: 'en',
-      formats: [
-        { format_id: '18', ext: 'mp4', vcodec: 'avc1', acodec: 'mp4a', height: 360, fps: 25 },
-      ],
+      formats: [{ format_id: '18', ext: 'mp4', vcodec: 'avc1', acodec: 'mp4a', height: 360, fps: 25 }],
       subtitles: {
         live_chat: [{ ext: 'json', url: 'https://example.com/live_chat' }],
         'zh-Hant': [{ ext: 'vtt', name: 'Chinese (Traditional)' }],
@@ -132,9 +168,7 @@ describe('SubtitleTrack extraction, Chinese detection, and origin prioritization
     expect(autoTracks.length).toBe(3);
 
     const firstAutoIndex = video.subtitleTracks.findIndex((t) => t.origin === 'auto');
-    const lastManualIndex = video.subtitleTracks
-      .map((t) => t.origin)
-      .lastIndexOf('manual');
+    const lastManualIndex = video.subtitleTracks.map((t) => t.origin).lastIndexOf('manual');
     expect(lastManualIndex).toBeLessThan(firstAutoIndex);
 
     expect(video.defaultSubtitleTrackId).toBe('manual:en');

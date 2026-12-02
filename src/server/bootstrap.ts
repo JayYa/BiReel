@@ -57,9 +57,7 @@ async function startWithPortFallback(
   return app.start(0, host);
 }
 
-export async function startBiReelServer(
-  options: StartBiReelServerOptions = {},
-): Promise<StartedBiReelServer> {
+export async function startBiReelServer(options: StartBiReelServerOptions = {}): Promise<StartedBiReelServer> {
   const host = options.host ?? '127.0.0.1';
   const requestedPort = options.port ?? 3179;
   const staticDir = options.staticDir ?? resolveDefaultStaticDir();
@@ -72,12 +70,7 @@ export async function startBiReelServer(
     staticDir,
   });
 
-  const bound = await startWithPortFallback(
-    app,
-    requestedPort,
-    host,
-    options.allowPortFallback ?? false,
-  );
+  const bound = await startWithPortFallback(app, requestedPort, host, options.allowPortFallback ?? false);
 
   const health = await app.checkHealth();
 

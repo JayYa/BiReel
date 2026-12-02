@@ -21,11 +21,7 @@ function isLoopbackHost(hostHeader: string | undefined, localPort: number | unde
     return false;
   }
   const parsed = parseHttpAuthority(hostHeader);
-  return (
-    parsed !== null &&
-    LOOPBACK_HOSTNAMES.has(parsed.hostname) &&
-    portOf(parsed) === String(localPort)
-  );
+  return parsed !== null && LOOPBACK_HOSTNAMES.has(parsed.hostname) && portOf(parsed) === String(localPort);
 }
 
 function isTrustedOrigin(originHeader: string | undefined): boolean {
@@ -44,11 +40,7 @@ function isTrustedOrigin(originHeader: string | undefined): boolean {
   return parsed.protocol === 'http:' && LOOPBACK_HOSTNAMES.has(parsed.hostname);
 }
 
-export function loopbackGuard(
-  req: Request,
-  res: Response<ApiErrorResponse>,
-  next: NextFunction,
-): void {
+export function loopbackGuard(req: Request, res: Response<ApiErrorResponse>, next: NextFunction): void {
   if (!isLoopbackHost(req.get('host'), req.socket.localPort)) {
     res.status(403).json({ error: '只接受通过 127.0.0.1 或 localhost 访问 BiReel 的请求' });
     return;

@@ -104,14 +104,11 @@ describe('Job lifecycle: delete (integration)', () => {
         fs.access(path.join(keepJob.output.videoFolder, `${keepJob.output.baseFileName}.mp4`)),
       ).resolves.toBeUndefined();
 
-      await waitForCondition(() =>
-        sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === keepJob.id),
-      );
+      await waitForCondition(() => sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === keepJob.id));
 
-      const delPurgeRes = await fetch(
-        `${harness.baseUrl}/api/jobs/${purgeJob.id}?deleteFiles=true`,
-        { method: 'DELETE' },
-      );
+      const delPurgeRes = await fetch(`${harness.baseUrl}/api/jobs/${purgeJob.id}?deleteFiles=true`, {
+        method: 'DELETE',
+      });
       expect(delPurgeRes.status).toBe(200);
       const delPurgeBody = await readJson(delPurgeRes, isDeleteJobResponse);
       expect(delPurgeBody).toEqual({ ok: true, jobId: purgeJob.id, deletedFiles: true });
@@ -119,9 +116,7 @@ describe('Job lifecycle: delete (integration)', () => {
       await expect(fs.access(purgeJob.output.videoFolder)).rejects.toThrow();
       await expect(fs.access(keepJob.output.videoFolder)).resolves.toBeUndefined();
 
-      await waitForCondition(() =>
-        sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === purgeJob.id),
-      );
+      await waitForCondition(() => sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === purgeJob.id));
 
       const delMissingRes = await fetch(`${harness.baseUrl}/api/jobs/does-not-exist`, {
         method: 'DELETE',

@@ -78,13 +78,9 @@ export function JobListItem({
           <div className="job-item-title-row">
             <h3 className="job-item-title">{job.title}</h3>
             <span className={`pill ${statusMeta.pillClass}`}>
-              {(job.status === 'downloading' || job.status === 'translating') && (
-                <Loader2 size={12} className="spin" />
-              )}
+              {(job.status === 'downloading' || job.status === 'translating') && <Loader2 size={12} className="spin" />}
               {job.status === 'completed' && <CheckCircle2 size={12} />}
-              {(job.status === 'download_failed' || job.status === 'translation_failed') && (
-                <XCircle size={12} />
-              )}
+              {(job.status === 'download_failed' || job.status === 'translation_failed') && <XCircle size={12} />}
               {statusMeta.label}
             </span>
           </div>
@@ -104,11 +100,7 @@ export function JobListItem({
               disabled={Boolean(busyAction)}
               onClick={onCancel}
             >
-              {busyAction === 'cancel' ? (
-                <Loader2 size={13} className="spin" />
-              ) : (
-                <Ban size={13} />
-              )}
+              {busyAction === 'cancel' ? <Loader2 size={13} className="spin" /> : <Ban size={13} />}
               取消
             </button>
           )}
@@ -119,11 +111,7 @@ export function JobListItem({
               disabled={Boolean(busyAction) || !retryDownload.ok}
               onClick={onRetryDownload}
             >
-              {busyAction === 'retry-download' ? (
-                <Loader2 size={13} className="spin" />
-              ) : (
-                <RotateCcw size={13} />
-              )}
+              {busyAction === 'retry-download' ? <Loader2 size={13} className="spin" /> : <RotateCcw size={13} />}
               重试下载
             </button>
           )}
@@ -134,11 +122,7 @@ export function JobListItem({
               disabled={Boolean(busyAction) || !retryTranslation.ok}
               onClick={onRetryTranslation}
             >
-              {busyAction === 'retry-translation' ? (
-                <Loader2 size={13} className="spin" />
-              ) : (
-                <RefreshCw size={13} />
-              )}
+              {busyAction === 'retry-translation' ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
               仅重试翻译
             </button>
           )}
@@ -170,19 +154,11 @@ export function JobListItem({
       {showProgressBar && (
         <div className="job-progress-block">
           <div className="job-progress-stats">
-            <span>
-              下载进度：{percent !== null ? `${percent.toFixed(1)}%` : '准备中…'}
-            </span>
+            <span>下载进度：{percent !== null ? `${percent.toFixed(1)}%` : '准备中…'}</span>
             <span className="job-progress-metrics">
-              {job.downloadProgress.speedText && (
-                <span className="mono">{job.downloadProgress.speedText}</span>
-              )}
-              {job.downloadProgress.totalSizeText && (
-                <span className="mono">{job.downloadProgress.totalSizeText}</span>
-              )}
-              {job.downloadProgress.etaText && (
-                <span className="mono">剩余 {job.downloadProgress.etaText}</span>
-              )}
+              {job.downloadProgress.speedText && <span className="mono">{job.downloadProgress.speedText}</span>}
+              {job.downloadProgress.totalSizeText && <span className="mono">{job.downloadProgress.totalSizeText}</span>}
+              {job.downloadProgress.etaText && <span className="mono">剩余 {job.downloadProgress.etaText}</span>}
             </span>
           </div>
           <div
@@ -193,10 +169,7 @@ export function JobListItem({
             aria-valuemax={100}
             aria-valuenow={percent !== null ? Math.round(percent) : 0}
           >
-            <div
-              className="progress-fill"
-              style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }}
-            />
+            <div className="progress-fill" style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }} />
           </div>
         </div>
       )}
@@ -206,28 +179,21 @@ export function JobListItem({
       )}
 
       {job.status === 'queued_translation' && (
-        <div className="job-stage-note">
-          视频与原文字幕已落盘，等待进入双语字幕翻译队列…
-        </div>
+        <div className="job-stage-note">视频与原文字幕已落盘，等待进入双语字幕翻译队列…</div>
       )}
 
       {job.status === 'translating' && job.translationProgress && (
         <div className="job-progress-block">
           <div className="job-progress-stats">
             <span>
-              翻译进度：{job.translationProgress.completedCues} /{' '}
-              {job.translationProgress.totalCues} 条
+              翻译进度：{job.translationProgress.completedCues} / {job.translationProgress.totalCues} 条
             </span>
             <span className="job-progress-metrics">
               <span className="mono">
                 {job.translationProgress.totalCues > 0
                   ? `${Math.min(
                       100,
-                      Math.round(
-                        (job.translationProgress.completedCues /
-                          job.translationProgress.totalCues) *
-                          100,
-                      ),
+                      Math.round((job.translationProgress.completedCues / job.translationProgress.totalCues) * 100),
                     )}%`
                   : '准备中…'}
               </span>
@@ -243,11 +209,7 @@ export function JobListItem({
               job.translationProgress.totalCues > 0
                 ? Math.min(
                     100,
-                    Math.round(
-                      (job.translationProgress.completedCues /
-                        job.translationProgress.totalCues) *
-                        100,
-                    ),
+                    Math.round((job.translationProgress.completedCues / job.translationProgress.totalCues) * 100),
                   )
                 : 0
             }
@@ -259,12 +221,7 @@ export function JobListItem({
                   job.translationProgress.totalCues > 0
                     ? Math.min(
                         100,
-                        Math.max(
-                          0,
-                          (job.translationProgress.completedCues /
-                            job.translationProgress.totalCues) *
-                            100,
-                        ),
+                        Math.max(0, (job.translationProgress.completedCues / job.translationProgress.totalCues) * 100),
                       )
                     : 0
                 }%`,
@@ -296,11 +253,7 @@ export function JobListItem({
             <span>{notice}</span>
           </div>
           {notice.includes('设置') && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              onClick={onNavigateSettings}
-            >
+            <button type="button" className="btn btn-secondary btn-xs" onClick={onNavigateSettings}>
               前往设置
               <ArrowRight size={13} />
             </button>

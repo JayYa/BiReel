@@ -166,11 +166,7 @@ export function SettingsPage({
               }`}
               role="status"
             >
-              {saveFeedback.type === 'success' ? (
-                <CheckCircle2 size={16} />
-              ) : (
-                <AlertCircle size={16} />
-              )}
+              {saveFeedback.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
               <span>{saveFeedback.text}</span>
             </div>
           )}

@@ -1,10 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import type {
-  ApiErrorResponse,
-  CookieSource,
-  CookiesTestResponse,
-  PublicSettings,
-} from '../shared/types.js';
+import type { ApiErrorResponse, CookieSource, CookiesTestResponse, PublicSettings } from '../shared/types.js';
 import { validateCookieSourceInput, type SettingsStore } from './settingsStore.js';
 import type { YtDlp } from './ytDlp/index.js';
 

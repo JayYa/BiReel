@@ -5,7 +5,6 @@ import path from 'node:path';
 import type { CommandRunner } from '../../src/server/hostPlatform.js';
 import { createFakeChildProcess } from './fakeHostPlatform.js';
 
-
 export type YtDlpAction = 'inspect' | 'download' | 'cookieTest' | 'version' | 'unknown';
 
 export type YtDlpCookiesArg =
@@ -256,17 +255,22 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
             if (controller.signal.aborted) throw abortError();
             const lines = [...printed, ...collectOutput(response)];
             const stdout =
-              lines.filter((l) => l.stream === 'stdout').map((l) => `${l.text}\n`).join('') +
-              (response.stdout ?? '');
+              lines
+                .filter((l) => l.stream === 'stdout')
+                .map((l) => `${l.text}\n`)
+                .join('') + (response.stdout ?? '');
             const stderr =
-              lines.filter((l) => l.stream === 'stderr').map((l) => `${l.text}\n`).join('') +
-              (response.stderr ?? '');
+              lines
+                .filter((l) => l.stream === 'stderr')
+                .map((l) => `${l.text}\n`)
+                .join('') + (response.stderr ?? '');
             const exitCode = response.exitCode ?? 0;
             if (exitCode !== 0) {
-              throw Object.assign(
-                new Error(`Command failed: ${command} ${args.join(' ')}\n${stderr}`),
-                { code: exitCode, stdout, stderr },
-              );
+              throw Object.assign(new Error(`Command failed: ${command} ${args.join(' ')}\n${stderr}`), {
+                code: exitCode,
+                stdout,
+                stderr,
+              });
             }
             return { stdout, stderr };
           } finally {

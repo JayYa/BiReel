@@ -78,37 +78,34 @@ describe('BiReel server startup and static hosting', () => {
   it.each([
     ['darwin', ['brew install yt-dlp', 'brew install ffmpeg']],
     ['linux', ['pipx install yt-dlp', '用发行版包管理器安装（如 `sudo apt install ffmpeg`）']],
-  ] as const)(
-    'prints %s install guidance in the startup console summary',
-    async (platform, expectedGuidance) => {
-      const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
-      const missing = async () => ({
-        available: false,
-        version: null,
-        resolvedPath: 'missing',
-        error: '未找到可执行文件（ENOENT）',
-      });
-      const { adapter } = createFakeHostAdapter({ checkYtDlp: missing, checkFfmpeg: missing });
-      const started = await startBiReelServer({
-        dataDir: path.join(tmpRoot, 'appdata'),
-        staticDir: path.join(tmpRoot, 'client'),
-        hostAdapter: adapter,
-        hostPlatform: createFakeHostPlatform(platform),
-        port: await freeFetchSafePort(),
-        host: '127.0.0.1',
-      });
-      cleanups.push(async () => {
-        await started.app.stop();
-        await fs.rm(tmpRoot, { recursive: true, force: true });
-      });
+  ] as const)('prints %s install guidance in the startup console summary', async (platform, expectedGuidance) => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const missing = async () => ({
+      available: false,
+      version: null,
+      resolvedPath: 'missing',
+      error: '未找到可执行文件（ENOENT）',
+    });
+    const { adapter } = createFakeHostAdapter({ checkYtDlp: missing, checkFfmpeg: missing });
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform(platform),
+      port: await freeFetchSafePort(),
+      host: '127.0.0.1',
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
 
-      const text = formatStartupHealthLines(started.health).join('\n');
-      for (const guidance of expectedGuidance) {
-        expect(text).toContain(guidance);
-      }
-      expect(text).not.toContain('winget');
-    },
-  );
+    const text = formatStartupHealthLines(started.health).join('\n');
+    for (const guidance of expectedGuidance) {
+      expect(text).toContain(guidance);
+    }
+    expect(text).not.toContain('winget');
+  });
   it('falls back to a port the Companion Extension probes when 3179 is taken', async () => {
     const blocker = createServer();
     await new Promise<void>((resolve) => {

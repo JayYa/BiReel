@@ -109,6 +109,10 @@
               {
                 "group": ["**/stage/*", "!**/stage/index.js"],
                 "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
+              },
+              {
+                "group": ["**/subtitles/*", "!**/subtitles/index.js"],
+                "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
               }
             ]
           }
@@ -167,6 +171,68 @@
               {
                 "name": "fs/promises",
                 "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
+                "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
+              },
+              {
+                "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
+                "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
+              },
+              {
+                "group": ["**/stage/*", "!**/stage/index.js"],
+                "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
+              },
+              {
+                "group": ["**/subtitles/*", "!**/subtitles/index.js"],
+                "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/subtitles/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:os",
+                "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)."
+              },
+              {
+                "name": "os",
+                "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)."
+              },
+              {
+                "name": "node:timers",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
+              },
+              {
+                "name": "node:timers/promises",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
+              },
+              {
+                "name": "node:fs",
+                "message": "The subtitles module works on text only; let its caller read and write files."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "The subtitles module works on text only; let its caller read and write files."
+              },
+              {
+                "name": "fs",
+                "message": "The subtitles module works on text only; let its caller read and write files."
+              },
+              {
+                "name": "fs/promises",
+                "message": "The subtitles module works on text only; let its caller read and write files."
               }
             ],
             "patterns": [

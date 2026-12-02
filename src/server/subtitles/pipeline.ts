@@ -1,4 +1,4 @@
-import type { SubtitleOrigin } from '../shared/types.js';
+import type { SubtitleOrigin } from '../../shared/types.js';
 
 export interface SubtitleCue {
   index: number;

@@ -1,8 +1,8 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isRecord } from '../../src/shared/guards.js';
-import type { SubtitleCue } from '../../src/server/subtitlePipeline.js';
-import { translateSubtitleCues } from '../../src/server/subtitleTranslator.js';
+import type { SubtitleCue } from '../../src/server/subtitles/index.js';
+import { translateSubtitleCues } from '../../src/server/subtitles/index.js';
 import { createDeepSeekStubServer, type DeepSeekStubServer } from '../helpers/testEnv.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { extractTargetCues, extractUserMessage } from '../helpers/lifecycleJobs.js';

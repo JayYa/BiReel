@@ -27,7 +27,7 @@ import { JobOrchestrator, JobValidationError } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
-import type { TranslationPipelineOptions } from './subtitleTranslator.js';
+import type { TranslationPipelineOptions } from './subtitles/index.js';
 import { normalizeYouTubeUrl, SourceVideoUrlError } from './sourceVideo.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp, YtDlpError } from './ytDlp/index.js';

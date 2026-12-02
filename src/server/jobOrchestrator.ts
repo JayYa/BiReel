@@ -28,7 +28,7 @@ import {
   type TranslationStage,
 } from './stage/index.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
-import type { TranslationPipelineOptions } from './subtitleTranslator.js';
+import type { TranslationPipelineOptions } from './subtitles/index.js';
 import {
   invalidVideoFolderPathError,
   isSameVideoFolderPath,

@@ -7,7 +7,7 @@ import {
   parseSubtitleCues,
   preprocessSubtitleCues,
   renderBilingualAss,
-} from '../../src/server/subtitlePipeline.js';
+} from '../../src/server/subtitles/index.js';
 import { required } from '../helpers/narrow.js';
 
 describe('Subtitle parser (.vtt and .srt)', () => {

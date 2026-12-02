@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
-import type { TranslationPipelineOptions } from '../../src/server/subtitleTranslator.js';
+import type { TranslationPipelineOptions } from '../../src/server/subtitles/index.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';

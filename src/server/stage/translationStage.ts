@@ -7,7 +7,7 @@ import type { Job } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
 import type { SettingsStore } from '../settingsStore.js';
-import type { TranslationPipelineOptions } from '../subtitleTranslator.js';
+import type { TranslationPipelineOptions } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { CANCEL_WAIT_MS, SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun } from './stageRun.js';

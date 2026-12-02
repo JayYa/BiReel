@@ -3,10 +3,10 @@ import {
   isRetryableDeepSeekError,
   type DeepSeekAdapter,
   type DeepSeekMessage,
-} from './deepseek.js';
-import type { BilingualCue, SubtitleCue } from './subtitlePipeline.js';
-import type { Clock } from './clock.js';
-import { isRecord } from '../shared/guards.js';
+} from '../deepseek.js';
+import type { BilingualCue, SubtitleCue } from './pipeline.js';
+import type { Clock } from '../clock.js';
+import { isRecord } from '../../shared/guards.js';
 
 export interface TranslationPipelineOptions {
   batchSize?: number;

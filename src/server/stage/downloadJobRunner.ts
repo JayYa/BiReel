@@ -13,6 +13,7 @@ export interface DownloadJobContext {
   clock: Clock;
   videoFolders: VideoFolders;
   mayUseInspectionSnapshot: boolean;
+  onVideoFolderResolved: (folder: VideoFolder) => void;
 }
 
 export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome>;
@@ -43,8 +44,6 @@ export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, r
     }
   };
 
-  let activeFolder: VideoFolder | null = initialJob.output.videoFolder ? ctx.videoFolders.at(initialJob.output) : null;
-
   try {
     const config = await ctx.settingsStore.getConfig();
     const downloadDirCheck = await checkDefaultDownloadDir(config.defaultDownloadDir);
@@ -55,7 +54,7 @@ export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, r
       ...ctx.videoFolders.locate(downloadDirCheck.path, initialJob),
       sourceSubtitlePath: null,
     });
-    activeFolder = folder;
+    ctx.onVideoFolderResolved(folder);
 
     const received = await folder.receiveDownload(initialJob.subtitleTrack, async (target) => {
       if (run.stopped()) {
@@ -88,9 +87,5 @@ export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, r
       errorMessage: message,
       produced: null,
     });
-  } finally {
-    if (run.cancelled() && activeFolder) {
-      await activeFolder.cleanupPartials();
-    }
   }
 }

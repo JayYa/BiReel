@@ -45,7 +45,6 @@ function recordingRun(): { run: TranslationStageRun; settled: TranslationOutcome
       settled.push(outcome);
     },
     stopped: () => false,
-    cancelled: () => false,
   };
   return { run, settled, begun };
 }

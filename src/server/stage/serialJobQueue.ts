@@ -16,8 +16,13 @@ export function waitBounded(clock: Clock, promise: Promise<unknown> | null, time
   });
 }
 
-export class SerialJobQueue {
-  private readonly queue: string[] = [];
+interface QueuedRun<RunOptions> {
+  jobId: string;
+  options: RunOptions;
+}
+
+export class SerialJobQueue<RunOptions> {
+  private readonly queue: QueuedRun<RunOptions>[] = [];
   private pumping = false;
   private activeJobId: string | null = null;
   private activeAbortController: AbortController | null = null;
@@ -27,17 +32,20 @@ export class SerialJobQueue {
     private readonly options: {
       isShuttingDown: () => boolean;
       loadJob: (jobId: string) => Promise<Job | null>;
-      runJob: (job: Job, signal: AbortSignal) => Promise<void>;
+      runJob: (job: Job, options: RunOptions, signal: AbortSignal) => Promise<void>;
     },
   ) {}
 
-  enqueue(jobId: string): void {
+  enqueue(jobId: string, options: RunOptions): void {
     if (this.options.isShuttingDown()) {
       return;
     }
     const isActivelyRunning = this.activeJobId === jobId && !this.activeAbortController?.signal.aborted;
-    if (!this.queue.includes(jobId) && !isActivelyRunning) {
-      this.queue.push(jobId);
+    const queued = this.queue.find((run) => run.jobId === jobId);
+    if (queued) {
+      queued.options = options;
+    } else if (!isActivelyRunning) {
+      this.queue.push({ jobId, options });
     }
     void this.pump();
   }
@@ -55,7 +63,7 @@ export class SerialJobQueue {
       this.activeAbortController.abort();
       return true;
     }
-    const queuedIdx = this.queue.indexOf(jobId);
+    const queuedIdx = this.queue.findIndex((run) => run.jobId === jobId);
     if (queuedIdx !== -1) {
       this.queue.splice(queuedIdx, 1);
       return true;
@@ -77,13 +85,13 @@ export class SerialJobQueue {
     }
     this.pumping = true;
     try {
-      let nextJobId: string | undefined;
-      while (!this.options.isShuttingDown() && (nextJobId = this.queue.shift()) !== undefined) {
+      let next: QueuedRun<RunOptions> | undefined;
+      while (!this.options.isShuttingDown() && (next = this.queue.shift()) !== undefined) {
         const abortController = new AbortController();
-        this.activeJobId = nextJobId;
+        this.activeJobId = next.jobId;
         this.activeAbortController = abortController;
 
-        const runPromise = this.executeOne(nextJobId, abortController.signal).finally(() => {
+        const runPromise = this.executeOne(next, abortController.signal).finally(() => {
           if (this.activeAbortController === abortController) {
             this.activeJobId = null;
             this.activeAbortController = null;
@@ -102,11 +110,11 @@ export class SerialJobQueue {
     }
   }
 
-  private async executeOne(jobId: string, signal: AbortSignal): Promise<void> {
-    const job = await this.options.loadJob(jobId);
+  private async executeOne(run: QueuedRun<RunOptions>, signal: AbortSignal): Promise<void> {
+    const job = await this.options.loadJob(run.jobId);
     if (this.options.isShuttingDown() || signal.aborted || !job) {
       return;
     }
-    await this.options.runJob(job, signal);
+    await this.options.runJob(job, run.options, signal);
   }
 }

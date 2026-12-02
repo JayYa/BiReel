@@ -360,7 +360,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
-    const harness = await createTestApp({ fakeYtDlp, translationOptions: { maxBatchRetries: 3 } });
+    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',

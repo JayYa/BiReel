@@ -7,7 +7,6 @@ import type { Job } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
 import type { SettingsStore } from '../settingsStore.js';
-import type { TranslationPipelineOptions } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { CANCEL_WAIT_MS, SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun } from './stageRun.js';
@@ -18,7 +17,6 @@ export interface TranslationStageOptions {
   settingsStore: SettingsStore;
   videoFolders: VideoFolders;
   clock: Clock;
-  translationOptions: TranslationPipelineOptions;
 }
 
 export interface TranslationStage {
@@ -29,7 +27,7 @@ export interface TranslationStage {
 }
 
 export function createTranslationStage(options: TranslationStageOptions): TranslationStage {
-  const { jobLedger, settingsStore, videoFolders, clock, translationOptions } = options;
+  const { jobLedger, settingsStore, videoFolders, clock } = options;
   let shuttingDown = false;
   const isShuttingDown = () => shuttingDown;
 
@@ -38,7 +36,7 @@ export function createTranslationStage(options: TranslationStageOptions): Transl
     loadJob: (jobId) => jobLedger.getById(jobId),
     runJob: (job, _enqueued, signal) =>
       runTranslationJob(
-        { settingsStore, clock, videoFolders, translationOptions },
+        { settingsStore, clock, videoFolders },
         job,
         createStageRun({
           jobId: job.id,

@@ -27,7 +27,6 @@ import { JobOrchestrator, JobValidationError } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
-import type { TranslationPipelineOptions } from './subtitles/index.js';
 import { normalizeYouTubeUrl, SourceVideoUrlError } from './sourceVideo.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp, YtDlpError } from './ytDlp/index.js';
@@ -38,7 +37,6 @@ export interface CreateAppOptions {
   hostAdapter?: HostAdapter;
   hostPlatform?: HostPlatform;
   staticDir?: string;
-  translationOptions?: TranslationPipelineOptions;
 }
 
 export interface BiReelApp {
@@ -154,7 +152,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       dataDir: settingsStore.dataDir,
     }),
     hostPlatform,
-    translationOptions: options.translationOptions,
   });
 
   const checkHealth = async (): Promise<HealthResponse> => {

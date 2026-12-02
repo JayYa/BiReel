@@ -1,37 +1,54 @@
-import {
-  DeepSeekCompletionError,
-  isRetryableDeepSeekError,
-  type DeepSeekAdapter,
-  type DeepSeekMessage,
-} from '../deepseek.js';
 import type { BilingualCue, SubtitleCue } from './pipeline.js';
 import type { Clock } from '../clock.js';
 import { isRecord } from '../../shared/guards.js';
 
-export interface TranslationPipelineOptions {
-  batchSize?: number;
-  batchConcurrency?: number;
-  contextSize?: number;
-  maxBatchRetries?: number;
-  requestTimeoutMs?: number;
+export interface DeepSeekMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
 }
 
-export interface TranslateSubtitleCuesParams extends TranslationPipelineOptions {
+export interface DeepSeekCompleteOptions {
+  timeoutMs: number;
+  signal: AbortSignal;
+}
+
+export interface DeepSeekPort {
+  complete(messages: readonly DeepSeekMessage[], options: DeepSeekCompleteOptions): Promise<string>;
+}
+
+export interface DeepSeekPortFailure extends Error {
+  readonly retryable: boolean;
+}
+
+export interface TranslationProgress {
+  completedCues: number;
+  totalCues: number;
+}
+
+export interface TranslateSubtitleCuesParams {
   clock: Clock;
   cues: readonly SubtitleCue[];
   sourceLanguage: string;
-  videoTitle?: string;
-  deepSeek: Pick<DeepSeekAdapter, 'complete'>;
-  signal?: AbortSignal;
-  onProgress?: (progress: { completedCues: number; totalCues: number }) => void;
+  videoTitle: string;
+  deepSeek: DeepSeekPort;
+  signal: AbortSignal;
+  onProgress: (progress: TranslationProgress) => void;
 }
 
-const DEFAULT_BATCH_SIZE = 20;
-const DEFAULT_BATCH_CONCURRENCY = 3;
-const DEFAULT_CONTEXT_SIZE = 3;
-const DEFAULT_MAX_BATCH_RETRIES = 3;
+const BATCH_SIZE = 20;
+const BATCH_CONCURRENCY = 3;
+const CONTEXT_SIZE = 3;
+const MAX_BATCH_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 600;
-const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
+const REQUEST_TIMEOUT_MS = 45_000;
+
+class RetryableReplyError extends Error implements DeepSeekPortFailure {
+  readonly retryable = true;
+}
+
+function isRetryable(err: unknown): boolean {
+  return err instanceof Error && 'retryable' in err && err.retryable === true;
+}
 
 function createAbortError(message = '翻译任务已取消'): Error {
   const err = new Error(message);
@@ -43,8 +60,8 @@ function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
 }
 
-function sleepWithAbort(clock: Clock, ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
+function sleepWithAbort(clock: Clock, ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
     return Promise.reject(createAbortError());
   }
   return new Promise<void>((resolve, reject) => {
@@ -53,10 +70,10 @@ function sleepWithAbort(clock: Clock, ms: number, signal?: AbortSignal): Promise
       reject(createAbortError());
     };
     const timer = clock.setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
+      signal.removeEventListener('abort', onAbort);
       resolve();
     }, ms);
-    signal?.addEventListener('abort', onAbort, { once: true });
+    signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -72,7 +89,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new DeepSeekCompletionError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译', true);
+    throw new RetryableReplyError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译');
   }
 
   let items: unknown;
@@ -83,7 +100,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   }
 
   if (!Array.isArray(items)) {
-    throw new DeepSeekCompletionError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译', true);
+    throw new RetryableReplyError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译');
   }
 
   const expectedSet = new Set(expectedIndices);
@@ -100,19 +117,18 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
       continue;
     }
     if (result.has(rawIdx)) {
-      throw new DeepSeekCompletionError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`, true);
+      throw new RetryableReplyError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`);
     }
     if (!rawText) {
-      throw new DeepSeekCompletionError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`, true);
+      throw new RetryableReplyError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`);
     }
     result.set(rawIdx, rawText);
   }
 
   const missingIndices = expectedIndices.filter((idx) => !result.has(idx));
   if (missingIndices.length > 0) {
-    throw new DeepSeekCompletionError(
+    throw new RetryableReplyError(
       `DeepSeek 返回的字幕编号缺失（缺少 ${missingIndices.slice(0, 5).join(', ')}），时间轴对齐校验失败`,
-      true,
     );
   }
 
@@ -121,7 +137,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
 
 function buildTranslationMessages(params: {
   sourceLanguage: string;
-  videoTitle?: string;
+  videoTitle: string;
   prevContext: readonly SubtitleCue[];
   targetCues: readonly SubtitleCue[];
   nextContext: readonly SubtitleCue[];
@@ -173,15 +189,9 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
     return [];
   }
 
-  if (signal?.aborted) {
+  if (signal.aborted) {
     throw createAbortError();
   }
-
-  const batchSize = Math.max(1, params.batchSize ?? DEFAULT_BATCH_SIZE);
-  const batchConcurrency = Math.max(1, params.batchConcurrency ?? DEFAULT_BATCH_CONCURRENCY);
-  const contextSize = Math.max(0, params.contextSize ?? DEFAULT_CONTEXT_SIZE);
-  const maxBatchRetries = Math.max(0, params.maxBatchRetries ?? DEFAULT_MAX_BATCH_RETRIES);
-  const requestTimeoutMs = Math.max(500, params.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
 
   interface BatchSpec {
     startIdx: number;
@@ -192,20 +202,20 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
   }
 
   const batches: BatchSpec[] = [];
-  for (let startIdx = 0; startIdx < cues.length; startIdx += batchSize) {
-    const endIdx = Math.min(cues.length, startIdx + batchSize);
+  for (let startIdx = 0; startIdx < cues.length; startIdx += BATCH_SIZE) {
+    const endIdx = Math.min(cues.length, startIdx + BATCH_SIZE);
     batches.push({
       startIdx,
       endIdx,
       targetCues: cues.slice(startIdx, endIdx),
-      prevContext: contextSize > 0 ? cues.slice(Math.max(0, startIdx - contextSize), startIdx) : [],
-      nextContext: contextSize > 0 ? cues.slice(endIdx, Math.min(cues.length, endIdx + contextSize)) : [],
+      prevContext: cues.slice(Math.max(0, startIdx - CONTEXT_SIZE), startIdx),
+      nextContext: cues.slice(endIdx, Math.min(cues.length, endIdx + CONTEXT_SIZE)),
     });
   }
 
   const internalAbortController = new AbortController();
   const onExternalAbort = () => internalAbortController.abort();
-  signal?.addEventListener('abort', onExternalAbort, { once: true });
+  signal.addEventListener('abort', onExternalAbort, { once: true });
 
   const translationsByIndex = new Map<number, string>();
   let completedCues = 0;
@@ -223,7 +233,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
     });
 
     let lastError: unknown;
-    for (let attempt = 0; attempt <= maxBatchRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= MAX_BATCH_RETRIES; attempt += 1) {
       if (internalAbortController.signal.aborted) {
         throw createAbortError();
       }
@@ -235,7 +245,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
 
       try {
         const content = await deepSeek.complete(messages, {
-          timeoutMs: requestTimeoutMs,
+          timeoutMs: REQUEST_TIMEOUT_MS,
           signal: internalAbortController.signal,
         });
         return parseBatchTranslationsJson(content, expectedIndices);
@@ -245,7 +255,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
         }
 
         lastError = err;
-        if (!isRetryableDeepSeekError(err) || attempt === maxBatchRetries) {
+        if (!isRetryable(err) || attempt === MAX_BATCH_RETRIES) {
           throw err;
         }
       }
@@ -271,7 +281,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
           translationsByIndex.set(cueIndex, zhText);
         }
         completedCues += batch.targetCues.length;
-        onProgress?.({
+        onProgress({
           completedCues: Math.min(completedCues, cues.length),
           totalCues: cues.length,
         });
@@ -286,10 +296,10 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
   };
 
   try {
-    const workerCount = Math.min(batchConcurrency, batches.length);
+    const workerCount = Math.min(BATCH_CONCURRENCY, batches.length);
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
-    if (signal?.aborted) {
+    if (signal.aborted) {
       throw createAbortError();
     }
     if (failure.error) {
@@ -299,7 +309,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
     return cues.map((cue) => {
       const translation = translationsByIndex.get(cue.index);
       if (!translation) {
-        throw new DeepSeekCompletionError(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`, false);
+        throw new Error(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`);
       }
       return {
         ...cue,
@@ -307,6 +317,6 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
       };
     });
   } finally {
-    signal?.removeEventListener('abort', onExternalAbort);
+    signal.removeEventListener('abort', onExternalAbort);
   }
 }

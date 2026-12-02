@@ -1,17 +1,9 @@
-export {
-  escapeAssText,
-  formatAssTimestamp,
-  NoUsableCueError,
-  normalizeSubtitleToSrt,
-  parseSubtitleCues,
-  preprocessSubtitleCues,
-  renderBilingualAss,
-  type BilingualCue,
-  type RenderBilingualAssOptions,
-  type SubtitleCue,
-} from './pipeline.js';
-export {
-  translateSubtitleCues,
-  type TranslateSubtitleCuesParams,
-  type TranslationPipelineOptions,
+export { NoUsableCueError, normalizeSubtitleToSrt } from './pipeline.js';
+export { buildBilingualSubtitle, type BilingualSubtitle, type BilingualSubtitleInput } from './bilingual.js';
+export type {
+  DeepSeekCompleteOptions,
+  DeepSeekMessage,
+  DeepSeekPort,
+  DeepSeekPortFailure,
+  TranslationProgress,
 } from './translator.js';

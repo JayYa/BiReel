@@ -12,6 +12,7 @@ import type { YtDlp } from '../ytDlp/index.js';
 import { runDownloadJob } from './downloadJobRunner.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
 import { createStageRun } from './stageRun.js';
+import type { TranslationStage } from './translationStage.js';
 
 const CANCEL_WAIT_MS = 2000;
 
@@ -25,7 +26,7 @@ export interface DownloadStageOptions {
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   clock: Clock;
-  onQueuedForTranslation: (job: Job) => void;
+  translationStage: TranslationStage;
 }
 
 export interface DownloadStage {
@@ -36,7 +37,7 @@ export interface DownloadStage {
 }
 
 export function createDownloadStage(options: DownloadStageOptions): DownloadStage {
-  const { jobLedger, settingsStore, ytDlp, videoFolders, clock, onQueuedForTranslation } = options;
+  const { jobLedger, settingsStore, ytDlp, videoFolders, clock, translationStage } = options;
   let shuttingDown = false;
   const isShuttingDown = () => shuttingDown;
   const runFolders = new Map<string, VideoFolder>();
@@ -69,7 +70,7 @@ export function createDownloadStage(options: DownloadStageOptions): DownloadStag
             },
             onSettled: (settled) => {
               if (settled.status === 'queued_translation' && !shuttingDown) {
-                onQueuedForTranslation(settled);
+                translationStage.enqueue(settled.id);
               }
             },
           }),

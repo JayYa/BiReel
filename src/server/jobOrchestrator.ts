@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type { Response } from 'express';
 import type { AppConfig, DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
 import {
-  beginTranslationTransition,
   cancelTransition,
   createJobTransition,
   deleteTransition,
@@ -10,8 +9,6 @@ import {
   openVideoFolderTransition,
   retryDownloadTransition,
   retryTranslationTransition,
-  translationOutcomeTransition,
-  translationProgressTransition,
   type DownloadFacts,
   type JobLifecycleRejection,
   type JobTransition,
@@ -26,11 +23,9 @@ import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
 import { JobValidationError, checkDefaultDownloadDir, validateCreateJobInput } from './jobValidation.js';
 import {
   createDownloadStage,
-  createStageRun,
-  runTranslationJob,
-  SerialJobQueue,
-  waitBounded,
+  createTranslationStage,
   type DownloadStage,
+  type TranslationStage,
 } from './stage/index.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
@@ -43,8 +38,6 @@ import {
 
 export { JobValidationError } from './jobValidation.js';
 
-export type JobQueuedForTranslationHandler = (job: Job) => void | Promise<void>;
-
 export interface JobOrchestratorOptions {
   jobLedger: JobLedger;
   settingsStore: SettingsStore;
@@ -52,7 +45,6 @@ export interface JobOrchestratorOptions {
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   hostPlatform?: HostPlatform;
-  onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
 }
 
@@ -87,15 +79,9 @@ export class JobOrchestrator {
   private readonly hostAdapter: HostAdapter;
   private readonly videoFolders: VideoFolders;
   private readonly hostPlatform: HostPlatform;
-  private readonly translationOptions: TranslationPipelineOptions;
-  private translationHandler: JobQueuedForTranslationHandler | null;
-
-  private readonly downloadStage: DownloadStage;
-  private readonly translationQueue: SerialJobQueue<null>;
-
-  private shuttingDown = false;
-
   private readonly clock: Clock;
+  private readonly downloadStage: DownloadStage;
+  private readonly translationStage: TranslationStage;
 
   constructor(options: JobOrchestratorOptions) {
     this.jobLedger = options.jobLedger;
@@ -104,66 +90,21 @@ export class JobOrchestrator {
     this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
-    this.translationOptions = options.translationOptions ?? {};
-    this.translationHandler = options.onJobQueuedForTranslation ?? null;
-
+    this.translationStage = createTranslationStage({
+      jobLedger: this.jobLedger,
+      settingsStore: this.settingsStore,
+      videoFolders: this.videoFolders,
+      clock: this.clock,
+      translationOptions: options.translationOptions ?? {},
+    });
     this.downloadStage = createDownloadStage({
       jobLedger: this.jobLedger,
       settingsStore: this.settingsStore,
       ytDlp: options.ytDlp,
       videoFolders: this.videoFolders,
       clock: this.clock,
-      onQueuedForTranslation: (job) => {
-        if (!this.shuttingDown) {
-          this.handOffToTranslation(job);
-        }
-      },
+      translationStage: this.translationStage,
     });
-
-    this.translationQueue = new SerialJobQueue({
-      isShuttingDown: () => this.shuttingDown,
-      loadJob: (jobId) => this.jobLedger.getById(jobId),
-      runJob: (job, _options, signal) =>
-        runTranslationJob(
-          {
-            settingsStore: this.settingsStore,
-            clock: this.clock,
-            videoFolders: this.videoFolders,
-            translationOptions: this.translationOptions,
-          },
-          job,
-          createStageRun({
-            jobId: job.id,
-            signal,
-            isShuttingDown: () => this.shuttingDown,
-            clock: this.clock,
-            jobLedger: this.jobLedger,
-            transitions: {
-              begin: beginTranslationTransition,
-              progress: translationProgressTransition,
-              settle: translationOutcomeTransition,
-            },
-            onSettled: () => {},
-          }),
-        ),
-    });
-  }
-
-  private handOffToTranslation(job: Job): void {
-    if (this.translationHandler) {
-      const handler = this.translationHandler;
-      queueMicrotask(() => {
-        void Promise.resolve(handler(job)).catch(() => {});
-      });
-    } else {
-      queueMicrotask(() => {
-        this.enqueueTranslation(job.id);
-      });
-    }
-  }
-
-  registerTranslationHandler(handler: JobQueuedForTranslationHandler | null): void {
-    this.translationHandler = handler;
   }
 
   async attachSseClient(res: Response): Promise<void> {
@@ -205,25 +146,14 @@ export class JobOrchestrator {
     return persisted;
   }
 
-  enqueueTranslation(jobId: string): void {
-    this.translationQueue.enqueue(jobId, null);
-  }
-
-  abortActiveTranslation(jobId: string): boolean {
-    return this.translationQueue.abort(jobId);
-  }
-
   async cancelJob(jobId: string): Promise<Job> {
     const existing = await this.requireJob(jobId);
 
-    const activeTranslationToAwait = this.translationQueue.getActivePromise(jobId);
-    this.abortActiveTranslation(jobId);
-
-    await Promise.all([this.downloadStage.cancel(existing), waitBounded(this.clock, activeTranslationToAwait, 2000)]);
+    await Promise.all([this.downloadStage.cancel(existing), this.translationStage.cancel(existing)]);
 
     const cancelled = await this.transitionJob(jobId, cancelTransition);
     this.downloadStage.abort(jobId);
-    this.abortActiveTranslation(jobId);
+    this.translationStage.abort(jobId);
     return cancelled;
   }
 
@@ -252,9 +182,7 @@ export class JobOrchestrator {
       }),
     );
 
-    if (!this.shuttingDown) {
-      this.handOffToTranslation(updated);
-    }
+    this.translationStage.enqueue(updated.id);
 
     return updated;
   }
@@ -329,11 +257,9 @@ export class JobOrchestrator {
   }
 
   async shutdown(): Promise<void> {
-    this.shuttingDown = true;
     this.jobLedger.stopHeartbeat();
 
-    const activeTranslation = this.translationQueue.shutdown();
-    await Promise.all([this.downloadStage.shutdown(), activeTranslation?.catch(() => {})]);
+    await Promise.all([this.downloadStage.shutdown(), this.translationStage.shutdown()]);
 
     this.jobLedger.closeSseClients();
 

@@ -23,7 +23,7 @@ import { FolderPickerUnavailableError } from './folderPicker.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { installGuidanceFor } from './installGuidance.js';
-import { JobOrchestrator, JobValidationError, type JobQueuedForTranslationHandler } from './jobOrchestrator.js';
+import { JobOrchestrator, JobValidationError } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
@@ -38,7 +38,6 @@ export interface CreateAppOptions {
   hostAdapter?: HostAdapter;
   hostPlatform?: HostPlatform;
   staticDir?: string;
-  onJobQueuedForTranslation?: JobQueuedForTranslationHandler;
   translationOptions?: TranslationPipelineOptions;
 }
 
@@ -155,7 +154,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       dataDir: settingsStore.dataDir,
     }),
     hostPlatform,
-    onJobQueuedForTranslation: options.onJobQueuedForTranslation,
     translationOptions: options.translationOptions,
   });
 

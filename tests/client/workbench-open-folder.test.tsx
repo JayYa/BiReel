@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { extractOutputBase, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
+import { createDeferred, extractOutputBase, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createTestApp } from '../helpers/testEnv.js';
 
 describe('Workbench: open Video Folder', () => {
@@ -21,7 +21,10 @@ describe('Workbench: open Video Folder', () => {
       fakeYtDlp: createFakeYtDlp({
         async download(call) {
           await fs.writeFile(`${extractOutputBase(call.argv)}.f137.mp4.part`, 'partial', 'utf8');
-          return { exitCode: 1, stderr: 'ERROR: unable to download video data: HTTP Error 403: Forbidden' };
+          return {
+            exitCode: 1,
+            stderr: 'ERROR: unable to download video data: HTTP Error 403: Forbidden',
+          };
         },
       }),
     });
@@ -36,7 +39,9 @@ describe('Workbench: open Video Folder', () => {
     await waitFor(() => {
       expect(within(jobList).getByText('下载失败')).toBeInTheDocument();
     });
-    const openBtn = within(jobList).getByRole('button', { name: '打开所在文件夹' });
+    const openBtn = within(jobList).getByRole('button', {
+      name: '打开所在文件夹',
+    });
     expect(openBtn).toBeEnabled();
 
     await user.click(openBtn);
@@ -44,5 +49,51 @@ describe('Workbench: open Video Folder', () => {
     await waitFor(() => {
       expect(backend.hostCalls.openedFolders).toEqual([failed.output.videoFolder]);
     });
+  });
+
+  it('keeps the open-folder button pending until the request settles and ignores repeat clicks', async () => {
+    const user = userEvent.setup();
+    const openGate = createDeferred<void>();
+    const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        async download(call) {
+          await fs.writeFile(`${extractOutputBase(call.argv)}.f137.mp4.part`, 'partial', 'utf8');
+          return {
+            exitCode: 1,
+            stderr: 'ERROR: unable to download video data: HTTP Error 403: Forbidden',
+          };
+        },
+      }),
+      hostOverrides: {
+        openFolder: () => openGate.promise,
+      },
+    });
+    harnesses.push(backend);
+
+    const created = await createDownloadJob(backend.baseUrl);
+    await waitForJob(backend.baseUrl, created.id, (job) => job.status === 'download_failed');
+
+    render(<App apiBaseUrl={backend.baseUrl} />);
+
+    const jobList = screen.getByRole('region', { name: '任务列表' });
+    const openBtn = await within(jobList).findByRole('button', {
+      name: '打开所在文件夹',
+    });
+    expect(openBtn).toBeEnabled();
+
+    await user.click(openBtn);
+    await waitFor(() => {
+      expect(backend.hostCalls.openedFolders).toHaveLength(1);
+    });
+    expect(openBtn).toHaveAttribute('aria-busy', 'true');
+
+    await user.click(openBtn);
+    expect(backend.hostCalls.openedFolders).toHaveLength(1);
+
+    openGate.resolve();
+    await waitFor(() => {
+      expect(openBtn).not.toHaveAttribute('aria-busy');
+    });
+    expect(backend.hostCalls.openedFolders).toHaveLength(1);
   });
 });

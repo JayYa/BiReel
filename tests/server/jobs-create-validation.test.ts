@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { JobsListResponse } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isApiErrorResponse, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { makeSourceVideo } from '../helpers/translationJobs.js';
 
@@ -28,11 +28,11 @@ describe('creating a Job', () => {
     });
 
     expect(res.status).toBe(400);
-    expect(await readJson<{ error: string; code: string }>(res)).toEqual({
+    expect(await readJson(res, isApiErrorResponse)).toEqual({
       error: '视频信息不完整，请重新解析链接。',
       code: 'INVALID_SOURCE_VIDEO',
     });
-    const { jobs } = await readJson<JobsListResponse>(await fetch(`${harness.baseUrl}/api/jobs`));
+    const { jobs } = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
     expect(jobs).toEqual([]);
   });
 });

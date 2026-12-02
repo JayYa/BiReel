@@ -12,7 +12,7 @@ async function postCookieTest(app: TestAppHarness, body: unknown): Promise<Cooki
     body: JSON.stringify(body),
   });
   expect(res.status).toBe(200);
-  return await readJson(res, isCookiesTestResponse);
+  return readJson(res, isCookiesTestResponse);
 }
 
 describe('CookieSource management API, persistence, testing, and yt-dlp wiring', () => {

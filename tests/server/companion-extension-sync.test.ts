@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createCookieSync } from '../../extension/cookieSync.js';
-import type { PublicSettings } from '../../src/shared/types.js';
-import {
-  companionExtensionOrigin,
-  LOGIN_COOKIES,
-  readJson,
-} from '../helpers/companionExtension.js';
+import { isPublicSettings } from '../../src/shared/payloadGuards.js';
+import { companionExtensionOrigin, LOGIN_COOKIES } from '../helpers/companionExtension.js';
+import { readJson } from '../helpers/narrow.js';
 import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeBrowser, type FakeBrowser } from '../helpers/fakeBrowser.js';
 import { createFakeClock, type FakeClock } from '../helpers/fakeClock.js';
@@ -39,7 +36,7 @@ describe('Companion Extension cookie sync', () => {
   }
 
   async function syncedCookieCount(app: TestAppHarness): Promise<number | null> {
-    const settings = await readJson<PublicSettings>(await fetch(`${app.baseUrl}/api/settings`));
+    const settings = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     return settings.syncedCookies?.cookieCount ?? null;
   }
 

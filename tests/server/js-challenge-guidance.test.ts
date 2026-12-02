@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CookiesTestResponse } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isCookiesTestResponse } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -57,12 +57,13 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
     });
     harnesses.push(app);
 
-    const result = await readJson<CookiesTestResponse>(
+    const result = await readJson(
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cookieSource: { mode: 'none' } }),
       }),
+      isCookiesTestResponse,
     );
 
     if (result.ok) throw new Error('cookie test unexpectedly succeeded');

@@ -29,8 +29,3 @@ export function pushCookies(baseUrl: string, cookies: unknown, origin: string | 
     body: JSON.stringify({ cookies }),
   });
 }
-
-export async function readJson<T>(res: Response): Promise<T> {
-  const body: T = await res.json();
-  return body;
-}

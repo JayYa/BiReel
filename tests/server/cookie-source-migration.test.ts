@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PublicSettings } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isPublicSettings } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -25,7 +26,7 @@ async function seedLegacySettings(
 }
 
 async function getSettings(app: TestAppHarness): Promise<PublicSettings> {
-  return readJson<PublicSettings>(await fetch(`${app.baseUrl}/api/settings`));
+  return readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
 }
 
 describe('migrating Cookie Sources BiReel no longer supports', () => {
@@ -102,7 +103,7 @@ describe('migrating Cookie Sources BiReel no longer supports', () => {
 
     const firefox = await putCookieSource({ mode: 'browser', browser: 'firefox' });
     expect(firefox.status).toBe(200);
-    expect((await readJson<PublicSettings>(firefox)).cookieSource).toEqual({
+    expect((await readJson(firefox, isPublicSettings)).cookieSource).toEqual({
       mode: 'browser',
       browser: 'firefox',
     });
@@ -123,7 +124,7 @@ describe('migrating Cookie Sources BiReel no longer supports', () => {
       method: 'POST',
     });
     expect(seen.status).toBe(200);
-    expect((await readJson<PublicSettings>(seen)).cookieMigrationNotice).toBe(false);
+    expect((await readJson(seen, isPublicSettings)).cookieMigrationNotice).toBe(false);
     await app.restart();
     expect((await getSettings(app)).cookieMigrationNotice).toBe(false);
   });
@@ -140,7 +141,7 @@ describe('migrating Cookie Sources BiReel no longer supports', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cookieSource: { mode: 'extension' } }),
     });
-    expect((await readJson<PublicSettings>(res)).cookieMigrationNotice).toBe(false);
+    expect((await readJson(res, isPublicSettings)).cookieMigrationNotice).toBe(false);
     await app.restart();
     expect((await getSettings(app)).cookieMigrationNotice).toBe(false);
   });

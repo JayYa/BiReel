@@ -4,7 +4,8 @@ import type { CookieSource, Job, SourceVideo } from '../../src/shared/types.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp, type FakeYtDlpHandlers, type YtDlpCall } from '../helpers/fakeYtDlp.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isJob, isSourceVideo } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { waitForJob } from '../helpers/downloadJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -53,7 +54,7 @@ async function inspect(harness: TestAppHarness, videoId = VIDEO_ID): Promise<Sou
     body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${videoId}` }),
   });
   expect(res.status).toBe(200);
-  return readJson<SourceVideo>(res);
+  return readJson(res, isSourceVideo);
 }
 
 async function putCookieSource(harness: TestAppHarness, cookieSource: CookieSource): Promise<void> {
@@ -73,7 +74,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
       body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack: null }),
     });
     expect(res.status).toBe(201);
-    return readJson<Job>(res);
+    return readJson(res, isJob);
   }
 
   function downloads(calls: readonly YtDlpCall[]): YtDlpCall[] {

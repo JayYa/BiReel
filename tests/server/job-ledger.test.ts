@@ -6,8 +6,9 @@ import { JobLedger } from '../../src/server/jobLedger.js';
 import { isRecord } from '../../src/shared/guards.js';
 import { isJob } from '../../src/shared/payloadGuards.js';
 import { cancelTransition, retryDownloadTransition } from '../../src/shared/jobLifecycle.js';
-import type { Job, JobSseEvent } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
+import type { JobSseEvent } from '../../src/shared/types.js';
+import { isApiErrorResponse, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { createFakeClock, FAKE_CLOCK_START_MS } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
@@ -95,10 +96,11 @@ describe('Job Ledger (HTTP + SSE)', () => {
         method: 'POST',
       });
       expect(retry.status).toBe(400);
-      expect(await readJson<{ code: string }>(retry)).toMatchObject({ code: 'TRANSLATION_NOT_APPLICABLE' });
+      expect(await readJson(retry, isApiErrorResponse)).toMatchObject({ code: 'TRANSLATION_NOT_APPLICABLE' });
 
-      const listed = await readJson<{ jobs: Job[]; revision: number }>(
+      const listed = await readJson(
         await fetch(`${harness.baseUrl}/api/jobs`),
+        isJobsListResponse,
       );
       expect(listed.revision).toBe(3);
       expect(listed.jobs[0]?.revision).toBe(3);

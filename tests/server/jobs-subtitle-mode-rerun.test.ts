@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, JobsListResponse, SubtitleTrack } from '../../src/shared/types.js';
+import type { Job, SubtitleTrack } from '../../src/shared/types.js';
+import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { readJson } from '../helpers/narrow.js';
 import { makeDownloadSourceVideo } from '../helpers/downloadJobs.js';
 import { createDeepSeekStubServer, createTestApp, type DeepSeekStubServer, type TestAppHarness } from '../helpers/testEnv.js';
 import { extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
@@ -83,9 +85,9 @@ describe('Video Folder contents across Subtitle Track re-runs', () => {
         body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack }),
       });
       expect(res.status).toBe(201);
-      const created: Job = await res.json();
+      const created = await readJson(res, isJob);
       await waitForCondition(async () => {
-        const list: JobsListResponse = await (await fetch(`${app.baseUrl}/api/jobs`)).json();
+        const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
         return list.jobs.find((j) => j.id === created.id)?.status === 'completed';
       });
       return created;

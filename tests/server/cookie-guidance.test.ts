@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CookiesTestResponse } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isCookiesTestResponse } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -37,12 +37,13 @@ describe('login and bot-check errors point to extension sync', () => {
     harnesses.push(app);
 
     for (const cookieSource of [{ mode: 'none' }, { mode: 'browser', browser: 'firefox' }]) {
-      const result = await readJson<CookiesTestResponse>(
+      const result = await readJson(
         await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ cookieSource }),
         }),
+        isCookiesTestResponse,
       );
 
       if (result.ok) throw new Error('cookie test unexpectedly succeeded');

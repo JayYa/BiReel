@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import type { JobsListResponse } from '../../src/shared/types.js';
+import { readJson } from '../helpers/companionExtension.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
@@ -126,8 +127,10 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(within(jobList).getByRole('button', { name: '重试下载' })).toBeEnabled();
     });
 
-    const jobsResp = (await (await fetch(`${backend.baseUrl}/api/jobs`)).json()) as JobsListResponse;
-    const folder = jobsResp.jobs[0]!.output.videoFolder;
+    const jobsResp = await readJson<JobsListResponse>(await fetch(`${backend.baseUrl}/api/jobs`));
+    const [cancelledJob] = jobsResp.jobs;
+    if (!cancelledJob) throw new Error('expected the cancelled job');
+    const folder = cancelledJob.output.videoFolder;
     const entries = await fs.readdir(folder);
     expect(entries.some((f) => f.includes('.part'))).toBe(false);
 
@@ -193,7 +196,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
         },
         async download(call) {
           const outputBase = extractOutputBase(call.argv);
-          const url = call.url ?? '';
+          const url = call.url ?? call.infoJsonPath ?? '';
           await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
           if (url.includes('uiTrans0001')) {
             await fs.writeFile(

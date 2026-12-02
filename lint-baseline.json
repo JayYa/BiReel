@@ -53,15 +53,12 @@
     "consistent-type-assertions": 1,
     "no-non-null-assertion": 1
   },
-  "tests/client/workbench-download.test.tsx": {
-    "no-non-null-assertion": 1
-  },
   "tests/client/workbench-inspect.test.tsx": {
     "consistent-type-assertions": 5
   },
   "tests/client/workbench-lifecycle.test.tsx": {
-    "consistent-type-assertions": 6,
-    "no-non-null-assertion": 3
+    "consistent-type-assertions": 5,
+    "no-non-null-assertion": 2
   },
   "tests/client/workbench-translation.test.tsx": {
     "consistent-type-assertions": 3,

@@ -3,8 +3,9 @@ import type { CookieSource, CookiesTestResponse, SubtitleTrack, YtDlpFailure } f
 import { resolveFfmpegLocation, resolveManagedBinary } from '../hostAdapter.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import type { SettingsStore } from '../settingsStore.js';
-import { cookieTestArgv, downloadArgv, inspectArgv, versionArgv } from './argv.js';
+import { cookieTestArgv, downloadArgv, inspectArgv, versionArgv, type DownloadSource } from './argv.js';
 import { cookieSourceProfile } from './cookieSource.js';
+import { createInspectionSnapshots } from './inspectionSnapshots.js';
 import { classifyFailure, syncedCookiesMissingFailure, type YtDlpScenario } from './failures.js';
 import { runStreamed, type StreamedRun } from './process.js';
 import { parseProgressLine, type YtDlpProgress } from './progress.js';
@@ -30,6 +31,7 @@ export interface YtDlpDownloadRequest {
   subtitleTrack: SubtitleTrack | null;
   outputDir: string;
   baseFileName: string;
+  inspectionSnapshot?: { videoId: string };
 }
 
 export type YtDlpContainer = 'mp4' | 'mkv';
@@ -68,6 +70,7 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 
 export function createYtDlp(deps: YtDlpDeps): YtDlp {
   const { hostPlatform: host, settingsStore } = deps;
+  const snapshots = createInspectionSnapshots({ dataDir: settingsStore.dataDir, clock: host.clock });
 
   async function cookieArgsOrFail(
     scenario: YtDlpScenario,
@@ -107,6 +110,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
           maxBuffer: 32 * 1024 * 1024,
           windowsHide: true,
         });
+        await snapshots.save(stdout, cookieSource.mode).catch(() => {});
         return stdout;
       } catch (error) {
         throwIfAborted(signal);
@@ -120,7 +124,6 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       const { cookieSource } = config;
       const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);
       const baseArgs = {
-        url: request.url,
         qualityHeight: request.qualityHeight,
         subtitleTrack: request.subtitleTrack,
         outputTemplate: path.join(request.outputDir, `${request.baseFileName}.%(ext)s`),
@@ -138,22 +141,39 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         const container = MERGED_CONTAINER_RE.exec(line.trim())?.[1]?.toLowerCase();
         if (container === 'mp4' || container === 'mkv') merged = container;
       };
-      const attempt = (mergeOutputFormat: string) =>
-        runStreamed(host, binary, downloadArgv({ ...baseArgs, mergeOutputFormat }), {
+      const attempt = (source: DownloadSource, mergeOutputFormat: string) =>
+        runStreamed(host, binary, downloadArgv({ ...baseArgs, source, mergeOutputFormat }), {
           cwd: request.outputDir,
           signal,
           onLine,
         });
-
-      let requested: YtDlpContainer = 'mp4';
-      let run: StreamedRun;
-      try {
-        run = await attempt('mp4/mkv');
+      const downloadFrom = async (source: DownloadSource) => {
+        let requested: YtDlpContainer = 'mp4';
+        merged = undefined;
+        let run = await attempt(source, 'mp4/mkv');
         if (run.exitCode !== 0 && !signal.aborted && MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(run.output))) {
           requested = 'mkv';
           merged = undefined;
-          run = await attempt('mkv');
+          run = await attempt(source, 'mkv');
         }
+        return { run, requested };
+      };
+
+      const infoJsonPath = request.inspectionSnapshot
+        ? await snapshots.find(request.inspectionSnapshot.videoId, cookieSource.mode)
+        : null;
+      if (infoJsonPath) {
+        const fromSnapshot = await downloadFrom({ kind: 'snapshot', infoJsonPath }).catch(() => null);
+        throwIfAborted(signal);
+        if (fromSnapshot?.run.exitCode === 0) {
+          return { container: merged ?? fromSnapshot.requested };
+        }
+      }
+
+      let requested: YtDlpContainer;
+      let run: StreamedRun;
+      try {
+        ({ run, requested } = await downloadFrom({ kind: 'url', url: request.url }));
       } catch (error) {
         throwIfAborted(signal);
         throw new YtDlpError(classifyFailure('download', cookieSource, { error }));

@@ -66,7 +66,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
         }),
         async download(call, ctx) {
           const outputBase = extractOutputBase(call.argv);
-          const urlArg = call.url ?? '';
+          const urlArg = call.url ?? call.infoJsonPath ?? '';
           if (urlArg.includes('vidA1111111')) {
             firstStarted.resolve();
             await ctx.print('[download]  48.5% of 52.40MiB at    3.25MiB/s ETA 00:09');
@@ -134,8 +134,9 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
       });
 
       const openButtons = within(jobList).getAllByRole('button', { name: '打开所在文件夹' });
-      expect(openButtons).toHaveLength(2);
-      await user.click(openButtons[1]!);
+      const [, alphaOpenButton] = openButtons;
+      if (!alphaOpenButton) throw new Error('expected two open-folder buttons');
+      await user.click(alphaOpenButton);
 
       const expectedAlphaFolder = path.join(
         backend.defaultDownloadDir,

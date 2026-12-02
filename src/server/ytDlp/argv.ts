@@ -43,8 +43,10 @@ export function versionArgv(): string[] {
   return ['--version'];
 }
 
+export type DownloadSource = { kind: 'url'; url: string } | { kind: 'snapshot'; infoJsonPath: string };
+
 export function downloadArgv(options: {
-  url: string;
+  source: DownloadSource;
   qualityHeight: number;
   subtitleTrack: SubtitleTrack | null;
   outputTemplate: string;
@@ -76,7 +78,8 @@ export function downloadArgv(options: {
           'srt/vtt/best',
         ]
       : []),
-    '--',
-    options.url,
+    ...(options.source.kind === 'snapshot'
+      ? ['--load-info-json', options.source.infoJsonPath]
+      : ['--', options.source.url]),
   ];
 }

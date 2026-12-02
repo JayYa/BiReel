@@ -1,20 +1,41 @@
 import http from 'node:http';
 import https from 'node:https';
-import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL, type DeepSeekTestResponse } from '../shared/types.js';
+import {
+  DEFAULT_DEEPSEEK_BASE_URL,
+  DEFAULT_DEEPSEEK_MODEL,
+  type DeepSeekConfig,
+  type DeepSeekTestResponse,
+} from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { isRecord } from '../shared/guards.js';
 
-export function normalizeDeepSeekCompletionsUrl(rawBaseUrl: string): string {
-  const trimmed = (rawBaseUrl || DEFAULT_DEEPSEEK_BASE_URL).trim();
+function parseDeepSeekBaseUrl(trimmedBaseUrl: string): URL {
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(trimmedBaseUrl);
   } catch {
     throw new Error('DeepSeek Base URL 格式不正确，请填写有效的 http(s) 地址');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('DeepSeek Base URL 仅支持 http:// 或 https:// 协议');
   }
+  return parsed;
+}
+
+export function normalizeDeepSeekConfig(input: Partial<DeepSeekConfig>): DeepSeekConfig {
+  const trimmedBaseUrl = input.baseUrl?.trim() ?? '';
+  if (trimmedBaseUrl) {
+    parseDeepSeekBaseUrl(trimmedBaseUrl);
+  }
+  return {
+    apiKey: input.apiKey?.trim() ?? '',
+    baseUrl: trimmedBaseUrl ? trimmedBaseUrl.replace(/\/+$/, '') : DEFAULT_DEEPSEEK_BASE_URL,
+    model: input.model?.trim() || DEFAULT_DEEPSEEK_MODEL,
+  };
+}
+
+export function normalizeDeepSeekCompletionsUrl(rawBaseUrl: string): string {
+  const parsed = parseDeepSeekBaseUrl((rawBaseUrl || DEFAULT_DEEPSEEK_BASE_URL).trim());
 
   const normalizedPath = parsed.pathname.replace(/\/+$/, '');
   if (normalizedPath.endsWith('/chat/completions')) {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { instanceOf, required } from '../helpers/narrow.js';
 
 const missing = async (customPath?: string) => ({
   available: false,
@@ -33,7 +34,7 @@ describe('SettingsPage copy-command feedback', () => {
     restoreClipboard();
     window.getSelection()?.removeAllRanges();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
@@ -53,11 +54,8 @@ describe('SettingsPage copy-command feedback', () => {
   }
 
   function copyButtonFor(command: string): HTMLElement {
-    const box = screen.getByText(command).closest('.command-box');
-    expect(box).not.toBeNull();
-    const button = (box as HTMLElement).querySelector('button');
-    expect(button).not.toBeNull();
-    return button as HTMLElement;
+    const box = required(screen.getByText(command).closest('.command-box'), `command box for ${command}`);
+    return instanceOf(box.querySelector('button'), HTMLElement, `copy button for ${command}`);
   }
 
   it('reports failure and selects the command when the Clipboard API is missing', async () => {

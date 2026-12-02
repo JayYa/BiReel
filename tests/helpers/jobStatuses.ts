@@ -1,15 +1,6 @@
-import type { JobStatus } from '../../src/shared/types.js';
+import { JOB_STATUSES, type JobStatus } from '../../src/shared/types.js';
 
-export const ALL_JOB_STATUSES: JobStatus[] = [
-  'queued_download',
-  'downloading',
-  'queued_translation',
-  'translating',
-  'completed',
-  'download_failed',
-  'translation_failed',
-  'cancelled',
-];
+export const ALL_JOB_STATUSES: JobStatus[] = [...JOB_STATUSES];
 
 export const ACTIVE_JOB_STATUSES: JobStatus[] = [
   'queued_download',

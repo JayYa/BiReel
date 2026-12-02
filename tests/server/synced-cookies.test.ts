@@ -1,18 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  ApiErrorResponse,
-  CookiesTestResponse,
-  PublicSettings,
-} from '../../src/shared/types.js';
+import { isApiErrorResponse, isCookiesTestResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import {
   companionExtensionOrigin,
   LOGIN_COOKIES,
   pushCookies,
-  readJson,
 } from '../helpers/companionExtension.js';
+import { readJson } from '../helpers/narrow.js';
 import type { PushedCookie } from '../../src/server/syncedCookies.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
@@ -52,7 +48,7 @@ describe('Synced Cookies pushed by the Companion Extension', () => {
     const otherExtension = await pushCookies(app.baseUrl, LOGIN_COOKIES, `${origin.slice(0, -1)}a`);
 
     expect([missing.status, webPage.status, otherExtension.status]).toEqual([403, 403, 403]);
-    const settings = await readJson<PublicSettings>(await fetch(`${app.baseUrl}/api/settings`));
+    const settings = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(settings.syncedCookies).toBeNull();
   });
 
@@ -80,7 +76,7 @@ describe('Synced Cookies pushed by the Companion Extension', () => {
     ]);
 
     await app.restart();
-    const settings = await readJson<PublicSettings>(await fetch(`${app.baseUrl}/api/settings`));
+    const settings = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(settings.syncedCookies).toEqual(expectedStatus);
   });
 
@@ -95,7 +91,7 @@ describe('Synced Cookies pushed by the Companion Extension', () => {
     const stored = await fs.readFile(path.join(app.dataDir, 'synced-cookies.txt'), 'utf8');
     expect(stored).not.toContain('sid-v1');
     await app.restart();
-    const settings = await readJson<PublicSettings>(await fetch(`${app.baseUrl}/api/settings`));
+    const settings = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(settings.syncedCookies?.cookieCount).toBe(0);
   });
 
@@ -112,7 +108,7 @@ describe('Synced Cookies pushed by the Companion Extension', () => {
     );
 
     expect([notArray.status, injected.status]).toEqual([400, 400]);
-    const settings = await readJson<PublicSettings>(await fetch(`${app.baseUrl}/api/settings`));
+    const settings = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(settings.syncedCookies?.cookieCount).toBe(3);
   });
 });
@@ -159,7 +155,7 @@ describe('extension Cookie Source', () => {
 
     await app.restart();
 
-    const settings = await readJson<PublicSettings>(await fetch(`${app.baseUrl}/api/settings`));
+    const settings = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(settings.cookieSource).toEqual({ mode: 'extension' });
   });
 
@@ -176,12 +172,13 @@ describe('extension Cookie Source', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
     });
-    const test = await readJson<CookiesTestResponse>(
+    const test = await readJson(
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       }),
+      isCookiesTestResponse,
     );
 
     expect(inspect.status).toBe(200);
@@ -205,18 +202,19 @@ describe('extension Cookie Source', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
     });
-    const test = await readJson<CookiesTestResponse>(
+    const test = await readJson(
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       }),
+      isCookiesTestResponse,
     );
     const job = await createDownloadJob(app.baseUrl);
     const failed = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
 
     expect(inspect.status).toBe(409);
-    expect((await readJson<ApiErrorResponse>(inspect)).error).toContain('配套扩展');
+    expect((await readJson(inspect, isApiErrorResponse)).error).toContain('配套扩展');
     expect(test).toMatchObject({ ok: false, mode: 'extension', failure: { kind: 'synced_cookies_missing' } });
     if (test.ok) throw new Error('cookie test unexpectedly succeeded');
     expect(test.failure.message).toContain('配套扩展');

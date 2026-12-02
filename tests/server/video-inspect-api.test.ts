@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ApiErrorResponse, SourceVideo } from '../../src/shared/types.js';
+import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
+import type { SourceVideo } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 const SAMPLE_YTDLP_JSON = JSON.stringify({
@@ -161,7 +163,7 @@ describe('POST /api/videos/inspect', () => {
     });
 
     expect(res.status).toBe(400);
-    const body = (await res.json()) as ApiErrorResponse;
+    const body = await readJson(res, isApiErrorResponse);
     expect(body.error).toMatch(/仅支持 YouTube/);
     expect(body.failure).toBeUndefined();
     expect(ytDlp.calls).toHaveLength(0);
@@ -185,7 +187,7 @@ describe('POST /api/videos/inspect', () => {
     });
 
     expect(res.status).toBe(502);
-    const body = (await res.json()) as ApiErrorResponse;
+    const body = await readJson(res, isApiErrorResponse);
     expect(body.code).toBeUndefined();
     expect(body.failure).toMatchObject({ kind: 'login_required' });
     expect(body.failure?.hint).toContain('将 Cookie Source 设为「扩展同步」');

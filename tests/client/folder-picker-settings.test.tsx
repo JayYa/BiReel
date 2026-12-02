@@ -17,7 +17,7 @@ describe('设置页文件夹选择器可用性', () => {
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 

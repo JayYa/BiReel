@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type { Response } from 'express';
 import type {
   AppConfig,
-  CreateJobRequest,
   DeleteJobResponse,
   Job,
   JobsListResponse,
@@ -252,7 +251,7 @@ export class JobOrchestrator {
     return appliedJob(await this.jobLedger.transition(jobId, transition));
   }
 
-  async createJob(rawInput: Partial<CreateJobRequest>): Promise<Job> {
+  async createJob(rawInput: unknown): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
     const facts = await downloadFactsOf(await this.settingsStore.getConfig());
     const created = createJobTransition({

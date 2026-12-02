@@ -1,5 +1,19 @@
+import { isRecord, type Guard } from '../shared/guards.js';
+import {
+  isCookiesTestResponse,
+  isDeepSeekTestResponse,
+  isDeleteJobResponse,
+  isHealthResponse,
+  isJob,
+  isJobsListResponse,
+  isOpenCompanionExtensionFolderResponse,
+  isOpenVideoFolderResponse,
+  isPickFolderResponse,
+  isPublicSettings,
+  isSourceVideo,
+  isYtDlpFailure,
+} from '../shared/payloadGuards.js';
 import type {
-  ApiErrorResponse,
   CookiesTestRequest,
   CookiesTestResponse,
   CreateJobRequest,
@@ -48,15 +62,20 @@ export interface BiReelApiClient {
   getEventsUrl(): string;
 }
 
-async function parseJsonResponse<T>(response: Response): Promise<T> {
+export const MALFORMED_RESPONSE_MESSAGE = '服务器返回的数据格式异常，请刷新页面后重试';
+
+async function parseJsonResponse<T>(response: Response, isExpected: Guard<T>): Promise<T> {
   const text = await response.text();
   const data: unknown = text ? JSON.parse(text) : {};
   if (!response.ok) {
-    const { error, failure } = data as Partial<ApiErrorResponse>;
-    const errorMessage = typeof error === 'string' ? error : `请求失败（HTTP ${response.status}）`;
-    throw new ApiRequestError(errorMessage, failure);
+    const body = isRecord(data) ? data : {};
+    const errorMessage = typeof body.error === 'string' ? body.error : `请求失败（HTTP ${response.status}）`;
+    throw new ApiRequestError(errorMessage, isYtDlpFailure(body.failure) ? body.failure : undefined);
   }
-  return data as T;
+  if (!isExpected(data)) {
+    throw new ApiRequestError(MALFORMED_RESPONSE_MESSAGE);
+  }
+  return data;
 }
 
 export function createApiClient(baseUrl = ''): BiReelApiClient {
@@ -65,12 +84,12 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
   return {
     async fetchHealth() {
       const res = await fetch(`${prefix}/api/health`);
-      return parseJsonResponse<HealthResponse>(res);
+      return parseJsonResponse(res, isHealthResponse);
     },
 
     async fetchSettings() {
       const res = await fetch(`${prefix}/api/settings`);
-      return parseJsonResponse<PublicSettings>(res);
+      return parseJsonResponse(res, isPublicSettings);
     },
 
     async updateSettings(patch) {
@@ -79,7 +98,7 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      return parseJsonResponse<PublicSettings>(res);
+      return parseJsonResponse(res, isPublicSettings);
     },
 
     async pickFolder(initialDir) {
@@ -88,7 +107,7 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(initialDir ? { initialDir } : {}),
       });
-      return parseJsonResponse<PickFolderResponse>(res);
+      return parseJsonResponse(res, isPickFolderResponse);
     },
 
     async testDeepSeek(payload) {
@@ -97,7 +116,7 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      return parseJsonResponse<DeepSeekTestResponse>(res);
+      return parseJsonResponse(res, isDeepSeekTestResponse);
     },
 
     async inspectVideo(url) {
@@ -106,14 +125,14 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
       });
-      return parseJsonResponse<InspectVideoResponse>(res);
+      return parseJsonResponse(res, isSourceVideo);
     },
 
     async markCookieMigrationNoticeSeen() {
       const res = await fetch(`${prefix}/api/settings/cookie-migration-notice/seen`, {
         method: 'POST',
       });
-      return parseJsonResponse<PublicSettings>(res);
+      return parseJsonResponse(res, isPublicSettings);
     },
 
     async testCookies(payload) {
@@ -122,12 +141,12 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      return parseJsonResponse<CookiesTestResponse>(res);
+      return parseJsonResponse(res, isCookiesTestResponse);
     },
 
     async fetchJobs() {
       const res = await fetch(`${prefix}/api/jobs`);
-      return parseJsonResponse<JobsListResponse>(res);
+      return parseJsonResponse(res, isJobsListResponse);
     },
 
     async createJob(payload) {
@@ -136,28 +155,28 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      return parseJsonResponse<Job>(res);
+      return parseJsonResponse(res, isJob);
     },
 
     async cancelJob(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/cancel`, {
         method: 'POST',
       });
-      return parseJsonResponse<Job>(res);
+      return parseJsonResponse(res, isJob);
     },
 
     async retryJobDownload(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-download`, {
         method: 'POST',
       });
-      return parseJsonResponse<Job>(res);
+      return parseJsonResponse(res, isJob);
     },
 
     async retryJobTranslation(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-translation`, {
         method: 'POST',
       });
-      return parseJsonResponse<Job>(res);
+      return parseJsonResponse(res, isJob);
     },
 
     async deleteJob(jobId, options) {
@@ -166,19 +185,19 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}${query}`, {
         method: 'DELETE',
       });
-      return parseJsonResponse<DeleteJobResponse>(res);
+      return parseJsonResponse(res, isDeleteJobResponse);
     },
 
     async openVideoFolder(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/open-folder`, {
         method: 'POST',
       });
-      return parseJsonResponse<OpenVideoFolderResponse>(res);
+      return parseJsonResponse(res, isOpenVideoFolderResponse);
     },
 
     async openCompanionExtensionFolder() {
       const res = await fetch(`${prefix}/api/extension/open-folder`, { method: 'POST' });
-      return parseJsonResponse<OpenCompanionExtensionFolderResponse>(res);
+      return parseJsonResponse(res, isOpenCompanionExtensionFolderResponse);
     },
 
     getEventsUrl() {

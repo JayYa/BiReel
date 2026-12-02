@@ -2,8 +2,10 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, SubtitleTrack } from '../../src/shared/types.js';
+import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import type { SubtitleTrack } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { readJson, required } from '../helpers/narrow.js';
 import {
   createDeepSeekStubServer,
   createTestApp,
@@ -45,7 +47,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => void (async () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const targetCues = extractTargetCues(body);
         const isVideoA = targetCues.some((c) => c.text.includes('VideoA'));
 
@@ -109,7 +111,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
       isChinese: false,
     };
 
-    const jobA = (await (
+    const jobA = await readJson(
       await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -118,13 +120,14 @@ describe('DeepSeek translation queue and retries (integration)', () => {
           qualityHeight: 1080,
           subtitleTrack: enTrack,
         }),
-      })
-    ).json()) as Job;
+      }),
+      isJob,
+    );
 
     try {
       await transAStarted.promise;
 
-      const jobB = (await (
+      const jobB = await readJson(
         await fetch(`${harness.baseUrl}/api/jobs`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -133,10 +136,11 @@ describe('DeepSeek translation queue and retries (integration)', () => {
             qualityHeight: 1080,
             subtitleTrack: null,
           }),
-        })
-      ).json()) as Job;
+        }),
+        isJob,
+      );
 
-      const jobC = (await (
+      const jobC = await readJson(
         await fetch(`${harness.baseUrl}/api/jobs`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -145,11 +149,12 @@ describe('DeepSeek translation queue and retries (integration)', () => {
             qualityHeight: 1080,
             subtitleTrack: enTrack,
           }),
-        })
-      ).json()) as Job;
+        }),
+        isJob,
+      );
 
       await waitForCondition(async () => {
-        const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+        const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
         const a = list.jobs.find((j) => j.id === jobA.id);
         const b = list.jobs.find((j) => j.id === jobB.id);
         const c = list.jobs.find((j) => j.id === jobC.id);
@@ -159,7 +164,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
       transAGate.resolve();
 
       await waitForCondition(async () => {
-        const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+        const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
         return list.jobs.every((j) => j.status === 'completed');
       });
 
@@ -237,7 +242,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
       isChinese: false,
     };
 
-    const retryJob = (await (
+    const retryJob = await readJson(
       await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -246,10 +251,11 @@ describe('DeepSeek translation queue and retries (integration)', () => {
           qualityHeight: 1080,
           subtitleTrack: enTrack,
         }),
-      })
-    ).json()) as Job;
+      }),
+      isJob,
+    );
 
-    const failJob = (await (
+    const failJob = await readJson(
       await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -258,15 +264,16 @@ describe('DeepSeek translation queue and retries (integration)', () => {
           qualityHeight: 1080,
           subtitleTrack: enTrack,
         }),
-      })
-    ).json()) as Job;
+      }),
+      isJob,
+    );
 
     expect(retryJob.createdAt).toBe('2026-01-01T00:00:00.000Z');
     await clock.waitForTimer(600);
     await clock.advance(600);
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       const j1 = list.jobs.find((j) => j.id === retryJob.id);
       const j2 = list.jobs.find((j) => j.id === failJob.id);
       return j1?.status === 'completed' && j2?.status === 'translation_failed';
@@ -274,8 +281,8 @@ describe('DeepSeek translation queue and retries (integration)', () => {
 
     expect(transientCalls).toBe(2);
 
-    const list = ((await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] }).jobs;
-    const failedState = list.find((j) => j.id === failJob.id)!;
+    const list = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
+    const failedState = required(list.find((j) => j.id === failJob.id), `job ${failJob.id}`);
     expect(failedState.errorMessage).toMatch(/余额不足|402/);
     expect(failedState.output.bilingualSubtitlePath).toBeNull();
 

@@ -205,7 +205,7 @@ describe('WinGet package scan errors', () => {
 
     await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: false });
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
   });
 
   it('does not warn when the WinGet Packages root does not exist', async () => {
@@ -232,7 +232,7 @@ describe('WinGet package scan errors', () => {
 
     await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toMatch(/^\[BiReel\].*Broken\.FFmpeg.*EIO/);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Broken\.FFmpeg.*EIO/);
   });
 
   it('skips a WinGet package directory that has vanished or is unreadable', async () => {

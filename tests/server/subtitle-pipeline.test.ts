@@ -7,6 +7,7 @@ import {
   preprocessSubtitleCues,
   renderBilingualAss,
 } from '../../src/server/subtitlePipeline.js';
+import { required } from '../helpers/narrow.js';
 
 describe('Subtitle parser (.vtt and .srt)', () => {
   it('parses WebVTT with headers, NOTE/STYLE blocks, inline word timestamps, tags, and HTML entities', () => {
@@ -140,11 +141,13 @@ describe('SubtitleOrigin-aware preprocessor', () => {
 
     const processed = preprocessSubtitleCues(incremental, 'auto');
     expect(processed).toHaveLength(2);
-    expect(processed[0]!.text).toBe('We are testing overlaps.');
-    expect(processed[1]!.text).toBe('Next clean line.');
-    expect(processed[0]!.endMs).toBeLessThanOrEqual(processed[1]!.startMs);
-    expect(processed[0]!.startMs).toBeLessThan(processed[0]!.endMs);
-    expect(processed[1]!.startMs).toBeLessThan(processed[1]!.endMs);
+    const first = required(processed[0], 'first cue');
+    const second = required(processed[1], 'second cue');
+    expect(first.text).toBe('We are testing overlaps.');
+    expect(second.text).toBe('Next clean line.');
+    expect(first.endMs).toBeLessThanOrEqual(second.startMs);
+    expect(first.startMs).toBeLessThan(first.endMs);
+    expect(second.startMs).toBeLessThan(second.endMs);
   });
 
   it('does not merge auto fragments across silence gaps or beyond duration/length limits', () => {

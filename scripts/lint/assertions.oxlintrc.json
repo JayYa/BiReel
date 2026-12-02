@@ -1,8 +1,0 @@
-{
-  "plugins": ["typescript"],
-  "ignorePatterns": ["dist/**", "node_modules/**"],
-  "rules": {
-    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
-    "typescript/no-non-null-assertion": "error"
-  }
-}

@@ -1,6 +1,7 @@
 import { expect, vi } from 'vitest';
-import type { Job, JobsListResponse, SourceVideo } from '../../src/shared/types.js';
-import { readJson } from './companionExtension.js';
+import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import type { Job, SourceVideo } from '../../src/shared/types.js';
+import { readJson } from './narrow.js';
 import { makeSourceVideo } from './translationJobs.js';
 
 export function makeDownloadSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
@@ -34,7 +35,7 @@ export async function createDownloadJob(
     body: JSON.stringify({ video, qualityHeight: video.defaultQualityHeight, subtitleTrack: null }),
   });
   expect(res.status).toBe(201);
-  return readJson<Job>(res);
+  return readJson(res, isJob);
 }
 
 export async function waitForJob(
@@ -43,7 +44,7 @@ export async function waitForJob(
   predicate: (job: Job) => boolean,
 ): Promise<Job> {
   return vi.waitFor(async () => {
-    const { jobs } = await readJson<JobsListResponse>(await fetch(`${baseUrl}/api/jobs`));
+    const { jobs } = await readJson(await fetch(`${baseUrl}/api/jobs`), isJobsListResponse);
     const job = jobs.find((candidate) => candidate.id === jobId);
     if (!job || !predicate(job)) {
       throw new Error(`Job ${jobId} is still ${job?.status ?? 'missing'}`);

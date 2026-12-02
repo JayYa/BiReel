@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DownloadDirCheck } from '../shared/jobLifecycle.js';
+import { isRecord } from '../shared/guards.js';
+import { isSourceVideoDetails } from '../shared/payloadGuards.js';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
 import {
@@ -60,23 +62,28 @@ export async function checkDefaultDownloadDir(rawDir: string): Promise<DownloadD
   }
 }
 
+export const INCOMPLETE_VIDEO_MESSAGE = '视频信息不完整，请重新解析链接。';
+
 const SUBTITLE_LANGUAGE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
-export function validateCreateJobInput(input: Partial<CreateJobRequest>): CreateJobRequest {
-  if (!input || typeof input !== 'object' || !input.video || typeof input.video !== 'object') {
+function requiredText(value: unknown, message: string): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new JobValidationError(message);
+  }
+  return value;
+}
+
+export function validateCreateJobInput(input: unknown): CreateJobRequest {
+  if (!isRecord(input) || !isRecord(input.video)) {
     throw new JobValidationError('缺少视频信息，请先解析 YouTube 链接后再开始下载。');
   }
   const video = input.video;
-  if (typeof video.videoId !== 'string' || !video.videoId.trim()) {
-    throw new JobValidationError('视频 ID 缺失，请重新解析链接。');
-  }
-  if (typeof video.canonicalUrl !== 'string' || !video.canonicalUrl.trim()) {
-    throw new JobValidationError('视频链接缺失，请重新解析链接。');
-  }
+  requiredText(video.videoId, '视频 ID 缺失，请重新解析链接。');
+  const canonicalUrl = requiredText(video.canonicalUrl, '视频链接缺失，请重新解析链接。');
 
   let normalizedUrl;
   try {
-    normalizedUrl = normalizeYouTubeUrl(video.canonicalUrl);
+    normalizedUrl = normalizeYouTubeUrl(canonicalUrl);
   } catch (err) {
     const message =
       err instanceof VideoInspectError
@@ -85,8 +92,9 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
     throw new JobValidationError(message, 400, 'INVALID_VIDEO_URL');
   }
 
-  if (typeof video.title !== 'string' || !video.title.trim()) {
-    throw new JobValidationError('视频标题缺失，请重新解析链接。');
+  const title = requiredText(video.title, '视频标题缺失，请重新解析链接。');
+  if (!isSourceVideoDetails(video)) {
+    throw new JobValidationError(INCOMPLETE_VIDEO_MESSAGE, 400, 'INVALID_SOURCE_VIDEO');
   }
   const qualityHeight = Number(input.qualityHeight);
   if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
@@ -97,7 +105,7 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
   if (input.subtitleTrack !== null && input.subtitleTrack !== undefined) {
     const rawTrack = input.subtitleTrack;
     if (
-      typeof rawTrack !== 'object' ||
+      !isRecord(rawTrack) ||
       typeof rawTrack.languageCode !== 'string' ||
       !rawTrack.languageCode.trim() ||
       (rawTrack.origin !== 'manual' && rawTrack.origin !== 'auto')
@@ -127,6 +135,7 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
   return {
     video: {
       ...video,
+      title,
       videoId: normalizedUrl.videoId,
       canonicalUrl: normalizedUrl.canonicalUrl,
     },

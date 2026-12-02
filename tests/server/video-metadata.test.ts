@@ -5,6 +5,7 @@ import {
   parseYtDlpMetadata,
   selectDefaultQualityHeight,
 } from '../../src/server/videoInspector.js';
+import { required } from '../helpers/narrow.js';
 
 describe('VideoQuality deduplication and 1080p default/fallback', () => {
   it('selects 1080p when available, falls back to highest <=1080p, or lowest available if only higher exists', () => {
@@ -68,13 +69,13 @@ describe('VideoQuality deduplication and 1080p default/fallback', () => {
     expect(video.qualities.map((q) => q.height)).toEqual([2160, 1080, 720]);
     expect(video.defaultQualityHeight).toBe(1080);
 
-    const q1080 = video.qualities.find((q) => q.height === 1080)!;
+    const q1080 = required(video.qualities.find((q) => q.height === 1080), '1080p quality');
     expect(q1080.label).toBe('1080p');
     expect(q1080.fps).toBe(60);
     expect(q1080.estimatedSizeBytes).toBe(152_000_000);
     expect(q1080.estimatedSizeText).toMatch(/MB/);
 
-    const q720 = video.qualities.find((q) => q.height === 720)!;
+    const q720 = required(video.qualities.find((q) => q.height === 720), '720p quality');
     expect(q720.estimatedSizeBytes).toBe(52_428_800);
     expect(q720.fps).toBe(30);
   });

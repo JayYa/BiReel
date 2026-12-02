@@ -1,5 +1,4 @@
-import type { ChildProcess, ExecFileOptions, SpawnOptions } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { ChildProcess, type ExecFileOptions, type SpawnOptions } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import {
   createHostPlatform,
@@ -26,19 +25,17 @@ export function createFakeChildProcess(
   pid = 4242,
   hooks: { onKill?: (signal?: NodeJS.Signals | number) => void } = {},
 ): FakeChildProcess {
-  const emitter = new EventEmitter() as FakeChildProcess & {
-    killSignals: Array<NodeJS.Signals | number | undefined>;
-  };
   const stdout = new PassThrough();
   const stderr = new PassThrough();
   const state: { exitCode: number | null; killed: boolean } = { exitCode: null, killed: false };
-  Object.assign(emitter, {
+  const killSignals: Array<NodeJS.Signals | number | undefined> = [];
+  const child = Object.assign(new ChildProcess(), {
     pid,
     stdout,
     stderr,
-    killSignals: [],
+    killSignals,
     kill(signal?: NodeJS.Signals | number) {
-      emitter.killSignals.push(signal);
+      killSignals.push(signal);
       state.killed = true;
       hooks.onKill?.(signal);
       return true;
@@ -54,13 +51,13 @@ export function createFakeChildProcess(
       state.exitCode = code;
       stdout.end();
       stderr.end();
-      emitter.emit('close', code);
+      child.emit('close', code);
     },
   });
-  Object.defineProperty(emitter, 'exitCode', { get: () => state.exitCode });
-  Object.defineProperty(emitter, 'killed', { get: () => state.killed });
-  process.nextTick(() => emitter.emit('spawn'));
-  return emitter;
+  Object.defineProperty(child, 'exitCode', { get: () => state.exitCode });
+  Object.defineProperty(child, 'killed', { get: () => state.killed });
+  process.nextTick(() => child.emit('spawn'));
+  return child;
 }
 
 export interface FakeCommandRunner extends CommandRunner {
@@ -95,11 +92,10 @@ export function createFakeCommandRunner(handlers: {
 
 export function createFakeHostPlatform(
   platform: HostPlatformName,
-  overrides: Partial<Omit<HostPlatform, 'platform'>> = {},
+  overrides: Partial<Omit<HostPlatform, 'platform' | 'commands'>> & { commands?: FakeCommandRunner } = {},
 ): HostPlatform & { commands: FakeCommandRunner } {
-  const commands =
-    (overrides.commands as FakeCommandRunner | undefined) ?? createFakeCommandRunner();
-  return createHostPlatform({
+  const commands = overrides.commands ?? createFakeCommandRunner();
+  const host = createHostPlatform({
     platform,
     env: {},
     homedir: platform === 'win32' ? 'C:\\Users\\tester' : '/home/tester',
@@ -107,5 +103,6 @@ export function createFakeHostPlatform(
       platform === 'win32' ? 'C:\\Program Files\\nodejs\\node.exe' : '/usr/local/bin/node',
     ...overrides,
     commands,
-  }) as HostPlatform & { commands: FakeCommandRunner };
+  });
+  return { ...host, commands };
 }

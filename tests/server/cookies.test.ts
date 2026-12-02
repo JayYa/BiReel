@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CookiesTestResponse, PublicSettings } from '../../src/shared/types.js';
+import { isCookiesTestResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
+import type { CookiesTestResponse } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 async function postCookieTest(app: TestAppHarness, body: unknown): Promise<CookiesTestResponse> {
@@ -10,7 +12,7 @@ async function postCookieTest(app: TestAppHarness, body: unknown): Promise<Cooki
     body: JSON.stringify(body),
   });
   expect(res.status).toBe(200);
-  return (await res.json()) as CookiesTestResponse;
+  return readJson(res, isCookiesTestResponse);
 }
 
 describe('CookieSource management API, persistence, testing, and yt-dlp wiring', () => {
@@ -34,11 +36,11 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
       }),
     });
     expect(browserRes.status).toBe(200);
-    const updated = (await browserRes.json()) as PublicSettings;
+    const updated = await readJson(browserRes, isPublicSettings);
     expect(updated.cookieSource).toEqual({ mode: 'browser', browser: 'firefox' });
 
     await app.restart();
-    const afterRestart = (await (await fetch(`${app.baseUrl}/api/settings`)).json()) as PublicSettings;
+    const afterRestart = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(afterRestart.cookieSource).toEqual({ mode: 'browser', browser: 'firefox' });
 
     const invalidRes = await fetch(`${app.baseUrl}/api/settings`, {
@@ -56,7 +58,7 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
       body: JSON.stringify({ cookieSource: { mode: 'none' } }),
     });
     expect(noneRes.status).toBe(200);
-    expect(((await noneRes.json()) as PublicSettings).cookieSource).toEqual({ mode: 'none' });
+    expect((await readJson(noneRes, isPublicSettings)).cookieSource).toEqual({ mode: 'none' });
   });
 
   it('runs the cookie test with the draft Cookie Source and yt-dlp path and answers with a discriminated result', async () => {
@@ -70,33 +72,35 @@ describe('CookieSource management API, persistence, testing, and yt-dlp wiring',
     harnesses.push(app);
 
     const noneTest = await postCookieTest(app, {});
-    expect(noneTest).toEqual({
-      ok: true,
-      mode: 'none',
-      message: expect.stringContaining('直接访问 YouTube'),
-      latencyMs: expect.any(Number),
-    });
+    if (!noneTest.ok) {
+      throw new Error(`Expected the cookie test to pass, got ${noneTest.failure.kind}`);
+    }
+    const { latencyMs: noneLatencyMs, message: noneMessage, ...noneRest } = noneTest;
+    expect(noneRest).toEqual({ ok: true, mode: 'none' });
+    expect(noneMessage).toContain('直接访问 YouTube');
+    expect(typeof noneLatencyMs).toBe('number');
     expect(ytDlp.calls.at(-1)).toMatchObject({ action: 'cookieTest', command: 'yt-dlp', cookies: undefined });
 
     const firefoxTest = await postCookieTest(app, {
       cookieSource: { mode: 'browser', browser: 'firefox' },
       ytDlpPath: String.raw`  D:\Bin\yt-dlp.exe  `,
     });
-    expect(firefoxTest).toEqual({
-      ok: false,
-      mode: 'browser',
-      failure: expect.objectContaining({
-        kind: 'browser_locked_or_encrypted',
-        hint: expect.stringContaining('扩展同步'),
-        detail: 'ERROR: database is locked',
-      }),
-      latencyMs: expect.any(Number),
+    if (firefoxTest.ok) {
+      throw new Error(`Expected the cookie test to fail, got ${firefoxTest.message}`);
+    }
+    const { latencyMs: firefoxLatencyMs, failure: firefoxFailure, ...firefoxRest } = firefoxTest;
+    expect(firefoxRest).toEqual({ ok: false, mode: 'browser' });
+    expect(firefoxFailure).toMatchObject({
+      kind: 'browser_locked_or_encrypted',
+      detail: 'ERROR: database is locked',
     });
+    expect(firefoxFailure.hint).toContain('扩展同步');
+    expect(typeof firefoxLatencyMs).toBe('number');
     expect(ytDlp.calls.at(-1)).toMatchObject({
       command: String.raw`D:\Bin\yt-dlp.exe`,
       cookies: { kind: 'browser', browser: 'firefox' },
     });
-    const saved = (await (await fetch(`${app.baseUrl}/api/settings`)).json()) as PublicSettings;
+    const saved = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(saved.cookieSource).toEqual({ mode: 'none' });
   });
 

@@ -6,6 +6,7 @@ import {
   type DeepSeekTestResponse,
 } from '../shared/types.js';
 import type { Clock } from './clock.js';
+import { isRecord } from '../shared/guards.js';
 
 export function normalizeDeepSeekCompletionsUrl(rawBaseUrl: string): string {
   const trimmed = (rawBaseUrl || DEFAULT_DEEPSEEK_BASE_URL).trim();
@@ -151,18 +152,14 @@ export interface DeepSeekTestParams {
 }
 
 export function extractDeepSeekErrorMessage(body: unknown): string {
-  if (!body || typeof body !== 'object') {
+  if (!isRecord(body)) {
     return '';
   }
-  const record = body as Record<string, unknown>;
-  if (record.error && typeof record.error === 'object') {
-    const errObj = record.error as Record<string, unknown>;
-    if (typeof errObj.message === 'string') {
-      return errObj.message.trim();
-    }
+  if (isRecord(body.error) && typeof body.error.message === 'string') {
+    return body.error.message.trim();
   }
-  if (typeof record.message === 'string') {
-    return record.message.trim();
+  if (typeof body.message === 'string') {
+    return body.message.trim();
   }
   return '';
 }

@@ -1,8 +1,8 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { Job } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isJob } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { makeEnglishTrack, makeSourceVideo, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
@@ -38,7 +38,7 @@ describe('Workbench: retry download', () => {
       body: JSON.stringify({ video: makeSourceVideo(), qualityHeight: 1080, subtitleTrack: makeEnglishTrack() }),
     });
     expect(res.status).toBe(201);
-    const created = await readJson<Job>(res);
+    const created = await readJson(res, isJob);
     await waitForJob(backend.baseUrl, created.id, (job) => job.status === 'download_failed');
     await saveDeepSeekKey(backend, '');
 

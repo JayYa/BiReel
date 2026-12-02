@@ -4,7 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { expectShape, rejection } from '../helpers/narrow.js';
 import { createYtDlpModuleHarness } from '../helpers/ytDlpModule.js';
+import { isString, objectOf } from '../../src/shared/guards.js';
 
 const tempDirs: string[] = [];
 async function makeTempDir(): Promise<string> {
@@ -184,8 +186,7 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
   it('fails a call with no declared handler so a missing stub is loud', async () => {
     const runner = createFakeYtDlp().wrap(createFakeCommandRunner());
 
-    await expect(
-      runner.execFile('yt-dlp', ['--dump-single-json', '--', 'https://youtu.be/x'], {}),
-    ).rejects.toMatchObject({ stderr: expect.stringContaining('no handler for action "inspect"') });
+    const error = await rejection(runner.execFile('yt-dlp', ['--dump-single-json', '--', 'https://youtu.be/x'], {}));
+    expect(expectShape(error, objectOf({ stderr: isString })).stderr).toContain('no handler for action "inspect"');
   });
 });

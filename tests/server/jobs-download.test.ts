@@ -1,9 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import type { Job, SubtitleTrack } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { readJson, required } from '../helpers/narrow.js';
 import { makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
 import { createDeferred, waitForCondition } from '../helpers/translationJobs.js';
 
@@ -41,7 +43,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       }),
     });
     expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: string; code?: string };
+    const body = await readJson(res, isApiErrorResponse);
     expect(body.error).toMatch(/默认下载路径|默认下载目录/);
     expect(body.error).toContain('设置');
     expect(body.code).toBe('INVALID_DOWNLOAD_DIR');
@@ -108,7 +110,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       }),
     });
     expect(zhRes.status).toBe(201);
-    const zhJob = (await zhRes.json()) as Job;
+    const zhJob = await readJson(zhRes, isJob);
 
     const enTrack: SubtitleTrack = {
       id: 'manual:en',
@@ -130,10 +132,10 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       }),
     });
     expect(enRes.status).toBe(201);
-    const enJob = (await enRes.json()) as Job;
+    const enJob = await readJson(enRes, isJob);
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       const j1 = list.jobs.find((j) => j.id === zhJob.id);
       const j2 = list.jobs.find((j) => j.id === enJob.id);
       return (
@@ -164,8 +166,8 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(enSourceSrt).toBe('1\n00:00:02,000 --> 00:00:05,250\nHello world\n');
 
     expect(queuedForTranslation).toHaveLength(1);
-    expect(queuedForTranslation[0]!.id).toBe(enJob.id);
-    expect(queuedForTranslation[0]!.output.sourceSubtitlePath).toBe(
+    expect(queuedForTranslation[0]?.id).toBe(enJob.id);
+    expect(queuedForTranslation[0]?.output.sourceSubtitlePath).toBe(
       path.join(enFolder, 'source', 'Rust Async Deep Dive.en.srt'),
     );
 
@@ -188,10 +190,10 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       }),
     });
     expect(rerunRes.status).toBe(201);
-    const rerunJob = (await rerunRes.json()) as Job;
+    const rerunJob = await readJson(rerunRes, isJob);
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       return list.jobs.find((j) => j.id === rerunJob.id)?.status === 'completed';
     });
     expect(attemptCount).toBe(3);
@@ -220,9 +222,9 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack: null }),
     });
-    const j1 = (await r1.json()) as Job;
+    const j1 = await readJson(r1, isJob);
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       return list.jobs.find((j) => j.id === j1.id)?.status === 'completed';
     });
 
@@ -231,9 +233,9 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack: null }),
     });
-    const j2 = (await r2.json()) as Job;
+    const j2 = await readJson(r2, isJob);
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       return list.jobs.find((j) => j.id === j2.id)?.status === 'completed';
     });
 
@@ -273,7 +275,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
         subtitleTrack: null,
       }),
     });
-    const failJob = (await failRes.json()) as Job;
+    const failJob = await readJson(failRes, isJob);
 
     const doneRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
@@ -284,16 +286,16 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
         subtitleTrack: null,
       }),
     });
-    const doneJob = (await doneRes.json()) as Job;
+    const doneJob = await readJson(doneRes, isJob);
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       const jFail = list.jobs.find((j) => j.id === failJob.id);
       const jDone = list.jobs.find((j) => j.id === doneJob.id);
       return jFail?.status === 'download_failed' && jDone?.status === 'completed';
     });
 
-    const preRestartJobs = ((await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] }).jobs;
+    const preRestartJobs = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
     expect(preRestartJobs.find((j) => j.id === failJob.id)?.errorMessage).toContain('403');
 
     const inflightRes = await fetch(`${harness.baseUrl}/api/jobs`, {
@@ -305,7 +307,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
         subtitleTrack: null,
       }),
     });
-    const inflightJob = (await inflightRes.json()) as Job;
+    const inflightJob = await readJson(inflightRes, isJob);
 
     const queuedRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
@@ -316,21 +318,21 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
         subtitleTrack: null,
       }),
     });
-    const queuedJob = (await queuedRes.json()) as Job;
+    const queuedJob = await readJson(queuedRes, isJob);
 
     await hangStarted.promise;
 
     await harness.restart();
 
     const afterRestartRes = await fetch(`${harness.baseUrl}/api/jobs`);
-    const afterRestart = (await afterRestartRes.json()) as { jobs: Job[] };
+    const afterRestart = await readJson(afterRestartRes, isJobsListResponse);
 
     expect(afterRestart.jobs).toHaveLength(4);
     expect(afterRestart.jobs.find((j) => j.id === doneJob.id)?.status).toBe('completed');
     expect(afterRestart.jobs.find((j) => j.id === failJob.id)?.status).toBe('download_failed');
 
-    const recoveredInflight = afterRestart.jobs.find((j) => j.id === inflightJob.id)!;
-    const recoveredQueued = afterRestart.jobs.find((j) => j.id === queuedJob.id)!;
+    const recoveredInflight = required(afterRestart.jobs.find((j) => j.id === inflightJob.id), `job ${inflightJob.id}`);
+    const recoveredQueued = required(afterRestart.jobs.find((j) => j.id === queuedJob.id), `job ${queuedJob.id}`);
     expect(recoveredInflight.status).toBe('download_failed');
     expect(recoveredInflight.errorMessage).toMatch(/重启.*中断/);
     expect(recoveredQueued.status).toBe('download_failed');
@@ -389,7 +391,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       }),
     });
     expect(zhAutoRes.status).toBe(201);
-    const zhAutoJob = (await zhAutoRes.json()) as Job;
+    const zhAutoJob = await readJson(zhAutoRes, isJob);
 
     const jaRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
@@ -407,10 +409,10 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       }),
     });
     expect(jaRes.status).toBe(201);
-    const jaJob = (await jaRes.json()) as Job;
+    const jaJob = await readJson(jaRes, isJob);
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       const j1 = list.jobs.find((j) => j.id === zhAutoJob.id);
       const j2 = list.jobs.find((j) => j.id === jaJob.id);
       return j1?.status === 'completed' && j2?.status === 'queued_translation';
@@ -435,8 +437,8 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(missingOpenRes.status).toBe(404);
 
     await harness.restart();
-    const afterList = ((await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] }).jobs;
-    const recoveredJa = afterList.find((j) => j.id === jaJob.id)!;
+    const afterList = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
+    const recoveredJa = required(afterList.find((j) => j.id === jaJob.id), `job ${jaJob.id}`);
     expect(recoveredJa.status).toBe('translation_failed');
     expect(recoveredJa.errorMessage).toMatch(/重启.*中断/);
     expect(recoveredJa.output.videoFilePath).toMatch(/Japanese Lesson\.mp4$/);

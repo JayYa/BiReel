@@ -2,12 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
-import {
-  DEFAULT_DEEPSEEK_BASE_URL,
-  DEFAULT_DEEPSEEK_MODEL,
-  type PublicSettings,
-} from '../../src/shared/types.js';
+import { isPublicSettings } from '../../src/shared/payloadGuards.js';
+import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
 import { SettingsStore } from '../../src/server/settingsStore.js';
+import { parseJson, readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('GET/PUT /api/settings and restart persistence', () => {
@@ -15,7 +13,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
 
   afterEach(async () => {
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
@@ -25,7 +23,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
 
     const res = await fetch(`${app.baseUrl}/api/settings`);
     expect(res.status).toBe(200);
-    const settings = (await res.json()) as PublicSettings;
+    const settings = await readJson(res, isPublicSettings);
 
     expect(settings.defaultDownloadDir).toBe(app.defaultDownloadDir);
     expect(settings.dataDir).toBe(app.dataDir);
@@ -65,7 +63,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     const updatedText = await putRes.text();
     expect(updatedText).not.toContain(secretKey);
 
-    const updated = JSON.parse(updatedText) as PublicSettings;
+    const updated = parseJson(updatedText, isPublicSettings);
     expect(updated.defaultDownloadDir).toBe(customDownloadDir);
     expect(updated.deepseek.hasApiKey).toBe(true);
     expect(updated.deepseek.apiKeyMasked).toBe('sk-1****9876');
@@ -87,7 +85,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     const afterRestartText = await afterRestartRes.text();
     expect(afterRestartText).not.toContain(secretKey);
 
-    const afterRestart = JSON.parse(afterRestartText) as PublicSettings;
+    const afterRestart = parseJson(afterRestartText, isPublicSettings);
     expect(afterRestart.defaultDownloadDir).toBe(customDownloadDir);
     expect(afterRestart.deepseek.hasApiKey).toBe(true);
     expect(afterRestart.deepseek.apiKeyMasked).toBe('sk-1****9876');
@@ -119,7 +117,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       }),
     });
     expect(partialRes.status).toBe(200);
-    const partial = (await partialRes.json()) as PublicSettings;
+    const partial = await readJson(partialRes, isPublicSettings);
     expect(partial.deepseek.hasApiKey).toBe(true);
     expect(partial.deepseek.apiKeyMasked).toBe('sk-p****9999');
 
@@ -131,7 +129,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       }),
     });
     expect(clearRes.status).toBe(200);
-    const cleared = (await clearRes.json()) as PublicSettings;
+    const cleared = await readJson(clearRes, isPublicSettings);
     expect(cleared.deepseek.hasApiKey).toBe(false);
     expect(cleared.deepseek.apiKeyMasked).toBe('');
   });

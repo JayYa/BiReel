@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { instanceOf } from '../helpers/narrow.js';
 
 const RICH_VIDEO_JSON = JSON.stringify({
   id: 'dQw4w9WgXcQ',
@@ -72,14 +73,15 @@ describe('Workbench video inspect & preview card UI', () => {
     await waitFor(() => {
       expect(screen.getByText('How Modern Browsers Render Web Pages')).toBeInTheDocument();
     });
-    const thumb = screen.getByRole('img', {
-      name: 'How Modern Browsers Render Web Pages',
-    }) as HTMLImageElement;
+    const thumb = instanceOf(
+      screen.getByRole('img', { name: 'How Modern Browsers Render Web Pages' }),
+      HTMLImageElement,
+    );
     expect(thumb.src).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg');
     expect(screen.getAllByText('12:34').length).toBeGreaterThan(0);
     expect(screen.getByText(/已自动忽略.*播放列表/)).toBeInTheDocument();
 
-    const qualitySelect = screen.getByLabelText('视频清晰度') as HTMLSelectElement;
+    const qualitySelect = instanceOf(screen.getByLabelText('视频清晰度'), HTMLSelectElement);
     expect(qualitySelect.value).toBe('1080');
     const qualityOptionTexts = Array.from(qualitySelect.options).map((o) => o.textContent ?? '');
     expect(qualityOptionTexts).toHaveLength(3);
@@ -87,7 +89,7 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(qualityOptionTexts[1]).toContain('60fps');
     expect(qualityOptionTexts[1]).toContain('MB');
 
-    const subtitleSelect = screen.getByLabelText('字幕轨道') as HTMLSelectElement;
+    const subtitleSelect = instanceOf(screen.getByLabelText('字幕轨道'), HTMLSelectElement);
     expect(subtitleSelect.value).toBe('manual:en');
     const subOptionTexts = Array.from(subtitleSelect.options).map((o) => o.textContent ?? '');
     expect(subOptionTexts.some((t) => t.includes('人工') && t.includes('en'))).toBe(true);
@@ -133,10 +135,10 @@ describe('Workbench video inspect & preview card UI', () => {
       expect(screen.getByText('Silent Nature Footage')).toBeInTheDocument();
     });
 
-    const qualitySelect = screen.getByLabelText('视频清晰度') as HTMLSelectElement;
+    const qualitySelect = instanceOf(screen.getByLabelText('视频清晰度'), HTMLSelectElement);
     expect(qualitySelect.value).toBe('720');
 
-    const subtitleSelect = screen.getByLabelText('字幕轨道') as HTMLSelectElement;
+    const subtitleSelect = instanceOf(screen.getByLabelText('字幕轨道'), HTMLSelectElement);
     expect(subtitleSelect.value).toBe('none');
     expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent(
       /仅下载视频/,

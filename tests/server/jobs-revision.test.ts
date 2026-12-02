@@ -4,7 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Job, JobsListResponse } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import {
   extractOutputBase,
@@ -18,7 +19,7 @@ import { connectSse, createTestApp } from '../helpers/testEnv.js';
 
 async function listJobs(baseUrl: string): Promise<JobsListResponse> {
   const res = await fetch(`${baseUrl}/api/jobs`);
-  return readJson<JobsListResponse>(res);
+  return readJson(res, isJobsListResponse);
 }
 
 async function createJob(baseUrl: string, videoId: string): Promise<Job> {
@@ -32,7 +33,7 @@ async function createJob(baseUrl: string, videoId: string): Promise<Job> {
     }),
   });
   expect(res.status).toBe(201);
-  return readJson<Job>(res);
+  return readJson(res, isJob);
 }
 
 async function postJob(
@@ -42,7 +43,7 @@ async function postJob(
 ): Promise<Job> {
   const res = await fetch(`${baseUrl}/api/jobs/${jobId}/${action}`, { method: 'POST' });
   expect(res.status).toBe(200);
-  return readJson<Job>(res);
+  return readJson(res, isJob);
 }
 
 async function waitForStatus(baseUrl: string, jobId: string, status: Job['status']): Promise<void> {
@@ -160,7 +161,7 @@ describe('Job revision (integration)', () => {
         subtitleTrack: makeEnglishTrack(),
       }),
     });
-    const created = await readJson<Job>(res);
+    const created = await readJson(res, isJob);
     await waitForStatus(harness.baseUrl, created.id, 'translation_failed');
     const beforeRetry = await listJobs(harness.baseUrl);
 

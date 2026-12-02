@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { readJson } from '../helpers/companionExtension.js';
+import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { extractOutputBase, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
@@ -32,7 +33,7 @@ describe('Job lifecycle: open Video Folder (integration)', () => {
 
     const goneRes = await fetch(`${harness.baseUrl}/api/jobs/${failed.id}/open-folder`, { method: 'POST' });
     expect(goneRes.status).toBe(404);
-    expect(await readJson<{ code: string }>(goneRes)).toMatchObject({ code: 'VIDEO_FOLDER_NOT_FOUND' });
+    expect(await readJson(goneRes, isApiErrorResponse)).toMatchObject({ code: 'VIDEO_FOLDER_NOT_FOUND' });
     expect(harness.hostCalls.openedFolders).toEqual([folder]);
   });
 });

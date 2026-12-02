@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readJson } from '../helpers/companionExtension.js';
+import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
+import { readJson } from '../helpers/narrow.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
@@ -43,7 +44,7 @@ describe('Job lifecycle: error precedence over an invalid download directory', (
     });
 
     expect(res.status).toBe(400);
-    expect(await readJson<{ code: string }>(res)).toMatchObject({ code: 'MISSING_DEEPSEEK_API_KEY' });
+    expect(await readJson(res, isApiErrorResponse)).toMatchObject({ code: 'MISSING_DEEPSEEK_API_KEY' });
   });
 
   it('retrying the download of a completed Job reports that retry is not allowed, not the download directory', async () => {
@@ -63,6 +64,6 @@ describe('Job lifecycle: error precedence over an invalid download directory', (
     const res = await fetch(`${harness.baseUrl}/api/jobs/${created.id}/retry-download`, { method: 'POST' });
 
     expect(res.status).toBe(409);
-    expect(await readJson<{ code: string }>(res)).toMatchObject({ code: 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED' });
+    expect(await readJson(res, isApiErrorResponse)).toMatchObject({ code: 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED' });
   });
 });

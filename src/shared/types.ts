@@ -1,7 +1,9 @@
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 
-export type SupportedBrowser = 'firefox';
+export const SUPPORTED_BROWSERS = ['firefox'] as const;
+
+export type SupportedBrowser = (typeof SUPPORTED_BROWSERS)[number];
 
 export interface BrowserOption {
   value: SupportedBrowser;
@@ -12,9 +14,14 @@ export const SUPPORTED_BROWSER_OPTIONS: readonly BrowserOption[] = [
   { value: 'firefox', label: 'Mozilla Firefox' },
 ] as const;
 
+export const BROWSERLESS_COOKIE_MODES = ['none', 'extension'] as const;
+
+export const COOKIE_MODES = [...BROWSERLESS_COOKIE_MODES, 'browser'] as const;
+
+export type CookieMode = (typeof COOKIE_MODES)[number];
+
 export type CookieSource =
-  | { mode: 'none' }
-  | { mode: 'extension' }
+  | { mode: (typeof BROWSERLESS_COOKIE_MODES)[number] }
   | { mode: 'browser'; browser: SupportedBrowser };
 
 export interface DeepSeekConfig {
@@ -73,7 +80,9 @@ export interface SettingsUpdateInput {
   cookieSource?: CookieSource;
 }
 
-export type HostPlatformName = 'win32' | 'darwin' | 'linux';
+export const HOST_PLATFORM_NAMES = ['win32', 'darwin', 'linux'] as const;
+
+export type HostPlatformName = (typeof HOST_PLATFORM_NAMES)[number];
 
 export type ManagedBinaryName = 'yt-dlp' | 'ffmpeg';
 
@@ -91,13 +100,21 @@ export interface BinaryHealth {
 export const FOLDER_PICKER_UNAVAILABLE_MESSAGE =
   '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
 
+export const FOLDER_PICKER_TOOLS = ['powershell', 'osascript', 'zenity', 'kdialog'] as const;
+
+export type FolderPickerTool = (typeof FOLDER_PICKER_TOOLS)[number];
+
 export interface FolderPickerHealth {
   available: boolean;
-  tool: 'powershell' | 'osascript' | 'zenity' | 'kdialog' | null;
+  tool: FolderPickerTool | null;
 }
 
+export const HEALTH_STATUSES = ['ready', 'missing_dependencies'] as const;
+
+export type HealthStatus = (typeof HEALTH_STATUSES)[number];
+
 export interface HealthResponse {
-  status: 'ready' | 'missing_dependencies';
+  status: HealthStatus;
   platform: HostPlatformName;
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;
@@ -137,16 +154,19 @@ export interface CompanionExtensionIdentity {
   protocol: 1;
 }
 
-export type YtDlpFailureKind =
-  | 'yt_dlp_missing'
-  | 'synced_cookies_missing'
-  | 'login_required'
-  | 'browser_locked_or_encrypted'
-  | 'browser_not_found'
-  | 'video_unavailable'
-  | 'ffmpeg_missing'
-  | 'js_challenge_unsolved'
-  | 'unknown';
+export const YT_DLP_FAILURE_KINDS = [
+  'yt_dlp_missing',
+  'synced_cookies_missing',
+  'login_required',
+  'browser_locked_or_encrypted',
+  'browser_not_found',
+  'video_unavailable',
+  'ffmpeg_missing',
+  'js_challenge_unsolved',
+  'unknown',
+] as const;
+
+export type YtDlpFailureKind = (typeof YT_DLP_FAILURE_KINDS)[number];
 
 export interface YtDlpFailure {
   kind: YtDlpFailureKind;
@@ -161,7 +181,9 @@ export interface ApiErrorResponse {
   failure?: YtDlpFailure;
 }
 
-export type SubtitleOrigin = 'manual' | 'auto';
+export const SUBTITLE_ORIGINS = ['manual', 'auto'] as const;
+
+export type SubtitleOrigin = (typeof SUBTITLE_ORIGINS)[number];
 
 export interface VideoQuality {
   height: number;
@@ -201,15 +223,18 @@ export interface InspectVideoRequest {
 
 export type InspectVideoResponse = SourceVideo;
 
-export type JobStatus =
-  | 'queued_download'
-  | 'downloading'
-  | 'queued_translation'
-  | 'translating'
-  | 'completed'
-  | 'download_failed'
-  | 'translation_failed'
-  | 'cancelled';
+export const JOB_STATUSES = [
+  'queued_download',
+  'downloading',
+  'queued_translation',
+  'translating',
+  'completed',
+  'download_failed',
+  'translation_failed',
+  'cancelled',
+] as const;
+
+export type JobStatus = (typeof JOB_STATUSES)[number];
 
 export interface JobDownloadProgress {
   percent: number | null;

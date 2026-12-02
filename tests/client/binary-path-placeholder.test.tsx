@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { instanceOf } from '../helpers/narrow.js';
 
 describe('SettingsPage custom binary path placeholders follow the host platform', () => {
   const harnesses: TestAppHarness[] = [];
@@ -10,7 +11,7 @@ describe('SettingsPage custom binary path placeholders follow the host platform'
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
@@ -24,8 +25,8 @@ describe('SettingsPage custom binary path placeholders follow the host platform'
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
 
-    const ytDlpInput = () => screen.getByLabelText('自定义 yt-dlp 路径（可选）') as HTMLInputElement;
-    const ffmpegInput = () => screen.getByLabelText('自定义 ffmpeg 路径（可选）') as HTMLInputElement;
+    const ytDlpInput = () => instanceOf(screen.getByLabelText('自定义 yt-dlp 路径（可选）'), HTMLInputElement);
+    const ffmpegInput = () => instanceOf(screen.getByLabelText('自定义 ffmpeg 路径（可选）'), HTMLInputElement);
     await waitFor(() => {
       expect(ytDlpInput().placeholder).toContain(ytDlpExample);
       expect(ffmpegInput().placeholder).toContain(ffmpegExample);

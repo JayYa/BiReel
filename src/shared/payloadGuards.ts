@@ -1,0 +1,239 @@
+import {
+  allOf,
+  arrayOf,
+  isBoolean,
+  isNumber,
+  isString,
+  literal,
+  nullable,
+  objectOf,
+  oneOf,
+  optional,
+  type Guard,
+} from './guards.js';
+import {
+  BROWSERLESS_COOKIE_MODES,
+  COOKIE_MODES,
+  FOLDER_PICKER_TOOLS,
+  HEALTH_STATUSES,
+  HOST_PLATFORM_NAMES,
+  JOB_STATUSES,
+  SUBTITLE_ORIGINS,
+  SUPPORTED_BROWSERS,
+  YT_DLP_FAILURE_KINDS,
+  type ApiErrorResponse,
+  type BinaryHealth,
+  type BinaryPathsConfig,
+  type CookieSource,
+  type CookiesTestResponse,
+  type DeepSeekPublicConfig,
+  type DeepSeekTestResponse,
+  type DeleteJobResponse,
+  type FolderPickerHealth,
+  type HealthResponse,
+  type Job,
+  type JobDownloadProgress,
+  type JobOutputFiles,
+  type JobSseEvent,
+  type JobsListResponse,
+  type JobTranslationProgress,
+  type OpenCompanionExtensionFolderResponse,
+  type OpenVideoFolderResponse,
+  type PickFolderResponse,
+  type PublicSettings,
+  type SourceVideo,
+  type SubtitleTrack,
+  type SyncedCookiesStatus,
+  type VideoQuality,
+  type YtDlpFailure,
+} from './types.js';
+
+const isCookieMode = literal(...COOKIE_MODES);
+
+export const isCookieSource = oneOf<CookieSource>(
+  objectOf<Exclude<CookieSource, { mode: 'browser' }>>({ mode: literal(...BROWSERLESS_COOKIE_MODES) }),
+  objectOf<Extract<CookieSource, { mode: 'browser' }>>({
+    mode: literal('browser'),
+    browser: literal(...SUPPORTED_BROWSERS),
+  }),
+);
+
+export const isYtDlpFailure = objectOf<YtDlpFailure>({
+  kind: literal(...YT_DLP_FAILURE_KINDS),
+  message: isString,
+  hint: optional(isString),
+  detail: optional(isString),
+});
+
+export const isApiErrorResponse = objectOf<ApiErrorResponse>({
+  error: isString,
+  code: optional(isString),
+  failure: optional(isYtDlpFailure),
+});
+
+const isBinaryHealth = objectOf<BinaryHealth>({
+  available: isBoolean,
+  version: nullable(isString),
+  resolvedPath: isString,
+  customPath: isString,
+  installCommand: nullable(isString),
+  installInstruction: isString,
+  installHint: isString,
+  error: optional(isString),
+});
+
+export const isHealthResponse = objectOf<HealthResponse>({
+  status: literal(...HEALTH_STATUSES),
+  platform: literal(...HOST_PLATFORM_NAMES),
+  ytDlp: isBinaryHealth,
+  ffmpeg: isBinaryHealth,
+  folderPicker: objectOf<FolderPickerHealth>({
+    available: isBoolean,
+    tool: nullable(literal(...FOLDER_PICKER_TOOLS)),
+  }),
+});
+
+export const isPublicSettings = objectOf<PublicSettings>({
+  defaultDownloadDir: isString,
+  dataDir: isString,
+  deepseek: objectOf<DeepSeekPublicConfig>({
+    hasApiKey: isBoolean,
+    apiKeyMasked: isString,
+    baseUrl: isString,
+    model: isString,
+  }),
+  binaries: objectOf<BinaryPathsConfig>({ ytDlpPath: isString, ffmpegPath: isString }),
+  cookieSource: isCookieSource,
+  syncedCookies: nullable(objectOf<SyncedCookiesStatus>({ syncedAt: isString, cookieCount: isNumber })),
+  cookieMigrationNotice: isBoolean,
+});
+
+export const isPickFolderResponse = objectOf<PickFolderResponse>({
+  cancelled: isBoolean,
+  path: nullable(isString),
+});
+
+export const isDeepSeekTestResponse = objectOf<DeepSeekTestResponse>({
+  ok: isBoolean,
+  message: isString,
+  model: isString,
+  baseUrl: isString,
+  latencyMs: isNumber,
+});
+
+export const isCookiesTestResponse = oneOf<CookiesTestResponse>(
+  objectOf<Extract<CookiesTestResponse, { ok: true }>>({
+    ok: literal(true),
+    mode: isCookieMode,
+    message: isString,
+    latencyMs: isNumber,
+  }),
+  objectOf<Extract<CookiesTestResponse, { ok: false }>>({
+    ok: literal(false),
+    mode: isCookieMode,
+    failure: isYtDlpFailure,
+    latencyMs: isNumber,
+  }),
+);
+
+export const isSubtitleTrack = objectOf<SubtitleTrack>({
+  id: isString,
+  languageCode: isString,
+  languageName: isString,
+  origin: literal(...SUBTITLE_ORIGINS),
+  isChinese: isBoolean,
+});
+
+type SourceVideoIdentity = Pick<SourceVideo, 'videoId' | 'canonicalUrl' | 'title'>;
+
+export const isSourceVideoDetails = objectOf<Omit<SourceVideo, keyof SourceVideoIdentity>>({
+  originalUrl: isString,
+  strippedPlaylist: isBoolean,
+  channel: nullable(isString),
+  thumbnailUrl: nullable(isString),
+  durationSeconds: nullable(isNumber),
+  durationText: isString,
+  qualities: arrayOf(
+    objectOf<VideoQuality>({
+      height: isNumber,
+      label: isString,
+      fps: nullable(isNumber),
+      estimatedSizeBytes: nullable(isNumber),
+      estimatedSizeText: nullable(isString),
+    }),
+  ),
+  defaultQualityHeight: nullable(isNumber),
+  subtitleTracks: arrayOf(isSubtitleTrack),
+  defaultSubtitleTrackId: nullable(isString),
+});
+
+export const isSourceVideo: Guard<SourceVideo> = allOf(
+  objectOf<SourceVideoIdentity>({ videoId: isString, canonicalUrl: isString, title: isString }),
+  isSourceVideoDetails,
+);
+
+export const isJob = objectOf<Job>({
+  id: isString,
+  videoId: isString,
+  canonicalUrl: isString,
+  title: isString,
+  channel: nullable(isString),
+  thumbnailUrl: nullable(isString),
+  durationSeconds: nullable(isNumber),
+  durationText: isString,
+  qualityHeight: isNumber,
+  qualityLabel: isString,
+  subtitleTrack: nullable(isSubtitleTrack),
+  status: literal(...JOB_STATUSES),
+  downloadProgress: objectOf<JobDownloadProgress>({
+    percent: nullable(isNumber),
+    speedText: nullable(isString),
+    totalSizeText: nullable(isString),
+    downloadedText: nullable(isString),
+    etaText: nullable(isString),
+  }),
+  translationProgress: nullable(
+    objectOf<JobTranslationProgress>({ completedCues: isNumber, totalCues: isNumber }),
+  ),
+  output: objectOf<JobOutputFiles>({
+    videoFolder: isString,
+    baseFileName: isString,
+    videoFilePath: nullable(isString),
+    chineseSubtitlePath: nullable(isString),
+    sourceSubtitlePath: nullable(isString),
+    bilingualSubtitlePath: nullable(isString),
+  }),
+  errorMessage: nullable(isString),
+  createdAt: isString,
+  updatedAt: isString,
+  completedAt: nullable(isString),
+  revision: isNumber,
+});
+
+export const isJobsListResponse = objectOf<JobsListResponse>({
+  jobs: arrayOf(isJob),
+  revision: isNumber,
+});
+
+export const isJobSseEvent: Guard<JobSseEvent> = oneOf<JobSseEvent>(
+  objectOf<Extract<JobSseEvent, { type: 'snapshot' }>>({
+    type: literal('snapshot'),
+    jobs: arrayOf(isJob),
+    revision: isNumber,
+  }),
+  objectOf<Extract<JobSseEvent, { type: 'job_updated' }>>({ type: literal('job_updated'), job: isJob }),
+  objectOf<Extract<JobSseEvent, { type: 'job_deleted' }>>({ type: literal('job_deleted'), jobId: isString }),
+);
+
+const isFolderOpened = objectOf<OpenVideoFolderResponse>({ ok: literal(true), folderPath: isString });
+
+export const isOpenVideoFolderResponse: Guard<OpenVideoFolderResponse> = isFolderOpened;
+
+export const isOpenCompanionExtensionFolderResponse: Guard<OpenCompanionExtensionFolderResponse> =
+  isFolderOpened;
+
+export const isDeleteJobResponse = objectOf<DeleteJobResponse>({
+  ok: literal(true),
+  jobId: isString,
+  deletedFiles: isBoolean,
+});

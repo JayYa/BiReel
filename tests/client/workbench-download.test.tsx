@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { createDeferred, extractOutputBase } from '../helpers/lifecycleJobs.js';
 
 function makeVideoMetadata(videoId: string, title: string, includeSubtitles = true) {
   return JSON.stringify({
@@ -27,19 +28,6 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
       : {},
     automatic_captions: {},
   });
-}
-
-function extractOutputBase(args: string[]): string {
-  const idx = args.indexOf('-o');
-  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
-}
-
-function createDeferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 describe('Workbench download queue, live SSE progress, error state, and open folder UI', () => {

@@ -18,7 +18,7 @@ import type {
 } from '../shared/types.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
-import { createDeepSeekAdapter, normalizeDeepSeekConfig } from './deepseek.js';
+import { testDeepSeekConnection } from './deepseek.js';
 import { FolderPickerUnavailableError } from './folderPicker.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
@@ -257,20 +257,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     const baseUrl = deepSeekTestField(body, 'baseUrl') ?? config.deepseek.baseUrl;
     const model = deepSeekTestField(body, 'model') ?? config.deepseek.model;
 
-    let normalized;
-    try {
-      normalized = normalizeDeepSeekConfig({ apiKey, baseUrl, model });
-    } catch (err) {
-      res.json({
-        ok: false,
-        message: err instanceof Error ? err.message : 'DeepSeek Base URL 无效',
-        model,
-        baseUrl,
-        latencyMs: 0,
-      });
-      return;
-    }
-    res.json(await createDeepSeekAdapter(normalized, { clock: hostPlatform.clock }).testConnection());
+    res.json(await testDeepSeekConnection({ apiKey, baseUrl, model }, { clock: hostPlatform.clock }));
   });
 
   const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse | ApiErrorResponse>) => {

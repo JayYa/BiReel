@@ -251,6 +251,26 @@ describe('POST /api/settings/deepseek/test', () => {
     expect(ftp.message).toContain('仅支持 http:// 或 https://');
   });
 
+  it('reports the invalid Base URL the way the other results do, without its trailing slash', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    const invalid = await testConnection(app, { apiKey: 'sk-key', baseUrl: ' not-a-valid-url/ ', model: ' ' });
+    expect(invalid).toMatchObject({ ok: false, baseUrl: 'not-a-valid-url', model: 'deepseek-flash', latencyMs: 0 });
+  });
+
+  it('asks for an API Key before judging the Base URL when both are missing or wrong', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    const result = await testConnection(app, { baseUrl: 'not-a-valid-url' });
+    expect(result).toMatchObject({
+      ok: false,
+      message: '请先填写或保存 DeepSeek API Key 后再进行连通性测试',
+      latencyMs: 0,
+    });
+  });
+
   it('requests the same completions URL for a saved Base URL that already ends in /chat/completions', async () => {
     const stub = await createDeepSeekStubServer();
     stubs.push(stub);

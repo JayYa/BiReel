@@ -1,4 +1,9 @@
-import type { DeepSeekAdapter, DeepSeekMessage } from './deepseek.js';
+import {
+  DeepSeekCompletionError,
+  isRetryableDeepSeekError,
+  type DeepSeekAdapter,
+  type DeepSeekMessage,
+} from './deepseek.js';
 import type { BilingualCue, SubtitleCue } from './subtitlePipeline.js';
 import type { Clock } from './clock.js';
 import { isRecord } from '../shared/guards.js';
@@ -27,20 +32,6 @@ const DEFAULT_CONTEXT_SIZE = 3;
 const DEFAULT_MAX_BATCH_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 600;
 const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
-
-class DeepSeekTranslationError extends Error {
-  readonly retryable: boolean;
-
-  constructor(message: string, retryable: boolean) {
-    super(message);
-    this.name = 'DeepSeekTranslationError';
-    this.retryable = retryable;
-  }
-}
-
-function hasRetryableFlag(err: unknown): err is Error & { retryable: boolean } {
-  return err instanceof Error && 'retryable' in err && typeof err.retryable === 'boolean';
-}
 
 function createAbortError(message = '翻译任务已取消'): Error {
   const err = new Error(message);
@@ -81,7 +72,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new DeepSeekTranslationError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译', true);
+    throw new DeepSeekCompletionError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译', true);
   }
 
   let items: unknown;
@@ -92,7 +83,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   }
 
   if (!Array.isArray(items)) {
-    throw new DeepSeekTranslationError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译', true);
+    throw new DeepSeekCompletionError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译', true);
   }
 
   const expectedSet = new Set(expectedIndices);
@@ -109,17 +100,17 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
       continue;
     }
     if (result.has(rawIdx)) {
-      throw new DeepSeekTranslationError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`, true);
+      throw new DeepSeekCompletionError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`, true);
     }
     if (!rawText) {
-      throw new DeepSeekTranslationError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`, true);
+      throw new DeepSeekCompletionError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`, true);
     }
     result.set(rawIdx, rawText);
   }
 
   const missingIndices = expectedIndices.filter((idx) => !result.has(idx));
   if (missingIndices.length > 0) {
-    throw new DeepSeekTranslationError(
+    throw new DeepSeekCompletionError(
       `DeepSeek 返回的字幕编号缺失（缺少 ${missingIndices.slice(0, 5).join(', ')}），时间轴对齐校验失败`,
       true,
     );
@@ -253,11 +244,8 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
           throw createAbortError();
         }
 
-        if (!hasRetryableFlag(err)) {
-          throw err;
-        }
         lastError = err;
-        if (!err.retryable || attempt === maxBatchRetries) {
+        if (!isRetryableDeepSeekError(err) || attempt === maxBatchRetries) {
           throw err;
         }
       }
@@ -311,7 +299,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
     return cues.map((cue) => {
       const translation = translationsByIndex.get(cue.index);
       if (!translation) {
-        throw new DeepSeekTranslationError(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`, false);
+        throw new DeepSeekCompletionError(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`, false);
       }
       return {
         ...cue,

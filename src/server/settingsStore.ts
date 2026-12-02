@@ -12,7 +12,7 @@ import {
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
-import { normalizeDeepSeekConfig } from './deepseek.js';
+import { normalizeDeepSeekConfig, normalizeDeepSeekConfigOrDefaultBaseUrl } from './deepseek.js';
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
@@ -22,12 +22,7 @@ import { SyncedCookiesStore } from './syncedCookies.js';
 import type { Clock } from './clock.js';
 
 function loadDeepSeekConfig(stored: Record<string, unknown>): DeepSeekConfig {
-  const fields = stringFields(stored, ['apiKey', 'baseUrl', 'model']) ?? {};
-  try {
-    return normalizeDeepSeekConfig(fields);
-  } catch {
-    return normalizeDeepSeekConfig({ ...fields, baseUrl: '' });
-  }
+  return normalizeDeepSeekConfigOrDefaultBaseUrl(stringFields(stored, ['apiKey', 'baseUrl', 'model']) ?? {});
 }
 
 function isSupportedBrowser(value: unknown): value is SupportedBrowser {
@@ -336,7 +331,11 @@ export class SettingsStore {
       }
 
       if (patch.deepseek) {
-        next.deepseek = normalizeDeepSeekConfig({ ...next.deepseek, ...patch.deepseek });
+        next.deepseek = normalizeDeepSeekConfig({
+          ...next.deepseek,
+          ...patch.deepseek,
+          apiKey: patch.deepseek.apiKey?.trim() ?? next.deepseek.apiKey,
+        });
       }
 
       if (patch.binaries) {

@@ -349,4 +349,48 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     const createErr = await readJson(createRes, isApiErrorResponse);
     expect(failed.errorMessage).toBe(createErr.error);
   });
+  it('fails the translation Job without retrying and points to the Settings page when DeepSeek rejects the API Key', async () => {
+    const stub = await createDeepSeekStubServer(() => ({ status: 401, body: { error: { message: 'Invalid key' } } }));
+    stubs.push(stub);
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nHello\n', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const harness = await createTestApp({ fakeYtDlp, translationOptions: { maxBatchRetries: 3 } });
+    harnesses.push(harness);
+    await fetch(`${harness.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-wrong', baseUrl: stub.baseUrl } }),
+    });
+
+    const job = await readJson(
+      await fetch(`${harness.baseUrl}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: makeSourceVideo({ videoId: 'badKey00001', title: 'Bad Key' }),
+          qualityHeight: 720,
+          subtitleTrack: {
+            id: 'manual:en',
+            languageCode: 'en',
+            languageName: '英语 (en)',
+            origin: 'manual',
+            isChinese: false,
+          },
+        }),
+      }),
+      isJob,
+    );
+
+    const failed = await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'translation_failed');
+    expect(failed.errorMessage).toContain(
+      'DeepSeek 认证失败（HTTP 401）：请前往「设置」页检查 DeepSeek API Key 是否正确',
+    );
+    expect(stub.requests).toHaveLength(1);
+  });
 });

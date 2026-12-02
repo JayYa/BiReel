@@ -6,6 +6,7 @@ import { createDeepSeekStubServer, type DeepSeekStubServer } from '../helpers/te
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 const messages = [{ role: 'user' as const, content: '你好' }];
+const neverAborted = new AbortController().signal;
 
 function replyWith(content: string) {
   return { status: 200, body: { choices: [{ message: { role: 'assistant', content } }] } };
@@ -43,7 +44,7 @@ describe('DeepSeek adapter complete()', () => {
   it('requests the same completions URL whether the Base URL stops at the root or at /chat/completions', async () => {
     for (const baseUrl of ['{stub}/v1/', '{stub}/v1/chat/completions']) {
       const { stub, adapter } = await adapterFor(baseUrl, () => replyWith('  你好呀  '));
-      await expect(adapter.complete(messages, { timeoutMs: 3000 })).resolves.toBe('你好呀');
+      await expect(adapter.complete(messages, { timeoutMs: 3000, signal: neverAborted })).resolves.toBe('你好呀');
       expect(stub.requests.map((r) => r.url)).toEqual(['/v1/chat/completions']);
       expect(stub.requests[0]?.headers.authorization).toBe('Bearer sk-adapter');
     }
@@ -57,7 +58,7 @@ describe('DeepSeek adapter complete()', () => {
     ] as const;
     for (const [status, message] of cases) {
       const { adapter } = await adapterFor('{stub}', () => ({ status, body: { error: { message: 'Invalid key' } } }));
-      await expect(adapter.complete(messages, { timeoutMs: 3000 })).rejects.toMatchObject({
+      await expect(adapter.complete(messages, { timeoutMs: 3000, signal: neverAborted })).rejects.toMatchObject({
         message,
         retryable: false,
       });
@@ -71,11 +72,14 @@ describe('DeepSeek adapter complete()', () => {
     ] as const;
     for (const [status, message] of cases) {
       const { adapter } = await adapterFor('{stub}', () => ({ status, body: {} }));
-      await expect(adapter.complete(messages, { timeoutMs: 3000 })).rejects.toMatchObject({ message, retryable: true });
+      await expect(adapter.complete(messages, { timeoutMs: 3000, signal: neverAborted })).rejects.toMatchObject({
+        message,
+        retryable: true,
+      });
     }
 
     const hanging = await adapterForRawServer(() => {});
-    await expect(hanging.complete(messages, { timeoutMs: 200 })).rejects.toMatchObject({
+    await expect(hanging.complete(messages, { timeoutMs: 200, signal: neverAborted })).rejects.toMatchObject({
       message: 'DeepSeek 翻译请求超时（已自动重试），请检查网络连接后重试翻译',
       retryable: true,
     });
@@ -87,7 +91,9 @@ describe('DeepSeek adapter complete()', () => {
       res.write('{"partial": true');
       setTimeout(() => res.destroy(), 20);
     });
-    await expect(adapter.complete(messages, { timeoutMs: 3000 })).rejects.toMatchObject({ retryable: true });
+    await expect(adapter.complete(messages, { timeoutMs: 3000, signal: neverAborted })).rejects.toMatchObject({
+      retryable: true,
+    });
   });
 
   it('aborts the in-flight request with an AbortError as soon as the signal fires', async () => {

@@ -59,7 +59,7 @@ export function JobList({
       {jobs.length === 0 ? (
         <p>暂无下载任务。请在上方粘贴 YouTube 链接解析后点击「开始下载」。</p>
       ) : (
-        <div>
+        <div className="stack">
           {jobs.map((job) => (
             <JobListItem
               key={job.id}

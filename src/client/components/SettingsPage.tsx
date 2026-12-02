@@ -95,7 +95,7 @@ export function SettingsPage({ api, health, settings, onRefreshHealth, onSetting
   };
 
   return (
-    <form onSubmit={(event) => event.preventDefault()}>
+    <form className="stack" onSubmit={(event) => event.preventDefault()}>
       <EnvironmentCheckSection
         health={health}
         onRefreshHealth={onRefreshHealth}

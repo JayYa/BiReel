@@ -84,16 +84,14 @@ export function CookieSourceSection({
   };
 
   return (
-    <section className="card">
-      <div className="card-header">
+    <section>
+      <div>
         <div>
-          <h2 className="card-title">
+          <h2>
             <Cookie />
             YouTube Cookie Source
           </h2>
-          <p className="card-subtitle">
-            用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径
-          </p>
+          <p>用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径</p>
         </div>
         <div>
           <span>

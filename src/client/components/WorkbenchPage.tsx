@@ -146,18 +146,14 @@ export function WorkbenchPage({
   const needsApiKey = missingApiKey !== null;
 
   return (
-    <div className="page-stack">
+    <div className="stack">
       {missingTools.length > 0 && (
-        <div className="alert-banner alert-banner-warning" role="alert">
-          <div className="alert-banner-content">
+        <div role="alert">
+          <p>
             <AlertTriangle aria-hidden="true" />
-            <div>
-              <div className="alert-title">本机缺少必要依赖：{missingTools.join('、')}</div>
-              <div className="alert-desc">
-                下载与无损封装依赖本机 yt-dlp 与 ffmpeg，请先查看安装指引或配置自定义路径。
-              </div>
-            </div>
-          </div>
+            <strong>本机缺少必要依赖：{missingTools.join('、')}</strong>
+          </p>
+          <p>下载与无损封装依赖本机 yt-dlp 与 ffmpeg，请先查看安装指引或配置自定义路径。</p>
           <Button onClick={onNavigateSettings}>
             前往设置
             <ArrowRight aria-hidden="true" />
@@ -233,41 +229,33 @@ export function WorkbenchPage({
         onRequestDelete={onDeleteJob ? setDeleteTargetJob : undefined}
       />
 
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">当前运行状态</h2>
-            <p className="card-subtitle">快速确认本地保存目录、环境工具与翻译配置是否就绪</p>
-          </div>
-          <Button onClick={onNavigateSettings}>调整配置</Button>
-        </div>
+      <section>
+        <h2>当前运行状态</h2>
+        <p>快速确认本地保存目录、环境工具与翻译配置是否就绪</p>
+        <Button onClick={onNavigateSettings}>调整配置</Button>
 
-        <div className="status-grid">
-          <div className="status-tile">
-            <div className="status-tile-label">
+        <div className="columns">
+          <div>
+            <p>
               <FolderOpen aria-hidden="true" />
               默认下载路径
-            </div>
-            <div className="status-tile-value mono" title={settings?.defaultDownloadDir ?? ''}>
-              {settings?.defaultDownloadDir ?? '加载中…'}
-            </div>
+            </p>
+            <p title={settings?.defaultDownloadDir ?? ''}>{settings?.defaultDownloadDir ?? '加载中…'}</p>
           </div>
 
-          <div className="status-tile">
-            <div className="status-tile-label">
+          <div>
+            <p>
               <KeyRound aria-hidden="true" />
               DeepSeek 翻译配置
-            </div>
-            <div className="status-tile-value">
-              {settings?.deepseek.hasApiKey ? (
-                <span className="inline-status inline-status-ok">
-                  <CheckCircle2 aria-hidden="true" />
-                  已配置（{settings.deepseek.model}）
-                </span>
-              ) : (
-                <span className="inline-status inline-status-muted">未配置 API Key（仅影响非中文字幕翻译）</span>
-              )}
-            </div>
+            </p>
+            {settings?.deepseek.hasApiKey ? (
+              <p>
+                <CheckCircle2 aria-hidden="true" />
+                已配置（{settings.deepseek.model}）
+              </p>
+            ) : (
+              <p>未配置 API Key（仅影响非中文字幕翻译）</p>
+            )}
           </div>
         </div>
       </section>

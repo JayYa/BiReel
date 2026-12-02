@@ -59,7 +59,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   const loadInitialData = useCallback(async () => {
     if (!mountedRef.current) return;
-    setLoadError(null);
     try {
       const [nextSettings, nextHealth, nextJobs] = await Promise.all([
         api.fetchSettings(),
@@ -67,6 +66,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
         api.fetchJobs(),
       ]);
       if (!mountedRef.current) return;
+      setLoadError(null);
       setSettings(nextSettings);
       setHealth(nextHealth);
       dispatchJobList({ type: 'snapshot', ...nextJobs });
@@ -156,70 +156,57 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   );
 
   return (
-    <div className="app-shell">
+    <div className="app">
       <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
-            <div className="brand-mark">
-              <Clapperboard size={18} />
-            </div>
-            <div>
-              <div className="brand-name">BiReel</div>
-              <div className="brand-tagline">YouTube 双语字幕视频下载</div>
-            </div>
-          </div>
+        <div>
+          <p>
+            <Clapperboard aria-hidden="true" />
+            <strong>BiReel</strong>
+          </p>
+          <p>YouTube 双语字幕视频下载</p>
+        </div>
 
-          <nav aria-label="主导航">
-            <Button
-              aria-current={activeTab === 'workbench' ? 'page' : undefined}
-              onClick={() => setActiveTab('workbench')}
-            >
-              <LayoutDashboard />
-              工作台
-            </Button>
-            <Button
-              aria-current={activeTab === 'settings' ? 'page' : undefined}
-              onClick={() => setActiveTab('settings')}
-            >
-              <Settings />
-              设置
-            </Button>
-          </nav>
+        <nav aria-label="主导航">
+          <Button
+            aria-current={activeTab === 'workbench' ? 'page' : undefined}
+            onClick={() => setActiveTab('workbench')}
+          >
+            <LayoutDashboard />
+            工作台
+          </Button>
+          <Button aria-current={activeTab === 'settings' ? 'page' : undefined} onClick={() => setActiveTab('settings')}>
+            <Settings />
+            设置
+          </Button>
+        </nav>
 
-          <div className="topbar-status">
-            {health ? (
-              health.status === 'ready' ? (
-                <span className="pill pill-success">
-                  <CheckCircle2 size={13} />
-                  环境就绪
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="pill pill-warning pill-clickable"
-                  onClick={() => setActiveTab('settings')}
-                >
-                  <AlertTriangle size={13} />
-                  环境待配置
-                </button>
-              )
+        <div>
+          {health ? (
+            health.status === 'ready' ? (
+              <span>
+                <CheckCircle2 aria-hidden="true" />
+                环境就绪
+              </span>
             ) : (
-              <span className="pill pill-neutral">体检中…</span>
-            )}
-          </div>
+              <Button onClick={() => setActiveTab('settings')}>
+                <AlertTriangle aria-hidden="true" />
+                环境待配置
+              </Button>
+            )
+          ) : (
+            <span>体检中…</span>
+          )}
         </div>
       </header>
 
-      <main className="main-container">
+      <main className="stack">
         {loadError && (
-          <div className="alert-banner alert-banner-danger" role="alert">
-            <div className="alert-banner-content">
-              <AlertTriangle size={18} />
-              <span>{loadError}</span>
-            </div>
-            <button type="button" className="btn btn-secondary" onClick={() => void loadInitialData()}>
-              重试
-            </button>
+          <div role="alert">
+            <p>
+              <AlertTriangle aria-hidden="true" />
+              {loadError}
+            </p>
+            <Button onClick={loadInitialData}>重试</Button>
           </div>
         )}
 

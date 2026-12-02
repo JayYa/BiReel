@@ -4,7 +4,7 @@ Every control in the React client is a `@ui-sdk/react` component (Button, Field,
 
 We delete all custom styling rather than restyling it on top of ui-sdk. The old stylesheets were a provisional design with nothing worth keeping, and a planned redesign is easier to start from ui-sdk's defaults plus one small, clearly provisional layout file (columns, spacing, thumbnail width, list layout; no colors, fonts, radii or shadows). That redesign will style ui-sdk's `data-slot` and `data-*` state attributes, so it won't need component changes; class names exist only for that layout file.
 
-`lucide-react` stays. ui-sdk ships no icons, so there is nothing to replace it with; icons drop their own `size` and `className` and take their size from `--ui-icon-size` and their color from the surrounding text.
+`lucide-react` stays. ui-sdk ships no icons, so there is nothing to replace it with; icons drop their own `size` and `className` and take their color from the surrounding text. Inside a ui-sdk part, web.css sizes them (`[data-slot] > svg` is 1rem); everywhere else the layout file sizes them to 1em.
 
 We accept that ui-sdk is in beta (`0.1.0-beta.23` at adoption). The project's exact-version pinning (`savePrefix: ''`) means an upgrade only happens on purpose, and each upgrade has to be checked for breaking changes.
 

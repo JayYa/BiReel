@@ -124,7 +124,7 @@ export function createCookieSync({ cookies, alarms, storage, runtime, fetch, clo
     pendingChange?.cancel();
     pendingChange = clock.setTimeout(() => {
       pendingChange = null;
-      void sync();
+      sync().catch(() => undefined);
     }, CHANGE_DEBOUNCE_MS);
   }
 
@@ -132,7 +132,9 @@ export function createCookieSync({ cookies, alarms, storage, runtime, fetch, clo
     if (message?.type !== SYNC_NOW_MESSAGE) {
       return false;
     }
-    void sync().then(sendResponse);
+    sync()
+      .then(sendResponse)
+      .catch(() => undefined);
     return true;
   }
 
@@ -154,7 +156,7 @@ export function createCookieSync({ cookies, alarms, storage, runtime, fetch, clo
       cookies.onChanged.addListener(onCookieChanged);
       alarms.onAlarm.addListener((alarm) => {
         if (alarm.name === ALARM_NAME) {
-          void sync();
+          sync().catch(() => undefined);
         }
       });
       return ensureAlarm();

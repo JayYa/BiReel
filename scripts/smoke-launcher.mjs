@@ -67,7 +67,9 @@ child.stdout.on('data', (chunk) => {
   if (!match) return;
   child.stdout.removeAllListeners('data');
   child.stdout.resume();
-  void checkHealth(match[0]);
+  checkHealth(match[0]).catch((err) =>
+    finish(1, `health check crashed: ${err instanceof Error ? err.message : String(err)}`),
+  );
 });
 
 async function checkHealth(url) {

@@ -33,17 +33,18 @@ async function main(): Promise<void> {
   console.log('========================================');
   console.log('');
 
-  const shutdown = async () => {
-    await started.app.stop();
-    process.exit(0);
+  const shutdown = () => {
+    started.app.stop().then(
+      () => process.exit(0),
+      (err: unknown) => {
+        console.error('[BiReel] 停止服务失败：', err);
+        process.exit(1);
+      },
+    );
   };
 
-  process.once('SIGINT', () => {
-    void shutdown();
-  });
-  process.once('SIGTERM', () => {
-    void shutdown();
-  });
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 main().catch((err) => {

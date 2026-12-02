@@ -50,7 +50,7 @@ export class SerialJobQueue<RunOptions> {
     } else if (!isActivelyRunning) {
       this.queue.push({ jobId, options });
     }
-    void this.pump();
+    this.pump().catch(() => undefined);
   }
 
   getActivePromise(jobId: string): Promise<void> | null {
@@ -102,17 +102,17 @@ export class SerialJobQueue<RunOptions> {
     } finally {
       this.pumping = false;
       if (!this.options.isShuttingDown() && this.queue.length > 0) {
-        void this.pump();
+        this.pump().catch(() => undefined);
       }
     }
   }
 
   private async executeOne(run: QueuedRun<RunOptions>, signal: AbortSignal): Promise<void> {
-    const job = await this.options.loadJob(run.jobId);
-    if (this.options.isShuttingDown() || signal.aborted || !job) {
-      return;
-    }
     try {
+      const job = await this.options.loadJob(run.jobId);
+      if (this.options.isShuttingDown() || signal.aborted || !job) {
+        return;
+      }
       await this.options.runJob(job, run.options, signal);
     } catch (err) {
       this.options.onRunError(run.jobId, err);

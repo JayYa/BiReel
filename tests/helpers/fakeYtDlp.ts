@@ -297,7 +297,7 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
           const controller = new AbortController();
           const child = createFakeChildProcess(pid, { onKill: () => controller.abort() });
           spawned.set(pid, controller);
-          void (async () => {
+          (async () => {
             let exitCode: number;
             const write = (line: FakeYtDlpOutputLine) => {
               if (line.stream === 'stdout') child.writeStdout(`${line.text}\n`);
@@ -321,7 +321,7 @@ export function createFakeYtDlp(initial: FakeYtDlpHandlers = {}): FakeYtDlp {
             }
             spawned.delete(pid);
             child.finish(exitCode);
-          })();
+          })().catch(() => child.finish(1));
           return child;
         },
       };

@@ -124,6 +124,14 @@ async function findDownloadedSubtitle(paths: FolderPaths, languageCode: string):
   return best === undefined ? null : path.join(paths.videoFolder, best);
 }
 
+function normalizeOrNull(rawContent: string): string | null {
+  try {
+    return normalizeSubtitleToSrt(rawContent);
+  } catch {
+    return null;
+  }
+}
+
 async function removeConflictingRootSubtitles(
   paths: FolderPaths,
   keep: 'none' | 'chinese',
@@ -181,7 +189,15 @@ export async function receiveDownload(
     };
   }
 
-  const normalizedSrt = normalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
+  const normalizedSrt = normalizeOrNull(await fs.readFile(downloaded, 'utf8'));
+  if (normalizedSrt === null) {
+    await removeIntermediateSubtitles(paths, clock);
+    return {
+      kind: 'failed',
+      errorMessage: `所选字幕轨道（${track.languageCode}）内容为空或无法解析，请重试或更换字幕轨道。`,
+      produced: files,
+    };
+  }
 
   if (track.isChinese) {
     await keepSubtitle(paths, paths.chineseSubtitle, normalizedSrt, 'chinese', clock);

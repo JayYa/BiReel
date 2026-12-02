@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Loopback request guard
 
 The server listens only on `127.0.0.1`, but that alone does not stop a web page from driving the API. A DNS-rebinding page reaches the server under its own hostname and the browser treats it as same-origin, so it could read settings or call `POST /api/settings/deepseek/test` with its own `baseUrl` and receive the saved DeepSeek API Key in the `Authorization` header.

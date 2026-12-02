@@ -9,7 +9,7 @@
     "consistent-type-assertions": 8
   },
   "src/server/app.ts": {
-    "consistent-type-assertions": 2
+    "consistent-type-assertions": 1
   },
   "src/server/deepseek.ts": {
     "consistent-type-assertions": 2

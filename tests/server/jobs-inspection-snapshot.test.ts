@@ -274,3 +274,103 @@ describe('Job download reuses the Inspection Snapshot', () => {
     expect(fakeYtDlp.calls.flatMap((call) => call.argv).join(' ')).not.toContain('player_client');
   });
 });
+
+describe('Expired Inspection Snapshots are pruned', () => {
+  const harnesses: TestAppHarness[] = [];
+
+  afterEach(async () => {
+    while (harnesses.length > 0) {
+      await harnesses.pop()?.cleanup();
+    }
+  });
+
+  async function startApp() {
+    const clock = createFakeClock();
+    const fakeYtDlp = createFakeYtDlp({
+      inspect: (call) => ({ json: { ...rawInspection(), id: new URL(call.url ?? '').searchParams.get('v') } }),
+    });
+    const harness = await createTestApp({
+      fakeYtDlp,
+      hostPlatform: createFakeHostPlatform('linux', { clock }),
+    });
+    harnesses.push(harness);
+    return { harness, clock };
+  }
+
+  async function inspectVideo(harness: TestAppHarness, videoId: string): Promise<void> {
+    const res = await fetch(`${harness.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${videoId}` }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  async function snapshotFiles(harness: TestAppHarness): Promise<string[]> {
+    const entries = await fs.readdir(`${harness.dataDir}/inspection-snapshots`);
+    return entries.filter((name) => !name.endsWith('.tmp')).sort();
+  }
+
+  it('deletes snapshots older than an hour when another video is inspected', async () => {
+    const { harness, clock } = await startApp();
+
+    await inspectVideo(harness, 'oldVideo001');
+    await clock.advance(ONE_HOUR_MS + 1);
+    await inspectVideo(harness, 'newVideo001');
+
+    expect(await snapshotFiles(harness)).toEqual(['newVideo001.info.json', 'newVideo001.meta.json']);
+  });
+
+  it('keeps other videos snapshots that are under an hour old', async () => {
+    const { harness, clock } = await startApp();
+
+    await inspectVideo(harness, 'staleVid001');
+    await clock.advance(30 * 60 * 1000);
+    await inspectVideo(harness, 'freshVid001');
+    await clock.advance(30 * 60 * 1000 + 1);
+    await inspectVideo(harness, 'latestVid01');
+
+    expect(await snapshotFiles(harness)).toEqual([
+      'freshVid001.info.json',
+      'freshVid001.meta.json',
+      'latestVid01.info.json',
+      'latestVid01.meta.json',
+    ]);
+  });
+
+  it('deletes expired snapshots at startup and keeps fresh ones', async () => {
+    const { harness, clock } = await startApp();
+
+    await inspectVideo(harness, 'staleVid001');
+    await clock.advance(30 * 60 * 1000);
+    await inspectVideo(harness, 'freshVid001');
+    await clock.advance(30 * 60 * 1000 + 1);
+    await harness.restart();
+
+    expect(await snapshotFiles(harness)).toEqual(['freshVid001.info.json', 'freshVid001.meta.json']);
+  });
+
+  it('keeps inspecting and starting up when an expired snapshot cannot be deleted', async () => {
+    const { harness, clock } = await startApp();
+    const lockedInfo = `${harness.dataDir}/inspection-snapshots/aLockedVid1.info.json`;
+
+    await inspectVideo(harness, 'aLockedVid1');
+    await inspectVideo(harness, 'staleVid001');
+    await fs.rm(lockedInfo);
+    await fs.mkdir(lockedInfo);
+    await fs.writeFile(`${lockedInfo}/in-use`, 'busy');
+    await clock.advance(ONE_HOUR_MS + 1);
+    await inspectVideo(harness, 'newVideo001');
+    await harness.restart();
+    await inspectVideo(harness, 'newVideo002');
+
+    expect(await snapshotFiles(harness)).toEqual([
+      'aLockedVid1.info.json',
+      'aLockedVid1.meta.json',
+      'newVideo001.info.json',
+      'newVideo001.meta.json',
+      'newVideo002.info.json',
+      'newVideo002.meta.json',
+    ]);
+  });
+});

@@ -147,6 +147,29 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
   throw new Error('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
 }
 
+function stringFields<K extends string>(input: unknown, keys: readonly K[]): Partial<Record<K, string>> | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const record = readRecord(input);
+  const fields: Partial<Record<K, string>> = {};
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string') fields[key] = value;
+  }
+  return fields;
+}
+
+export function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
+  const raw = readRecord(body);
+  const deepseek = stringFields(raw.deepseek, ['apiKey', 'baseUrl', 'model']);
+  const binaries = stringFields(raw.binaries, ['ytDlpPath', 'ffmpegPath']);
+  return {
+    ...(typeof raw.defaultDownloadDir === 'string' ? { defaultDownloadDir: raw.defaultDownloadDir } : {}),
+    ...(deepseek ? { deepseek } : {}),
+    ...(binaries ? { binaries } : {}),
+    ...(raw.cookieSource !== undefined ? { cookieSource: validateCookieSourceInput(raw.cookieSource) } : {}),
+  };
+}
+
 export interface SettingsStoreOptions {
   dataDir?: string;
   defaultDownloadDir?: string;

@@ -52,6 +52,7 @@ export interface YtDlp {
   inspect(url: string, options?: { signal?: AbortSignal }): Promise<string>;
   testCookies(overrides?: CookieTestOverrides): Promise<CookiesTestResponse>;
   download(request: YtDlpDownloadRequest, options: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
+  pruneExpiredInspectionSnapshots(): Promise<void>;
 }
 
 const MERGED_CONTAINER_RE = /^\[Merger\] Merging formats into ".*\.(mp4|mkv)"$/i;
@@ -92,6 +93,10 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
   }
 
   return {
+    async pruneExpiredInspectionSnapshots() {
+      await snapshots.pruneExpired().catch(() => {});
+    },
+
     async inspect(url, options = {}) {
       const { signal } = options;
       throwIfAborted(signal);

@@ -16,8 +16,14 @@ export interface DeepSeekPort {
   complete(messages: readonly DeepSeekMessage[], options: DeepSeekCompleteOptions): Promise<string>;
 }
 
-export interface DeepSeekPortFailure extends Error {
+export class DeepSeekPortFailure extends Error {
   readonly retryable: boolean;
+
+  constructor(message: string, retryable: boolean) {
+    super(message);
+    this.name = 'DeepSeekPortFailure';
+    this.retryable = retryable;
+  }
 }
 
 export interface TranslationProgress {
@@ -42,12 +48,15 @@ const MAX_BATCH_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 600;
 const REQUEST_TIMEOUT_MS = 45_000;
 
-class RetryableReplyError extends Error implements DeepSeekPortFailure {
-  readonly retryable = true;
+class MalformedReplyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MalformedReplyError';
+  }
 }
 
 function isRetryable(err: unknown): boolean {
-  return err instanceof Error && 'retryable' in err && err.retryable === true;
+  return err instanceof MalformedReplyError || (err instanceof DeepSeekPortFailure && err.retryable);
 }
 
 function createAbortError(message = '翻译任务已取消'): Error {
@@ -89,7 +98,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new RetryableReplyError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译');
+    throw new MalformedReplyError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译');
   }
 
   let items: unknown;
@@ -100,7 +109,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   }
 
   if (!Array.isArray(items)) {
-    throw new RetryableReplyError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译');
+    throw new MalformedReplyError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译');
   }
 
   const expectedSet = new Set(expectedIndices);
@@ -117,17 +126,17 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
       continue;
     }
     if (result.has(rawIdx)) {
-      throw new RetryableReplyError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`);
+      throw new MalformedReplyError(`DeepSeek 返回了重复的字幕编号 #${rawIdx}，无法安全对齐时间轴`);
     }
     if (!rawText) {
-      throw new RetryableReplyError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`);
+      throw new MalformedReplyError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`);
     }
     result.set(rawIdx, rawText);
   }
 
   const missingIndices = expectedIndices.filter((idx) => !result.has(idx));
   if (missingIndices.length > 0) {
-    throw new RetryableReplyError(
+    throw new MalformedReplyError(
       `DeepSeek 返回的字幕编号缺失（缺少 ${missingIndices.slice(0, 5).join(', ')}），时间轴对齐校验失败`,
     );
   }

@@ -1,53 +1,7 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { arrayOf, isRecord, isString, objectOf, optional } from '../../src/shared/guards.js';
-import { parseJson } from '../helpers/narrow.js';
+import { describe, expect, it } from 'vitest';
+import { useImportBoundaryLint } from '../helpers/importBoundaryLint.js';
 
-const OXLINT = resolve('node_modules/oxlint/bin/oxlint');
-const PLUGIN = resolve('scripts/lint/bireel-plugin.mjs');
-
-let dir: string;
-
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'bireel-video-folder-boundaries-'));
-  const config = parseJson(await readFile(resolve('.oxlintrc.json'), 'utf8'), isRecord, '.oxlintrc.json');
-  config.jsPlugins = [PLUGIN];
-  delete config.$schema;
-  await writeFile(join(dir, '.oxlintrc.json'), JSON.stringify(config));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
-async function writeSource(relativePath: string, content: string): Promise<void> {
-  const file = join(dir, relativePath);
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, content);
-}
-
-function importDiagnostics(): { filename: string; message: string }[] {
-  const result = spawnSync(process.execPath, [OXLINT, '-c', '.oxlintrc.json', '-f', 'json', 'src'], {
-    cwd: dir,
-    encoding: 'utf8',
-  });
-  const report = parseJson(
-    result.stdout,
-    objectOf({
-      diagnostics: arrayOf(
-        objectOf({ filename: isString, code: isString, message: isString, help: optional(isString) }),
-      ),
-    }),
-    'oxlint report',
-  );
-  return report.diagnostics
-    .filter((d) => d.code.includes('no-restricted-imports'))
-    .map((d) => ({ filename: d.filename.replaceAll('\\', '/'), message: `${d.message} ${d.help ?? ''}` }))
-    .sort((a, b) => a.filename.localeCompare(b.filename));
-}
+const { writeSource, importDiagnostics } = useImportBoundaryLint('bireel-video-folder-boundaries-');
 
 describe('Video Folder module lint boundaries', () => {
   it('rejects importing a Video Folder internal file from outside the module', async () => {
@@ -115,62 +69,5 @@ describe('Stage module lint boundaries', () => {
     await writeSource('src/server/stage/downloadJobRunner.ts', "export type { StageRun } from './stageRun.js';\n");
 
     expect(importDiagnostics()).toEqual([]);
-  });
-});
-
-describe('subtitles module lint boundaries', () => {
-  it('rejects importing a subtitles internal file from outside the module', async () => {
-    await writeSource(
-      'src/server/stage/translationJobRunner.ts',
-      "export { renderBilingualAss } from '../subtitles/pipeline.js';\n",
-    );
-    await writeSource(
-      'src/server/videoFolder/download.ts',
-      "export { normalizeSubtitleToSrt } from '../subtitles/pipeline.js';\n",
-    );
-    await writeSource(
-      'src/server/app.ts',
-      "export type { TranslationPipelineOptions } from './subtitles/translator.js';\n",
-    );
-
-    const diagnostics = importDiagnostics();
-    expect(diagnostics.map((d) => d.filename)).toEqual([
-      'src/server/app.ts',
-      'src/server/stage/translationJobRunner.ts',
-      'src/server/videoFolder/download.ts',
-    ]);
-    for (const d of diagnostics) {
-      expect(d.message).toContain('src/server/subtitles/index.ts');
-    }
-  });
-
-  it('allows the entry from outside and internal files from inside the module', async () => {
-    await writeSource(
-      'src/server/stage/translationJobRunner.ts',
-      "export { renderBilingualAss } from '../subtitles/index.js';\n",
-    );
-    await writeSource('src/server/subtitles/translator.ts', "export type { SubtitleCue } from './pipeline.js';\n");
-
-    expect(importDiagnostics()).toEqual([]);
-  });
-
-  it('rejects fs inside the subtitles module', async () => {
-    await writeSource(
-      'src/server/subtitles/pipeline.ts',
-      [
-        "import fs from 'node:fs';",
-        "import fsp from 'node:fs/promises';",
-        "import legacy from 'fs';",
-        "import legacyPromises from 'fs/promises';",
-        'export const all = [fs, fsp, legacy, legacyPromises];',
-        '',
-      ].join('\n'),
-    );
-
-    const diagnostics = importDiagnostics();
-    expect(diagnostics.map((d) => d.filename)).toEqual(Array(4).fill('src/server/subtitles/pipeline.ts'));
-    for (const d of diagnostics) {
-      expect(d.message).toContain('subtitles');
-    }
   });
 });

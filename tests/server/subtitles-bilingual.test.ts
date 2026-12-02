@@ -291,6 +291,17 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
     expect(deepSeek.calls).toHaveLength(1);
   });
 
+  it('fails at once on an error that is not a DeepSeek port failure, whatever fields it carries', async () => {
+    const deepSeek = createFakeDeepSeek(() => {
+      throw Object.assign(new TypeError('adapter bug'), { retryable: true });
+    });
+
+    await expect(buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek }))).rejects.toThrow(
+      'adapter bug',
+    );
+    expect(deepSeek.calls).toHaveLength(1);
+  });
+
   it('stops with an AbortError when the signal fires mid-request', async () => {
     const controller = new AbortController();
     const deepSeek = createFakeDeepSeek(

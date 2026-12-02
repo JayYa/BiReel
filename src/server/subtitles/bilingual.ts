@@ -21,9 +21,6 @@ export interface BilingualSubtitle {
 export async function buildBilingualSubtitle(input: BilingualSubtitleInput): Promise<BilingualSubtitle> {
   const { subtitleTrack, videoTitle } = input;
   const cues = preprocessSubtitleCues(parseSubtitleCues(input.sourceSubtitle), subtitleTrack.origin);
-  if (cues.length === 0) {
-    throw new Error('预处理后的字幕内容为空，无法翻译。');
-  }
 
   input.onProgress({ completedCues: 0, totalCues: cues.length });
 

@@ -1,4 +1,4 @@
-import type { DeepSeekPort } from '../../src/server/subtitles/index.js';
+import { DeepSeekPortFailure, type DeepSeekPort } from '../../src/server/subtitles/index.js';
 import { extractTargetCues, extractUserMessage, type TargetCue } from './lifecycleJobs.js';
 
 type CompleteArgs = Parameters<DeepSeekPort['complete']>;
@@ -20,8 +20,8 @@ export function translationsReply(cues: readonly TargetCue[], translate = (cue: 
   return JSON.stringify({ translations: cues.map((cue) => ({ index: cue.index, text: translate(cue) })) });
 }
 
-export function deepSeekFailure(message: string, retryable: boolean): Error & { retryable: boolean } {
-  return Object.assign(new Error(message), { retryable });
+export function deepSeekFailure(message: string, retryable: boolean): DeepSeekPortFailure {
+  return new DeepSeekPortFailure(message, retryable);
 }
 
 export function createFakeDeepSeek(

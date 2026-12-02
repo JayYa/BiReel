@@ -16,6 +16,8 @@ yt-dlp may write `.vtt` or `.srt`, and BiReel prefers `.srt` when both exist. Wh
 
 **MKV fallback.** yt-dlp or ffmpeg may report that the selected streams cannot be muxed into MP4. BiReel then retries the download once with an `.mkv` container instead of failing.
 
+**Inspection Snapshot reuse.** Inspecting a Source Video and downloading it would otherwise run the same full yt-dlp extraction twice: the webpage, player API requests, player JS download and JS challenge solving, about 5–10 seconds each time, none of it cached across runs by yt-dlp. So every successful inspection stores yt-dlp's raw, unfiltered output as the video's Inspection Snapshot in the data directory, one per `videoId`, overwritten by the next inspection and recording the Cookie Source mode it was taken under. A Job's first download passes the snapshot to yt-dlp (`--load-info-json`) instead of the URL when it is under an hour old and was taken under the current Cookie Source mode. The snapshot is used at most once per download run: the MKV fallback above still uses it, a cancel stops as usual, and any other failure falls back once to a full extraction from the URL, because the stream URLs inside it expire and may be bound to the IP that inspected them. A manual download retry always extracts from the URL. Snapshots older than an hour are pruned whenever one is written and at startup. The one-hour window is deliberately shorter than YouTube's URL expiry, trading some reuse for not depending on the URL format.
+
 **Subtitle preprocessing.** Manual subtitles keep their original cues and timings. Auto subtitles are cleaned before translation in four steps:
 
 1. Cues are sorted stably by start time.

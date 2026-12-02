@@ -34,7 +34,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [jobList, dispatchJobList] = useReducer(reduceJobList, initialJobListState);
   const jobs = useMemo(() => selectJobs(jobList), [jobList]);
-  const [startingDownload, setStartingDownload] = useState(false);
   const [healthLoading, setHealthLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -123,17 +122,12 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   const handleStartDownload = useCallback(
     async (selection: StartDownloadSelection) => {
-      setStartingDownload(true);
-      try {
-        const created = await api.createJob({
-          video: selection.video,
-          qualityHeight: selection.qualityHeight,
-          subtitleTrack: selection.subtitleTrack,
-        });
-        dispatchJobList({ type: 'job', job: created });
-      } finally {
-        setStartingDownload(false);
-      }
+      const created = await api.createJob({
+        video: selection.video,
+        qualityHeight: selection.qualityHeight,
+        subtitleTrack: selection.subtitleTrack,
+      });
+      dispatchJobList({ type: 'job', job: created });
     },
     [api],
   );
@@ -251,7 +245,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             health={health}
             settings={settings}
             jobs={jobs}
-            startingDownload={startingDownload}
             onStartDownload={handleStartDownload}
             onOpenVideoFolder={handleOpenVideoFolder}
             onCancelJob={handleCancelJob}

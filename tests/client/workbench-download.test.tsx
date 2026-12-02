@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { chooseOption } from '../helpers/uiSelect.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { createDeferred, extractOutputBase } from '../helpers/lifecycleJobs.js';
 
@@ -93,8 +94,8 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
         expect(screen.getByText('Alpha Video: Live Progress')).toBeInTheDocument();
       });
 
-      const subtitleSelect = screen.getByLabelText('字幕轨道');
-      await user.selectOptions(subtitleSelect, 'manual:zh-Hans');
+      const subtitleSelect = screen.getByRole('combobox', { name: '字幕轨道' });
+      await chooseOption(user, subtitleSelect, /人工.*\(zh-Hans\)/);
 
       const startBtn = screen.getByRole('button', { name: '开始下载' });
       expect(startBtn).toBeEnabled();

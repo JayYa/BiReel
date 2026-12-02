@@ -7,7 +7,9 @@ import { App } from '../../src/client/App.js';
 import { isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { instanceOf, readJson } from '../helpers/narrow.js';
+import { createDeferred } from '../helpers/lifecycleJobs.js';
+import { readJson } from '../helpers/narrow.js';
+import { chooseSelectOption } from '../helpers/uiSdkSelect.js';
 
 describe('SettingsPage Cookie Source UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -33,16 +35,35 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });
     const modes = within(screen.getByRole('radiogroup', { name: /Cookie Source/ }));
-    expect(modes.getAllByRole('radio').map((radio) => instanceOf(radio, HTMLInputElement).value)).toEqual([
-      'none',
-      'extension',
-      'browser',
-    ]);
+    const radios = modes.getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    expect(radios[0]).toHaveAccessibleName(/^不使用/);
+    expect(radios[1]).toHaveAccessibleName(/^扩展同步/);
+    expect(radios[2]).toHaveAccessibleName(/^从 Firefox 读取/);
     expect(document.body.textContent).not.toMatch(/cookies\.txt|代理服务器|HTTP 代理|SOCKS/i);
 
-    await user.click(screen.getByRole('radio', { name: /Firefox/ }));
-    const browserSelect = instanceOf(screen.getByLabelText('选择浏览器'), HTMLSelectElement);
-    expect([...browserSelect.options].map((option) => option.value)).toEqual(['firefox']);
+    await user.click(screen.getByRole('radio', { name: /不使用/ }));
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(screen.getByRole('radio', { name: /Firefox/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /不使用/ })).not.toBeChecked();
+
+    const browserSelect = screen.getByRole('combobox', { name: '选择浏览器' });
+    expect(browserSelect).toHaveTextContent('Mozilla Firefox');
+    browserSelect.focus();
+    await user.keyboard('{Enter}');
+    const browserList = await screen.findByRole('listbox');
+    expect(
+      within(browserList)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Mozilla Firefox']);
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+    expect(browserSelect).toHaveFocus();
+    await chooseSelectOption(user, browserSelect, 'Mozilla Firefox');
+    expect(browserSelect).toHaveTextContent('Mozilla Firefox');
 
     await user.click(screen.getByRole('button', { name: '检测 Cookies' }));
     const feedback = await within(screen.getByRole('main')).findByRole('status');
@@ -65,6 +86,43 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /Firefox/ })).toBeChecked();
     });
+  });
+
+  it('keeps 检测 Cookies pending while the check runs and ignores repeated presses', async () => {
+    const user = userEvent.setup();
+    const gate = createDeferred();
+    const ytDlp = createFakeYtDlp({
+      cookieTest: async () => {
+        await gate.promise;
+        return { stdout: 'jNQXAC9IVRw\n' };
+      },
+    });
+    const backend = await createTestApp({ fakeYtDlp: ytDlp });
+    harnesses.push(backend);
+
+    render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
+    });
+    await user.click(screen.getByRole('radio', { name: /Firefox/ }));
+    const testButton = screen.getByRole('button', { name: '检测 Cookies' });
+    expect(testButton).toBeEnabled();
+
+    await user.click(testButton);
+    await waitFor(() => {
+      expect(ytDlp.calls.filter((call) => call.action === 'cookieTest')).toHaveLength(1);
+    });
+    expect(testButton).toHaveAttribute('aria-busy', 'true');
+    await user.click(testButton);
+    gate.resolve();
+
+    await waitFor(() => {
+      expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(/耗时 \d+ ms/);
+    });
+    await waitFor(() => {
+      expect(testButton).not.toHaveAttribute('aria-busy', 'true');
+    });
+    expect(ytDlp.calls.filter((call) => call.action === 'cookieTest')).toHaveLength(1);
   });
 
   it('shows the migration notice recommending the Companion Extension only once', async () => {

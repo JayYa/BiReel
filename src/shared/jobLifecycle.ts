@@ -49,6 +49,8 @@ export type VideoFolderResolver = (downloadDir: string) => VideoFolderLocation;
 
 export type RetryTranslationFacts = Pick<JobCommandFacts, 'translationConfigured' | 'sourceSubtitleOnDisk'>;
 
+export type BeginTranslationFacts = RetryTranslationFacts;
+
 export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
 
 export interface OptimisticClientFacts {
@@ -235,29 +237,29 @@ export function retryDownloadTransition(
   };
 }
 
-export const TRANSLATION_NOT_APPLICABLE_MESSAGE = '该任务未选择非中文字幕，无需执行翻译。';
+export const SOURCE_SUBTITLE_MISSING_MESSAGE =
+  '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。';
+
+function translationPreconditions(job: Job, facts: RetryTranslationFacts, blockedAction: string): JobCheck {
+  if (!job.subtitleTrack || job.subtitleTrack.isChinese) {
+    return reject('TRANSLATION_NOT_APPLICABLE', '该任务未选择非中文字幕，无需执行翻译。');
+  }
+  if (!facts.translationConfigured) {
+    return missingDeepSeekKey(blockedAction);
+  }
+  if (!job.output.sourceSubtitlePath || !facts.sourceSubtitleOnDisk) {
+    return reject('SOURCE_SUBTITLE_MISSING', SOURCE_SUBTITLE_MISSING_MESSAGE);
+  }
+  return { ok: true };
+}
 
 export function retryTranslationTransition(job: Job, facts: RetryTranslationFacts): JobTransition {
   if (isActiveJob(job)) {
     return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   }
-  if (!job.subtitleTrack || job.subtitleTrack.isChinese) {
-    return reject('TRANSLATION_NOT_APPLICABLE', TRANSLATION_NOT_APPLICABLE_MESSAGE);
-  }
-  if (!facts.translationConfigured) {
-    return missingDeepSeekKey('无法重试翻译');
-  }
-  if (!job.output.sourceSubtitlePath) {
-    return reject(
-      'SOURCE_SUBTITLE_MISSING',
-      '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
-    );
-  }
-  if (!facts.sourceSubtitleOnDisk) {
-    return reject(
-      'SOURCE_SUBTITLE_MISSING',
-      `本地原始字幕（Source Subtitle）文件缺失或为空（${job.output.sourceSubtitlePath}），请点击「重试下载」重新获取。`,
-    );
+  const ready = translationPreconditions(job, facts, '无法重试翻译');
+  if (!ready.ok) {
+    return ready;
   }
   return {
     ok: true,
@@ -351,9 +353,13 @@ export function openVideoFolderTransition(job: Job, facts: OpenVideoFolderFacts)
   return { ok: true, job };
 }
 
-export function beginTranslationTransition(job: Job, totalCues: number): JobTransition {
+export function beginTranslationTransition(job: Job, facts: BeginTranslationFacts): JobTransition {
   if (job.status !== 'queued_translation') {
     return reject('JOB_NOT_QUEUED_FOR_TRANSLATION', '任务已不在翻译队列中，不再开始翻译。');
+  }
+  const ready = translationPreconditions(job, facts, '无法翻译非中文字幕');
+  if (!ready.ok) {
+    return { ok: true, job: { ...job, status: 'translation_failed', errorMessage: ready.message } };
   }
   return {
     ok: true,
@@ -361,7 +367,7 @@ export function beginTranslationTransition(job: Job, totalCues: number): JobTran
       ...job,
       status: 'translating',
       errorMessage: null,
-      translationProgress: { completedCues: 0, totalCues },
+      translationProgress: null,
     },
   };
 }
@@ -373,26 +379,19 @@ export function translationProgressTransition(job: Job, translationProgress: Job
   return { ok: true, job: { ...job, translationProgress } };
 }
 
-export function missingTranslationKeyOutcome(): TranslationOutcome {
-  return { kind: 'failed', errorMessage: missingDeepSeekKey('无法翻译非中文字幕').message };
-}
-
 export type TranslationOutcome =
   | { kind: 'completed'; bilingualSubtitlePath: string; totalCues: number }
   | { kind: 'failed'; errorMessage: string };
 
 export function translationOutcomeTransition(job: Job, outcome: TranslationOutcome, now: string): JobTransition {
+  if (job.status !== 'translating') {
+    return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译结果不再写入。');
+  }
   if (outcome.kind === 'failed') {
-    if (job.status !== 'queued_translation' && job.status !== 'translating') {
-      return notTranslating();
-    }
     return {
       ok: true,
       job: { ...job, status: 'translation_failed', errorMessage: outcome.errorMessage },
     };
-  }
-  if (job.status !== 'translating') {
-    return notTranslating();
   }
   return {
     ok: true,
@@ -409,8 +408,4 @@ export function translationOutcomeTransition(job: Job, outcome: TranslationOutco
       completedAt: now,
     },
   };
-}
-
-function notTranslating(): JobLifecycleRejection {
-  return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译结果不再写入。');
 }

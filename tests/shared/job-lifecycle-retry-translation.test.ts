@@ -120,8 +120,7 @@ describe('Job lifecycle: retry translation', () => {
       expect(retryTranslationTransition(job, { translationConfigured: true, sourceSubtitleOnDisk: false })).toEqual({
         ok: false,
         code: 'SOURCE_SUBTITLE_MISSING',
-        message:
-          '本地原始字幕（Source Subtitle）文件缺失或为空（/downloads/Lifecycle Video [lcVid000001]/source/Lifecycle Video [lcVid000001].en.srt），请点击「重试下载」重新获取。',
+        message: '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。',
       });
     });
 

@@ -1,52 +1,43 @@
 import type { Job, JobTranslationProgress } from '../../shared/types.js';
 import {
-  missingTranslationKeyOutcome,
-  TRANSLATION_NOT_APPLICABLE_MESSAGE,
+  SOURCE_SUBTITLE_MISSING_MESSAGE,
+  type BeginTranslationFacts,
   type TranslationOutcome,
 } from '../../shared/jobLifecycle.js';
 import { isTranslationConfigured, type SettingsStore } from '../settingsStore.js';
 import type { Clock } from '../clock.js';
 import type { StageRun } from './stageRun.js';
-import { MISSING_SOURCE_SUBTITLE, type VideoFolders } from '../videoFolder/index.js';
+import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
 import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from '../subtitlePipeline.js';
 import { createDeepSeekAdapter } from '../deepseek.js';
 import { translateSubtitleCues, type TranslationPipelineOptions } from '../subtitleTranslator.js';
 
-export interface TranslationJobContext {
+interface TranslationJobContext {
   settingsStore: SettingsStore;
   clock: Clock;
   videoFolders: VideoFolders;
   translationOptions: TranslationPipelineOptions;
 }
 
-export type TranslationStageRun = StageRun<[totalCues: number], JobTranslationProgress, TranslationOutcome>;
+type TranslationStageRun = StageRun<[facts: BeginTranslationFacts], JobTranslationProgress, TranslationOutcome>;
 
 export async function runTranslationJob(
   ctx: TranslationJobContext,
   initialJob: Job,
   run: TranslationStageRun,
 ): Promise<void> {
-  const subtitleTrack = initialJob.subtitleTrack;
-  const sourceSubtitlePath = initialJob.output.sourceSubtitlePath;
-
-  if (!subtitleTrack || subtitleTrack.isChinese) {
-    await run.settle({
-      kind: 'failed',
-      errorMessage: TRANSLATION_NOT_APPLICABLE_MESSAGE,
-    });
-    return;
-  }
-
-  if (!sourceSubtitlePath) {
-    await run.settle({
-      kind: 'failed',
-      errorMessage: MISSING_SOURCE_SUBTITLE,
-    });
+  const config = await ctx.settingsStore.getConfig();
+  const folder = ctx.videoFolders.at(initialJob.output);
+  const translatingJob = await run.begin({
+    translationConfigured: isTranslationConfigured(config),
+    sourceSubtitleOnDisk: await folder.hasSourceSubtitle(),
+  });
+  const subtitleTrack = translatingJob?.subtitleTrack;
+  if (translatingJob?.status !== 'translating' || !subtitleTrack) {
     return;
   }
 
   try {
-    const folder = ctx.videoFolders.at(initialJob.output);
     const sourceSubtitleContent = await folder.readSourceSubtitle();
 
     const parsedCues = parseSubtitleCues(sourceSubtitleContent);
@@ -55,22 +46,13 @@ export async function runTranslationJob(
       throw new Error('预处理后的字幕内容为空，无法翻译。');
     }
 
-    const config = await ctx.settingsStore.getConfig();
-    if (!isTranslationConfigured(config)) {
-      await run.settle(missingTranslationKeyOutcome());
-      return;
-    }
-
-    const translatingJob = await run.begin(preparedCues.length);
-    if (!translatingJob) {
-      return;
-    }
+    run.progress({ completedCues: 0, totalCues: preparedCues.length });
 
     const bilingualCues = await translateSubtitleCues({
       clock: ctx.clock,
       cues: preparedCues,
       sourceLanguage: `${subtitleTrack.languageName} (${subtitleTrack.languageCode})`,
-      videoTitle: initialJob.title,
+      videoTitle: translatingJob.title,
       deepSeek: createDeepSeekAdapter(config.deepseek, { clock: ctx.clock }),
       signal: run.signal,
       ...ctx.translationOptions,
@@ -83,7 +65,7 @@ export async function runTranslationJob(
       return;
     }
 
-    const assContent = renderBilingualAss(bilingualCues, { title: initialJob.title });
+    const assContent = renderBilingualAss(bilingualCues, { title: translatingJob.title });
     const bilingualSubtitlePath = await folder.writeBilingual(assContent);
 
     await run.settle({
@@ -95,10 +77,16 @@ export async function runTranslationJob(
     if (err instanceof Error && err.name === 'AbortError') {
       return;
     }
-    const message =
-      err instanceof Error && err.message.trim()
-        ? err.message.trim()
-        : '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
-    await run.settle({ kind: 'failed', errorMessage: message });
+    await run.settle({ kind: 'failed', errorMessage: translationFailureMessage(err) });
   }
+}
+
+function translationFailureMessage(err: unknown): string {
+  if (err instanceof SourceSubtitleMissingError) {
+    return SOURCE_SUBTITLE_MISSING_MESSAGE;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim();
+  }
+  return '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
 }

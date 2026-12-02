@@ -9,7 +9,7 @@ import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { createDeferred } from '../helpers/lifecycleJobs.js';
 import { readJson } from '../helpers/narrow.js';
-import { chooseSelectOption } from '../helpers/uiSdkSelect.js';
+import { chooseOption } from '../helpers/uiSelect.js';
 
 describe('SettingsPage Cookie Source UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -62,7 +62,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     });
     expect(browserSelect).toHaveFocus();
-    await chooseSelectOption(user, browserSelect, 'Mozilla Firefox');
+    await chooseOption(user, browserSelect, 'Mozilla Firefox');
     expect(browserSelect).toHaveTextContent('Mozilla Firefox');
 
     await user.click(screen.getByRole('button', { name: '检测 Cookies' }));

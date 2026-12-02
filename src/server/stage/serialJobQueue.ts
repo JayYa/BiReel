@@ -1,5 +1,5 @@
-import type { Job } from '../shared/types.js';
-import type { Clock } from './clock.js';
+import type { Job } from '../../shared/types.js';
+import type { Clock } from '../clock.js';
 
 export function waitBounded(clock: Clock, promise: Promise<unknown> | null, timeoutMs: number): Promise<void> {
   if (!promise) {

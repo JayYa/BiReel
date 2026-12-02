@@ -1,6 +1,6 @@
-import type { JobTransition } from '../shared/jobLifecycle.js';
-import type { Job } from '../shared/types.js';
-import { isoNow, type Clock } from './clock.js';
+import type { JobTransition } from '../../shared/jobLifecycle.js';
+import type { Job } from '../../shared/types.js';
+import { isoNow, type Clock } from '../clock.js';
 
 export interface StageRun<BeginArgs extends unknown[], Progress, Outcome> {
   readonly signal: AbortSignal;

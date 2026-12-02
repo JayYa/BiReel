@@ -8,7 +8,7 @@ import {
   runTranslationJob,
   type TranslationJobContext,
   type TranslationStageRun,
-} from '../../src/server/translationJobRunner.js';
+} from '../../src/server/stage/index.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';

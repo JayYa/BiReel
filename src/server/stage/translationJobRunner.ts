@@ -1,16 +1,16 @@
-import type { Job, JobTranslationProgress } from '../shared/types.js';
+import type { Job, JobTranslationProgress } from '../../shared/types.js';
 import {
   missingTranslationKeyOutcome,
   TRANSLATION_NOT_APPLICABLE_MESSAGE,
   type TranslationOutcome,
-} from '../shared/jobLifecycle.js';
-import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
-import type { Clock } from './clock.js';
+} from '../../shared/jobLifecycle.js';
+import { isTranslationConfigured, type SettingsStore } from '../settingsStore.js';
+import type { Clock } from '../clock.js';
 import type { StageRun } from './stageRun.js';
-import { MISSING_SOURCE_SUBTITLE, type VideoFolders } from './videoFolder/index.js';
-import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from './subtitlePipeline.js';
-import { createDeepSeekAdapter } from './deepseek.js';
-import { translateSubtitleCues, type TranslationPipelineOptions } from './subtitleTranslator.js';
+import { MISSING_SOURCE_SUBTITLE, type VideoFolders } from '../videoFolder/index.js';
+import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from '../subtitlePipeline.js';
+import { createDeepSeekAdapter } from '../deepseek.js';
+import { translateSubtitleCues, type TranslationPipelineOptions } from '../subtitleTranslator.js';
 
 export interface TranslationJobContext {
   settingsStore: SettingsStore;

@@ -20,7 +20,6 @@ import {
   type JobTransition,
   type TranslationFacts,
 } from '../shared/jobLifecycle.js';
-import { runDownloadJob } from './downloadJobRunner.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
@@ -28,11 +27,17 @@ import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
 import { JobValidationError, checkDefaultDownloadDir, validateCreateJobInput } from './jobValidation.js';
-import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
-import { createStageRun, type StageRun, type StageRunOptions } from './stageRun.js';
+import {
+  createStageRun,
+  runDownloadJob,
+  runTranslationJob,
+  SerialJobQueue,
+  waitBounded,
+  type StageRun,
+  type StageRunOptions,
+} from './stage/index.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
-import { runTranslationJob } from './translationJobRunner.js';
 import {
   invalidVideoFolderPathError,
   isSameVideoFolderPath,

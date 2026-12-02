@@ -1,11 +1,11 @@
-import type { DownloadOutcome } from '../shared/jobLifecycle.js';
-import type { Job, JobDownloadProgress } from '../shared/types.js';
-import type { Clock } from './clock.js';
-import type { SettingsStore } from './settingsStore.js';
+import type { DownloadOutcome } from '../../shared/jobLifecycle.js';
+import type { Job, JobDownloadProgress } from '../../shared/types.js';
+import type { Clock } from '../clock.js';
+import type { SettingsStore } from '../settingsStore.js';
 import type { StageRun } from './stageRun.js';
-import { checkDefaultDownloadDir, JobValidationError } from './jobValidation.js';
-import type { VideoFolder, VideoFolders } from './videoFolder/index.js';
-import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
+import { checkDefaultDownloadDir, JobValidationError } from '../jobValidation.js';
+import type { VideoFolder, VideoFolders } from '../videoFolder/index.js';
+import { YtDlpError, type YtDlp, type YtDlpProgress } from '../ytDlp/index.js';
 
 export interface DownloadJobContext {
   settingsStore: SettingsStore;

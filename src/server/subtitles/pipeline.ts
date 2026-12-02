@@ -420,8 +420,22 @@ function formatSrtTimestampFromMs(ms: number): string {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(millis).padStart(3, '0')}`;
 }
 
-export function normalizeSubtitleToSrt(rawContent: string): string {
-  const cues = parseSubtitleCues(rawContent, '字幕文件内容为空或格式无法解析，无法规范化为 .srt');
+export type NormalizedSubtitle = { kind: 'srt'; srt: string } | { kind: 'no_usable_cue' };
+
+export function normalizeSubtitleToSrt(rawContent: string): NormalizedSubtitle {
+  let cues: SubtitleCue[];
+  try {
+    cues = parseSubtitleCues(rawContent);
+  } catch (err) {
+    if (err instanceof NoUsableCueError) {
+      return { kind: 'no_usable_cue' };
+    }
+    throw err;
+  }
+  return { kind: 'srt', srt: renderSrt(cues) };
+}
+
+function renderSrt(cues: SubtitleCue[]): string {
   return `${cues
     .map(
       (cue) =>

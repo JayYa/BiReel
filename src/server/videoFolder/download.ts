@@ -4,7 +4,7 @@ import type { DownloadedFiles, DownloadOutcome } from '../../shared/jobLifecycle
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
-import { NoUsableCueError, normalizeSubtitleToSrt } from '../subtitles/index.js';
+import { normalizeSubtitleToSrt } from '../subtitles/index.js';
 import { sourceSubtitlePathOf, type FolderPaths } from './naming.js';
 import { overwrite, removeWithRetry } from './removal.js';
 
@@ -124,17 +124,6 @@ async function findDownloadedSubtitle(paths: FolderPaths, languageCode: string):
   return best === undefined ? null : path.join(paths.videoFolder, best);
 }
 
-function tryNormalizeSubtitleToSrt(rawContent: string): string | null {
-  try {
-    return normalizeSubtitleToSrt(rawContent);
-  } catch (err) {
-    if (err instanceof NoUsableCueError) {
-      return null;
-    }
-    throw err;
-  }
-}
-
 async function removeConflictingRootSubtitles(
   paths: FolderPaths,
   keep: 'none' | 'chinese',
@@ -192,8 +181,8 @@ export async function receiveDownload(
     };
   }
 
-  const normalizedSrt = tryNormalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
-  if (normalizedSrt === null) {
+  const normalized = normalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
+  if (normalized.kind === 'no_usable_cue') {
     await removeIntermediateSubtitles(paths, clock);
     return {
       kind: 'failed',
@@ -203,13 +192,13 @@ export async function receiveDownload(
   }
 
   if (track.isChinese) {
-    await keepSubtitle(paths, paths.chineseSubtitle, normalizedSrt, 'chinese', clock);
+    await keepSubtitle(paths, paths.chineseSubtitle, normalized.srt, 'chinese', clock);
     return { kind: 'chinese', ...files, chineseSubtitlePath: paths.chineseSubtitle };
   }
 
   const sourceSubtitlePath = sourceSubtitlePathOf(paths, track.languageCode);
   await fs.mkdir(paths.sourceDir, { recursive: true });
-  await keepSubtitle(paths, sourceSubtitlePath, normalizedSrt, 'none', clock);
+  await keepSubtitle(paths, sourceSubtitlePath, normalized.srt, 'none', clock);
   return { kind: 'source_subtitle', ...files, sourceSubtitlePath };
 }
 

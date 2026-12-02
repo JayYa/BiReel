@@ -1,12 +1,12 @@
 export {
   escapeAssText,
   formatAssTimestamp,
-  NoUsableCueError,
   normalizeSubtitleToSrt,
   parseSubtitleCues,
   preprocessSubtitleCues,
   renderBilingualAss,
   type BilingualCue,
+  type NormalizedSubtitle,
   type RenderBilingualAssOptions,
   type SubtitleCue,
 } from './pipeline.js';

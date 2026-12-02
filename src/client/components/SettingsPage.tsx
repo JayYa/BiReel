@@ -1,5 +1,7 @@
-import { AlertCircle, CheckCircle2, Save } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Button } from '@ui-sdk/react/button';
+import { toast } from '@ui-sdk/react/toast';
+import { AlertCircle, Save } from 'lucide-react';
+import { useState, type MouseEvent } from 'react';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
@@ -14,25 +16,16 @@ import { buildSelectedCookieSource } from './settings/cookieSource.js';
 import { DeepSeekSection } from './settings/DeepSeekSection.js';
 import { DownloadDirSection } from './settings/DownloadDirSection.js';
 import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
-import type { SettingsFeedback } from './settings/settingsFeedback.js';
 
 interface SettingsPageProps {
   api: BiReelApiClient;
   health: HealthResponse | null;
   settings: PublicSettings | null;
-  healthLoading: boolean;
   onRefreshHealth: () => Promise<void>;
   onSettingsSaved: (updated: PublicSettings) => void;
 }
 
-export function SettingsPage({
-  api,
-  health,
-  settings,
-  healthLoading,
-  onRefreshHealth,
-  onSettingsSaved,
-}: SettingsPageProps) {
+export function SettingsPage({ api, health, settings, onRefreshHealth, onSettingsSaved }: SettingsPageProps) {
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
@@ -46,8 +39,7 @@ export function SettingsPage({
   const [cookieModeTouched, setCookieModeTouched] = useState(false);
   const [prevSettings, setPrevSettings] = useState<PublicSettings | null>(null);
 
-  const [saving, setSaving] = useState(false);
-  const [saveFeedback, setSaveFeedback] = useState<SettingsFeedback | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (settings && settings !== prevSettings) {
     setPrevSettings(settings);
@@ -66,11 +58,11 @@ export function SettingsPage({
     setClearSavedApiKey(false);
   }
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSave = async (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
-    setSaveFeedback(null);
+    if (!event.currentTarget.closest('form')?.reportValidity()) return;
+    setSaveError(null);
 
-    setSaving(true);
     try {
       const deepseekPatch: { apiKey?: string; baseUrl?: string; model?: string } = {
         baseUrl: baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL,
@@ -95,23 +87,17 @@ export function SettingsPage({
       onSettingsSaved(updated);
       setApiKeyInput('');
       setClearSavedApiKey(false);
-      setSaveFeedback({ type: 'success', text: '设置已保存，服务重启后将自动恢复。' });
+      toast.success('设置已保存');
       await onRefreshHealth();
     } catch (err) {
-      setSaveFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : '保存设置失败',
-      });
-    } finally {
-      setSaving(false);
+      setSaveError(err instanceof Error ? err.message : '保存设置失败');
     }
   };
 
   return (
-    <form className="page-stack" onSubmit={(event) => void handleSubmit(event)}>
+    <form onSubmit={(event) => event.preventDefault()}>
       <EnvironmentCheckSection
         health={health}
-        healthLoading={healthLoading}
         onRefreshHealth={onRefreshHealth}
         ytDlpPath={ytDlpPath}
         onYtDlpPathChange={setYtDlpPath}
@@ -125,7 +111,7 @@ export function SettingsPage({
         settings={settings}
         defaultDownloadDir={defaultDownloadDir}
         onDefaultDownloadDirChange={setDefaultDownloadDir}
-        onFeedback={setSaveFeedback}
+        onError={setSaveError}
       />
 
       <DeepSeekSection
@@ -157,25 +143,16 @@ export function SettingsPage({
         }}
       />
 
-      <div className="save-bar">
-        <div className="save-bar-status">
-          {saveFeedback && (
-            <div
-              className={`inline-feedback ${
-                saveFeedback.type === 'success' ? 'inline-feedback-success' : 'inline-feedback-error'
-              }`}
-              role="status"
-            >
-              {saveFeedback.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-              <span>{saveFeedback.text}</span>
-            </div>
-          )}
-        </div>
-        <button type="submit" className="btn btn-primary" disabled={saving}>
-          <Save size={15} />
-          {saving ? '保存中…' : '保存设置'}
-        </button>
-      </div>
+      {saveError && (
+        <p role="alert">
+          <AlertCircle />
+          {saveError}
+        </p>
+      )}
+      <Button type="submit" onClick={handleSave}>
+        <Save />
+        保存设置
+      </Button>
     </form>
   );
 }

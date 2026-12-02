@@ -34,7 +34,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [jobList, dispatchJobList] = useReducer(reduceJobList, initialJobListState);
   const jobs = useMemo(() => selectJobs(jobList), [jobList]);
-  const [healthLoading, setHealthLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const settingsMutatedRef = useRef(false);
@@ -48,7 +47,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
   const refreshHealth = useCallback(async () => {
     if (!mountedRef.current) return;
-    setHealthLoading(true);
     try {
       const nextHealth = await api.fetchHealth();
       if (!mountedRef.current) return;
@@ -56,17 +54,12 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     } catch (err) {
       if (!mountedRef.current) return;
       setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
-    } finally {
-      if (mountedRef.current) {
-        setHealthLoading(false);
-      }
     }
   }, [api]);
 
   const loadInitialData = useCallback(async () => {
     if (!mountedRef.current) return;
     setLoadError(null);
-    setHealthLoading(true);
     try {
       const [nextSettings, nextHealth, nextJobs] = await Promise.all([
         api.fetchSettings(),
@@ -80,10 +73,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     } catch (err) {
       if (!mountedRef.current) return;
       setLoadError(err instanceof Error ? err.message : '加载配置失败');
-    } finally {
-      if (mountedRef.current) {
-        setHealthLoading(false);
-      }
     }
   }, [api]);
 
@@ -103,11 +92,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
       .catch((err: unknown) => {
         if (cancelled) return;
         setLoadError(err instanceof Error ? err.message : '加载配置失败');
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setHealthLoading(false);
-        }
       });
     return () => {
       cancelled = true;
@@ -258,7 +242,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             api={api}
             health={health}
             settings={settings}
-            healthLoading={healthLoading}
             onRefreshHealth={refreshHealth}
             onSettingsSaved={(updated) => {
               settingsMutatedRef.current = true;

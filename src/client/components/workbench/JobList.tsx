@@ -25,7 +25,6 @@ export function JobList({
   onRequestDelete,
 }: JobListProps) {
   const [jobActionErrors, setJobActionErrors] = useState<Record<string, string>>({});
-  const [busyJobActions, setBusyJobActions] = useState<Record<string, string>>({});
 
   const clearJobActionError = (jobId: string) => {
     setJobActionErrors((prev) => {
@@ -36,70 +35,47 @@ export function JobList({
     });
   };
 
-  const runJobAction = async (
-    jobId: string,
-    actionKey: string,
-    fallbackError: string,
-    action: () => void | Promise<void>,
-  ) => {
+  const runJobAction = async (jobId: string, fallbackError: string, action: () => void | Promise<void>) => {
     clearJobActionError(jobId);
-    setBusyJobActions((prev) => ({ ...prev, [jobId]: actionKey }));
     try {
       await action();
     } catch (err) {
       const message = err instanceof Error ? err.message : fallbackError;
       setJobActionErrors((prev) => ({ ...prev, [jobId]: message }));
-    } finally {
-      setBusyJobActions((prev) => {
-        if (!(jobId in prev)) return prev;
-        const next = { ...prev };
-        delete next[jobId];
-        return next;
-      });
     }
   };
 
   const translationConfigured = settings?.deepseek.hasApiKey ?? true;
 
   return (
-    <section className="card" aria-label="任务列表">
-      <div className="card-header">
-        <div>
-          <h2 className="card-title">
-            <ListVideo size={17} />
-            任务列表
-          </h2>
-          <p className="card-subtitle">下载队列与翻译队列独立串行执行（互不阻塞），进度与状态通过实时推送同步</p>
-        </div>
-        <span className="pill pill-neutral">共 {jobs.length} 条</span>
-      </div>
+    <section aria-label="任务列表">
+      <h2>
+        <ListVideo aria-hidden="true" />
+        任务列表
+      </h2>
+      <p>下载队列与翻译队列独立串行执行（互不阻塞），进度与状态通过实时推送同步</p>
+      <span>共 {jobs.length} 条</span>
 
       {jobs.length === 0 ? (
-        <div className="job-empty-state">暂无下载任务。请在上方粘贴 YouTube 链接解析后点击「开始下载」。</div>
+        <p>暂无下载任务。请在上方粘贴 YouTube 链接解析后点击「开始下载」。</p>
       ) : (
-        <div className="job-list">
+        <div>
           {jobs.map((job) => (
             <JobListItem
               key={job.id}
               job={job}
-              busyAction={busyJobActions[job.id]}
               actionError={jobActionErrors[job.id]}
               onNavigateSettings={onNavigateSettings}
-              onCancel={
-                onCancelJob && (() => void runJobAction(job.id, 'cancel', '取消任务失败', () => onCancelJob(job.id)))
-              }
+              onCancel={onCancelJob && (() => runJobAction(job.id, '取消任务失败', () => onCancelJob(job.id)))}
               onRetryDownload={
-                onRetryDownload &&
-                (() => void runJobAction(job.id, 'retry-download', '重试下载失败', () => onRetryDownload(job.id)))
+                onRetryDownload && (() => runJobAction(job.id, '重试下载失败', () => onRetryDownload(job.id)))
               }
               onRetryTranslation={
-                onRetryTranslation &&
-                (() => void runJobAction(job.id, 'retry-translation', '重试翻译失败', () => onRetryTranslation(job.id)))
+                onRetryTranslation && (() => runJobAction(job.id, '重试翻译失败', () => onRetryTranslation(job.id)))
               }
               translationConfigured={translationConfigured}
               onOpenFolder={
-                onOpenVideoFolder &&
-                (() => void runJobAction(job.id, 'open-folder', '打开所在文件夹失败', () => onOpenVideoFolder(job.id)))
+                onOpenVideoFolder && (() => runJobAction(job.id, '打开所在文件夹失败', () => onOpenVideoFolder(job.id)))
               }
               onDelete={
                 onRequestDelete &&

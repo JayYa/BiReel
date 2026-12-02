@@ -104,6 +104,10 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(within(jobList).getByText('下载中')).toBeInTheDocument();
       expect(within(jobList).getByText(/35\.0%|35%/)).toBeInTheDocument();
     });
+    const downloadBar = within(jobList).getByRole('progressbar', { name: '下载进度' });
+    expect(downloadBar).toHaveAttribute('aria-valuenow', '35');
+    expect(downloadBar).toHaveAttribute('aria-valuemin', '0');
+    expect(downloadBar).toHaveAttribute('aria-valuemax', '100');
 
     const cancelBtn = within(jobList).getByRole('button', { name: '取消' });
     expect(within(jobList).queryByRole('button', { name: '删除' })).not.toBeInTheDocument();

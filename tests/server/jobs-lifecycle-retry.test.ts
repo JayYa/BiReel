@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Job, JobsListResponse } from '../../src/shared/types.js';
+import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
   createDeferred,
@@ -14,6 +14,7 @@ import {
   waitForCondition,
 } from '../helpers/lifecycleJobs.js';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
+import { readJson, required } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 describe('Job lifecycle: retry-download and retry-translation (integration)', () => {
@@ -74,11 +75,11 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
           subtitleTrack: null,
         }),
       });
-      const failedJob = (await createFailRes.json()) as Job;
+      const failedJob = await readJson(createFailRes, isJob);
 
       await waitForCondition(async () => {
         const res = await fetch(`${harness.baseUrl}/api/jobs`);
-        const data = (await res.json()) as JobsListResponse;
+        const data = await readJson(res, isJobsListResponse);
         return data.jobs.find((j) => j.id === failedJob.id)?.status === 'download_failed';
       });
 
@@ -86,13 +87,13 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
         method: 'POST',
       });
       expect(retryRes.status).toBe(200);
-      const retried = (await retryRes.json()) as Job;
+      const retried = await readJson(retryRes, isJob);
       expect(retried.status).toBe('queued_download');
       expect(retried.errorMessage).toBeNull();
 
       await waitForCondition(async () => {
         const res = await fetch(`${harness.baseUrl}/api/jobs`);
-        const data = (await res.json()) as JobsListResponse;
+        const data = await readJson(res, isJobsListResponse);
         return data.jobs.find((j) => j.id === failedJob.id)?.status === 'completed';
       });
 
@@ -145,7 +146,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
           subtitleTrack: makeEnglishTrack(),
         }),
       });
-      const cancelJob = (await createCancelRes.json()) as Job;
+      const cancelJob = await readJson(createCancelRes, isJob);
 
       await cancelRet02Started.promise;
 
@@ -159,7 +160,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
 
       await waitForCondition(async () => {
         const res = await fetch(`${harness.baseUrl}/api/jobs`);
-        const data = (await res.json()) as JobsListResponse;
+        const data = await readJson(res, isJobsListResponse);
         return data.jobs.find((j) => j.id === cancelJob.id)?.status === 'completed';
       });
 
@@ -240,11 +241,11 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
         subtitleTrack: makeEnglishTrack(),
       }),
     });
-    const job = (await createRes.json()) as Job;
+    const job = await readJson(createRes, isJob);
 
     await waitForCondition(async () => {
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = (await res.json()) as JobsListResponse;
+      const data = await readJson(res, isJobsListResponse);
       return data.jobs.find((j) => j.id === job.id)?.status === 'translation_failed';
     });
 
@@ -256,12 +257,12 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       method: 'POST',
     });
     expect(retry1Res.status).toBe(200);
-    const retry1Job = (await retry1Res.json()) as Job;
+    const retry1Job = await readJson(retry1Res, isJob);
     expect(retry1Job.status).toBe('queued_translation');
 
     await waitForCondition(async () => {
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = (await res.json()) as JobsListResponse;
+      const data = await readJson(res, isJobsListResponse);
       return data.jobs.find((j) => j.id === job.id)?.status === 'completed';
     });
 
@@ -278,7 +279,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
 
     await waitForCondition(async () => {
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = (await res.json()) as JobsListResponse;
+      const data = await readJson(res, isJobsListResponse);
       return data.jobs.find((j) => j.id === job.id)?.status === 'completed';
     });
 
@@ -287,15 +288,15 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     expect(assV2).toContain('二次覆盖译文 1');
     expect(assV2).not.toContain('首次恢复译文 1');
 
-    const latestList = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as JobsListResponse;
-    const latestJob = latestList.jobs.find((j) => j.id === job.id)!;
-    await fs.rm(latestJob.output.sourceSubtitlePath!, { force: true });
+    const latestList = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+    const latestJob = required(latestList.jobs.find((j) => j.id === job.id), `job ${job.id}`);
+    await fs.rm(required(latestJob.output.sourceSubtitlePath, 'sourceSubtitlePath'), { force: true });
 
     const missingSourceRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, {
       method: 'POST',
     });
     expect(missingSourceRes.status).toBe(400);
-    const missingSourceBody = (await missingSourceRes.json()) as { error: string; code?: string };
+    const missingSourceBody = await readJson(missingSourceRes, isApiErrorResponse);
     expect(missingSourceBody.code).toBe('SOURCE_SUBTITLE_MISSING');
   });
 });

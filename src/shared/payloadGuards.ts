@@ -21,6 +21,7 @@ import {
   SUBTITLE_ORIGINS,
   SUPPORTED_BROWSERS,
   YT_DLP_FAILURE_KINDS,
+  type ApiErrorResponse,
   type BinaryHealth,
   type BinaryPathsConfig,
   type CookieSource,
@@ -62,6 +63,12 @@ export const isYtDlpFailure = objectOf<YtDlpFailure>({
   message: isString,
   hint: optional(isString),
   detail: optional(isString),
+});
+
+export const isApiErrorResponse = objectOf<ApiErrorResponse>({
+  error: isString,
+  code: optional(isString),
+  failure: optional(isYtDlpFailure),
 });
 
 const isBinaryHealth = objectOf<BinaryHealth>({

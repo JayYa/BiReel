@@ -2,8 +2,10 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Job, SubtitleTrack } from '../../src/shared/types.js';
+import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import type { SubtitleTrack } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { readJson, required } from '../helpers/narrow.js';
 import {
   connectSse,
   createDeepSeekStubServer,
@@ -11,7 +13,6 @@ import {
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
-import { readJson } from '../helpers/companionExtension.js';
 import { waitForJob } from '../helpers/downloadJobs.js';
 import { createDeferred, extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
 
@@ -79,7 +80,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       }),
     });
     expect(rejectedRes.status).toBe(400);
-    const errBody = await readJson<{ error: string; code?: string }>(rejectedRes);
+    const errBody = await readJson(rejectedRes, isApiErrorResponse);
     expect(errBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
     expect(errBody.error).toContain('DeepSeek API Key');
     expect(errBody.error).toContain('设置');
@@ -101,7 +102,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       }),
     });
     expect(zhRes.status).toBe(201);
-    const zhJob = await readJson<Job>(zhRes);
+    const zhJob = await readJson(zhRes, isJob);
 
     const noSubRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
@@ -113,10 +114,10 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       }),
     });
     expect(noSubRes.status).toBe(201);
-    const noSubJob = (await noSubRes.json()) as Job;
+    const noSubJob = await readJson(noSubRes, isJob);
 
     await waitForCondition(async () => {
-      const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+      const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       return (
         list.jobs.find((j) => j.id === zhJob.id)?.status === 'completed' &&
         list.jobs.find((j) => j.id === noSubJob.id)?.status === 'completed'
@@ -213,15 +214,15 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         }),
       });
       expect(res.status).toBe(201);
-      const created = (await res.json()) as Job;
+      const created = await readJson(res, isJob);
 
       await waitForCondition(async () => {
-        const list = (await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] };
+        const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
         return list.jobs.find((j) => j.id === created.id)?.status === 'completed';
       });
 
-      const finalJobs = ((await (await fetch(`${harness.baseUrl}/api/jobs`)).json()) as { jobs: Job[] }).jobs;
-      const doneJob = finalJobs.find((j) => j.id === created.id)!;
+      const finalJobs = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
+      const doneJob = required(finalJobs.find((j) => j.id === created.id), `job ${created.id}`);
 
       expect(stub.requests).toHaveLength(1);
       expect(stub.requests[0]?.url).toBe('/chat/completions');
@@ -313,7 +314,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       origin: 'manual',
       isChinese: false,
     };
-    const job = await readJson<Job>(
+    const job = await readJson(
       await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -323,6 +324,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
           subtitleTrack: enTrack,
         }),
       }),
+      isJob,
     );
 
     try {
@@ -347,7 +349,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         subtitleTrack: enTrack,
       }),
     });
-    const createErr = await readJson<{ error: string }>(createRes);
+    const createErr = await readJson(createRes, isApiErrorResponse);
     expect(failed.errorMessage).toBe(createErr.error);
   });
 });

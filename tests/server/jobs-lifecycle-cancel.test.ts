@@ -2,20 +2,21 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { Job, JobsListResponse } from '../../src/shared/types.js';
+import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
   createDeferred,
   extractOutputBase,
   extractTargetCues,
+  extractUserMessage,
   makeEnglishTrack,
   makeSourceVideo,
   trackLifecycleResources,
   waitForCondition,
 } from '../helpers/lifecycleJobs.js';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
+import { readJson } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
-import { readJson } from '../helpers/companionExtension.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 
@@ -75,7 +76,7 @@ describe('Job lifecycle: cancel (integration)', () => {
           subtitleTrack: null,
         }),
       });
-      const jobA = await readJson<Job>(jobARes);
+      const jobA = await readJson(jobARes, isJob);
 
       const jobBRes = await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
@@ -86,7 +87,7 @@ describe('Job lifecycle: cancel (integration)', () => {
           subtitleTrack: null,
         }),
       });
-      const jobB = await readJson<Job>(jobBRes);
+      const jobB = await readJson(jobBRes, isJob);
 
       const jobCRes = await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
@@ -97,7 +98,7 @@ describe('Job lifecycle: cancel (integration)', () => {
           subtitleTrack: null,
         }),
       });
-      const jobC = await readJson<Job>(jobCRes);
+      const jobC = await readJson(jobCRes, isJob);
 
       await jobAStarted.promise;
 
@@ -120,7 +121,7 @@ describe('Job lifecycle: cancel (integration)', () => {
 
       await waitForCondition(async () => {
         const res = await fetch(`${harness.baseUrl}/api/jobs`);
-        const data = await readJson<JobsListResponse>(res);
+        const data = await readJson(res, isJobsListResponse);
         const foundB = data.jobs.find((j) => j.id === jobB.id);
         return foundB?.status === 'completed';
       });
@@ -150,7 +151,7 @@ describe('Job lifecycle: cancel (integration)', () => {
 
       await harness.restart();
       const afterRestartRes = await fetch(`${harness.baseUrl}/api/jobs`);
-      const afterRestart = await readJson<JobsListResponse>(afterRestartRes);
+      const afterRestart = await readJson(afterRestartRes, isJobsListResponse);
       expect(afterRestart.jobs.find((j) => j.id === jobA.id)?.status).toBe('cancelled');
       expect(afterRestart.jobs.find((j) => j.id === jobC.id)?.status).toBe('cancelled');
       expect(afterRestart.jobs.find((j) => j.id === jobB.id)?.status).toBe('completed');
@@ -174,10 +175,8 @@ describe('Job lifecycle: cancel (integration)', () => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-          messages?: Array<{ role: string; content: string }>;
-        };
-        const userMsg = body.messages?.find((m) => m.role === 'user')?.content ?? '';
+        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const userMsg = extractUserMessage(body);
         const cues = extractTargetCues(body);
 
         if (userMsg.includes('Translate Cancel A')) {
@@ -241,7 +240,7 @@ describe('Job lifecycle: cancel (integration)', () => {
         subtitleTrack: makeEnglishTrack(),
       }),
     });
-    const jobA = await readJson<Job>(jobARes);
+    const jobA = await readJson(jobARes, isJob);
 
     await transAInFlight.promise;
 
@@ -254,11 +253,11 @@ describe('Job lifecycle: cancel (integration)', () => {
         subtitleTrack: makeEnglishTrack(),
       }),
     });
-    const jobB = await readJson<Job>(jobBRes);
+    const jobB = await readJson(jobBRes, isJob);
 
     await waitForCondition(async () => {
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = await readJson<JobsListResponse>(res);
+      const data = await readJson(res, isJobsListResponse);
       return data.jobs.find((j) => j.id === jobB.id)?.status === 'queued_translation';
     });
 
@@ -266,7 +265,7 @@ describe('Job lifecycle: cancel (integration)', () => {
       method: 'POST',
     });
     expect(cancelRes.status).toBe(200);
-    const cancelledA = await readJson<Job>(cancelRes);
+    const cancelledA = await readJson(cancelRes, isJob);
     expect(cancelledA.status).toBe('cancelled');
 
     await transAAbortedOnServer.promise;
@@ -276,7 +275,7 @@ describe('Job lifecycle: cancel (integration)', () => {
 
     await waitForCondition(async () => {
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = await readJson<JobsListResponse>(res);
+      const data = await readJson(res, isJobsListResponse);
       return data.jobs.find((j) => j.id === jobB.id)?.status === 'completed';
     });
   });
@@ -363,7 +362,7 @@ describe('Job lifecycle: cancel (integration)', () => {
           subtitleTrack: makeEnglishTrack(),
         }),
       });
-      const job = await readJson<Job>(jobRes);
+      const job = await readJson(jobRes, isJob);
       videoFolder = job.output.videoFolder;
 
       await settleWritten.promise;
@@ -383,7 +382,7 @@ describe('Job lifecycle: cancel (integration)', () => {
       await deepSeekAborted.promise;
 
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = await readJson<JobsListResponse>(res);
+      const data = await readJson(res, isJobsListResponse);
       expect(data.jobs.find((j) => j.id === job.id)?.status).toBe('cancelled');
       const entries = await fs.readdir(videoFolder);
       expect(entries.some((name) => name.endsWith('.ass'))).toBe(false);

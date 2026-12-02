@@ -59,9 +59,13 @@ export interface TargetCue {
 const isChatMessages = arrayOf(objectOf<{ role: string; content: string }>({ role: isString, content: isString }));
 const isTargetCues = arrayOf(objectOf<TargetCue>({ index: isNumber, text: isString }));
 
-export function extractTargetCues(bodyJson: unknown): TargetCue[] {
+export function extractUserMessage(bodyJson: unknown): string {
   const messages = isRecord(bodyJson) && isChatMessages(bodyJson.messages) ? bodyJson.messages : [];
-  const userMsg = messages.find((m) => m.role === 'user')?.content ?? '';
+  return messages.find((m) => m.role === 'user')?.content ?? '';
+}
+
+export function extractTargetCues(bodyJson: unknown): TargetCue[] {
+  const userMsg = extractUserMessage(bodyJson);
   const marker = 'TARGET_CUES_JSON:';
   const idx = userMsg.indexOf(marker);
   if (idx === -1) return [];

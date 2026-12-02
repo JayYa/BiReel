@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Job, JobsListResponse } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
+import { isDeleteJobResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import {
@@ -13,6 +12,7 @@ import {
   waitForCondition,
 } from '../helpers/lifecycleJobs.js';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
+import { readJson } from '../helpers/narrow.js';
 
 describe('Job lifecycle: delete (integration)', () => {
   const { harnesses } = trackLifecycleResources();
@@ -51,7 +51,7 @@ describe('Job lifecycle: delete (integration)', () => {
           subtitleTrack: null,
         }),
       });
-      const keepJob = (await keepRes.json()) as Job;
+      const keepJob = await readJson(keepRes, isJob);
 
       const purgeRes = await fetch(`${harness.baseUrl}/api/jobs`, {
         method: 'POST',
@@ -62,11 +62,11 @@ describe('Job lifecycle: delete (integration)', () => {
           subtitleTrack: null,
         }),
       });
-      const purgeJob = (await purgeRes.json()) as Job;
+      const purgeJob = await readJson(purgeRes, isJob);
 
       await waitForCondition(async () => {
         const res = await fetch(`${harness.baseUrl}/api/jobs`);
-        const data = (await res.json()) as JobsListResponse;
+        const data = await readJson(res, isJobsListResponse);
         return (
           data.jobs.find((j) => j.id === keepJob.id)?.status === 'completed' &&
           data.jobs.find((j) => j.id === purgeJob.id)?.status === 'completed'
@@ -82,7 +82,7 @@ describe('Job lifecycle: delete (integration)', () => {
           subtitleTrack: null,
         }),
       });
-      const activeJob = (await activeRes.json()) as Job;
+      const activeJob = await readJson(activeRes, isJob);
       await activeStarted.promise;
 
       const deleteActiveRes = await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}`, {
@@ -97,11 +97,7 @@ describe('Job lifecycle: delete (integration)', () => {
         method: 'DELETE',
       });
       expect(delKeepRes.status).toBe(200);
-      const delKeepBody = (await delKeepRes.json()) as {
-        ok: true;
-        jobId: string;
-        deletedFiles: boolean;
-      };
+      const delKeepBody = await readJson(delKeepRes, isDeleteJobResponse);
       expect(delKeepBody).toEqual({ ok: true, jobId: keepJob.id, deletedFiles: false });
 
       await expect(
@@ -117,11 +113,7 @@ describe('Job lifecycle: delete (integration)', () => {
         { method: 'DELETE' },
       );
       expect(delPurgeRes.status).toBe(200);
-      const delPurgeBody = (await delPurgeRes.json()) as {
-        ok: true;
-        jobId: string;
-        deletedFiles: boolean;
-      };
+      const delPurgeBody = await readJson(delPurgeRes, isDeleteJobResponse);
       expect(delPurgeBody).toEqual({ ok: true, jobId: purgeJob.id, deletedFiles: true });
 
       await expect(fs.access(purgeJob.output.videoFolder)).rejects.toThrow();
@@ -138,7 +130,7 @@ describe('Job lifecycle: delete (integration)', () => {
 
       await harness.restart();
       const jobsAfterRes = await fetch(`${harness.baseUrl}/api/jobs`);
-      const jobsAfter = await readJson<JobsListResponse>(jobsAfterRes);
+      const jobsAfter = await readJson(jobsAfterRes, isJobsListResponse);
       expect(jobsAfter.jobs.some((j) => j.id === keepJob.id)).toBe(false);
       expect(jobsAfter.jobs.some((j) => j.id === purgeJob.id)).toBe(false);
     } finally {
@@ -201,10 +193,10 @@ describe('Job lifecycle: delete (integration)', () => {
         subtitleTrack: null,
       }),
     });
-    const doneJob = (await doneRes.json()) as Job;
+    const doneJob = await readJson(doneRes, isJob);
     await waitForCondition(async () => {
       const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = (await res.json()) as JobsListResponse;
+      const data = await readJson(res, isJobsListResponse);
       return data.jobs.find((j) => j.id === doneJob.id)?.status === 'completed';
     });
 
@@ -217,7 +209,7 @@ describe('Job lifecycle: delete (integration)', () => {
         subtitleTrack: null,
       }),
     });
-    const activeJob = (await activeRes.json()) as Job;
+    const activeJob = await readJson(activeRes, isJob);
     await activeStarted.promise;
 
     const folder = doneJob.output.videoFolder;
@@ -251,7 +243,7 @@ describe('Job lifecycle: delete (integration)', () => {
       code: 'UNSAFE_VIDEO_FOLDER_PATH',
       error: '任务记录中的本地文件夹路径无效，已阻止删除磁盘目录以防误删。',
     });
-    const { jobs } = await readJson<JobsListResponse>(await fetch(`${harness.baseUrl}/api/jobs`));
+    const { jobs } = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
     expect(jobs.map((j) => j.id)).toEqual([jobId]);
   });
 });

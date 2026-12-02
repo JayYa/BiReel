@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { createDeferred, extractOutputBase, extractTargetCues } from '../helpers/lifecycleJobs.js';
+import { required } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeVideoMetadata(videoId: string, title: string) {
@@ -26,28 +28,6 @@ function makeVideoMetadata(videoId: string, title: string) {
     },
     automatic_captions: {},
   });
-}
-
-function extractOutputBase(args: string[]): string {
-  const idx = args.indexOf('-o');
-  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
-}
-
-function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
-  const payload = bodyJson as { messages?: Array<{ role: string; content: string }> };
-  const userMsg = payload.messages?.find((m) => m.role === 'user')?.content ?? '';
-  const marker = 'TARGET_CUES_JSON:';
-  const idx = userMsg.indexOf(marker);
-  if (idx === -1) return [];
-  return JSON.parse(userMsg.slice(idx + marker.length).trim()) as Array<{ index: number; text: string }>;
-}
-
-function createDeferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 describe('Workbench API Key pre-submission guard & live translation progress UI', () => {
@@ -109,7 +89,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     const previewCard = screen.getByRole('region', { name: '视频解析预览' });
     const goSettingsBtns = within(previewCard).getAllByRole('button', { name: /前往设置/ });
-    await user.click(goSettingsBtns[0]!);
+    await user.click(required(goSettingsBtns[0], 'go-to-settings button'));
     expect(await screen.findByLabelText(/DeepSeek API Key/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '工作台' }));
@@ -140,7 +120,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => void (async () => {
         batchRequests += 1;
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const cues = extractTargetCues(body);
 
         if (cues.some((c) => c.index === 1)) {

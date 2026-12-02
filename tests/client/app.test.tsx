@@ -8,6 +8,7 @@ import {
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
+import { instanceOf } from '../helpers/narrow.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 
 describe('BiReel React UI integration (against real backend)', () => {
@@ -17,10 +18,10 @@ describe('BiReel React UI integration (against real backend)', () => {
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
     while (stubs.length > 0) {
-      await stubs.pop()!.close();
+      await stubs.pop()?.close();
     }
   });
 
@@ -71,17 +72,17 @@ describe('BiReel React UI integration (against real backend)', () => {
     });
 
     await user.click(screen.getByRole('button', { name: '选择文件夹' }));
-    const downloadDirInput = screen.getByLabelText('默认下载路径') as HTMLInputElement;
+    const downloadDirInput = instanceOf(screen.getByLabelText('默认下载路径'), HTMLInputElement);
     await waitFor(() => {
       expect(downloadDirInput.value).toBe('E:\\YouTube\\BiReel');
     });
 
-    const apiKeyInput = screen.getByLabelText('DeepSeek API Key') as HTMLInputElement;
+    const apiKeyInput = instanceOf(screen.getByLabelText('DeepSeek API Key'), HTMLInputElement);
     await user.type(apiKeyInput, 'sk-frontend-secret-9876');
 
     await user.click(screen.getByRole('button', { name: /高级选项/ }));
-    const baseUrlInput = screen.getByLabelText('DeepSeek Base URL') as HTMLInputElement;
-    const modelInput = screen.getByLabelText('模型名称') as HTMLInputElement;
+    const baseUrlInput = instanceOf(screen.getByLabelText('DeepSeek Base URL'), HTMLInputElement);
+    const modelInput = instanceOf(screen.getByLabelText('模型名称'), HTMLInputElement);
     expect(modelInput.value).toBe('deepseek-flash');
 
     await user.clear(baseUrlInput);
@@ -92,7 +93,7 @@ describe('BiReel React UI integration (against real backend)', () => {
       expect(screen.getByText(/连接成功/)).toBeInTheDocument();
     });
     expect(stub.requests).toHaveLength(1);
-    expect(stub.requests[0]!.bodyJson).toMatchObject({
+    expect(stub.requests[0]?.bodyJson).toMatchObject({
       model: 'deepseek-flash',
       thinking: { type: 'disabled' },
     });
@@ -107,7 +108,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
 
     await waitFor(() => {
-      expect((screen.getByLabelText('默认下载路径') as HTMLInputElement).value).toBe(
+      expect(instanceOf(screen.getByLabelText('默认下载路径'), HTMLInputElement).value).toBe(
         'E:\\YouTube\\BiReel',
       );
       expect(screen.getByText('已配置')).toBeInTheDocument();

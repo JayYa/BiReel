@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { instanceOf } from '../helpers/narrow.js';
 
 const missing = async (customPath?: string) => ({
   available: false,
@@ -17,7 +18,7 @@ describe('SettingsPage install guidance for missing binaries', () => {
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {
-      await harnesses.pop()!.cleanup();
+      await harnesses.pop()?.cleanup();
     }
   });
 
@@ -36,8 +37,11 @@ describe('SettingsPage install guidance for missing binaries', () => {
     expect(screen.getByText('pipx install yt-dlp')).toBeInTheDocument();
     const copyButtons = screen.getAllByRole('button', { name: '复制命令' });
     expect(copyButtons).toHaveLength(1);
-    const ffmpegGuide = screen.getByText(/用发行版包管理器安装/).closest('.install-guide');
-    expect(ffmpegGuide).not.toBeNull();
-    expect(within(ffmpegGuide as HTMLElement).queryByRole('button')).toBeNull();
+    const ffmpegGuide = instanceOf(
+      screen.getByText(/用发行版包管理器安装/).closest('.install-guide'),
+      HTMLElement,
+      'ffmpeg install guide',
+    );
+    expect(within(ffmpegGuide).queryByRole('button')).toBeNull();
   });
 });

@@ -4,10 +4,11 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { JobsListResponse } from '../../src/shared/types.js';
-import { readJson } from '../helpers/companionExtension.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { extractOutputBase, extractTargetCues } from '../helpers/lifecycleJobs.js';
+import { readJson, required } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 function makeVideoMetadata(videoId: string, title: string, includeSubtitles = true) {
@@ -29,23 +30,6 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
       : {},
     automatic_captions: {},
   });
-}
-
-function extractOutputBase(args: string[]): string {
-  const idx = args.indexOf('-o');
-  return (args[idx + 1] ?? '').replace(/\.%\(ext\)s$/, '');
-}
-
-function extractTargetCues(bodyJson: unknown): Array<{ index: number; text: string }> {
-  const payload = bodyJson as { messages?: Array<{ role: string; content: string }> };
-  const userMsg = payload.messages?.find((m) => m.role === 'user')?.content ?? '';
-  const marker = 'TARGET_CUES_JSON:';
-  const idx = userMsg.indexOf(marker);
-  if (idx === -1) return [];
-  return JSON.parse(userMsg.slice(idx + marker.length).trim()) as Array<{
-    index: number;
-    text: string;
-  }>;
 }
 
 describe('Workbench lifecycle controls UI: cancel, retry-download, retry-translation, delete modal', () => {
@@ -127,7 +111,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(within(jobList).getByRole('button', { name: '重试下载' })).toBeEnabled();
     });
 
-    const jobsResp = await readJson<JobsListResponse>(await fetch(`${backend.baseUrl}/api/jobs`));
+    const jobsResp = await readJson(await fetch(`${backend.baseUrl}/api/jobs`), isJobsListResponse);
     const [cancelledJob] = jobsResp.jobs;
     if (!cancelledJob) throw new Error('expected the cancelled job');
     const folder = cancelledJob.output.videoFolder;
@@ -246,10 +230,11 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     });
     expect(backend.fakeYtDlp?.calls.filter((c) => c.action === 'download')).toHaveLength(1);
 
-    const jobsBeforeDelete = (await (
-      await fetch(`${backend.baseUrl}/api/jobs`)
-    ).json()) as JobsListResponse;
-    const job1Folder = jobsBeforeDelete.jobs.find((j) => j.videoId === 'uiTrans0001')!.output.videoFolder;
+    const jobsBeforeDelete = await readJson(await fetch(`${backend.baseUrl}/api/jobs`), isJobsListResponse);
+    const job1Folder = required(
+      jobsBeforeDelete.jobs.find((j) => j.videoId === 'uiTrans0001'),
+      'job uiTrans0001',
+    ).output.videoFolder;
 
     await user.clear(urlInput);
     await user.type(urlInput, 'https://www.youtube.com/watch?v=uiPurge0002');
@@ -267,10 +252,11 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       ).toBeInTheDocument();
     });
 
-    const jobsWithTwo = (await (
-      await fetch(`${backend.baseUrl}/api/jobs`)
-    ).json()) as JobsListResponse;
-    const job2Folder = jobsWithTwo.jobs.find((j) => j.videoId === 'uiPurge0002')!.output.videoFolder;
+    const jobsWithTwo = await readJson(await fetch(`${backend.baseUrl}/api/jobs`), isJobsListResponse);
+    const job2Folder = required(
+      jobsWithTwo.jobs.find((j) => j.videoId === 'uiPurge0002'),
+      'job uiPurge0002',
+    ).output.videoFolder;
 
     const job1Card = within(jobList).getByRole('article', { name: '任务 UI Retry Translation Video' });
     await user.click(within(job1Card).getByRole('button', { name: '删除' }));
@@ -388,8 +374,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     const createdId = createdBody.id;
 
     await waitFor(async () => {
-      const res = await fetch(`${backend.baseUrl}/api/jobs`);
-      const data = (await res.json()) as JobsListResponse;
+      const data = await readJson(await fetch(`${backend.baseUrl}/api/jobs`), isJobsListResponse);
       expect(data.jobs.find((j) => j.id === createdId)?.status).toBe('translation_failed');
     });
 

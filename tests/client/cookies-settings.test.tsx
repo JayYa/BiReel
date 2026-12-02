@@ -4,8 +4,10 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
+import { isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { instanceOf, readJson } from '../helpers/narrow.js';
 
 describe('SettingsPage Cookie Source UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -31,7 +33,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });
     const modes = within(screen.getByRole('radiogroup', { name: /Cookie Source/ }));
-    expect(modes.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value)).toEqual([
+    expect(modes.getAllByRole('radio').map((radio) => instanceOf(radio, HTMLInputElement).value)).toEqual([
       'none',
       'extension',
       'browser',
@@ -39,7 +41,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     expect(document.body.textContent).not.toMatch(/cookies\.txt|代理服务器|HTTP 代理|SOCKS/i);
 
     await user.click(screen.getByRole('radio', { name: /Firefox/ }));
-    const browserSelect = screen.getByLabelText('选择浏览器') as HTMLSelectElement;
+    const browserSelect = instanceOf(screen.getByLabelText('选择浏览器'), HTMLSelectElement);
     expect([...browserSelect.options].map((option) => option.value)).toEqual(['firefox']);
 
     await user.click(screen.getByRole('button', { name: '检测 Cookies' }));
@@ -81,9 +83,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
 
     await waitFor(async () => {
-      const settings = (await (await fetch(`${backend.baseUrl}/api/settings`)).json()) as {
-        cookieMigrationNotice: boolean;
-      };
+      const settings = await readJson(await fetch(`${backend.baseUrl}/api/settings`), isPublicSettings);
       expect(settings.cookieMigrationNotice).toBe(false);
     });
     unmount();

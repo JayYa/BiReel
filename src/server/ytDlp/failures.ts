@@ -165,6 +165,10 @@ const FALLBACK_RULE: FailureRule = {
   }),
 };
 
+export function unreadableMetadataFailure(): YtDlpFailure {
+  return { kind: 'unknown', message: '解析 yt-dlp 返回的视频信息失败，请稍后重试或升级 yt-dlp' };
+}
+
 export function syncedCookiesMissingFailure(): YtDlpFailure {
   return {
     kind: 'synced_cookies_missing',

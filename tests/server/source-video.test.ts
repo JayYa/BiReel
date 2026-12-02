@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeYouTubeUrl, VideoInspectError } from '../../src/server/videoInspector.js';
+import { isChineseSubtitleLanguage, normalizeYouTubeUrl, SourceVideoUrlError } from '../../src/server/sourceVideo.js';
 
 describe('normalizeYouTubeUrl', () => {
   it('accepts standard youtube.com/watch URLs and returns canonical single-video URL', () => {
@@ -59,7 +59,7 @@ describe('normalizeYouTubeUrl', () => {
   });
 
   it('rejects empty, malformed, non-YouTube, and pure playlist URLs with clear Chinese messages', () => {
-    expect(() => normalizeYouTubeUrl('   ')).toThrow(VideoInspectError);
+    expect(() => normalizeYouTubeUrl('   ')).toThrow(SourceVideoUrlError);
     expect(() => normalizeYouTubeUrl('   ')).toThrow(/请输入/);
 
     expect(() => normalizeYouTubeUrl('not a valid url')).toThrow(/格式无效|有效/);
@@ -71,5 +71,21 @@ describe('normalizeYouTubeUrl', () => {
 
     expect(() => normalizeYouTubeUrl('https://www.youtube.com/@SomeChannel')).toThrow(/视频 ID|单个视频/);
     expect(() => normalizeYouTubeUrl('https://www.youtube.com/watch?v=short')).toThrow(/视频 ID|有效/);
+  });
+});
+
+describe('isChineseSubtitleLanguage', () => {
+  it('detects Simplified and Traditional Chinese language codes accurately', () => {
+    expect(isChineseSubtitleLanguage('zh')).toBe(true);
+    expect(isChineseSubtitleLanguage('zh-Hans')).toBe(true);
+    expect(isChineseSubtitleLanguage('zh-Hant')).toBe(true);
+    expect(isChineseSubtitleLanguage('zh-CN')).toBe(true);
+    expect(isChineseSubtitleLanguage('zh-TW')).toBe(true);
+    expect(isChineseSubtitleLanguage('zh-HK')).toBe(true);
+    expect(isChineseSubtitleLanguage('zh_Hans')).toBe(true);
+    expect(isChineseSubtitleLanguage('en')).toBe(false);
+    expect(isChineseSubtitleLanguage('en-US')).toBe(false);
+    expect(isChineseSubtitleLanguage('ja')).toBe(false);
+    expect(isChineseSubtitleLanguage('zhx')).toBe(false);
   });
 });

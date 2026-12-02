@@ -28,7 +28,7 @@ import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
 import type { TranslationPipelineOptions } from './subtitleTranslator.js';
-import { normalizeYouTubeUrl, parseYtDlpMetadata, VideoInspectError } from './videoInspector.js';
+import { normalizeYouTubeUrl, SourceVideoUrlError } from './sourceVideo.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp, YtDlpError } from './ytDlp/index.js';
 
@@ -94,8 +94,8 @@ function sendInspectError(res: Response<ApiErrorResponse>, err: unknown): void {
     res.status(INSPECT_FAILURE_STATUS[err.failure.kind]).json({ error: err.message, failure: err.failure });
     return;
   }
-  if (err instanceof VideoInspectError) {
-    res.status(err.statusCode).json({ error: err.message });
+  if (err instanceof SourceVideoUrlError) {
+    res.status(400).json({ error: err.message });
     return;
   }
   res.status(500).json({ error: err instanceof Error ? err.message : '解析视频失败' });
@@ -267,9 +267,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
 
     try {
-      const normalized = normalizeYouTubeUrl(rawUrl);
-      const rawStdout = await ytDlp.inspect(normalized.canonicalUrl);
-      res.json(parseYtDlpMetadata(rawStdout, normalized));
+      res.json(await ytDlp.inspect(normalizeYouTubeUrl(rawUrl)));
     } catch (err) {
       sendInspectError(res, err);
     }

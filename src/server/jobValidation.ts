@@ -5,7 +5,7 @@ import { isRecord } from '../shared/guards.js';
 import { isSourceVideoDetails } from '../shared/payloadGuards.js';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
-import { isChineseSubtitleLanguage, normalizeYouTubeUrl, VideoInspectError } from './videoInspector.js';
+import { isChineseSubtitleLanguage, normalizeYouTubeUrl, SourceVideoUrlError } from './sourceVideo.js';
 
 export class JobValidationError extends Error {
   readonly statusCode: number;
@@ -76,7 +76,7 @@ export function validateCreateJobInput(input: unknown): CreateJobRequest {
     normalizedUrl = normalizeYouTubeUrl(canonicalUrl);
   } catch (err) {
     const message =
-      err instanceof VideoInspectError ? err.message : '视频链接无效，请重新解析有效的 YouTube 单个视频链接。';
+      err instanceof SourceVideoUrlError ? err.message : '视频链接无效，请重新解析有效的 YouTube 单个视频链接。';
     throw new JobValidationError(message, 400, 'INVALID_VIDEO_URL');
   }
 

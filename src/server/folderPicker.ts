@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type FolderPickerHealth } from '../shared/types.js';
 import type { HostPlatform } from './hostPlatform.js';
+import { isRecord } from '../shared/guards.js';
 
 export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
 
@@ -61,11 +62,11 @@ async function existingDirectory(dir: string | undefined): Promise<string | null
 }
 
 function errorCode(err: unknown): unknown {
-  return err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  return isRecord(err) ? err.code : undefined;
 }
 
 function errorStderr(err: unknown): string {
-  const stderr = err && typeof err === 'object' ? (err as { stderr?: unknown }).stderr : undefined;
+  const stderr = isRecord(err) ? err.stderr : undefined;
   return typeof stderr === 'string' ? stderr.trim() : '';
 }
 

@@ -4,7 +4,6 @@ import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
   ApiErrorResponse,
-  CreateJobRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
@@ -313,7 +312,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post(
     '/api/jobs',
     handleJobRoute<Job>('创建下载任务失败', async (req, res) => {
-      const body = (req.body ?? {}) as Partial<CreateJobRequest>;
+      const body: unknown = req.body;
       const job = await jobOrchestrator.createJob(body);
       res.status(201).json(job);
     }),

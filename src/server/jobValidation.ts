@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DownloadDirCheck } from '../shared/jobLifecycle.js';
+import { isRecord } from '../shared/guards.js';
+import { isSourceVideo } from '../shared/payloadGuards.js';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
 import {
@@ -60,10 +62,12 @@ export async function checkDefaultDownloadDir(rawDir: string): Promise<DownloadD
   }
 }
 
+export const INCOMPLETE_VIDEO_MESSAGE = '视频信息不完整，请重新解析链接。';
+
 const SUBTITLE_LANGUAGE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
-export function validateCreateJobInput(input: Partial<CreateJobRequest>): CreateJobRequest {
-  if (!input || typeof input !== 'object' || !input.video || typeof input.video !== 'object') {
+export function validateCreateJobInput(input: unknown): CreateJobRequest {
+  if (!isRecord(input) || !isRecord(input.video)) {
     throw new JobValidationError('缺少视频信息，请先解析 YouTube 链接后再开始下载。');
   }
   const video = input.video;
@@ -88,6 +92,9 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
   if (typeof video.title !== 'string' || !video.title.trim()) {
     throw new JobValidationError('视频标题缺失，请重新解析链接。');
   }
+  if (!isSourceVideo(video)) {
+    throw new JobValidationError(INCOMPLETE_VIDEO_MESSAGE, 400, 'INVALID_SOURCE_VIDEO');
+  }
   const qualityHeight = Number(input.qualityHeight);
   if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
     throw new JobValidationError('请选择有效的视频清晰度。');
@@ -97,7 +104,7 @@ export function validateCreateJobInput(input: Partial<CreateJobRequest>): Create
   if (input.subtitleTrack !== null && input.subtitleTrack !== undefined) {
     const rawTrack = input.subtitleTrack;
     if (
-      typeof rawTrack !== 'object' ||
+      !isRecord(rawTrack) ||
       typeof rawTrack.languageCode !== 'string' ||
       !rawTrack.languageCode.trim() ||
       (rawTrack.origin !== 'manual' && rawTrack.origin !== 'auto')

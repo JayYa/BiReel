@@ -5,6 +5,7 @@ import type { FolderPickerHealth, ManagedBinaryName } from '../shared/types.js';
 import { describeFsError, isErrnoCode } from './errno.js';
 import { checkFolderPicker, pickFolder } from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
+import { isRecord } from '../shared/guards.js';
 
 export interface BinaryVersionResult {
   available: boolean;
@@ -210,16 +211,15 @@ async function probeManagedBinary(
 }
 
 function formatExecError(err: unknown): string {
-  if (err && typeof err === 'object') {
-    const record = err as { code?: string; message?: string; stderr?: string };
-    if (record.code === 'ENOENT') {
+  if (isRecord(err)) {
+    if (err.code === 'ENOENT') {
       return '未找到可执行文件（ENOENT）';
     }
-    if (typeof record.stderr === 'string' && record.stderr.trim()) {
-      return record.stderr.trim();
+    if (typeof err.stderr === 'string' && err.stderr.trim()) {
+      return err.stderr.trim();
     }
-    if (typeof record.message === 'string' && record.message.trim()) {
-      return record.message.trim();
+    if (typeof err.message === 'string' && err.message.trim()) {
+      return err.message.trim();
     }
   }
   return String(err);

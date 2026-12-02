@@ -4,6 +4,7 @@ import type {
   SubtitleTrack,
   VideoQuality,
 } from '../shared/types.js';
+import { isRecord } from '../shared/guards.js';
 
 export interface NormalizedYouTubeUrl {
   videoId: string;
@@ -448,11 +449,11 @@ function collectSubtitleMap(
   source: unknown,
   origin: SubtitleOrigin,
 ): SubtitleTrack[] {
-  if (!source || typeof source !== 'object' || Array.isArray(source)) {
+  if (!isRecord(source)) {
     return [];
   }
   const tracks: SubtitleTrack[] = [];
-  for (const [languageCode, entries] of Object.entries(source as Record<string, unknown>)) {
+  for (const [languageCode, entries] of Object.entries(source)) {
     if (languageCode.trim().toLowerCase() === 'live_chat') {
       continue;
     }
@@ -510,10 +511,7 @@ function pickThumbnailUrl(raw: RawYtDlpMetadata): string | null {
     const valid = raw.thumbnails
       .filter(
         (item): item is RawYtDlpThumbnail =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          typeof (item as RawYtDlpThumbnail).url === 'string' &&
-          ((item as RawYtDlpThumbnail).url as string).trim().length > 0,
+          isRecord(item) && typeof item.url === 'string' && item.url.trim().length > 0,
       )
       .sort((a, b) => (asPositiveNumber(b.width) ?? 0) - (asPositiveNumber(a.width) ?? 0));
     if (valid[0]?.url && typeof valid[0].url === 'string') {
@@ -537,14 +535,14 @@ export function parseYtDlpMetadata(
     );
   }
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     throw new VideoInspectError(
       'yt-dlp 返回的视频元数据格式异常，请稍后重试',
       502,
     );
   }
 
-  const raw = parsed as RawYtDlpMetadata;
+  const raw: RawYtDlpMetadata = parsed;
   const videoId =
     typeof raw.id === 'string' && raw.id.trim().length > 0 ? raw.id.trim() : normalized.videoId;
   const title =

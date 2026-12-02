@@ -10,6 +10,7 @@ import {
 } from './deepseek.js';
 import type { BilingualCue, SubtitleCue } from './subtitlePipeline.js';
 import type { Clock } from './clock.js';
+import { isRecord } from '../shared/guards.js';
 
 export interface TranslationPipelineOptions {
   batchSize?: number;
@@ -82,12 +83,13 @@ function extractAssistantContent(body: unknown): string {
   if (!body || typeof body !== 'object') {
     throw new DeepSeekTranslationError('DeepSeek 返回了空的响应体，无法解析翻译结果', true);
   }
-  const choices = (body as { choices?: unknown }).choices;
+  const choices = isRecord(body) ? body.choices : undefined;
   if (!Array.isArray(choices) || choices.length === 0) {
     throw new DeepSeekTranslationError('DeepSeek 响应缺少 choices 字段，无法解析翻译结果', true);
   }
-  const first = choices[0] as { message?: { content?: unknown } } | undefined;
-  const content = first?.message?.content;
+  const first: unknown = choices[0];
+  const message = isRecord(first) ? first.message : undefined;
+  const content = isRecord(message) ? message.content : undefined;
   if (typeof content !== 'string' || !content.trim()) {
     throw new DeepSeekTranslationError('DeepSeek 返回的翻译文本为空', true);
   }
@@ -100,8 +102,9 @@ function parseBatchTranslationsJson(
 ): Map<number, string> {
   let cleaned = rawContent.trim();
   const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fenceMatch) {
-    cleaned = fenceMatch[1]!.trim();
+  const fenced = fenceMatch?.[1];
+  if (fenced !== undefined) {
+    cleaned = fenced.trim();
   }
 
   let parsed: unknown;
@@ -117,9 +120,8 @@ function parseBatchTranslationsJson(
   let items: unknown;
   if (Array.isArray(parsed)) {
     items = parsed;
-  } else if (parsed && typeof parsed === 'object') {
-    const obj = parsed as Record<string, unknown>;
-    items = obj.translations ?? obj.items ?? obj.cues;
+  } else if (isRecord(parsed)) {
+    items = parsed.translations ?? parsed.items ?? parsed.cues;
   }
 
   if (!Array.isArray(items)) {
@@ -133,12 +135,11 @@ function parseBatchTranslationsJson(
   const result = new Map<number, string>();
 
   for (const entry of items) {
-    if (!entry || typeof entry !== 'object') {
+    if (!isRecord(entry)) {
       continue;
     }
-    const record = entry as Record<string, unknown>;
-    const rawIdx = typeof record.index === 'number' ? record.index : Number(record.index);
-    const rawText = typeof record.text === 'string' ? record.text.trim() : '';
+    const rawIdx = typeof entry.index === 'number' ? entry.index : Number(entry.index);
+    const rawText = typeof entry.text === 'string' ? entry.text.trim() : '';
 
     if (!Number.isInteger(rawIdx) || !expectedSet.has(rawIdx)) {
       continue;
@@ -354,12 +355,11 @@ export async function translateSubtitleCues(
 
   const worker = async (): Promise<void> => {
     while (!failure.error && !internalAbortController.signal.aborted) {
-      const currentIdx = nextBatchIndex;
-      if (currentIdx >= batches.length) {
+      const batch = batches[nextBatchIndex];
+      if (batch === undefined) {
         return;
       }
       nextBatchIndex += 1;
-      const batch = batches[currentIdx]!;
 
       try {
         const batchTranslations = await translateSingleBatch(batch);

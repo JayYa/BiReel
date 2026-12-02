@@ -70,11 +70,12 @@ export function parseSubtitleCues(
       .map((line) => line.trimEnd())
       .filter((line) => line.trim().length > 0);
 
-    if (lines.length === 0) {
+    const [firstLine] = lines;
+    if (firstLine === undefined) {
       continue;
     }
 
-    const firstTrimmed = lines[0]!.trim();
+    const firstTrimmed = firstLine.trim();
     if (
       firstTrimmed.startsWith('WEBVTT') ||
       firstTrimmed.startsWith('NOTE') ||
@@ -85,20 +86,21 @@ export function parseSubtitleCues(
     }
 
     const timingIndex = lines.findIndex((line) => line.includes('-->'));
-    if (timingIndex === -1) {
+    const timingLine = lines[timingIndex]?.trim();
+    if (timingLine === undefined) {
       continue;
     }
 
-    const timingLine = lines[timingIndex]!.trim();
     const timingMatch = timingLine.match(
       /^((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})\s+-->\s+((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})(?:\s.*)?$/,
     );
-    if (!timingMatch) {
+    const [, startText, endText] = timingMatch ?? [];
+    if (startText === undefined || endText === undefined) {
       continue;
     }
 
-    const startMs = parseTimestampToMs(timingMatch[1]!);
-    const endMs = parseTimestampToMs(timingMatch[2]!);
+    const startMs = parseTimestampToMs(startText);
+    const endMs = parseTimestampToMs(endText);
     if (startMs === null || endMs === null) {
       continue;
     }
@@ -136,8 +138,8 @@ function joinSubtitleFragments(left: string, right: string): string {
   const b = right.trim();
   if (!a) return b;
   if (!b) return a;
-  const lastChar = a[a.length - 1]!;
-  const firstChar = b[0]!;
+  const lastChar = a.charAt(a.length - 1);
+  const firstChar = b.charAt(0);
   if (CJK_CHAR_RE.test(lastChar) && CJK_CHAR_RE.test(firstChar)) {
     return `${a}${b}`;
   }
@@ -297,9 +299,13 @@ export function preprocessSubtitleCues(
     }),
   );
 
-  for (let i = 1; i < nonOverlapping.length; i += 1) {
-    const prev = nonOverlapping[i - 1]!;
-    const curr = nonOverlapping[i]!;
+  let previous: (typeof nonOverlapping)[number] | undefined;
+  for (const curr of nonOverlapping) {
+    const prev = previous;
+    previous = curr;
+    if (!prev) {
+      continue;
+    }
     if (curr.startMs < prev.endMs) {
       if (curr.startMs > prev.startMs) {
         prev.endMs = curr.startMs;

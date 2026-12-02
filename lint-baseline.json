@@ -1,35 +1,4 @@
 {
-  "src/client/api.ts": {
-    "consistent-type-assertions": 2
-  },
-  "src/client/main.tsx": {
-    "no-non-null-assertion": 1
-  },
-  "src/client/sse.ts": {
-    "consistent-type-assertions": 8
-  },
-  "src/server/app.ts": {
-    "consistent-type-assertions": 1
-  },
-  "src/server/deepseek.ts": {
-    "consistent-type-assertions": 2
-  },
-  "src/server/folderPicker.ts": {
-    "consistent-type-assertions": 2
-  },
-  "src/server/hostAdapter.ts": {
-    "consistent-type-assertions": 1
-  },
-  "src/server/subtitlePipeline.ts": {
-    "no-non-null-assertion": 8
-  },
-  "src/server/subtitleTranslator.ts": {
-    "consistent-type-assertions": 4,
-    "no-non-null-assertion": 2
-  },
-  "src/server/videoInspector.ts": {
-    "consistent-type-assertions": 5
-  },
   "tests/client/app.test.tsx": {
     "consistent-type-assertions": 5,
     "no-non-null-assertion": 3

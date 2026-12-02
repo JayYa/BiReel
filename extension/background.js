@@ -8,11 +8,13 @@ const browserClock = {
   },
 };
 
-void createCookieSync({
+createCookieSync({
   cookies: chrome.cookies,
   alarms: chrome.alarms,
   storage: chrome.storage.local,
   runtime: chrome.runtime,
   fetch: (input, init) => fetch(input, init),
   clock: browserClock,
-}).start();
+})
+  .start()
+  .catch(() => undefined);

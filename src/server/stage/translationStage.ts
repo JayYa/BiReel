@@ -54,6 +54,9 @@ export function createTranslationStage(options: TranslationStageOptions): Transl
           onSettled: () => {},
         }),
       ),
+    onRunError: (jobId, err) => {
+      console.error(`[BiReel] 翻译任务 ${jobId} 运行出错：`, err);
+    },
   });
 
   return {

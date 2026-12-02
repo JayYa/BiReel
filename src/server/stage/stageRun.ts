@@ -50,7 +50,7 @@ export function createStageRun<BeginArgs extends unknown[], Progress, Outcome>(
     signal,
     begin: (...args) => commit((current) => transitions.begin(current, ...args)),
     progress: (progress) => {
-      void commit((current) => transitions.progress(current, progress));
+      commit((current) => transitions.progress(current, progress)).catch(() => {});
     },
     settle: async (outcome) => {
       const now = isoNow(clock);

@@ -70,6 +70,9 @@ export function createDownloadStage(options: DownloadStageOptions): DownloadStag
           },
         }),
       ),
+    onRunError: (jobId, err) => {
+      console.error(`[BiReel] 下载任务 ${jobId} 运行出错：`, err);
+    },
   });
 
   return {

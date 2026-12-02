@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isApiErrorResponse, isJob } from '../../src/shared/payloadGuards.js';
 import type { Job } from '../../src/shared/types.js';
@@ -131,17 +132,23 @@ describe('Translation Stage begin', () => {
     await waitForJob(harness.baseUrl, blocker.id, (job) => job.status === 'completed');
   });
 
-  it('a queued Job fails with the settings read error, not the missing-key prompt, when settings cannot be read at begin', async () => {
-    const { harness, releaseBlocker, blocker, queued } = await queueBehindBlockedTranslation('cfgFail0001');
+  it('reports a run that throws past its own failure handling and keeps the queue moving', async () => {
+    const { harness, releaseBlocker, queued } = await queueBehindBlockedTranslation('ledgFail001');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    vi.spyOn(harness.app.settingsStore, 'getConfig').mockRejectedValueOnce(
-      Object.assign(new Error("EACCES: permission denied, open 'settings.json'"), { code: 'EACCES' }),
-    );
+    failFsCallFor('rename', path.join(harness.dataDir, 'jobs.json'), 'EACCES');
     releaseBlocker.resolve();
 
-    const failed = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'translation_failed');
-    expect(failed.errorMessage).toBe("翻译失败：EACCES: permission denied, open 'settings.json'");
-    await waitForJob(harness.baseUrl, blocker.id, (job) => job.status === 'completed');
+    await waitForCondition(() => consoleError.mock.calls.some((args) => args.join(' ').includes(queued.id)));
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining(queued.id),
+      expect.objectContaining({ code: 'EACCES' }),
+    );
+    vi.restoreAllMocks();
+
+    const next = await createTranslationJob(harness, 'afterFail01');
+    const completed = await waitForJob(harness.baseUrl, next.id, (job) => job.status === 'completed');
+    expect(completed.errorMessage).toBeNull();
   });
 
   it('streams translating first, then 0/N progress, then completion', async () => {

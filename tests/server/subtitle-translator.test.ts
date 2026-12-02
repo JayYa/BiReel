@@ -286,7 +286,7 @@ describe('DeepSeek batched subtitle translator', () => {
     const hangPort = boundPort(hangServer);
 
     const controller = new AbortController();
-    void requestArrived.promise.then(() => controller.abort());
+    requestArrived.promise.then(() => controller.abort()).catch(() => undefined);
 
     await expect(
       translateSubtitleCues({

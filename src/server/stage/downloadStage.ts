@@ -7,7 +7,7 @@ import type { Job } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
 import type { SettingsStore } from '../settingsStore.js';
-import type { VideoFolder, VideoFolders } from '../videoFolder/index.js';
+import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import { runDownloadJob } from './downloadJobRunner.js';
 import { SerialJobQueue, waitBounded } from './serialJobQueue.js';
@@ -39,45 +39,38 @@ export function createDownloadStage(options: DownloadStageOptions): DownloadStag
   const { jobLedger, settingsStore, ytDlp, videoFolders, clock, onQueuedForTranslation } = options;
   let shuttingDown = false;
   const isShuttingDown = () => shuttingDown;
-  const runFolders = new Map<string, VideoFolder>();
 
   const queue = new SerialJobQueue<DownloadEnqueueOptions>({
     isShuttingDown,
     loadJob: (jobId) => jobLedger.getById(jobId),
-    runJob: async (job, enqueued, signal) => {
-      try {
-        await runDownloadJob(
-          {
-            settingsStore,
-            ytDlp,
-            clock,
-            videoFolders,
-            mayUseInspectionSnapshot: enqueued.mayUseInspectionSnapshot,
-            onVideoFolderResolved: (folder) => runFolders.set(job.id, folder),
+    runJob: (job, enqueued, signal) =>
+      runDownloadJob(
+        {
+          settingsStore,
+          ytDlp,
+          clock,
+          videoFolders,
+          mayUseInspectionSnapshot: enqueued.mayUseInspectionSnapshot,
+        },
+        job,
+        createStageRun({
+          jobId: job.id,
+          signal,
+          isShuttingDown,
+          clock,
+          jobLedger,
+          transitions: {
+            begin: beginDownloadTransition,
+            progress: downloadProgressTransition,
+            settle: downloadOutcomeTransition,
           },
-          job,
-          createStageRun({
-            jobId: job.id,
-            signal,
-            isShuttingDown,
-            clock,
-            jobLedger,
-            transitions: {
-              begin: beginDownloadTransition,
-              progress: downloadProgressTransition,
-              settle: downloadOutcomeTransition,
-            },
-            onSettled: (settled) => {
-              if (settled.status === 'queued_translation' && !shuttingDown) {
-                onQueuedForTranslation(settled);
-              }
-            },
-          }),
-        );
-      } finally {
-        runFolders.delete(job.id);
-      }
-    },
+          onSettled: (settled) => {
+            if (settled.status === 'queued_translation' && !shuttingDown) {
+              onQueuedForTranslation(settled);
+            }
+          },
+        }),
+      ),
   });
 
   return {
@@ -89,11 +82,12 @@ export function createDownloadStage(options: DownloadStageOptions): DownloadStag
     },
     cancel: async (job) => {
       const active = queue.getActivePromise(job.id);
-      const runFolder = runFolders.get(job.id);
       queue.abort(job.id);
       await waitBounded(clock, active, CANCEL_WAIT_MS);
-      const folder = runFolder ?? (job.output.videoFolder ? videoFolders.at(job.output) : null);
-      await folder?.cleanupPartials();
+      const { output } = (await jobLedger.getById(job.id)) ?? job;
+      if (output.videoFolder) {
+        await videoFolders.at(output).cleanupPartials();
+      }
     },
     shutdown: async () => {
       shuttingDown = true;

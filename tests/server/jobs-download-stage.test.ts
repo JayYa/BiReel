@@ -1,12 +1,92 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createDeferred, makeSourceVideo, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
-import { createTestApp } from '../helpers/testEnv.js';
+import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+
+async function setDefaultDownloadDir(harness: TestAppHarness, dir: string): Promise<void> {
+  const res = await fetch(`${harness.baseUrl}/api/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ defaultDownloadDir: dir }),
+  });
+  expect(res.status).toBe(200);
+}
+
+function blockingFakeYtDlp() {
+  const blockerStarted = createDeferred<void>();
+  const releaseBlocker = createDeferred<void>();
+  const fakeYtDlp = createFakeYtDlp({
+    async download(call, ctx) {
+      if (call.url?.includes('blocker0001')) {
+        blockerStarted.resolve();
+        await releaseBlocker.promise;
+      }
+      return { files: { [ctx.outputPath('mp4')]: 'video' } };
+    },
+  });
+  return { fakeYtDlp, blockerStarted, releaseBlocker };
+}
 
 describe('Download Stage', () => {
   const { harnesses } = trackLifecycleResources();
+
+  it('a queued Job whose default download directory became unusable fails with the directory check message when it starts', async () => {
+    const { fakeYtDlp, blockerStarted, releaseBlocker } = blockingFakeYtDlp();
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+
+    await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+    await blockerStarted.promise;
+    const queued = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'queued00001' }));
+
+    const notADirectory = path.join(harness.dataDir, 'not-a-directory.txt');
+    await fs.writeFile(notADirectory, 'file', 'utf8');
+    await setDefaultDownloadDir(harness, notADirectory);
+    releaseBlocker.resolve();
+
+    const failed = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'download_failed');
+    expect(failed.errorMessage).toBe(
+      `默认下载路径指向的不是文件夹（${notADirectory}），请前往「设置」页重新选择有效的默认下载目录。`,
+    );
+    expect(fakeYtDlp.calls.some((call) => call.url?.includes('queued00001'))).toBe(false);
+  });
+
+  it('a queued Job downloads into the Video Folder under the download directory current when it starts', async () => {
+    const { fakeYtDlp, blockerStarted, releaseBlocker } = blockingFakeYtDlp();
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    const sse = connectSse(`${harness.baseUrl}/api/events`);
+    await sse.ready;
+
+    try {
+      await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+      await blockerStarted.promise;
+      const queued = await createDownloadJob(
+        harness.baseUrl,
+        makeSourceVideo({ videoId: 'moved000001', title: 'Moved Clip' }),
+      );
+
+      const newDir = path.join(harness.dataDir, 'new-downloads');
+      await fs.mkdir(newDir, { recursive: true });
+      await setDefaultDownloadDir(harness, newDir);
+      releaseBlocker.resolve();
+
+      const done = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'completed');
+      const newFolder = path.join(newDir, 'Moved Clip [moved000001]');
+      const firstDownloading = sse.events.find(
+        (event) => event.type === 'job_updated' && event.job.id === queued.id && event.job.status === 'downloading',
+      );
+      expect(firstDownloading?.type === 'job_updated' && firstDownloading.job.output.videoFolder).toBe(newFolder);
+      expect(done.output.videoFolder).toBe(newFolder);
+      expect(path.dirname(done.output.videoFilePath ?? '')).toBe(newFolder);
+      expect(await fs.readFile(done.output.videoFilePath ?? '', 'utf8')).toBe('video');
+    } finally {
+      sse.close();
+    }
+  });
 
   it('cancelling a retried Job still queued behind another download removes its .part files and keeps the rest', async () => {
     const blockerStarted = createDeferred<void>();

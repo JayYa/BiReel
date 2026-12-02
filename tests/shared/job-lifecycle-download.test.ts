@@ -179,8 +179,13 @@ describe('Download stage outcome', () => {
 });
 
 describe('Download stage begin', () => {
-  it('a queued download enters downloading with progress reset to 0%', () => {
-    expect(beginDownloadTransition(makeJob('queued_download'))).toEqual({
+  const NEW_FOLDER = { videoFolder: '/elsewhere/Clip [dlVid000001]', baseFileName: 'Clip [dlVid000001]' };
+  const usableDir = { downloadDir: { ok: true as const, path: '/elsewhere' } };
+  const resolveLayout = (downloadDir: string) =>
+    downloadDir === '/elsewhere' ? NEW_FOLDER : { videoFolder: 'wrong', baseFileName: 'wrong' };
+
+  it('a queued download enters downloading at the Video Folder resolved from the current download directory', () => {
+    expect(beginDownloadTransition(makeJob('queued_download'), usableDir, resolveLayout)).toEqual({
       ok: true,
       job: {
         ...makeJob(),
@@ -192,13 +197,32 @@ describe('Download stage begin', () => {
           downloadedText: null,
           etaText: null,
         },
+        output: {
+          ...NEW_FOLDER,
+          videoFilePath: null,
+          chineseSubtitlePath: null,
+          sourceSubtitlePath: null,
+          bilingualSubtitlePath: null,
+        },
         errorMessage: null,
       },
     });
   });
 
+  it('a queued download whose download directory became unusable fails with the directory check message', () => {
+    const unusable = { downloadDir: { ok: false as const, message: '默认下载路径不可用' } };
+    expect(beginDownloadTransition(makeJob('queued_download'), unusable, resolveLayout)).toEqual({
+      ok: true,
+      job: {
+        ...makeJob('queued_download'),
+        status: 'download_failed',
+        errorMessage: '默认下载路径不可用',
+      },
+    });
+  });
+
   it.each(NOT_QUEUED_FOR_DOWNLOAD)('a %s Job cannot begin downloading', (status) => {
-    expect(beginDownloadTransition(makeJob(status))).toEqual({
+    expect(beginDownloadTransition(makeJob(status), usableDir, resolveLayout)).toEqual({
       ok: false,
       code: 'JOB_NOT_QUEUED_FOR_DOWNLOAD',
       message: '任务已不在下载队列中，不再开始下载。',

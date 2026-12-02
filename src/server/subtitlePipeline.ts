@@ -56,6 +56,13 @@ function cleanCueTextLine(line: string): string {
   return decodeSubtitleEntities(withoutTags).trim();
 }
 
+export class NoUsableCueError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NoUsableCueError';
+  }
+}
+
 export function parseSubtitleCues(
   rawContent: string,
   emptyErrorMessage = '字幕文件内容为空或格式无法解析，无法进入翻译流程。',
@@ -123,7 +130,7 @@ export function parseSubtitleCues(
   }
 
   if (cues.length === 0) {
-    throw new Error(emptyErrorMessage);
+    throw new NoUsableCueError(emptyErrorMessage);
   }
 
   return cues;

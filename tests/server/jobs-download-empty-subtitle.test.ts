@@ -1,11 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isJob } from '../../src/shared/payloadGuards.js';
-import type { SubtitleTrack } from '../../src/shared/types.js';
-import { makeDownloadSourceVideo as makeSourceVideo, waitForJob } from '../helpers/downloadJobs.js';
+import { createDownloadJob, makeDownloadSourceVideo, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { readJson } from '../helpers/narrow.js';
+import { makeEnglishTrack } from '../helpers/lifecycleJobs.js';
 import {
   connectSse,
   createDeepSeekStubServer,
@@ -14,24 +12,9 @@ import {
   type TestAppHarness,
 } from '../helpers/testEnv.js';
 import { extractTargetCues } from '../helpers/translationJobs.js';
+import { ZH_TRACK } from '../helpers/videoFolderFixture.js';
 
 const EMPTY_VTT = 'WEBVTT\n\nNOTE nothing to show\n';
-
-const enTrack: SubtitleTrack = {
-  id: 'manual:en',
-  languageCode: 'en',
-  languageName: '英语 (en)',
-  origin: 'manual',
-  isChinese: false,
-};
-
-const zhTrack: SubtitleTrack = {
-  id: 'manual:zh-Hans',
-  languageCode: 'zh-Hans',
-  languageName: '简体中文 (zh-Hans)',
-  origin: 'manual',
-  isChinese: true,
-};
 
 describe('Downloaded subtitle without usable cues', () => {
   const harnesses: TestAppHarness[] = [];
@@ -46,25 +29,15 @@ describe('Downloaded subtitle without usable cues', () => {
     }
   });
 
-  async function createJob(harness: TestAppHarness, videoId: string, title: string, track: SubtitleTrack) {
-    const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video: makeSourceVideo({ videoId, title }), qualityHeight: 1080, subtitleTrack: track }),
-    });
-    expect(res.status).toBe(201);
-    return readJson(res, isJob);
-  }
-
   it.each([
     {
-      track: enTrack,
+      track: makeEnglishTrack(),
       videoId: 'emptyEn0001',
       title: 'Empty English',
       goodSubtitle: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n',
     },
     {
-      track: zhTrack,
+      track: ZH_TRACK,
       videoId: 'emptyZh0001',
       title: 'Empty Chinese',
       goodSubtitle: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n你好\n',
@@ -103,16 +76,17 @@ describe('Downloaded subtitle without usable cues', () => {
         }),
       });
       harnesses.push(harness);
-      await fetch(`${harness.baseUrl}/api/settings`, {
+      const settingsRes = await fetch(`${harness.baseUrl}/api/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deepseek: { apiKey: 'sk-empty-subtitle-test', baseUrl: stub.baseUrl } }),
       });
+      expect(settingsRes.status).toBe(200);
       const sse = connectSse(`${harness.baseUrl}/api/events`);
       await sse.ready;
 
       try {
-        const job = await createJob(harness, videoId, title, track);
+        const job = await createDownloadJob(harness.baseUrl, makeDownloadSourceVideo({ videoId, title }), track);
         const failed = await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'download_failed');
 
         const folder = path.join(harness.defaultDownloadDir, `${title} [${videoId}]`);

@@ -4,7 +4,7 @@ import type { DownloadedFiles, DownloadOutcome } from '../../shared/jobLifecycle
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
-import { normalizeSubtitleToSrt } from '../subtitlePipeline.js';
+import { NoUsableCueError, normalizeSubtitleToSrt } from '../subtitlePipeline.js';
 import { sourceSubtitlePathOf, type FolderPaths } from './naming.js';
 import { overwrite, removeWithRetry } from './removal.js';
 
@@ -124,11 +124,14 @@ async function findDownloadedSubtitle(paths: FolderPaths, languageCode: string):
   return best === undefined ? null : path.join(paths.videoFolder, best);
 }
 
-function normalizeOrNull(rawContent: string): string | null {
+function tryNormalizeSubtitleToSrt(rawContent: string): string | null {
   try {
     return normalizeSubtitleToSrt(rawContent);
-  } catch {
-    return null;
+  } catch (err) {
+    if (err instanceof NoUsableCueError) {
+      return null;
+    }
+    throw err;
   }
 }
 
@@ -189,7 +192,7 @@ export async function receiveDownload(
     };
   }
 
-  const normalizedSrt = normalizeOrNull(await fs.readFile(downloaded, 'utf8'));
+  const normalizedSrt = tryNormalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
   if (normalizedSrt === null) {
     await removeIntermediateSubtitles(paths, clock);
     return {

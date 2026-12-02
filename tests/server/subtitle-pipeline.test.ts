@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   escapeAssText,
   formatAssTimestamp,
+  NoUsableCueError,
   normalizeSubtitleToSrt,
   parseSubtitleCues,
   preprocessSubtitleCues,
@@ -238,6 +239,16 @@ describe('Bilingual ASS renderer & special character escaping', () => {
 });
 
 describe('Subtitle normalization to SRT', () => {
+  it('reports a subtitle with no usable cue as a NoUsableCueError so callers can tell it from other failures', () => {
+    let thrown: unknown;
+    try {
+      normalizeSubtitleToSrt('WEBVTT\n\nNOTE nothing to show\n');
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(NoUsableCueError);
+  });
+
   it('converts WebVTT with headers, NOTE blocks, cue settings, inline timestamps, and HTML entities into canonical SRT', () => {
     const rawVtt = [
       '\uFEFFWEBVTT',

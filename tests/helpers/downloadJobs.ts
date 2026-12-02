@@ -1,6 +1,6 @@
 import { expect, vi } from 'vitest';
 import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
-import type { Job, SourceVideo } from '../../src/shared/types.js';
+import type { Job, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
 import { readJson } from './narrow.js';
 import { makeSourceVideo } from './translationJobs.js';
 
@@ -25,11 +25,15 @@ export function makeDownloadSourceVideo(overrides: Partial<SourceVideo> = {}): S
   };
 }
 
-export async function createDownloadJob(baseUrl: string, video: SourceVideo = makeSourceVideo()): Promise<Job> {
+export async function createDownloadJob(
+  baseUrl: string,
+  video: SourceVideo = makeSourceVideo(),
+  subtitleTrack: SubtitleTrack | null = null,
+): Promise<Job> {
   const res = await fetch(`${baseUrl}/api/jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ video, qualityHeight: video.defaultQualityHeight, subtitleTrack: null }),
+    body: JSON.stringify({ video, qualityHeight: video.defaultQualityHeight, subtitleTrack }),
   });
   expect(res.status).toBe(201);
   return readJson(res, isJob);

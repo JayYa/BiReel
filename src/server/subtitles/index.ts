@@ -1,4 +1,4 @@
-export { NoUsableCueError, normalizeSubtitleToSrt } from './pipeline.js';
+export { normalizeSubtitleToSrt, type NormalizedSubtitle } from './pipeline.js';
 export { buildBilingualSubtitle, type BilingualSubtitle, type BilingualSubtitleInput } from './bilingual.js';
 export type {
   DeepSeekCompleteOptions,

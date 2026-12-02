@@ -45,6 +45,8 @@ export type TranslationFacts = Pick<JobCommandFacts, 'translationConfigured'>;
 
 export type DownloadFacts = Pick<JobCommandFacts, 'translationConfigured' | 'downloadDir'>;
 
+export type BeginDownloadFacts = Pick<JobCommandFacts, 'downloadDir'>;
+
 export type VideoFolderResolver = (downloadDir: string) => VideoFolderLocation;
 
 export type RetryTranslationFacts = Pick<JobCommandFacts, 'translationConfigured' | 'sourceSubtitleOnDisk'>;
@@ -273,9 +275,16 @@ export function retryTranslationTransition(job: Job, facts: RetryTranslationFact
   };
 }
 
-export function beginDownloadTransition(job: Job): JobTransition {
+export function beginDownloadTransition(
+  job: Job,
+  facts: BeginDownloadFacts,
+  resolveLayout: VideoFolderResolver,
+): JobTransition {
   if (job.status !== 'queued_download') {
     return reject('JOB_NOT_QUEUED_FOR_DOWNLOAD', '任务已不在下载队列中，不再开始下载。');
+  }
+  if (!facts.downloadDir.ok) {
+    return { ok: true, job: { ...job, status: 'download_failed', errorMessage: facts.downloadDir.message } };
   }
   return {
     ok: true,
@@ -284,6 +293,7 @@ export function beginDownloadTransition(job: Job): JobTransition {
       status: 'downloading',
       errorMessage: null,
       downloadProgress: { ...emptyDownloadProgress(), percent: 0 },
+      output: emptyJobOutput(resolveLayout(facts.downloadDir.path)),
     },
   };
 }

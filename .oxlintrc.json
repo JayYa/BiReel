@@ -105,6 +105,10 @@
               {
                 "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
                 "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
+              },
+              {
+                "group": ["**/stage/*", "!**/stage/index.js"],
+                "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
               }
             ]
           }
@@ -132,11 +136,7 @@
       }
     },
     {
-      "files": [
-        "src/server/downloadJobRunner.ts",
-        "src/server/translationJobRunner.ts",
-        "src/server/jobOrchestrator.ts"
-      ],
+      "files": ["src/server/stage/**/*.ts", "src/server/jobOrchestrator.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -177,6 +177,10 @@
               {
                 "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
                 "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
+              },
+              {
+                "group": ["**/stage/*", "!**/stage/index.js"],
+                "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
               }
             ]
           }

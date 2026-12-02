@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
 import type { Clock } from '../clock.js';
+import { isErrnoCode } from '../errno.js';
+import { SourceSubtitleMissingError } from './errors.js';
 import type { FolderPaths } from './naming.js';
 import { overwrite, removeWithRetry } from './removal.js';
 
@@ -10,13 +12,18 @@ export async function writeBilingual(paths: FolderPaths, ass: string, clock: Clo
   return paths.bilingualSubtitle;
 }
 
-export const MISSING_SOURCE_SUBTITLE = '未找到原始 Source Subtitle 文件，请重新下载后再试。';
-
 export async function readSourceSubtitle(sourceSubtitlePath: string | null): Promise<string> {
   if (!sourceSubtitlePath) {
-    throw new Error(MISSING_SOURCE_SUBTITLE);
+    throw new SourceSubtitleMissingError(sourceSubtitlePath);
   }
-  return fs.readFile(sourceSubtitlePath, 'utf8');
+  try {
+    return await fs.readFile(sourceSubtitlePath, 'utf8');
+  } catch (err) {
+    if (isErrnoCode(err, 'ENOENT')) {
+      throw new SourceSubtitleMissingError(sourceSubtitlePath);
+    }
+    throw err;
+  }
 }
 
 export async function hasSourceSubtitle(sourceSubtitlePath: string | null): Promise<boolean> {

@@ -1,11 +1,11 @@
-import type { DownloadOutcome } from '../shared/jobLifecycle.js';
-import type { Job, JobDownloadProgress } from '../shared/types.js';
-import type { Clock } from './clock.js';
-import type { SettingsStore } from './settingsStore.js';
+import type { BeginDownloadFacts, DownloadOutcome, VideoFolderResolver } from '../../shared/jobLifecycle.js';
+import type { Job, JobDownloadProgress } from '../../shared/types.js';
+import type { Clock } from '../clock.js';
+import type { SettingsStore } from '../settingsStore.js';
 import type { StageRun } from './stageRun.js';
-import { checkDefaultDownloadDir, JobValidationError } from './jobValidation.js';
-import type { VideoFolder, VideoFolders } from './videoFolder/index.js';
-import { YtDlpError, type YtDlp, type YtDlpProgress } from './ytDlp/index.js';
+import { checkDefaultDownloadDir } from '../jobValidation.js';
+import type { VideoFolders } from '../videoFolder/index.js';
+import { YtDlpError, type YtDlp, type YtDlpProgress } from '../ytDlp/index.js';
 
 export interface DownloadJobContext {
   settingsStore: SettingsStore;
@@ -15,11 +15,29 @@ export interface DownloadJobContext {
   mayUseInspectionSnapshot: boolean;
 }
 
-export type DownloadStageRun = StageRun<[], JobDownloadProgress, DownloadOutcome>;
+export type DownloadStageRun = StageRun<
+  [facts: BeginDownloadFacts, resolveLayout: VideoFolderResolver],
+  JobDownloadProgress,
+  DownloadOutcome
+>;
+
+function failureMessage(err: unknown): string {
+  return `下载失败：${err instanceof Error ? err.message : String(err)}`;
+}
+
+async function gatherDownloadFacts(settingsStore: SettingsStore): Promise<BeginDownloadFacts> {
+  try {
+    const config = await settingsStore.getConfig();
+    return { downloadDir: await checkDefaultDownloadDir(config.defaultDownloadDir) };
+  } catch (err) {
+    return { downloadDir: { ok: false, message: failureMessage(err) } };
+  }
+}
 
 export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, run: DownloadStageRun): Promise<void> {
-  const downloadingJob = await run.begin();
-  if (!downloadingJob) {
+  const facts = await gatherDownloadFacts(ctx.settingsStore);
+  const downloadingJob = await run.begin(facts, (downloadDir) => ctx.videoFolders.locate(downloadDir, initialJob));
+  if (downloadingJob?.status !== 'downloading') {
     return;
   }
 
@@ -43,20 +61,8 @@ export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, r
     }
   };
 
-  let activeFolder: VideoFolder | null = initialJob.output.videoFolder ? ctx.videoFolders.at(initialJob.output) : null;
-
   try {
-    const config = await ctx.settingsStore.getConfig();
-    const downloadDirCheck = await checkDefaultDownloadDir(config.defaultDownloadDir);
-    if (!downloadDirCheck.ok) {
-      throw new JobValidationError(downloadDirCheck.message);
-    }
-    const folder = ctx.videoFolders.at({
-      ...ctx.videoFolders.locate(downloadDirCheck.path, initialJob),
-      sourceSubtitlePath: null,
-    });
-    activeFolder = folder;
-
+    const folder = ctx.videoFolders.at(downloadingJob.output);
     const received = await folder.receiveDownload(initialJob.subtitleTrack, async (target) => {
       if (run.stopped()) {
         return 'stopped';
@@ -79,18 +85,10 @@ export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, r
     }
     await run.settle(received);
   } catch (err) {
-    const message =
-      err instanceof JobValidationError || err instanceof YtDlpError
-        ? err.message
-        : `下载失败：${err instanceof Error ? err.message : String(err)}`;
     await run.settle({
       kind: 'failed',
-      errorMessage: message,
+      errorMessage: err instanceof YtDlpError ? err.message : failureMessage(err),
       produced: null,
     });
-  } finally {
-    if (run.cancelled() && activeFolder) {
-      await activeFolder.cleanupPartials();
-    }
   }
 }

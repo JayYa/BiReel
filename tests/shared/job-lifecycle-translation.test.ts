@@ -89,44 +89,82 @@ describe('translation stage outcome', () => {
     expect(translationOutcomeTransition(makeJob(status), completed, NOW)).toEqual(NOT_TRANSLATING);
   });
 
-  it.each(['queued_translation', 'translating'] as const)(
-    'a failed translation marks a %s Job translation_failed with the error',
-    (status) => {
-      expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toEqual({
-        ok: true,
-        job: { ...makeJob(status), status: 'translation_failed', errorMessage: 'DeepSeek 请求失败' },
-      });
-    },
-  );
+  it('a failed translation marks a translating Job translation_failed with the error', () => {
+    expect(translationOutcomeTransition(makeJob('translating'), failed, NOW)).toEqual({
+      ok: true,
+      job: { ...makeJob('translating'), status: 'translation_failed', errorMessage: 'DeepSeek 请求失败' },
+    });
+  });
 
-  it.each(statusesExcept('queued_translation', 'translating'))(
-    'a failed translation is refused for a %s Job',
-    (status) => {
-      expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toEqual(NOT_TRANSLATING);
-    },
-  );
+  it.each(statusesExcept('translating'))('a failed translation is refused for a %s Job', (status) => {
+    expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toEqual(NOT_TRANSLATING);
+  });
 });
 
 describe('translation stage begin', () => {
-  it('a Job queued for translation enters translating with zero of the total cues done', () => {
-    expect(beginTranslationTransition(makeJob('queued_translation'), 42)).toEqual({
+  const READY = { ok: true, translationConfigured: true, sourceSubtitleOnDisk: true } as const;
+  const CHINESE = {
+    id: 'zh-Hans',
+    languageCode: 'zh-Hans',
+    languageName: 'Chinese (Simplified)',
+    origin: 'manual',
+    isChinese: true,
+  } as const;
+
+  function failedWith(job: Job, errorMessage: string) {
+    return { ok: true, job: { ...job, status: 'translation_failed', errorMessage } };
+  }
+
+  it('a ready Job queued for translation enters translating with no progress yet', () => {
+    expect(beginTranslationTransition(makeJob('queued_translation'), READY)).toEqual({
       ok: true,
       job: {
         ...makeJob('queued_translation'),
         status: 'translating',
-        translationProgress: { completedCues: 0, totalCues: 42 },
+        translationProgress: null,
         errorMessage: null,
       },
     });
   });
 
   it.each(statusesExcept('queued_translation'))('a %s Job cannot begin translating', (status) => {
-    expect(beginTranslationTransition(makeJob(status), 42)).toEqual({
+    expect(beginTranslationTransition(makeJob(status), READY)).toEqual({
       ok: false,
       code: 'JOB_NOT_QUEUED_FOR_TRANSLATION',
       message: '任务已不在翻译队列中，不再开始翻译。',
     });
   });
+
+  it.each([
+    ['no Subtitle Track', null],
+    ['a Chinese Subtitle', CHINESE],
+  ] as const)('a Job with %s fails translation as not applicable', (_label, subtitleTrack) => {
+    const job = { ...makeJob('queued_translation'), subtitleTrack };
+    expect(beginTranslationTransition(job, READY)).toEqual(failedWith(job, '该任务未选择非中文字幕，无需执行翻译。'));
+  });
+
+  it('a Job fails translation with the missing-key prompt when DeepSeek is not configured', () => {
+    const job = makeJob('queued_translation');
+    expect(
+      beginTranslationTransition(job, { ok: true, translationConfigured: false, sourceSubtitleOnDisk: false }),
+    ).toEqual(
+      failedWith(job, '尚未配置 DeepSeek API Key，无法翻译非中文字幕。请先前往「设置」页填写并保存 DeepSeek API Key。'),
+    );
+  });
+
+  it.each([
+    ['is not recorded', null, true],
+    ['is gone from disk', `${FOLDER}/Translated Video [trVid000001].en.vtt`, false],
+  ] as const)(
+    'a Job whose Source Subtitle %s fails translation',
+    (_label, sourceSubtitlePath, sourceSubtitleOnDisk) => {
+      const base = makeJob('queued_translation');
+      const job = { ...base, output: { ...base.output, sourceSubtitlePath } };
+      expect(beginTranslationTransition(job, { ok: true, translationConfigured: true, sourceSubtitleOnDisk })).toEqual(
+        failedWith(job, '未找到本地原始字幕（Source Subtitle）文件，请点击「重试下载」重新获取视频与字幕。'),
+      );
+    },
+  );
 });
 
 describe('translation stage progress', () => {

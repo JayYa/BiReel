@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { VideoFolder } from '../../src/server/videoFolder/index.js';
+import { SourceSubtitleMissingError, type VideoFolder } from '../../src/server/videoFolder/index.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { makeFixture, removeTempRoots, type Fixture } from '../helpers/videoFolderFixture.js';
@@ -96,11 +96,12 @@ describe('Source Subtitle', () => {
     await expect(withSourceSubtitle(fx, fx.file('source')).hasSourceSubtitle()).resolves.toBe(false);
   });
 
-  it('refuses to read when no Source Subtitle is recorded', async () => {
+  it('reports a missing Source Subtitle when none is recorded or the file is gone', async () => {
     const fx = await makeFixture();
 
-    await expect(withSourceSubtitle(fx, null).readSourceSubtitle()).rejects.toThrow(
-      '未找到原始 Source Subtitle 文件，请重新下载后再试。',
-    );
+    await expect(withSourceSubtitle(fx, null).readSourceSubtitle()).rejects.toBeInstanceOf(SourceSubtitleMissingError);
+    await expect(
+      withSourceSubtitle(fx, fx.file('source/Demo Video.fr.srt')).readSourceSubtitle(),
+    ).rejects.toBeInstanceOf(SourceSubtitleMissingError);
   });
 });

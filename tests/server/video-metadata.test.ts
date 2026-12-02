@@ -95,7 +95,7 @@ describe('SubtitleTrack extraction, Chinese detection, and origin prioritization
     expect(isChineseSubtitleLanguage('zhx')).toBe(false);
   });
 
-  it('combines manual and auto SubtitleOrigin, excludes live_chat, prioritizes manual over auto, and marks Chinese tracks', () => {
+  it('combines manual and auto SubtitleOrigin, excludes live_chat, keeps xx-orig over xx, prioritizes manual over auto, and marks Chinese tracks', () => {
     const normalized = normalizeYouTubeUrl('https://youtu.be/jNQXAC9IVRw');
     const rawJson = JSON.stringify({
       id: 'jNQXAC9IVRw',
@@ -126,7 +126,9 @@ describe('SubtitleTrack extraction, Chinese detection, and origin prioritization
     const manualTracks = video.subtitleTracks.filter((t) => t.origin === 'manual');
     const autoTracks = video.subtitleTracks.filter((t) => t.origin === 'auto');
     expect(manualTracks.length).toBe(3);
-    expect(autoTracks.length).toBe(4);
+    expect(autoTracks.map((t) => t.id)).not.toContain('auto:en');
+    expect(autoTracks.map((t) => t.id)).toContain('auto:en-orig');
+    expect(autoTracks.length).toBe(3);
 
     const firstAutoIndex = video.subtitleTracks.findIndex((t) => t.origin === 'auto');
     const lastManualIndex = video.subtitleTracks
@@ -136,12 +138,9 @@ describe('SubtitleTrack extraction, Chinese detection, and origin prioritization
 
     expect(video.defaultSubtitleTrackId).toBe('manual:en');
 
-    const zhHant = video.subtitleTracks.find((t) => t.id === 'manual:zh-Hant')!;
-    expect(zhHant.isChinese).toBe(true);
-    const zhHans = video.subtitleTracks.find((t) => t.id === 'auto:zh-Hans')!;
-    expect(zhHans.isChinese).toBe(true);
-    const enManual = video.subtitleTracks.find((t) => t.id === 'manual:en')!;
-    expect(enManual.isChinese).toBe(false);
+    expect(video.subtitleTracks.find((t) => t.id === 'manual:zh-Hant')?.isChinese).toBe(true);
+    expect(video.subtitleTracks.find((t) => t.id === 'auto:zh-Hans')?.isChinese).toBe(true);
+    expect(video.subtitleTracks.find((t) => t.id === 'manual:en')?.isChinese).toBe(false);
   });
 
   it('defaults to best auto subtitle when no manual subtitles exist, and null when no subtitles exist at all', () => {

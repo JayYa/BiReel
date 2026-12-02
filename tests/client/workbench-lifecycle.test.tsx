@@ -104,6 +104,10 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       expect(within(jobList).getByText('下载中')).toBeInTheDocument();
       expect(within(jobList).getByText(/35\.0%|35%/)).toBeInTheDocument();
     });
+    const downloadBar = within(jobList).getByRole('progressbar', { name: '下载进度' });
+    expect(downloadBar).toHaveAttribute('aria-valuenow', '35');
+    expect(downloadBar).toHaveAttribute('aria-valuemin', '0');
+    expect(downloadBar).toHaveAttribute('aria-valuemax', '100');
 
     const cancelBtn = within(jobList).getByRole('button', { name: '取消' });
     expect(within(jobList).queryByRole('button', { name: '删除' })).not.toBeInTheDocument();
@@ -266,14 +270,14 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     const job1Card = within(jobList).getByRole('article', { name: '任务 UI Retry Translation Video' });
     await user.click(within(job1Card).getByRole('button', { name: '删除' }));
 
-    const dialog1 = await screen.findByRole('dialog');
+    const dialog1 = await screen.findByRole('alertdialog');
     const checkbox1 = within(dialog1).getByRole('checkbox', { name: /同时删除本地文件夹/ });
     expect(checkbox1).not.toBeChecked();
 
     await user.click(within(dialog1).getByRole('button', { name: '确认删除' }));
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(
         within(jobList).queryByRole('article', { name: '任务 UI Retry Translation Video' }),
       ).not.toBeInTheDocument();
@@ -283,7 +287,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     const job2Card = within(jobList).getByRole('article', { name: '任务 UI Delete Files Video' });
     await user.click(within(job2Card).getByRole('button', { name: '删除' }));
 
-    const dialog2 = await screen.findByRole('dialog');
+    const dialog2 = await screen.findByRole('alertdialog');
     const checkbox2 = within(dialog2).getByRole('checkbox', { name: /同时删除本地文件夹/ });
     expect(checkbox2).not.toBeChecked();
     await user.click(checkbox2);
@@ -292,7 +296,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     await user.click(within(dialog2).getByRole('button', { name: '确认删除' }));
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(within(jobList).queryByRole('article', { name: '任务 UI Delete Files Video' })).not.toBeInTheDocument();
     });
     await expect(fs.access(job2Folder)).rejects.toThrow();
@@ -393,9 +397,9 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     });
 
     await user.click(within(jobList).getByRole('button', { name: '删除' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: '取消' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(within(jobList).getByText('No Key Retry Guard')).toBeInTheDocument();
 
     const jobCard = within(jobList).getByRole('article', { name: '任务 No Key Retry Guard' });

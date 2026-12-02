@@ -231,6 +231,11 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
         expect(within(jobList).getByText(/20\s*\/\s*25\s*条/)).toBeInTheDocument();
         expect(within(jobList).getByRole('progressbar', { name: '翻译进度' })).toBeInTheDocument();
       });
+      const translationBar = within(jobList).getByRole('progressbar', { name: '翻译进度' });
+      expect(translationBar).toHaveAttribute('aria-valuenow', '20');
+      expect(translationBar).toHaveAttribute('aria-valuemin', '0');
+      expect(translationBar).toHaveAttribute('aria-valuemax', '25');
+      expect(translationBar).toHaveAttribute('aria-valuetext', '80%');
 
       batch2Gate.resolve();
 

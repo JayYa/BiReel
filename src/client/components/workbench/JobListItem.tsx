@@ -1,10 +1,11 @@
+import { Button } from '@ui-sdk/react/button';
+import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack, ProgressValue } from '@ui-sdk/react/progress';
 import {
   AlertTriangle,
   ArrowRight,
   Ban,
   CheckCircle2,
   FolderOpen,
-  Loader2,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -20,7 +21,7 @@ import {
   retryTranslationTransition,
 } from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
-import { formatJobSubtitleSummary, JOB_STATUS_META } from './jobDisplay.js';
+import { formatJobSubtitleSummary, JOB_STATUS_LABEL } from './jobDisplay.js';
 
 function blockedOnlyByMissingKey(check: JobCheck): boolean {
   return check.ok || check.code === 'MISSING_DEEPSEEK_API_KEY';
@@ -32,12 +33,11 @@ function blockedMessage(shown: boolean, check: JobCheck): string | undefined {
 
 export interface JobListItemProps {
   job: Job;
-  busyAction: string | undefined;
   actionError: string | undefined;
-  onCancel?: () => void;
-  onRetryDownload?: () => void;
-  onRetryTranslation?: () => void;
-  onOpenFolder?: () => void;
+  onCancel?: () => Promise<void>;
+  onRetryDownload?: () => Promise<void>;
+  onRetryTranslation?: () => Promise<void>;
+  onOpenFolder?: () => Promise<void>;
   onDelete?: () => void;
   onNavigateSettings: () => void;
   translationConfigured: boolean;
@@ -45,7 +45,6 @@ export interface JobListItemProps {
 
 export function JobListItem({
   job,
-  busyAction,
   actionError,
   onCancel,
   onRetryDownload,
@@ -55,9 +54,6 @@ export function JobListItem({
   onNavigateSettings,
   translationConfigured,
 }: JobListItemProps) {
-  const statusMeta = JOB_STATUS_META[job.status];
-  const percent = job.downloadProgress.percent;
-  const showProgressBar = job.status === 'downloading';
   const showCancel = cancelTransition(job).ok && Boolean(onCancel);
   const { facts, resolveLayout } = optimisticClientFacts(job, translationConfigured);
   const retryDownload = retryDownloadTransition(job, facts, resolveLayout);
@@ -70,193 +66,120 @@ export function JobListItem({
     blockedMessage(showRetryTranslation, retryTranslation);
   const showOpenFolder = openVideoFolderTransition(job, facts).ok && Boolean(onOpenFolder);
   const showDelete = deleteTransition(job).ok && Boolean(onDelete);
+  const translation = job.translationProgress;
 
   return (
-    <article key={job.id} className="job-item" aria-label={`任务 ${job.title}`}>
-      <div className="job-item-header">
-        <div className="job-item-info">
-          <div className="job-item-title-row">
-            <h3 className="job-item-title">{job.title}</h3>
-            <span className={`pill ${statusMeta.pillClass}`}>
-              {(job.status === 'downloading' || job.status === 'translating') && <Loader2 size={12} className="spin" />}
-              {job.status === 'completed' && <CheckCircle2 size={12} />}
-              {(job.status === 'download_failed' || job.status === 'translation_failed') && <XCircle size={12} />}
-              {statusMeta.label}
-            </span>
-          </div>
-          <div className="job-item-meta">
-            <span className="mono">{job.videoId}</span>
-            <span>{job.qualityLabel}</span>
-            <span>{formatJobSubtitleSummary(job.subtitleTrack)}</span>
-            {job.durationText && <span>{job.durationText}</span>}
-          </div>
-        </div>
-
-        <div className="job-item-actions">
-          {showCancel && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction)}
-              onClick={onCancel}
-            >
-              {busyAction === 'cancel' ? <Loader2 size={13} className="spin" /> : <Ban size={13} />}
-              取消
-            </button>
-          )}
-          {showRetryDownload && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction) || !retryDownload.ok}
-              onClick={onRetryDownload}
-            >
-              {busyAction === 'retry-download' ? <Loader2 size={13} className="spin" /> : <RotateCcw size={13} />}
-              重试下载
-            </button>
-          )}
-          {showRetryTranslation && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction) || !retryTranslation.ok}
-              onClick={onRetryTranslation}
-            >
-              {busyAction === 'retry-translation' ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
-              仅重试翻译
-            </button>
-          )}
-          {showOpenFolder && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              disabled={Boolean(busyAction)}
-              onClick={onOpenFolder}
-            >
-              <FolderOpen size={13} />
-              打开所在文件夹
-            </button>
-          )}
-          {showDelete && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-danger-text btn-xs"
-              disabled={Boolean(busyAction)}
-              onClick={onDelete}
-            >
-              <Trash2 size={13} />
-              删除
-            </button>
-          )}
-        </div>
+    <article aria-label={`任务 ${job.title}`}>
+      <div>
+        <h3>{job.title}</h3>
+        <span>
+          {job.status === 'completed' && <CheckCircle2 aria-hidden="true" />}
+          {(job.status === 'download_failed' || job.status === 'translation_failed') && <XCircle aria-hidden="true" />}
+          {JOB_STATUS_LABEL[job.status]}
+        </span>
+      </div>
+      <div>
+        <span>{job.videoId}</span> <span>{job.qualityLabel}</span>{' '}
+        <span>{formatJobSubtitleSummary(job.subtitleTrack)}</span>
+        {job.durationText && <span> {job.durationText}</span>}
       </div>
 
-      {showProgressBar && (
-        <div className="job-progress-block">
-          <div className="job-progress-stats">
-            <span>下载进度：{percent !== null ? `${percent.toFixed(1)}%` : '准备中…'}</span>
-            <span className="job-progress-metrics">
-              {job.downloadProgress.speedText && <span className="mono">{job.downloadProgress.speedText}</span>}
-              {job.downloadProgress.totalSizeText && <span className="mono">{job.downloadProgress.totalSizeText}</span>}
-              {job.downloadProgress.etaText && <span className="mono">剩余 {job.downloadProgress.etaText}</span>}
-            </span>
-          </div>
-          <div
-            className="progress-track"
-            role="progressbar"
-            aria-label="下载进度"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent !== null ? Math.round(percent) : 0}
-          >
-            <div className="progress-fill" style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }} />
-          </div>
+      <div>
+        {showCancel && (
+          <Button onClick={onCancel}>
+            <Ban aria-hidden="true" />
+            取消
+          </Button>
+        )}
+        {showRetryDownload && (
+          <Button disabled={!retryDownload.ok} onClick={onRetryDownload}>
+            <RotateCcw aria-hidden="true" />
+            重试下载
+          </Button>
+        )}
+        {showRetryTranslation && (
+          <Button disabled={!retryTranslation.ok} onClick={onRetryTranslation}>
+            <RefreshCw aria-hidden="true" />
+            仅重试翻译
+          </Button>
+        )}
+        {showOpenFolder && (
+          <Button onClick={onOpenFolder}>
+            <FolderOpen aria-hidden="true" />
+            打开所在文件夹
+          </Button>
+        )}
+        {showDelete && (
+          <Button onClick={onDelete}>
+            <Trash2 aria-hidden="true" />
+            删除
+          </Button>
+        )}
+      </div>
+
+      {job.status === 'downloading' && (
+        <div>
+          <Progress value={job.downloadProgress.percent} format={{ style: 'percent', maximumFractionDigits: 1 }}>
+            <ProgressLabel>下载进度</ProgressLabel>
+            <ProgressValue />
+            <ProgressTrack>
+              <ProgressIndicator />
+            </ProgressTrack>
+          </Progress>
+          {job.downloadProgress.percent === null && <span>准备中…</span>}
+          {job.downloadProgress.speedText && <span> {job.downloadProgress.speedText}</span>}
+          {job.downloadProgress.totalSizeText && <span> {job.downloadProgress.totalSizeText}</span>}
+          {job.downloadProgress.etaText && <span> 剩余 {job.downloadProgress.etaText}</span>}
         </div>
       )}
 
-      {job.status === 'queued_download' && (
-        <div className="job-stage-note">排队等待中，前序视频下载完成后自动开始…</div>
-      )}
+      {job.status === 'queued_download' && <p>排队等待中，前序视频下载完成后自动开始…</p>}
 
-      {job.status === 'queued_translation' && (
-        <div className="job-stage-note">视频与原文字幕已落盘，等待进入双语字幕翻译队列…</div>
-      )}
+      {job.status === 'queued_translation' && <p>视频与原文字幕已落盘，等待进入双语字幕翻译队列…</p>}
 
-      {job.status === 'translating' && job.translationProgress && (
-        <div className="job-progress-block">
-          <div className="job-progress-stats">
-            <span>
-              翻译进度：{job.translationProgress.completedCues} / {job.translationProgress.totalCues} 条
-            </span>
-            <span className="job-progress-metrics">
-              <span className="mono">
-                {job.translationProgress.totalCues > 0
-                  ? `${Math.min(
-                      100,
-                      Math.round((job.translationProgress.completedCues / job.translationProgress.totalCues) * 100),
-                    )}%`
-                  : '准备中…'}
-              </span>
-            </span>
-          </div>
-          <div
-            className="progress-track"
-            role="progressbar"
-            aria-label="翻译进度"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={
-              job.translationProgress.totalCues > 0
-                ? Math.min(
-                    100,
-                    Math.round((job.translationProgress.completedCues / job.translationProgress.totalCues) * 100),
-                  )
-                : 0
-            }
+      {job.status === 'translating' && translation && (
+        <div>
+          <Progress
+            value={translation.totalCues > 0 ? translation.completedCues : null}
+            max={translation.totalCues > 0 ? translation.totalCues : 100}
+            format={{ style: 'percent' }}
           >
-            <div
-              className="progress-fill progress-fill-translation"
-              style={{
-                width: `${
-                  job.translationProgress.totalCues > 0
-                    ? Math.min(
-                        100,
-                        Math.max(0, (job.translationProgress.completedCues / job.translationProgress.totalCues) * 100),
-                      )
-                    : 0
-                }%`,
-              }}
-            />
-          </div>
+            <ProgressLabel>翻译进度</ProgressLabel>
+            <ProgressValue />
+            <ProgressTrack>
+              <ProgressIndicator />
+            </ProgressTrack>
+          </Progress>
+          <span>
+            {translation.completedCues} / {translation.totalCues} 条
+          </span>
         </div>
       )}
 
-      {job.status !== 'translating' && job.translationProgress && (
-        <div className="job-stage-note">
+      {job.status !== 'translating' && translation && (
+        <p>
           {job.status === 'completed'
-            ? `双语字幕已生成（.ass）：共翻译 ${job.translationProgress.completedCues} / ${job.translationProgress.totalCues} 条`
-            : `翻译进度：${job.translationProgress.completedCues} / ${job.translationProgress.totalCues} 条`}
-        </div>
+            ? `双语字幕已生成（.ass）：共翻译 ${translation.completedCues} / ${translation.totalCues} 条`
+            : `翻译进度：${translation.completedCues} / ${translation.totalCues} 条`}
+        </p>
       )}
 
       {job.errorMessage && (
-        <div className="job-error-box" role="alert">
-          <AlertTriangle size={14} className="job-error-icon" />
+        <div role="alert">
+          <AlertTriangle aria-hidden="true" />
           <span>{job.errorMessage}</span>
         </div>
       )}
 
       {notice && (
-        <div className="job-error-box job-error-box-with-action" role="alert">
-          <div className="job-error-box-main">
-            <AlertTriangle size={14} className="job-error-icon" />
-            <span>{notice}</span>
-          </div>
+        <div role="alert">
+          <AlertTriangle aria-hidden="true" />
+          <span>{notice}</span>
           {notice.includes('设置') && (
-            <button type="button" className="btn btn-secondary btn-xs" onClick={onNavigateSettings}>
+            <Button onClick={onNavigateSettings}>
               前往设置
-              <ArrowRight size={13} />
-            </button>
+              <ArrowRight aria-hidden="true" />
+            </Button>
           )}
         </div>
       )}

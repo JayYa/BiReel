@@ -390,7 +390,7 @@ function pickThumbnailUrl(raw: RawYtDlpMetadata): string | null {
 
 export interface ParsedSourceVideo {
   sourceVideo: SourceVideo;
-  snapshotVideoId: string | null;
+  reportedVideoId: string | null;
 }
 
 export function parseSourceVideo(rawStdout: string, normalized: NormalizedYouTubeUrl): ParsedSourceVideo | null {
@@ -406,8 +406,8 @@ export function parseSourceVideo(rawStdout: string, normalized: NormalizedYouTub
   }
 
   const raw: RawYtDlpMetadata = parsed;
-  const reportedVideoId = typeof raw.id === 'string' && raw.id.trim().length > 0 ? raw.id.trim() : null;
-  const videoId = reportedVideoId ?? normalized.videoId;
+  const reportedVideoId = typeof raw.id === 'string' ? raw.id : null;
+  const videoId = reportedVideoId?.trim() || normalized.videoId;
   const title =
     (typeof raw.title === 'string' && raw.title.trim()) ||
     (typeof raw.fulltitle === 'string' && raw.fulltitle.trim()) ||
@@ -440,5 +440,5 @@ export function parseSourceVideo(rawStdout: string, normalized: NormalizedYouTub
     subtitleTracks,
     defaultSubtitleTrackId,
   };
-  return { sourceVideo, snapshotVideoId: reportedVideoId };
+  return { sourceVideo, reportedVideoId };
 }

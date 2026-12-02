@@ -62,7 +62,7 @@ export interface CookieTestOverrides {
 }
 
 export interface YtDlp {
-  inspect(video: NormalizedYouTubeUrl, options?: { signal?: AbortSignal }): Promise<SourceVideo>;
+  inspect(url: NormalizedYouTubeUrl, options?: { signal?: AbortSignal }): Promise<SourceVideo>;
   testCookies(overrides?: CookieTestOverrides): Promise<CookiesTestResponse>;
   download(request: YtDlpDownloadRequest, options: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
   pruneExpiredInspectionSnapshots(): Promise<void>;
@@ -110,14 +110,14 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       await snapshots.pruneExpired().catch(() => {});
     },
 
-    async inspect(video, options = {}) {
+    async inspect(url, options = {}) {
       const { signal } = options;
       throwIfAborted(signal);
       const config = await settingsStore.getConfig();
       const { cookieSource } = config;
       const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);
       const argv = inspectArgv({
-        url: video.canonicalUrl,
+        url: url.canonicalUrl,
         nodeExecutable: host.nodeExecutable,
         cookieArgs: await cookieArgsOrFail('inspect', cookieSource, binary, signal),
       });
@@ -133,10 +133,10 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         throwIfAborted(signal);
         throw new YtDlpError(classifyFailure('inspect', cookieSource, { error }));
       }
-      const parsed = parseSourceVideo(stdout, video);
+      const parsed = parseSourceVideo(stdout, url);
       if (!parsed) throw new YtDlpError(unreadableMetadataFailure());
-      if (parsed.snapshotVideoId) {
-        await snapshots.save(parsed.snapshotVideoId, stdout, cookieSource.mode).catch(() => {});
+      if (parsed.reportedVideoId) {
+        await snapshots.save(parsed.reportedVideoId, stdout, cookieSource.mode).catch(() => {});
       }
       return parsed.sourceVideo;
     },

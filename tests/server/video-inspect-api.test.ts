@@ -26,6 +26,24 @@ const SAMPLE_YTDLP_JSON = JSON.stringify({
   },
 });
 
+function isSourceVideo(value: unknown): value is SourceVideo {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'videoId' in value &&
+    'subtitleTracks' in value &&
+    Array.isArray(value.subtitleTracks)
+  );
+}
+
+async function readSourceVideo(res: Response): Promise<SourceVideo> {
+  const body: unknown = await res.json();
+  if (!isSourceVideo(body)) {
+    throw new Error(`expected a SourceVideo response, got ${JSON.stringify(body)}`);
+  }
+  return body;
+}
+
 describe('POST /api/videos/inspect', () => {
   const harnesses: TestAppHarness[] = [];
 
@@ -49,7 +67,7 @@ describe('POST /api/videos/inspect', () => {
     });
 
     expect(res.status).toBe(200);
-    const video = (await res.json()) as SourceVideo;
+    const video = await readSourceVideo(res);
 
     expect(ytDlp.calls).toHaveLength(1);
     expect(ytDlp.calls[0]).toMatchObject({
@@ -198,5 +216,91 @@ describe('POST /api/videos/inspect', () => {
       videoId: 'dQw4w9WgXcQ',
       title: 'Inspect Alias Test',
     });
+  });
+  it('lists only Subtitle Tracks that really exist: drops tlang machine translations and keeps xx-orig over xx', async () => {
+    const timedtext = (params: string) =>
+      `https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&ei=abc&caps=asr&opi=112496729&xoaf=5&hl=en&ip=0.0.0.0&ipbits=0&expire=1764700000&sparams=ip%2Cipbits%2Cexpire%2Cv%2Cei%2Ccaps%2Copi%2Cxoaf&signature=ABC123&key=yt8&${params}&fmt=vtt`;
+    const ytDlp = createFakeYtDlp({
+      inspect: () => ({
+        json: {
+          id: 'dQw4w9WgXcQ',
+          title: 'Real-shaped subtitles',
+          duration: 60,
+          language: 'en',
+          formats: [{ format_id: '137', ext: 'mp4', vcodec: 'avc1', acodec: 'none', height: 1080 }],
+          subtitles: {
+            en: [{ ext: 'vtt', name: 'English', url: timedtext('lang=en&name=English') }],
+            'zh-Hans': [{ ext: 'vtt', name: 'Chinese (Simplified)', url: timedtext('lang=zh-Hans') }],
+            'en-fr': [
+              { ext: 'vtt', name: 'English - French', url: timedtext('lang=en&name=English&tlang=fr') },
+            ],
+          },
+          automatic_captions: {
+            'en-orig': [{ ext: 'vtt', name: 'English (Original)', url: timedtext('kind=asr&lang=en') }],
+            en: [{ ext: 'vtt', name: 'English', url: timedtext('kind=asr&lang=en') }],
+            'zh-Hans': [
+              { ext: 'vtt', name: 'Chinese (Simplified)', url: timedtext('kind=asr&lang=en&tlang=zh-Hans') },
+            ],
+            'zh-Hant': [
+              { ext: 'vtt', name: 'Chinese (Traditional)', url: timedtext('kind=asr&lang=en&tlang=zh-Hant') },
+            ],
+            ja: [{ ext: 'vtt', name: 'Japanese', url: timedtext('kind=asr&lang=en&tlang=ja') }],
+          },
+        },
+      }),
+    });
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
+    });
+
+    expect(res.status).toBe(200);
+    const video = await readSourceVideo(res);
+    expect(video.subtitleTracks.map((t) => t.id)).toEqual([
+      'manual:en',
+      'manual:zh-Hans',
+      'auto:en-orig',
+    ]);
+    expect(video.subtitleTracks.find((t) => t.id === 'manual:zh-Hans')).toMatchObject({
+      origin: 'manual',
+      isChinese: true,
+    });
+    expect(video.defaultSubtitleTrackId).toBe('manual:en');
+  });
+
+  it('defaults to the xx-orig track when a video has only automatic captions', async () => {
+    const ytDlp = createFakeYtDlp({
+      inspect: () => ({
+        json: {
+          id: 'dQw4w9WgXcQ',
+          title: 'Auto captions only',
+          duration: 60,
+          language: 'ja',
+          formats: [{ format_id: '137', ext: 'mp4', vcodec: 'avc1', acodec: 'none', height: 1080 }],
+          subtitles: {},
+          automatic_captions: {
+            ja: [{ ext: 'vtt', name: 'Japanese', url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&fmt=vtt' }],
+            'ja-orig': [{ ext: 'vtt', name: 'Japanese (Original)', url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&fmt=vtt' }],
+            en: [{ ext: 'vtt', name: 'English', url: 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&kind=asr&lang=ja&tlang=en&fmt=vtt' }],
+          },
+        },
+      }),
+    });
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
+    });
+
+    const video = await readSourceVideo(res);
+    expect(video.subtitleTracks.map((t) => t.id)).toEqual(['auto:ja-orig']);
+    expect(video.defaultSubtitleTrackId).toBe('auto:ja-orig');
   });
 });

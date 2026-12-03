@@ -1,0 +1,121 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  axTree,
+  describe,
+  findNodes,
+  findOne,
+  centerOf,
+  mouseClick,
+  pressKey,
+  renderTree,
+  waitFor,
+  waitGone,
+  withPage,
+} from './cdp.mjs';
+import { die, log, opts, paths, positional, readState, runId } from './runtime.mjs';
+
+export function queryFromOpts() {
+  const q = {};
+  if (opts.role && opts.role !== true) q.role = opts.role;
+  if (opts.name !== undefined && opts.name !== true) q.name = opts.name;
+  if (opts['name-contains'] && opts['name-contains'] !== true) q.nameContains = opts['name-contains'];
+  if (opts.within && opts.within !== true) q.within = opts.within;
+  if (opts.nth !== undefined) q.nth = opts.nth;
+  if (!q.role && q.name === undefined && q.nameContains === undefined)
+    die('give --role and/or --name / --name-contains');
+  return q;
+}
+export function evidencePath(id, file) {
+  if (!file || file === true) die('missing --out <file> (relative paths land in the run evidence dir)');
+  const out = path.isAbsolute(file) ? file : path.join(paths(id).evidence, file);
+  mkdirSync(path.dirname(out), { recursive: true });
+  return out;
+}
+
+export async function browserCmd() {
+  const id = runId();
+  const s = readState(id);
+  const sub = positional[0];
+  const timeout = Number(opts.timeout ?? 10000);
+  await withPage(s, async (page) => {
+    switch (sub) {
+      case 'goto': {
+        const target = positional[1] ? new URL(positional[1], s.url).href : s.url;
+        await page.goto(target);
+        log(`at ${target}`);
+        break;
+      }
+      case 'snapshot': {
+        const text = renderTree(await axTree(page));
+        if (opts.out) {
+          const out = evidencePath(id, opts.out);
+          writeFileSync(out, text);
+          log(`aria snapshot -> ${out}`);
+        } else console.log(text);
+        break;
+      }
+      case 'text': {
+        const { result } = await page.send('Runtime.evaluate', {
+          expression: 'document.body.innerText',
+          returnByValue: true,
+        });
+        if (opts.out) {
+          const out = evidencePath(id, opts.out);
+          writeFileSync(out, result.value);
+          log(`page text -> ${out}`);
+        } else console.log(result.value);
+        break;
+      }
+      case 'screenshot': {
+        const out = evidencePath(id, opts.out);
+        const { data } = await page.send('Page.captureScreenshot', {
+          format: 'png',
+          captureBeyondViewport: Boolean(opts.full),
+        });
+        writeFileSync(out, Buffer.from(data, 'base64'));
+        log(`screenshot -> ${out}`);
+        break;
+      }
+      case 'click': {
+        const node = await findOne(page, queryFromOpts(), timeout);
+        await mouseClick(page, await centerOf(page, node.backendDOMNodeId));
+        log(`clicked ${describe(queryFromOpts())}`);
+        break;
+      }
+      case 'fill': {
+        if (opts.value === undefined) die('fill needs --value <text> (use --value "" to clear)');
+        const value = opts.value === true ? '' : opts.value;
+        const node = await findOne(page, queryFromOpts(), timeout);
+        await mouseClick(page, await centerOf(page, node.backendDOMNodeId));
+        await page.send('DOM.focus', { backendNodeId: node.backendDOMNodeId });
+        await pressKey(page, 'a', process.platform === 'darwin' ? 4 : 2);
+        await pressKey(page, 'Backspace');
+        if (value) await page.send('Input.insertText', { text: value });
+        log(`filled ${describe(queryFromOpts())} with ${JSON.stringify(value)}`);
+        break;
+      }
+      case 'press': {
+        if (!opts.key || opts.key === true) die('press needs --key Enter|Tab|Escape|Space|ArrowDown|ArrowUp|Backspace');
+        await pressKey(page, opts.key);
+        log(`pressed ${opts.key}`);
+        break;
+      }
+      case 'wait': {
+        const q = queryFromOpts();
+        const ok = opts.gone ? await waitGone(page, q, timeout) : await waitFor(page, q, timeout);
+        if (!ok) die(`timed out after ${timeout}ms waiting for ${opts.gone ? 'absence of ' : ''}${describe(q)}`);
+        log(`${opts.gone ? 'gone' : 'present'}: ${describe(q)}`);
+        break;
+      }
+      case 'count': {
+        console.log((await findNodes(page, queryFromOpts())).length);
+        break;
+      }
+      default:
+        die(
+          'browser subcommands: goto [path] | snapshot [--out f] | text [--out f] | screenshot --out f [--full] | click | fill --value v | press --key k | wait [--gone] | count',
+        );
+    }
+  });
+}

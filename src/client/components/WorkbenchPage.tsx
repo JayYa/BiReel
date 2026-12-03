@@ -179,7 +179,7 @@ export function WorkbenchPage({
               onValueChange={setUrlInput}
               autoComplete="off"
             />
-            <Button type="submit" onClick={handleInspect} pendingAnnouncement="解析中">
+            <Button type="submit" data-variant="solid" onClick={handleInspect} pendingAnnouncement="解析中">
               <Search aria-hidden="true" />
               解析
             </Button>

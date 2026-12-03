@@ -1,0 +1,18 @@
+# ui-sdk is the component layer, themed in subtitle amber
+
+Every control in the React client is a `@ui-sdk/react` component (Button, Field, Input, Select, Radio, Checkbox, AlertDialog, Collapsible, Progress, Toast), styled by ui-sdk's default stylesheet `@ui-sdk/core/web.css` plus one theme file, `src/client/theme.css`, imported after it in the client entry. The theme file overrides ui-sdk's `--ui-*` color tokens inside the `ui-sdk` layer and themes the browser surfaces (selection, caret, `accent-color`); fonts, radii, spacing and shadows stay ui-sdk's defaults, and dark mode still follows the system through `color-scheme: light dark` and `light-dark()`. ui-sdk gives us keyboard handling, focus management, pending buttons and screen reader announcements that our hand-written controls kept getting wrong one component at a time.
+
+The one accent is subtitle amber, because the Bilingual Subtitle is what BiReel adds to a Source Video: deep amber `oklch(0.56 0.145 65)` with white text on light backgrounds (4.8:1), subtitle yellow `oklch(0.82 0.15 80)` with dark text on dark backgrounds (10:1). Neutrals carry a faint warm tint. The accent marks only the primary action of a page (`data-variant="solid"` on 解析 (Inspect), 开始下载 (start a Job) and 保存 (save settings)), the current navigation tab, the brand icon, and the parts ui-sdk already draws in `--ui-primary` (progress, radio, checkbox). Red stays for failure (`--ui-destructive`, not overridden) and green is kept for success if Job status ever gets a color (none is drawn today), so the amber accent never stands for a Job status.
+
+Styling targets ui-sdk's `data-slot`, `data-variant` and state attributes, so it needs no component changes beyond choosing a variant. The theme reaches outside ui-sdk only for the brand icon and the current tab (`.brand`, `.topbar nav [aria-current='page']`); otherwise class names exist only for the provisional layout file `src/client/styles.css` (columns, spacing, thumbnail width, list layout; no colors, fonts, radii or shadows).
+
+`lucide-react` stays. ui-sdk ships no icons, so there is nothing to replace it with; icons drop their own `size` and `className` and take their color from the surrounding text. Inside a ui-sdk part, web.css sizes them (`[data-slot] > svg` is 1rem); everywhere else they keep lucide's default size, since the layout file only arranges things.
+
+We accept that ui-sdk is in beta (`0.1.0-beta.23` at adoption). The project's exact-version pinning (`savePrefix: ''`) means an upgrade only happens on purpose, and each upgrade has to be checked for breaking changes, including renamed `--ui-*` tokens, which would silently drop the theme.
+
+UI tests keep their one seam (ADR-0007): they render the whole `App` against `createTestApp` and query by role and accessible name. ui-sdk runs for real in them, not mocked; the jsdom gaps it needs (popovers, animations, `ResizeObserver` and the like) are stubbed once in `tests/setup.ts`.
+
+## Considered Options
+
+- **ui-sdk's default look with no token overrides.** We adopted ui-sdk this way and deleted all custom styling, so a redesign could start from a clean base. We dropped it once the redesign chose a color: the defaults are grayscale, so the primary button, progress and focus were black or gray with no BiReel identity.
+- **A blend of the tools' brand colors** (YouTube red, DeepSeek blue, FFmpeg green; yt-dlp has none): rejected. Together they are the RGB primaries and read as noise; an average lands on a generic violet; red and green collide with failure and success; and YouTube red suggests an official YouTube product. Those colors belong to the tools, not to BiReel.

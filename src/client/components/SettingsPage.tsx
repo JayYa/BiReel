@@ -149,7 +149,7 @@ export function SettingsPage({ api, health, settings, onRefreshHealth, onSetting
           {saveError}
         </p>
       )}
-      <Button type="submit" onClick={handleSave}>
+      <Button type="submit" data-variant="solid" onClick={handleSave}>
         <Save />
         保存设置
       </Button>

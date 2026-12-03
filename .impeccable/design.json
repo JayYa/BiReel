@@ -1,0 +1,425 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T09:23:42.369Z",
+  "title": "Design System: BiReel",
+  "extensions": {
+    "colorMeta": {
+      "subtitle-amber": {
+        "role": "primary",
+        "displayName": "字幕琥珀 Subtitle Amber",
+        "canonical": "oklch(0.56 0.145 65)",
+        "tonalRamp": [
+          "oklch(0.15 0.057 65)",
+          "oklch(0.27 0.102 65)",
+          "oklch(0.39 0.145 65)",
+          "oklch(0.51 0.145 65)",
+          "oklch(0.63 0.139 65)",
+          "oklch(0.75 0.094 65)",
+          "oklch(0.87 0.049 65)",
+          "oklch(0.95 0.019 65)"
+        ]
+      },
+      "subtitle-yellow": {
+        "role": "primary",
+        "displayName": "字幕黄 Subtitle Yellow（深色模式主色）",
+        "canonical": "oklch(0.82 0.15 80)",
+        "tonalRamp": [
+          "oklch(0.15 0.058 80)",
+          "oklch(0.27 0.105 80)",
+          "oklch(0.39 0.150 80)",
+          "oklch(0.51 0.150 80)",
+          "oklch(0.63 0.144 80)",
+          "oklch(0.75 0.098 80)",
+          "oklch(0.87 0.051 80)",
+          "oklch(0.95 0.020 80)"
+        ]
+      },
+      "amber-ink": {
+        "role": "primary",
+        "displayName": "琥珀墨 Amber Ink",
+        "canonical": "oklch(0.2 0.03 60)",
+        "tonalRamp": [
+          "oklch(0.15 0.012 60)",
+          "oklch(0.27 0.021 60)",
+          "oklch(0.39 0.030 60)",
+          "oklch(0.51 0.030 60)",
+          "oklch(0.63 0.029 60)",
+          "oklch(0.75 0.019 60)",
+          "oklch(0.87 0.010 60)",
+          "oklch(0.95 0.004 60)"
+        ]
+      },
+      "amber-wash": {
+        "role": "primary",
+        "displayName": "琥珀淡光 Amber Wash",
+        "canonical": "oklch(0.88 0.07 80)",
+        "tonalRamp": [
+          "oklch(0.15 0.027 80)",
+          "oklch(0.27 0.049 80)",
+          "oklch(0.39 0.070 80)",
+          "oklch(0.51 0.070 80)",
+          "oklch(0.63 0.067 80)",
+          "oklch(0.75 0.046 80)",
+          "oklch(0.87 0.024 80)",
+          "oklch(0.95 0.009 80)"
+        ]
+      },
+      "amber-wash-night": {
+        "role": "primary",
+        "displayName": "琥珀淡光（深色）",
+        "canonical": "oklch(0.38 0.07 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.027 70)",
+          "oklch(0.27 0.049 70)",
+          "oklch(0.39 0.070 70)",
+          "oklch(0.51 0.070 70)",
+          "oklch(0.63 0.067 70)",
+          "oklch(0.75 0.046 70)",
+          "oklch(0.87 0.024 70)",
+          "oklch(0.95 0.009 70)"
+        ]
+      },
+      "warm-paper": {
+        "role": "neutral",
+        "displayName": "暖纸 Warm Paper",
+        "canonical": "oklch(0.99 0.004 80)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 80)",
+          "oklch(0.27 0.007 80)",
+          "oklch(0.39 0.010 80)",
+          "oklch(0.51 0.010 80)",
+          "oklch(0.63 0.010 80)",
+          "oklch(0.75 0.007 80)",
+          "oklch(0.87 0.003 80)",
+          "oklch(0.95 0.001 80)"
+        ]
+      },
+      "warm-ink": {
+        "role": "neutral",
+        "displayName": "暖墨 Warm Ink",
+        "canonical": "oklch(0.17 0.01 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 70)",
+          "oklch(0.27 0.007 70)",
+          "oklch(0.39 0.010 70)",
+          "oklch(0.51 0.010 70)",
+          "oklch(0.63 0.010 70)",
+          "oklch(0.75 0.007 70)",
+          "oklch(0.87 0.003 70)",
+          "oklch(0.95 0.001 70)"
+        ]
+      },
+      "paper-shade": {
+        "role": "neutral",
+        "displayName": "纸影 Paper Shade",
+        "canonical": "oklch(0.96 0.008 80)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 80)",
+          "oklch(0.27 0.007 80)",
+          "oklch(0.39 0.010 80)",
+          "oklch(0.51 0.010 80)",
+          "oklch(0.63 0.010 80)",
+          "oklch(0.75 0.007 80)",
+          "oklch(0.87 0.003 80)",
+          "oklch(0.95 0.001 80)"
+        ]
+      },
+      "paper-muted-text": {
+        "role": "neutral",
+        "displayName": "淡墨 Muted Text",
+        "canonical": "oklch(0.5 0.015 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.006 70)",
+          "oklch(0.27 0.011 70)",
+          "oklch(0.39 0.015 70)",
+          "oklch(0.51 0.015 70)",
+          "oklch(0.63 0.014 70)",
+          "oklch(0.75 0.010 70)",
+          "oklch(0.87 0.005 70)",
+          "oklch(0.95 0.002 70)"
+        ]
+      },
+      "paper-border": {
+        "role": "neutral",
+        "displayName": "分隔线 Border",
+        "canonical": "oklch(0.91 0.01 80)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 80)",
+          "oklch(0.27 0.007 80)",
+          "oklch(0.39 0.010 80)",
+          "oklch(0.51 0.010 80)",
+          "oklch(0.63 0.010 80)",
+          "oklch(0.75 0.007 80)",
+          "oklch(0.87 0.003 80)",
+          "oklch(0.95 0.001 80)"
+        ]
+      },
+      "paper-input-border": {
+        "role": "neutral",
+        "displayName": "输入框描边 Input Border",
+        "canonical": "oklch(0.62 0.015 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.006 70)",
+          "oklch(0.27 0.011 70)",
+          "oklch(0.39 0.015 70)",
+          "oklch(0.51 0.015 70)",
+          "oklch(0.63 0.014 70)",
+          "oklch(0.75 0.010 70)",
+          "oklch(0.87 0.005 70)",
+          "oklch(0.95 0.002 70)"
+        ]
+      },
+      "night": {
+        "role": "neutral",
+        "displayName": "夜幕 Night",
+        "canonical": "oklch(0.16 0.006 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 70)",
+          "oklch(0.27 0.007 70)",
+          "oklch(0.39 0.010 70)",
+          "oklch(0.51 0.010 70)",
+          "oklch(0.63 0.010 70)",
+          "oklch(0.75 0.007 70)",
+          "oklch(0.87 0.003 70)",
+          "oklch(0.95 0.001 70)"
+        ]
+      },
+      "night-text": {
+        "role": "neutral",
+        "displayName": "夜字 Night Text",
+        "canonical": "oklch(0.96 0.008 85)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 85)",
+          "oklch(0.27 0.007 85)",
+          "oklch(0.39 0.010 85)",
+          "oklch(0.51 0.010 85)",
+          "oklch(0.63 0.010 85)",
+          "oklch(0.75 0.007 85)",
+          "oklch(0.87 0.003 85)",
+          "oklch(0.95 0.001 85)"
+        ]
+      },
+      "night-shade": {
+        "role": "neutral",
+        "displayName": "夜影 Night Shade",
+        "canonical": "oklch(0.22 0.008 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 70)",
+          "oklch(0.27 0.007 70)",
+          "oklch(0.39 0.010 70)",
+          "oklch(0.51 0.010 70)",
+          "oklch(0.63 0.010 70)",
+          "oklch(0.75 0.007 70)",
+          "oklch(0.87 0.003 70)",
+          "oklch(0.95 0.001 70)"
+        ]
+      },
+      "night-muted-text": {
+        "role": "neutral",
+        "displayName": "淡墨（深色）",
+        "canonical": "oklch(0.72 0.015 80)",
+        "tonalRamp": [
+          "oklch(0.15 0.006 80)",
+          "oklch(0.27 0.011 80)",
+          "oklch(0.39 0.015 80)",
+          "oklch(0.51 0.015 80)",
+          "oklch(0.63 0.014 80)",
+          "oklch(0.75 0.010 80)",
+          "oklch(0.87 0.005 80)",
+          "oklch(0.95 0.002 80)"
+        ]
+      },
+      "night-border": {
+        "role": "neutral",
+        "displayName": "分隔线（深色）",
+        "canonical": "oklch(0.29 0.01 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 70)",
+          "oklch(0.27 0.007 70)",
+          "oklch(0.39 0.010 70)",
+          "oklch(0.51 0.010 70)",
+          "oklch(0.63 0.010 70)",
+          "oklch(0.75 0.007 70)",
+          "oklch(0.87 0.003 70)",
+          "oklch(0.95 0.001 70)"
+        ]
+      },
+      "night-input-border": {
+        "role": "neutral",
+        "displayName": "输入框描边（深色）",
+        "canonical": "oklch(0.52 0.012 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.005 70)",
+          "oklch(0.27 0.008 70)",
+          "oklch(0.39 0.012 70)",
+          "oklch(0.51 0.012 70)",
+          "oklch(0.63 0.012 70)",
+          "oklch(0.75 0.008 70)",
+          "oklch(0.87 0.004 70)",
+          "oklch(0.95 0.002 70)"
+        ]
+      },
+      "failure-red": {
+        "role": "status",
+        "displayName": "失败红 Failure Red",
+        "canonical": "oklch(0.552 0.224 25.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.087 25.5)",
+          "oklch(0.27 0.157 25.5)",
+          "oklch(0.39 0.224 25.5)",
+          "oklch(0.51 0.224 25.5)",
+          "oklch(0.63 0.215 25.5)",
+          "oklch(0.75 0.146 25.5)",
+          "oklch(0.87 0.076 25.5)",
+          "oklch(0.95 0.029 25.5)"
+        ]
+      },
+      "failure-red-night": {
+        "role": "status",
+        "displayName": "失败红（深色）",
+        "canonical": "oklch(0.712 0.181 22.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.071 22.8)",
+          "oklch(0.27 0.127 22.8)",
+          "oklch(0.39 0.181 22.8)",
+          "oklch(0.51 0.181 22.8)",
+          "oklch(0.63 0.174 22.8)",
+          "oklch(0.75 0.118 22.8)",
+          "oklch(0.87 0.061 22.8)",
+          "oklch(0.95 0.024 22.8)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "每页一个 h1，说明这一页要做的事。"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "区块标题 h2，可带一个 lucide 图标。"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "说明文字与任务信息。"
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "ui-sdk 控件内文字。"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "字段标签。"
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "路径、链接片段、命令输出。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "ui-sdk-overlay",
+        "value": "var(--ui-shadow)",
+        "purpose": "只用于 ui-sdk 浮层（弹窗、下拉、提示），页面内容不加阴影。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "preview-stack",
+        "value": "40rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "每页唯一的主操作（解析、开始下载、保存）。",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg>解析</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;gap:6px;height:2rem;padding:0 0.75rem;border:1px solid var(--ui-input,#8c857d);border-radius:0;font:500 0.8125rem/1.5 ui-sans-serif,system-ui,sans-serif;cursor:pointer;border-color:var(--ui-primary,#ac5e00);background:var(--ui-primary,#ac5e00);color:var(--ui-primary-foreground,#fff);}.ds-btn-primary:hover{background:color-mix(in oklab,var(--ui-primary,#ac5e00) 85%,var(--ui-background,#fdfbf9));}.ds-btn-primary:focus-visible{outline:4px solid var(--ui-ring,#f0d3a3);outline-offset:0;}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "其余所有按钮。",
+      "html": "<button class=\"ds-btn-outline\">调整配置</button>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;gap:6px;height:2rem;padding:0 0.75rem;border:1px solid var(--ui-input,#8c857d);border-radius:0;font:500 0.8125rem/1.5 ui-sans-serif,system-ui,sans-serif;cursor:pointer;background:var(--ui-background,#fdfbf9);color:var(--ui-foreground,#120f0b);}.ds-btn-outline:hover{background:var(--ui-muted,#f5f1ec);}.ds-btn-outline:focus-visible{outline:4px solid var(--ui-ring,#f0d3a3);outline-offset:0;}"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "description": "只用于删除确认。",
+      "html": "<button class=\"ds-btn-destructive\">删除</button>",
+      "css": ".ds-btn-destructive{display:inline-flex;align-items:center;gap:6px;height:2rem;padding:0 0.75rem;border:1px solid var(--ui-input,#8c857d);border-radius:0;font:500 0.8125rem/1.5 ui-sans-serif,system-ui,sans-serif;cursor:pointer;border-color:color-mix(in oklab,var(--ui-destructive,#c4302b) 30%,var(--ui-background,#fdfbf9));background:color-mix(in oklab,var(--ui-destructive,#c4302b) 8%,var(--ui-background,#fdfbf9));color:var(--ui-destructive,#c4302b);}.ds-btn-destructive:focus-visible{outline:4px solid var(--ui-ring,#f0d3a3);outline-offset:0;}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "直角输入框，获焦描边变主色。",
+      "html": "<input class=\"ds-input\" placeholder=\"粘贴单个 YouTube 链接\">",
+      "css": ".ds-input{width:20rem;height:2rem;padding:0 0.625rem;border:1px solid var(--ui-input,#8c857d);border-radius:0;background:var(--ui-background,#fdfbf9);color:var(--ui-foreground,#120f0b);font:0.8125rem ui-sans-serif,system-ui,sans-serif;}.ds-input::placeholder{color:var(--ui-muted-foreground,#69625a);}.ds-input:focus-visible{outline:none;border-color:var(--ui-ring-border,#ac5e00);}"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "description": "顶栏导航，当前页主色描边加 12% 淡底。",
+      "html": "<nav class=\"ds-nav\"><button class=\"ds-nav-item\" aria-current=\"page\">工作台</button><button class=\"ds-nav-item\">设置</button></nav>",
+      "css": ".ds-nav{display:flex;gap:0.5rem;}.ds-nav-item{display:inline-flex;align-items:center;gap:6px;height:2rem;padding:0 0.75rem;border:1px solid var(--ui-input,#8c857d);border-radius:0;font:500 0.8125rem/1.5 ui-sans-serif,system-ui,sans-serif;cursor:pointer;background:var(--ui-background,#fdfbf9);color:var(--ui-foreground,#120f0b);}.ds-nav-item:hover{background:var(--ui-muted,#f5f1ec);}.ds-nav-item[aria-current=page]{border-color:var(--ui-primary,#ac5e00);background:color-mix(in oklch,var(--ui-primary,#ac5e00) 12%,transparent);}"
+    },
+    {
+      "name": "Progress",
+      "kind": "custom",
+      "description": "下载/翻译进度：纸影轨道、主色填充。",
+      "html": "<div class=\"ds-progress\"><div class=\"ds-progress-head\"><span>下载进度</span><span>62%</span></div><div class=\"ds-progress-track\"><div class=\"ds-progress-fill\"></div></div></div>",
+      "css": ".ds-progress{width:20rem;font:500 0.8125rem ui-sans-serif,system-ui,sans-serif;color:var(--ui-foreground,#120f0b);}.ds-progress-head{display:flex;justify-content:space-between;margin-bottom:0.375rem;}.ds-progress-track{height:0.25rem;background:var(--ui-muted,#f5f1ec);}.ds-progress-fill{width:62%;height:100%;background:var(--ui-primary,#ac5e00);}"
+    }
+  ],
+  "narrative": {
+    "northStar": "字幕条（The Subtitle Bar）",
+    "overview": "BiReel 的界面像一段正在播放的影片：画面本身安静、中性、偏暖，唯一亮起来的是字幕。字幕琥珀就是那条字幕，它只出现在“现在该看这里、该按这里”的地方。BiReel 给视频添上的是双语字幕，所以它的颜色也取自字幕，而不是借 YouTube、DeepSeek、FFmpeg 这些所依赖工具的品牌色。\n\n这是一个只有开发者本人在自己桌面上用的操作型工具：粘贴链接、解析、选清晰度和字幕轨、开始下载、看任务进度。界面密度中等，控件小而齐，直角，靠留白而不是卡片和阴影分区。浅色和深色模式跟随系统，两套都是一等公民：深色模式下主色换成更亮的字幕黄，正像深色画面上的字幕。\n\n控件层是 ui-sdk 的默认组件与默认形状；BiReel 自己只决定颜色（ADR-0019）。版式仍是临时布局，将来重新设计时会整体替换，所以这里对版式只记录现状，不立规矩。",
+    "keyCharacteristics": [
+      "一个强调色：浅色模式深琥珀、深色模式字幕黄，其余全部是偏暖的中性色。",
+      "每页最多一个实心主按钮。",
+      "直角、细边框、无阴影的平面界面。",
+      "红色只表示失败，绿色留给完成（目前界面里还没有绿色），强调色不碰任务状态。"
+    ],
+    "rules": [
+      {
+        "name": "The One Subtitle Rule",
+        "body": "一屏只有一处实心琥珀：当前页的主操作。其它琥珀只能是细线、小图标或控件自身的选中态。如果你想再加一个实心琥珀按钮，那它应该是描边按钮。",
+        "section": "colors"
+      },
+      {
+        "name": "The Borrowed Colors Rule",
+        "body": "YouTube 红、DeepSeek 蓝、FFmpeg 绿属于那些工具，不属于 BiReel。它们最多以官方图标出现在对应的配置项旁边，不能成为界面色。",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Is Not Brand Rule",
+        "body": "红色是失败，琥珀是“这里可以操作”，进行中用中性色。将来要给“完成”上色时用绿色，不用琥珀。",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat Page Rule",
+        "body": "页面内容不加阴影、不加卡片背景。需要分组时用留白和标题，需要强调时用琥珀。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do 改颜色时只改 `src/client/theme.css` 里的 `--ui-*` 变量，两种模式一起改，并用 `light-dark()` 写在同一行。",
+      "Do 主操作用 `data-variant=\"solid\"`，每页最多一个。",
+      "Do 新增浅色主色或文字色前核对对比度：正文 ≥4.5:1，主按钮文字 ≥4.5:1。",
+      "Do 样式写在 ui-sdk 的 `data-slot`、`data-variant` 和状态属性上，不改组件。"
+    ],
+    "donts": [
+      "Don't 把 YouTube 红、DeepSeek 蓝、FFmpeg 绿用作界面色或强调色。",
+      "Don't 用琥珀表示任务状态；失败用红，进行中用中性色，将来的完成色用绿。",
+      "Don't 在一屏里放两个实心琥珀按钮。",
+      "Don't 给页面内容加阴影或卡片背景；不加圆角。",
+      "Don't 在 `src/client/styles.css` 里写颜色、字体、圆角或阴影，它只管排列。"
+    ]
+  }
+}

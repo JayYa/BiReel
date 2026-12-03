@@ -215,6 +215,7 @@ export function VideoPreviewCard({
           输出目录：<code>{settings?.defaultDownloadDir ?? '默认下载目录'}</code>
         </p>
         <Button
+          data-variant="solid"
           onClick={onStartDownload}
           disabled={!canStartDownload || !selectedQualityHeight}
           title={!canStartDownload ? '下载队列将在后续步骤接入' : undefined}

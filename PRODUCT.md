@@ -30,7 +30,7 @@ One step from a YouTube link to a playable video with bilingual subtitles: downl
 - Single videos only; no playlists or channels.
 - Jobs persist and their download and translation stages retry independently.
 - UI language is Chinese (`zh-CN`); domain terms are defined in `GLOSSARY.md`.
-- Every control is a `@ui-sdk/react` component on ui-sdk's default look; a redesign styles ui-sdk's `data-slot` and state attributes rather than changing components (ADR-0017).
+- Every control is a `@ui-sdk/react` component; color comes from overriding ui-sdk's `--ui-*` tokens in one theme file, and styling targets ui-sdk's `data-slot`, `data-variant` and state attributes rather than changing components (ADR-0019).
 
 ## Brand Commitments
 

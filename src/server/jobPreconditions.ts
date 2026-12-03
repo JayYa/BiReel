@@ -4,6 +4,8 @@ import {
   beginDownloadTransition,
   beginTranslationTransition,
   createJobTransition,
+  deleteTransition,
+  isActiveJob,
   openVideoFolderTransition,
   retryDownloadTransition,
   retryTranslationTransition,
@@ -18,14 +20,19 @@ import {
 import type { CreateJobRequest, Job } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
-import type { VideoFolders } from './videoFolder/index.js';
+import { isSameVideoFolderPath, type VideoFolders } from './videoFolder/index.js';
 
 export type GatheredTransition = (current: Job) => JobTransition;
 
 export interface JobPreconditionsOptions {
   settingsStore: Pick<SettingsStore, 'getConfig'>;
   videoFolders: VideoFolders;
+  jobs: { list(): Promise<Job[]> };
 }
+
+export type GatheredDeletion =
+  | { deleteFiles: false; transition: GatheredTransition }
+  | { deleteFiles: true; transition: GatheredTransition; defaultDownloadDir: string };
 
 export interface NewJob {
   id: string;
@@ -40,10 +47,27 @@ export interface JobPreconditions {
   beginTranslation(job: Job): Promise<GatheredTransition>;
   retryTranslation(job: Job): Promise<GatheredTransition>;
   openVideoFolder(job: Job): Promise<GatheredTransition>;
+  deleteJob(job: Job, options: { deleteFiles: boolean }): Promise<GatheredDeletion>;
 }
 
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
-  const { settingsStore, videoFolders } = options;
+  const { settingsStore, videoFolders, jobs } = options;
+
+  const videoFolderInUseByOtherActiveJob = async (job: Job): Promise<boolean> => {
+    const folder = job.output.videoFolder.trim();
+    if (!folder) {
+      return false;
+    }
+    return (await jobs.list()).some((other) => {
+      const otherFolder = other.output.videoFolder.trim();
+      return (
+        other.id !== job.id &&
+        isActiveJob(other) &&
+        otherFolder.length > 0 &&
+        isSameVideoFolderPath(otherFolder, folder)
+      );
+    });
+  };
 
   const gatherDownloadFacts = async (): Promise<DownloadFacts> => {
     const config = await settingsStore.getConfig();
@@ -93,6 +117,21 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
     openVideoFolder: async (job) => {
       const videoFolderOnDisk = job.output.videoFolder ? await videoFolders.at(job.output).exists() : false;
       return unlessJobChanged(job, (current) => openVideoFolderTransition(current, { videoFolderOnDisk }));
+    },
+    deleteJob: async (job, { deleteFiles }) => {
+      if (!deleteFiles) {
+        return {
+          deleteFiles: false,
+          transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),
+        };
+      }
+      const videoFolderInUse = await videoFolderInUseByOtherActiveJob(job);
+      const { defaultDownloadDir } = await settingsStore.getConfig();
+      return {
+        deleteFiles: true,
+        transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse })),
+        defaultDownloadDir,
+      };
     },
   };
 }

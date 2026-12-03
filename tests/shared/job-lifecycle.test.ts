@@ -3,6 +3,9 @@ import { cancelTransition, deleteTransition, isActiveJob } from '../../src/share
 import type { Job, JobStatus } from '../../src/shared/types.js';
 import { ACTIVE_JOB_STATUSES, FINISHED_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
+const FOLDER_FREE = { videoFolderInUse: false };
+const FOLDER_IN_USE = { videoFolderInUse: true };
+
 function makeJob(status: JobStatus): Job {
   return {
     id: 'job-1',
@@ -66,11 +69,29 @@ describe('Job lifecycle', () => {
   });
 
   it.each(FINISHED_JOB_STATUSES)('deleting a %s Job is allowed and leaves the Job unchanged', (status) => {
-    expect(deleteTransition(makeJob(status))).toEqual({ ok: true, job: makeJob(status) });
+    expect(deleteTransition(makeJob(status), FOLDER_FREE)).toEqual({ ok: true, job: makeJob(status) });
   });
 
+  it.each(FINISHED_JOB_STATUSES)(
+    'deleting a %s Job is refused while its Video Folder is used by another active Job',
+    (status) => {
+      expect(deleteTransition(makeJob(status), FOLDER_IN_USE)).toEqual({
+        ok: false,
+        code: 'VIDEO_FOLDER_IN_USE',
+        message: '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。',
+      });
+    },
+  );
+
+  it.each(ACTIVE_JOB_STATUSES)(
+    'deleting a %s Job is refused as active before the Video Folder is considered',
+    (status) => {
+      expect(deleteTransition(makeJob(status), FOLDER_IN_USE)).toMatchObject({ ok: false, code: 'JOB_IS_ACTIVE' });
+    },
+  );
+
   it.each(ACTIVE_JOB_STATUSES)('deleting a %s Job is refused until it is cancelled', (status) => {
-    expect(deleteTransition(makeJob(status))).toEqual({
+    expect(deleteTransition(makeJob(status), FOLDER_FREE)).toEqual({
       ok: false,
       code: 'JOB_IS_ACTIVE',
       message: '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',

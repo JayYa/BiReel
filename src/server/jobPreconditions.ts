@@ -1,4 +1,10 @@
-import { beginTranslationTransition, type BeginTranslationFacts, type JobTransition } from '../shared/jobLifecycle.js';
+import {
+  beginTranslationTransition,
+  openVideoFolderTransition,
+  retryTranslationTransition,
+  type BeginTranslationFacts,
+  type JobTransition,
+} from '../shared/jobLifecycle.js';
 import type { Job } from '../shared/types.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { VideoFolders } from './videoFolder/index.js';
@@ -12,6 +18,8 @@ export interface JobPreconditionsOptions {
 
 export interface JobPreconditions {
   beginTranslation(job: Job): Promise<JobCommand>;
+  retryTranslation(job: Job): Promise<JobCommand>;
+  openVideoFolder(job: Job): Promise<JobCommand>;
 }
 
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
@@ -33,6 +41,19 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       } catch (err) {
         return failBeginTranslation(`翻译失败：${errorReason(err)}`);
       }
+    },
+    retryTranslation: async (job) => {
+      const checkedPath = job.output.sourceSubtitlePath;
+      const facts = await gatherBeginTranslationFacts(job);
+      return (current) =>
+        retryTranslationTransition(current, {
+          ...facts,
+          sourceSubtitleOnDisk: facts.sourceSubtitleOnDisk && current.output.sourceSubtitlePath === checkedPath,
+        });
+    },
+    openVideoFolder: async (job) => {
+      const videoFolderOnDisk = job.output.videoFolder ? await videoFolders.at(job.output).exists() : false;
+      return (current) => openVideoFolderTransition(current, { videoFolderOnDisk });
     },
   };
 }

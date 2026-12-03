@@ -69,3 +69,31 @@ export function failFsCallFor(
     });
   }
 }
+
+export interface HeldFsCall {
+  reached: Promise<void>;
+  release(): void;
+}
+
+export function holdFsCallFor(method: 'stat', targetPath: string): HeldFsCall {
+  let markReached!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    markReached = resolve;
+  });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = false;
+
+  const real = fs[method].bind(fs);
+  vi.spyOn(fs, method).mockImplementation(async (...args) => {
+    if (!held && String(args[0]) === targetPath) {
+      held = true;
+      markReached();
+      await released;
+    }
+    return Reflect.apply(real, fs, args);
+  });
+  return { reached, release };
+}

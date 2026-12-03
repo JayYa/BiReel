@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import type { Job } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { failFsCallFor } from '../helpers/fsFailure.js';
+import { failFsCallFor, holdFsCallFor } from '../helpers/fsFailure.js';
 import {
   makeEnglishTrack,
   makeSourceVideo,
@@ -95,5 +95,36 @@ describe('retry download preconditions', () => {
     expect(retryRes.status).toBe(400);
     expect(await readJson(retryRes, isApiErrorResponse)).toMatchObject({ code: 'MISSING_DEEPSEEK_API_KEY' });
     expect(await jobById(harness, failed.id)).toEqual(failed);
+  });
+
+  it('refuses retry download with 409 JOB_CHANGED when the Job changed while its preconditions were gathered, and keeps the changed Job', async () => {
+    const harness = await createTestApp({ fakeYtDlp: failingYtDlp() });
+    harnesses.push(harness);
+    const downloadDir = path.join(harness.dataDir, 'stale-downloads');
+    await fs.mkdir(downloadDir, { recursive: true });
+    await putSettings(harness, { defaultDownloadDir: downloadDir });
+    const failed = await downloadFailedJob(harness, false);
+
+    const held = holdFsCallFor('stat', downloadDir);
+    const staleRetry = fetch(`${harness.baseUrl}/api/jobs/${failed.id}/retry-download`, { method: 'POST' });
+    await held.reached;
+
+    const freshRetry = await fetch(`${harness.baseUrl}/api/jobs/${failed.id}/retry-download`, { method: 'POST' });
+    expect(freshRetry.status).toBe(200);
+    let changed: Job | undefined;
+    await waitForCondition(async () => {
+      changed = await jobById(harness, failed.id);
+      return changed?.status === 'download_failed' && changed.revision > failed.revision;
+    });
+
+    held.release();
+    const staleRes = await staleRetry;
+
+    expect(staleRes.status).toBe(409);
+    expect(await readJson(staleRes, isApiErrorResponse)).toEqual({
+      error: '任务状态已变化，请刷新后重试',
+      code: 'JOB_CHANGED',
+    });
+    expect(await jobById(harness, failed.id)).toEqual(changed);
   });
 });

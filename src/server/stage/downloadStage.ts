@@ -1,51 +1,79 @@
-import { downloadOutcomeTransition, downloadProgressTransition } from '../../shared/jobLifecycle.js';
+import { downloadFailedMessage, type DownloadOutcome } from '../../shared/jobLifecycle.js';
+import type { Job, JobDownloadProgress } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
-import type { JobLedger } from '../jobLedger.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
+import type { StageRun } from './stageRun.js';
 import type { VideoFolders } from '../videoFolder/index.js';
-import type { YtDlp } from '../ytDlp/index.js';
-import { runDownloadJob } from './downloadJobRunner.js';
-import { createStage, type Stage } from './stage.js';
+import { YtDlpError, type YtDlp, type YtDlpProgress } from '../ytDlp/index.js';
 
-export interface DownloadEnqueueOptions {
+export interface DownloadJobContext {
+  preconditions: JobPreconditions;
+  ytDlp: YtDlp;
+  clock: Clock;
+  videoFolders: VideoFolders;
   mayUseInspectionSnapshot: boolean;
 }
 
-export interface DownloadStageOptions {
-  jobLedger: JobLedger;
-  preconditions: JobPreconditions;
-  ytDlp: YtDlp;
-  videoFolders: VideoFolders;
-  clock: Clock;
-  onQueuedTranslation: (jobId: string) => void;
+export type DownloadStageRun = StageRun<JobDownloadProgress, DownloadOutcome>;
+
+function failureMessage(err: unknown): string {
+  return downloadFailedMessage(err instanceof Error ? err.message : String(err));
 }
 
-export function createDownloadStage(options: DownloadStageOptions): Stage<DownloadEnqueueOptions> {
-  const { jobLedger, preconditions, ytDlp, videoFolders, clock, onQueuedTranslation } = options;
+export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, run: DownloadStageRun): Promise<void> {
+  const downloadingJob = await run.begin(await ctx.preconditions.beginDownload(initialJob));
+  if (downloadingJob?.status !== 'downloading') {
+    return;
+  }
 
-  return createStage({
-    name: '下载',
-    jobLedger,
-    clock,
-    transitions: {
-      progress: downloadProgressTransition,
-      settle: downloadOutcomeTransition,
-    },
-    runJob: (job, enqueued: DownloadEnqueueOptions, run) =>
-      runDownloadJob(
-        { preconditions, ytDlp, clock, videoFolders, mayUseInspectionSnapshot: enqueued.mayUseInspectionSnapshot },
-        job,
-        run,
-      ),
-    onSettled: (settled) => {
-      if (settled.status === 'queued_translation') {
-        onQueuedTranslation(settled.id);
+  let lastBroadcastAt = 0;
+  let currentProgress: JobDownloadProgress = structuredClone(downloadingJob.downloadProgress);
+
+  const handleProgress = (progress: YtDlpProgress) => {
+    currentProgress = {
+      ...currentProgress,
+      percent: Math.round(progress.percent * 10) / 10,
+      speedText: progress.speedText ?? currentProgress.speedText,
+      totalSizeText: progress.totalSizeText ?? currentProgress.totalSizeText,
+      etaText: progress.etaText ?? currentProgress.etaText,
+    };
+
+    const now = ctx.clock.now();
+    const shouldPush = now - lastBroadcastAt >= 80 || currentProgress.percent === 100 || lastBroadcastAt === 0;
+    if (shouldPush) {
+      lastBroadcastAt = now;
+      run.progress(structuredClone(currentProgress));
+    }
+  };
+
+  try {
+    const folder = ctx.videoFolders.at(downloadingJob.output);
+    const received = await folder.receiveDownload(initialJob.subtitleTrack, async (target) => {
+      if (run.stopped()) {
+        return 'stopped';
       }
-    },
-    onCancelled: async (job) => {
-      if (job.output.videoFolder) {
-        await videoFolders.at(job.output).cleanupPartials();
-      }
-    },
-  });
+      await ctx.ytDlp.download(
+        {
+          url: initialJob.canonicalUrl,
+          qualityHeight: initialJob.qualityHeight,
+          subtitleTrack: initialJob.subtitleTrack,
+          outputDir: target.outputDir,
+          baseFileName: target.baseFileName,
+          inspectionSnapshotVideoId: ctx.mayUseInspectionSnapshot ? initialJob.videoId : null,
+        },
+        { signal: run.signal, onProgress: handleProgress },
+      );
+      return run.stopped() ? 'stopped' : 'downloaded';
+    });
+    if (received.kind === 'stopped') {
+      return;
+    }
+    await run.settle(received);
+  } catch (err) {
+    await run.settle({
+      kind: 'failed',
+      errorMessage: err instanceof YtDlpError ? err.message : failureMessage(err),
+      produced: null,
+    });
+  }
 }

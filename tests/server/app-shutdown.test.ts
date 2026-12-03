@@ -1,11 +1,19 @@
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../../src/shared/types.js';
 import { isJob } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { createDeferred, makeSourceVideo, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
+import {
+  createDeferred,
+  makeEnglishTrack,
+  makeSourceVideo,
+  trackLifecycleResources,
+} from '../helpers/lifecycleJobs.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { readJson } from '../helpers/narrow.js';
+import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 async function readPersistedJob(harness: TestAppHarness, jobId: string): Promise<Job | undefined> {
@@ -33,7 +41,7 @@ function abortableDownload() {
 }
 
 describe('Closing the app', () => {
-  const { harnesses } = trackLifecycleResources();
+  const { harnesses, rawServers } = trackLifecycleResources();
 
   it('a download running at close writes no further Job changes once the app has stopped', async () => {
     const { fakeYtDlp, downloadStarted, downloadExited } = abortableDownload();
@@ -52,6 +60,67 @@ describe('Closing the app', () => {
     expect(persisted?.status).toBe('downloading');
     expect(persisted?.revision).toBe(downloading.revision);
     expect(await fs.readdir(job.output.videoFolder)).toEqual([`${job.output.baseFileName}.f137.mp4.part`]);
+  });
+
+  it('a translation running at close writes no further Job changes once the app has stopped', async () => {
+    const deepSeekRequested = createDeferred<void>();
+    const deepSeekAborted = createDeferred<void>();
+    const server = http.createServer((req, res) => {
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          deepSeekAborted.resolve();
+        }
+      });
+      req.resume();
+      req.on('end', () => deepSeekRequested.resolve());
+    });
+    rawServers.push(server);
+    await listenOnFetchSafePort(server);
+
+    const fakeYtDlp = createFakeYtDlp({
+      download: (_call, ctx) => ({
+        files: {
+          [ctx.outputPath('mp4')]: 'video-bytes',
+          [ctx.outputPath('en.srt')]: '1\n00:00:01,000 --> 00:00:03,000\nHello world.\n',
+        },
+      }),
+    });
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    await fetch(`${harness.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deepseek: { apiKey: 'sk-closing-translation', baseUrl: `http://127.0.0.1:${boundPort(server)}` },
+      }),
+    });
+
+    const jobRes = await fetch(`${harness.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'closing0003' }),
+        qualityHeight: 1080,
+        subtitleTrack: makeEnglishTrack(),
+      }),
+    });
+    expect(jobRes.status).toBe(201);
+    const job = await readJson(jobRes, isJob);
+    await deepSeekRequested.promise;
+    const translating = await waitForJob(
+      harness.baseUrl,
+      job.id,
+      (current) => current.status === 'translating' && current.translationProgress !== null,
+    );
+
+    await harness.app.stop();
+    await deepSeekAborted.promise;
+    await harness.app.jobLedger.flush();
+
+    const persisted = await readPersistedJob(harness, job.id);
+    expect(persisted?.status).toBe('translating');
+    expect(persisted?.errorMessage).toBeNull();
+    expect(persisted?.revision).toBe(translating.revision);
   });
 
   it('closes connected SSE streams and leaves every change applied before close in jobs.json', async () => {

@@ -46,7 +46,7 @@ export function translationStageDefinition(
     work: async (job, handle) => {
       const { subtitleTrack } = job;
       if (!subtitleTrack) {
-        return 'stopped';
+        throw new Error('翻译任务缺少字幕轨道，无法翻译。');
       }
       const folder = videoFolders.at(job.output);
       const config = await settingsStore.getConfig();
@@ -70,5 +70,6 @@ export function translationStageDefinition(
       return { kind: 'completed', bilingualSubtitlePath, totalCues: bilingual.totalCues };
     },
     failureOutcome: (err) => ({ kind: 'failed', errorMessage: translationFailureMessage(err) }),
+    onCancelled: async () => {},
   };
 }

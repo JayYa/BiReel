@@ -24,7 +24,7 @@ export interface StageDefinition<EnqueueOptions, Progress, Outcome> {
   begin(job: Job): Promise<(current: Job) => JobTransition>;
   work(job: Job, handle: StageWorkHandle<Progress>, options: EnqueueOptions): Promise<Outcome | 'stopped'>;
   failureOutcome(err: unknown): Outcome;
-  onCancelled?: (job: Job) => Promise<void>;
+  onCancelled: (job: Job) => Promise<void>;
 }
 
 export interface StageOptions {
@@ -109,9 +109,6 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
       const active = queue.getActivePromise(jobId);
       queue.abort(jobId);
       await waitBounded(clock, active, CANCEL_WAIT_MS);
-      if (!onCancelled) {
-        return;
-      }
       const job = await jobLedger.getById(jobId);
       if (job) {
         await onCancelled(job);

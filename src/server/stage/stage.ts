@@ -17,12 +17,13 @@ export interface StageOptions<EnqueueOptions, Progress, Outcome> {
   transitions: StageTransitions<Progress, Outcome>;
   runJob: (job: Job, options: EnqueueOptions, run: StageRun<Progress, Outcome>) => Promise<void>;
   onSettled: (job: Job) => void;
+  onCancelled?: (job: Job) => Promise<void>;
 }
 
 export function createStage<EnqueueOptions, Progress, Outcome>(
   options: StageOptions<EnqueueOptions, Progress, Outcome>,
 ): Stage<EnqueueOptions> {
-  const { name, jobLedger, clock, transitions, runJob, onSettled } = options;
+  const { name, jobLedger, clock, transitions, runJob, onSettled, onCancelled } = options;
   let shuttingDown = false;
   const isShuttingDown = () => shuttingDown;
 
@@ -60,6 +61,13 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
       const active = queue.getActivePromise(jobId);
       queue.abort(jobId);
       await waitBounded(clock, active, CANCEL_WAIT_MS);
+      if (!onCancelled) {
+        return;
+      }
+      const job = await jobLedger.getById(jobId);
+      if (job) {
+        await onCancelled(job);
+      }
     },
     shutdown: async () => {
       shuttingDown = true;

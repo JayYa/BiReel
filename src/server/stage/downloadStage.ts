@@ -23,7 +23,7 @@ export interface DownloadStageOptions {
 export function createDownloadStage(options: DownloadStageOptions): Stage<DownloadEnqueueOptions> {
   const { jobLedger, preconditions, ytDlp, videoFolders, clock, onQueuedTranslation } = options;
 
-  const stage = createStage({
+  return createStage({
     name: '下载',
     jobLedger,
     clock,
@@ -42,16 +42,10 @@ export function createDownloadStage(options: DownloadStageOptions): Stage<Downlo
         onQueuedTranslation(settled.id);
       }
     },
-  });
-
-  return {
-    ...stage,
-    cancel: async (jobId) => {
-      await stage.cancel(jobId);
-      const job = await jobLedger.getById(jobId);
-      if (job?.output.videoFolder) {
+    onCancelled: async (job) => {
+      if (job.output.videoFolder) {
         await videoFolders.at(job.output).cleanupPartials();
       }
     },
-  };
+  });
 }

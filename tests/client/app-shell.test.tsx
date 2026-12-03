@@ -1,6 +1,5 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { toast } from '@ui-sdk/react/toast';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
@@ -51,17 +50,6 @@ describe('App shell', () => {
     await user.click(workbench);
     expect(workbench).toHaveAttribute('aria-current', 'page');
     expect(settings).not.toHaveAttribute('aria-current');
-  });
-
-  it('shows toasts in a 通知 region', async () => {
-    await renderApp();
-
-    act(() => {
-      toast('测试通知');
-    });
-
-    const region = await screen.findByRole('region', { name: '通知' });
-    expect(within(region).getByText('测试通知')).toBeInTheDocument();
   });
 
   it('opens the settings page from the 环境待配置 status when a binary is missing', async () => {

@@ -3,6 +3,8 @@ import path from 'node:path';
 import {
   beginDownloadTransition,
   beginTranslationTransition,
+  openVideoFolderTransition,
+  retryTranslationTransition,
   type BeginDownloadFacts,
   type BeginTranslationFacts,
   type DownloadDirCheck,
@@ -23,6 +25,8 @@ export interface JobPreconditionsOptions {
 export interface JobPreconditions {
   beginDownload(job: Job): Promise<JobCommand>;
   beginTranslation(job: Job): Promise<JobCommand>;
+  retryTranslation(job: Job): Promise<JobCommand>;
+  openVideoFolder(job: Job): Promise<JobCommand>;
 }
 
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
@@ -59,6 +63,19 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       } catch (err) {
         return failBeginTranslation(`翻译失败：${errorReason(err)}`);
       }
+    },
+    retryTranslation: async (job) => {
+      const checkedPath = job.output.sourceSubtitlePath;
+      const facts = await gatherBeginTranslationFacts(job);
+      return (current) =>
+        retryTranslationTransition(current, {
+          ...facts,
+          sourceSubtitleOnDisk: facts.sourceSubtitleOnDisk && current.output.sourceSubtitlePath === checkedPath,
+        });
+    },
+    openVideoFolder: async (job) => {
+      const videoFolderOnDisk = job.output.videoFolder ? await videoFolders.at(job.output).exists() : false;
+      return (current) => openVideoFolderTransition(current, { videoFolderOnDisk });
     },
   };
 }

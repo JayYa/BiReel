@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import type { Job } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
   createDeferred,
@@ -380,5 +381,60 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     expect(fakeYtDlp.calls).toHaveLength(1);
     const ass = await fs.readFile(path.join(job.output.videoFolder, `${job.output.baseFileName}.ass`), 'utf8');
     expect(ass).toContain('取消后重试译文 1');
+  });
+  it('refuses retry translation with MISSING_DEEPSEEK_API_KEY once the key is cleared, and leaves the Job unchanged', async () => {
+    const stubServer = http.createServer((_req, res) => {
+      res.statusCode = 402;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ error: { message: 'Insufficient Balance' } }));
+    });
+    rawServers.push(stubServer);
+    await listenOnFetchSafePort(stubServer);
+
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-once', 'utf8');
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nNo key left.\n', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+
+    const putKey = (apiKey: string) =>
+      fetch(`${harness.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deepseek: { apiKey, baseUrl: `http://127.0.0.1:${boundPort(stubServer)}` } }),
+      });
+    await putKey('sk-cleared-later');
+
+    const job = await readJson(
+      await fetch(`${harness.baseUrl}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: makeSourceVideo({ videoId: 'retryNoKey1', title: 'Retry Translation Without Key' }),
+          qualityHeight: 1080,
+          subtitleTrack: makeEnglishTrack(),
+        }),
+      }),
+      isJob,
+    );
+    let failed: Job | undefined;
+    await waitForCondition(async () => {
+      const data = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+      failed = data.jobs.find((j) => j.id === job.id);
+      return failed?.status === 'translation_failed';
+    });
+
+    await putKey('');
+    const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, { method: 'POST' });
+
+    expect(retryRes.status).toBe(400);
+    expect(await readJson(retryRes, isApiErrorResponse)).toMatchObject({ code: 'MISSING_DEEPSEEK_API_KEY' });
+    const after = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+    expect(after.jobs.find((j) => j.id === job.id)).toEqual(failed);
   });
 });

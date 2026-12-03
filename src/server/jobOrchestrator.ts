@@ -5,9 +5,7 @@ import {
   createJobTransition,
   deleteTransition,
   isActiveJob,
-  openVideoFolderTransition,
   retryDownloadTransition,
-  retryTranslationTransition,
   type DownloadFacts,
   type JobLifecycleRejection,
   type JobTransition,
@@ -19,7 +17,7 @@ import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
-import { ensureDefaultDownloadDir } from './jobPreconditions.js';
+import { createJobPreconditions, ensureDefaultDownloadDir, type JobPreconditions } from './jobPreconditions.js';
 import { JobValidationError, validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
@@ -74,6 +72,7 @@ export class JobOrchestrator {
   private readonly hostPlatform: HostPlatform;
   private readonly clock: Clock;
   private readonly jobPipeline: JobPipeline;
+  private readonly preconditions: JobPreconditions;
 
   constructor(options: JobOrchestratorOptions) {
     this.jobLedger = options.jobLedger;
@@ -82,6 +81,7 @@ export class JobOrchestrator {
     this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
+    this.preconditions = createJobPreconditions({ settingsStore: this.settingsStore, videoFolders: this.videoFolders });
     this.jobPipeline = createJobPipeline({
       jobLedger: this.jobLedger,
       settingsStore: this.settingsStore,
@@ -146,18 +146,7 @@ export class JobOrchestrator {
 
   async retryTranslationJob(jobId: string): Promise<Job> {
     const snapshot = await this.requireJob(jobId);
-    const checkedPath = snapshot.output.sourceSubtitlePath;
-    const checkedOnDisk = snapshot.output.videoFolder
-      ? await this.videoFolders.at(snapshot.output).hasSourceSubtitle()
-      : false;
-    const translationFacts = translationFactsOf(await this.settingsStore.getConfig());
-
-    const updated = await this.transitionJob(jobId, (current) =>
-      retryTranslationTransition(current, {
-        ...translationFacts,
-        sourceSubtitleOnDisk: checkedOnDisk && current.output.sourceSubtitlePath === checkedPath,
-      }),
-    );
+    const updated = await this.transitionJob(jobId, await this.preconditions.retryTranslation(snapshot));
 
     this.jobPipeline.enqueueTranslation(updated.id);
 
@@ -221,9 +210,7 @@ export class JobOrchestrator {
 
   async openVideoFolder(jobId: string): Promise<string> {
     const job = await this.requireJob(jobId);
-    const opened = openVideoFolderTransition(job, {
-      videoFolderOnDisk: job.output.videoFolder ? await this.videoFolders.at(job.output).exists() : false,
-    });
+    const opened = (await this.preconditions.openVideoFolder(job))(job);
     if (!opened.ok) {
       throw jobLifecycleError(opened);
     }

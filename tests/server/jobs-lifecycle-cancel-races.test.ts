@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { arrayOf, isString, objectOf } from '../../src/shared/guards.js';
@@ -17,7 +16,6 @@ import {
 } from '../helpers/lifecycleJobs.js';
 import { createDeepSeekStubServer, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
-import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 
@@ -67,25 +65,11 @@ function translatingResponder(req: { bodyJson: unknown }) {
 }
 
 describe('Job lifecycle: cancel races (integration)', () => {
-  const { harnesses, rawServers } = trackLifecycleResources();
+  const { harnesses } = trackLifecycleResources();
 
-  it('aborts the translation run that starts after download settle when cancel arrives between settle and hand-off', async () => {
+  it('never hands a job to translation once its cancel is under way, even when download settles to queued_translation mid-cancel', async () => {
     const clock = createFakeClock();
-    const deepSeekRequested = createDeferred<void>();
-    const deepSeekAborted = createDeferred<void>();
-
-    const server = http.createServer((req, res) => {
-      res.on('close', () => {
-        if (!res.writableEnded) {
-          deepSeekAborted.resolve();
-        }
-      });
-      req.resume();
-      req.on('end', () => deepSeekRequested.resolve());
-    });
-    rawServers.push(server);
-    await listenOnFetchSafePort(server);
-    const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
+    const deepSeek = await createDeepSeekStubServer(translatingResponder);
 
     const fakeYtDlp = createFakeYtDlp({
       async download(call) {
@@ -104,7 +88,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
     await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: 'sk-cancel-race', baseUrl: stubUrl } }),
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-cancel-race', baseUrl: deepSeek.baseUrl } }),
     });
 
     const settleWritten = createDeferred<void>();
@@ -128,10 +112,12 @@ describe('Job lifecycle: cancel races (integration)', () => {
     });
 
     let videoFolder = '';
+    const cleanupReached = createDeferred<void>();
     const releaseCleanup = createDeferred<void>();
     const realReaddir = fs.readdir.bind(fs);
     vi.spyOn(fs, 'readdir').mockImplementation(async (...args) => {
       if (settleWriteGated && args[0] === videoFolder) {
+        cleanupReached.resolve();
         await releaseCleanup.promise;
       }
       return Reflect.apply(realReaddir, fs, args);
@@ -151,16 +137,21 @@ describe('Job lifecycle: cancel races (integration)', () => {
       });
       await clock.waitForTimer(CANCEL_WAIT_MS);
       releaseSettleWrite.resolve();
+      await cleanupReached.promise;
 
-      await deepSeekRequested.promise;
+      const next = await postJob(harness, {
+        video: makeSourceVideo({ videoId: 'raceNext002', title: 'Translate During Cancel' }),
+        qualityHeight: 1080,
+        subtitleTrack: makeEnglishTrack(),
+      });
+      await waitForCondition(async () => (await statusOf(harness, next.id)) === 'completed');
       releaseCleanup.resolve();
 
       const cancelRes = await cancelResPromise;
       expect(cancelRes.status).toBe(200);
       expect(await cancelRes.json()).toMatchObject({ id: job.id, status: 'cancelled' });
 
-      await deepSeekAborted.promise;
-
+      expect(deepSeek.requests.some((req) => extractUserMessage(req.bodyJson).includes('Cancel Race'))).toBe(false);
       expect(await statusOf(harness, job.id)).toBe('cancelled');
       const entries = await fs.readdir(videoFolder);
       expect(entries.some((name) => name.endsWith('.ass'))).toBe(false);
@@ -168,6 +159,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
       releaseSettleWrite.resolve();
       releaseCleanup.resolve();
       vi.restoreAllMocks();
+      await deepSeek.close();
     }
   });
 

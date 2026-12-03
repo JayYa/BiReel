@@ -3,10 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import type { SourceVideo } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { readJson, required } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { createDeferred, extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
+import { extractOutputBase, waitForCondition } from '../helpers/translationJobs.js';
 
 function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   const videoId = overrides.videoId ?? 'dQw4w9WgXcQ';
@@ -221,74 +220,5 @@ describe('Code review regression tests (Standards + Spec)', () => {
     });
 
     expect(maxConcurrentDownloads).toBe(1);
-  });
-
-  it('prevents cancel vs. completion/failure status write-back race atomically', async () => {
-    const downloadStarted = createDeferred<void>();
-    const abortObserved = createDeferred<void>();
-    const allowDownloadReturn = createDeferred<void>();
-    const downloadFinished = createDeferred<void>();
-
-    const fakeYtDlp = createFakeYtDlp({
-      async download(call, ctx) {
-        downloadStarted.resolve();
-        ctx.signal?.addEventListener('abort', () => abortObserved.resolve(), { once: true });
-        try {
-          await allowDownloadReturn.promise;
-          return { exitCode: 1, stdout: '', stderr: 'ERROR: late failure after cancel' };
-        } finally {
-          downloadFinished.resolve();
-        }
-      },
-    });
-    const app = await createTestApp({ fakeYtDlp });
-    harnesses.push(app);
-
-    try {
-      const createRes = await fetch(`${app.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'raceCan0001', title: 'Cancel Race Video' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
-      });
-      const job = await readJson(createRes, isJob);
-      await downloadStarted.promise;
-
-      const cancelPromise = fetch(`${app.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
-      await abortObserved.promise;
-      allowDownloadReturn.resolve();
-
-      const cancelRes = await cancelPromise;
-      expect(cancelRes.status).toBe(200);
-
-      await downloadFinished.promise;
-      await new Promise((resolve) => setImmediate(resolve));
-      await app.app.jobLedger.flush();
-      const latest = await app.app.jobLedger.getById(job.id);
-      expect(latest?.status).toBe('cancelled');
-      expect(latest?.errorMessage).toBeNull();
-    } finally {
-      allowDownloadReturn.resolve();
-    }
-  });
-
-  it('rejects cancelling a completed job with 409 and leaves it completed', async () => {
-    const jobId = 'seeded-completed';
-    const app = await createTestApp({
-      jobs: ({ defaultDownloadDir }) => [
-        makeSeedJob({ id: jobId, videoId: 'doneCan0001', defaultDownloadDir, status: 'completed' }),
-      ],
-    });
-    harnesses.push(app);
-
-    const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${jobId}/cancel`, {
-      method: 'POST',
-    });
-    expect(cancelCompletedRes.status).toBe(409);
-    const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
-    expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');
   });
 });

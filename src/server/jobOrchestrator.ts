@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type { Response } from 'express';
 import type { AppConfig, DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
 import {
-  cancelTransition,
   createJobTransition,
   deleteTransition,
   isActiveJob,
@@ -21,12 +20,7 @@ import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
 import { JobValidationError, checkDefaultDownloadDir, validateCreateJobInput } from './jobValidation.js';
-import {
-  createDownloadStage,
-  createTranslationStage,
-  type DownloadStage,
-  type TranslationStage,
-} from './stage/index.js';
+import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import {
   invalidVideoFolderPathError,
@@ -78,8 +72,7 @@ export class JobOrchestrator {
   private readonly videoFolders: VideoFolders;
   private readonly hostPlatform: HostPlatform;
   private readonly clock: Clock;
-  private readonly downloadStage: DownloadStage;
-  private readonly translationStage: TranslationStage;
+  private readonly jobPipeline: JobPipeline;
 
   constructor(options: JobOrchestratorOptions) {
     this.jobLedger = options.jobLedger;
@@ -88,19 +81,12 @@ export class JobOrchestrator {
     this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
-    this.translationStage = createTranslationStage({
-      jobLedger: this.jobLedger,
-      settingsStore: this.settingsStore,
-      videoFolders: this.videoFolders,
-      clock: this.clock,
-    });
-    this.downloadStage = createDownloadStage({
+    this.jobPipeline = createJobPipeline({
       jobLedger: this.jobLedger,
       settingsStore: this.settingsStore,
       ytDlp: options.ytDlp,
       videoFolders: this.videoFolders,
       clock: this.clock,
-      translationStage: this.translationStage,
     });
   }
 
@@ -139,19 +125,12 @@ export class JobOrchestrator {
       resolveLayout: (downloadDir) => this.videoFolders.locate(downloadDir, input.video),
     });
     const persisted = appliedJob(await this.jobLedger.create(created));
-    this.downloadStage.enqueue(persisted.id, { mayUseInspectionSnapshot: true });
+    this.jobPipeline.enqueueDownload(persisted.id, { mayUseInspectionSnapshot: true });
     return persisted;
   }
 
   async cancelJob(jobId: string): Promise<Job> {
-    const existing = await this.requireJob(jobId);
-
-    await Promise.all([this.downloadStage.cancel(existing), this.translationStage.cancel(existing)]);
-
-    const cancelled = await this.transitionJob(jobId, cancelTransition);
-    this.downloadStage.abort(jobId);
-    this.translationStage.abort(jobId);
-    return cancelled;
+    return appliedJob(await this.jobPipeline.cancel(jobId));
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
@@ -160,7 +139,7 @@ export class JobOrchestrator {
     const updated = await this.transitionJob(jobId, (current) =>
       retryDownloadTransition(current, facts, (downloadDir) => this.videoFolders.locate(downloadDir, current)),
     );
-    this.downloadStage.enqueue(updated.id, { mayUseInspectionSnapshot: false });
+    this.jobPipeline.enqueueDownload(updated.id, { mayUseInspectionSnapshot: false });
     return updated;
   }
 
@@ -179,7 +158,7 @@ export class JobOrchestrator {
       }),
     );
 
-    this.translationStage.enqueue(updated.id);
+    this.jobPipeline.enqueueTranslation(updated.id);
 
     return updated;
   }
@@ -254,12 +233,7 @@ export class JobOrchestrator {
   }
 
   async shutdown(): Promise<void> {
-    this.jobLedger.stopHeartbeat();
-
-    await Promise.all([this.downloadStage.shutdown(), this.translationStage.shutdown()]);
-
-    this.jobLedger.closeSseClients();
-
-    await this.jobLedger.flush();
+    await this.jobPipeline.shutdown();
+    await this.jobLedger.close();
   }
 }

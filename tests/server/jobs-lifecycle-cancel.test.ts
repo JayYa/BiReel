@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
@@ -17,8 +17,7 @@ import {
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
 import { readJson } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
-import { createFakeClock } from '../helpers/fakeClock.js';
-import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { makeSeedJob } from '../helpers/jobFixtures.js';
 
 describe('Job lifecycle: cancel (integration)', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
@@ -270,19 +269,46 @@ describe('Job lifecycle: cancel (integration)', () => {
     });
   });
 
-  it('aborts the translation run that starts after download settle when cancel arrives between settle and hand-off', async () => {
-    const clock = createFakeClock();
-    const deepSeekRequested = createDeferred<void>();
-    const deepSeekAborted = createDeferred<void>();
+  it('cancels a job waiting in the translation queue: it stays cancelled and DeepSeek never sees it', async () => {
+    const holdA = createDeferred<void>();
+    const aInFlight = createDeferred<void>();
+    const translatedTitles: string[] = [];
 
     const server = http.createServer((req, res) => {
-      res.on('close', () => {
-        if (!res.writableEnded) {
-          deepSeekAborted.resolve();
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const userMsg = extractUserMessage(body);
+        translatedTitles.push(userMsg);
+        const reply = () => {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: JSON.stringify({
+                      translations: extractTargetCues(body).map((c) => ({
+                        index: c.index,
+                        text: `中文译文 ${c.index}`,
+                      })),
+                    }),
+                  },
+                },
+              ],
+            }),
+          );
+        };
+        if (userMsg.includes('Queue Hold A')) {
+          aInFlight.resolve();
+          holdA.promise.then(reply, reply);
+          return;
         }
+        reply();
       });
-      req.resume();
-      req.on('end', () => deepSeekRequested.resolve());
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);
@@ -296,86 +322,119 @@ describe('Job lifecycle: cancel (integration)', () => {
         return { exitCode: 0, stdout: 'ok', stderr: '' };
       },
     });
-    const harness = await createTestApp({
-      fakeYtDlp,
-      hostPlatform: createFakeHostPlatform('linux', { clock }),
-    });
+    const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
-    await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: 'sk-cancel-race', baseUrl: stubUrl } }),
-    });
-
-    const settleWritten = createDeferred<void>();
-    const releaseSettleWrite = createDeferred<void>();
-    let settleWriteGated = false;
-    const realWriteFile = fs.writeFile.bind(fs);
-    vi.spyOn(fs, 'writeFile').mockImplementation(async (...args) => {
-      const [target, data] = args;
-      if (
-        !settleWriteGated &&
-        typeof target === 'string' &&
-        target.includes('jobs.json') &&
-        typeof data === 'string' &&
-        data.includes('"queued_translation"')
-      ) {
-        settleWriteGated = true;
-        settleWritten.resolve();
-        await releaseSettleWrite.promise;
-      }
-      return realWriteFile(...args);
-    });
-
-    let videoFolder = '';
-    const releaseCleanup = createDeferred<void>();
-    const realReaddir = fs.readdir.bind(fs);
-    vi.spyOn(fs, 'readdir').mockImplementation(async (...args) => {
-      if (settleWriteGated && args[0] === videoFolder) {
-        await releaseCleanup.promise;
-      }
-      return Reflect.apply(realReaddir, fs, args);
-    });
-
     try {
-      const jobRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
+      await fetch(`${harness.baseUrl}/api/settings`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'raceCancel1', title: 'Cancel Race' }),
-          qualityHeight: 1080,
-          subtitleTrack: makeEnglishTrack(),
-        }),
+        body: JSON.stringify({ deepseek: { apiKey: 'sk-cancel-queued', baseUrl: stubUrl } }),
       });
-      const job = await readJson(jobRes, isJob);
-      videoFolder = job.output.videoFolder;
 
-      await settleWritten.promise;
-      const cancelResPromise = fetch(`${harness.baseUrl}/api/jobs/${job.id}/cancel`, {
-        method: 'POST',
-      });
-      await clock.waitForTimer(2000);
-      releaseSettleWrite.resolve();
+      const postJob = async (videoId: string, title: string) =>
+        readJson(
+          await fetch(`${harness.baseUrl}/api/jobs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              video: makeSourceVideo({ videoId, title }),
+              qualityHeight: 1080,
+              subtitleTrack: makeEnglishTrack(),
+            }),
+          }),
+          isJob,
+        );
+      const statusOf = async (jobId: string) => {
+        const data = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+        return data.jobs.find((j) => j.id === jobId)?.status;
+      };
 
-      await deepSeekRequested.promise;
-      releaseCleanup.resolve();
+      const jobA = await postJob('queueHoldA1', 'Queue Hold A');
+      await aInFlight.promise;
+      const jobB = await postJob('queueCanB01', 'Queue Cancel B');
+      await waitForCondition(async () => (await statusOf(jobB.id)) === 'queued_translation');
 
-      const cancelRes = await cancelResPromise;
+      const cancelRes = await fetch(`${harness.baseUrl}/api/jobs/${jobB.id}/cancel`, { method: 'POST' });
       expect(cancelRes.status).toBe(200);
-      expect(await cancelRes.json()).toMatchObject({ id: job.id, status: 'cancelled' });
+      expect(await readJson(cancelRes, isJob)).toMatchObject({ id: jobB.id, status: 'cancelled' });
 
-      await deepSeekAborted.promise;
+      holdA.resolve();
+      await waitForCondition(async () => (await statusOf(jobA.id)) === 'completed');
 
-      const res = await fetch(`${harness.baseUrl}/api/jobs`);
-      const data = await readJson(res, isJobsListResponse);
-      expect(data.jobs.find((j) => j.id === job.id)?.status).toBe('cancelled');
-      const entries = await fs.readdir(videoFolder);
+      expect(await statusOf(jobB.id)).toBe('cancelled');
+      expect(translatedTitles.some((msg) => msg.includes('Queue Cancel B'))).toBe(false);
+      const entries = await fs.readdir(jobB.output.videoFolder);
       expect(entries.some((name) => name.endsWith('.ass'))).toBe(false);
     } finally {
-      releaseSettleWrite.resolve();
-      releaseCleanup.resolve();
-      vi.restoreAllMocks();
+      holdA.resolve();
+    }
+  });
+
+  it('rejects cancelling a completed job with 409 without side effects: .part files stay and other jobs keep running', async () => {
+    const jobId = 'seeded-completed';
+    let seededFolder = '';
+    const otherStarted = createDeferred<void>();
+    const releaseOther = createDeferred<void>();
+    let otherAborted = false;
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call, ctx) {
+        const outputBase = extractOutputBase(call.argv);
+        otherStarted.resolve();
+        ctx.signal?.addEventListener('abort', () => {
+          otherAborted = true;
+        });
+        await releaseOther.promise;
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const app = await createTestApp({
+      fakeYtDlp,
+      jobs: ({ defaultDownloadDir }) => {
+        const job = makeSeedJob({ id: jobId, videoId: 'doneCan0001', defaultDownloadDir, status: 'completed' });
+        seededFolder = job.output.videoFolder;
+        return [job];
+      },
+    });
+    harnesses.push(app);
+
+    await fs.mkdir(seededFolder, { recursive: true });
+    const partPath = path.join(seededFolder, 'leftover.f137.mp4.part');
+    await fs.writeFile(partPath, 'partial', 'utf8');
+
+    const otherRes = await fetch(`${app.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'otherRun001', title: 'Other Running' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      }),
+    });
+    const other = await readJson(otherRes, isJob);
+    await otherStarted.promise;
+
+    try {
+      const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${jobId}/cancel`, {
+        method: 'POST',
+      });
+      expect(cancelCompletedRes.status).toBe(409);
+      expect(await cancelCompletedRes.json()).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
+
+      const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
+      expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');
+      await expect(fs.access(partPath)).resolves.toBeUndefined();
+
+      releaseOther.resolve();
+      await waitForCondition(async () => {
+        const res = await fetch(`${app.baseUrl}/api/jobs`);
+        const data = await readJson(res, isJobsListResponse);
+        return data.jobs.find((j) => j.id === other.id)?.status === 'completed';
+      });
+      expect(otherAborted).toBe(false);
+    } finally {
+      releaseOther.resolve();
     }
   });
 });

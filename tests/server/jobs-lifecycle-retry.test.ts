@@ -296,4 +296,89 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     const missingSourceBody = await readJson(missingSourceRes, isApiErrorResponse);
     expect(missingSourceBody.code).toBe('SOURCE_SUBTITLE_MISSING');
   });
+
+  it('retries translation for a job cancelled while translating, and the retry completes with a fresh .ass', async () => {
+    let holdFirstAttempt = true;
+    const firstAttemptInFlight = createDeferred<void>();
+
+    const stubServer = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        if (holdFirstAttempt) {
+          firstAttemptInFlight.resolve();
+          return;
+        }
+        const cues = extractTargetCues(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: 'assistant',
+                  content: JSON.stringify({
+                    translations: cues.map((c) => ({ index: c.index, text: `取消后重试译文 ${c.index}` })),
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+      });
+    });
+    rawServers.push(stubServer);
+    await listenOnFetchSafePort(stubServer);
+    const stubUrl = `http://127.0.0.1:${boundPort(stubServer)}`;
+
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-once', 'utf8');
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nRetry after cancel.\n', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+
+    await fetch(`${harness.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-retry-after-cancel', baseUrl: stubUrl } }),
+    });
+
+    const job = await readJson(
+      await fetch(`${harness.baseUrl}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: makeSourceVideo({ videoId: 'retryCanTr1', title: 'Retry Translation After Cancel' }),
+          qualityHeight: 1080,
+          subtitleTrack: makeEnglishTrack(),
+        }),
+      }),
+      isJob,
+    );
+    await firstAttemptInFlight.promise;
+
+    const cancelRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
+    expect(cancelRes.status).toBe(200);
+    expect(await readJson(cancelRes, isJob)).toMatchObject({ status: 'cancelled' });
+
+    holdFirstAttempt = false;
+    const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-translation`, { method: 'POST' });
+    expect(retryRes.status).toBe(200);
+    expect(await readJson(retryRes, isJob)).toMatchObject({ status: 'queued_translation' });
+
+    await waitForCondition(async () => {
+      const data = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+      return data.jobs.find((j) => j.id === job.id)?.status === 'completed';
+    });
+
+    expect(fakeYtDlp.calls).toHaveLength(1);
+    const ass = await fs.readFile(path.join(job.output.videoFolder, `${job.output.baseFileName}.ass`), 'utf8');
+    expect(ass).toContain('取消后重试译文 1');
+  });
 });

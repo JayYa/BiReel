@@ -191,12 +191,10 @@ export class JobLedger {
     await this.events.attach(res, () => this.snapshot());
   }
 
-  stopHeartbeat(): void {
+  async close(): Promise<void> {
     this.events.stopHeartbeat();
-  }
-
-  closeSseClients(): void {
     this.events.closeAll();
+    await this.flush();
   }
 
   async flush(): Promise<void> {

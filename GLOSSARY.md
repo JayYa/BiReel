@@ -48,6 +48,10 @@ _Avoid_: Job store, job repository, job database
 One of a **Job**'s two halves, download or translation, each run by its own serial queue and independently retryable; a running Stage may only change its **Job** through the Job lifecycle's transitions.
 _Avoid_: Step, phase, pass
 
+**Job Pipeline**:
+The module that hands each **Job** to the download **Stage** and then the translation **Stage**; it owns enqueueing, the hand-off between them, cancelling and shutdown.
+_Avoid_: Job runner, stage manager, scheduler
+
 **Video Folder**:
 The per-video subdirectory inside the configured default download path that stores a **Source Video**'s downloaded video, **Source Subtitle**, and **Bilingual Subtitle**; re-running a **Job** for the same **Source Video** overwrites files in place.
 _Avoid_: Output path, download dir, task folder

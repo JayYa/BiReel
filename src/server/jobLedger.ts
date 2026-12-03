@@ -231,7 +231,7 @@ export class JobLedger {
       revision: this.revision,
       jobs: [...structuredClone(this.jobs), ...structuredClone(this.unreadableEntries)],
     };
-    const nextWrite = this.writeChain.then(() => atomicWriteJson(this.jobsFilePath, snapshot, { clock: this.clock }));
+    const nextWrite = this.writeChain.then(() => atomicWriteJson(this.jobsFilePath, snapshot));
     this.writeChain = nextWrite.catch(() => {});
     await nextWrite;
   }

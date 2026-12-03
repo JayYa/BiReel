@@ -147,7 +147,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostAdapter,
     ytDlp,
     videoFolders: createVideoFolders({
-      clock: hostPlatform.clock,
       host: hostPlatform,
       dataDir: settingsStore.dataDir,
     }),

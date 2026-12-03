@@ -53,6 +53,14 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
       translationStage.enqueue(jobId, null);
     },
     cancel: async (jobId) => {
+      const current = await jobLedger.getById(jobId);
+      if (!current) {
+        return { kind: 'not_found' };
+      }
+      const precheck = cancelTransition(current);
+      if (!precheck.ok) {
+        return { kind: 'rejected', rejection: precheck };
+      }
       cancelling.set(jobId, (cancelling.get(jobId) ?? 0) + 1);
       let written: JobLedgerWrite<JobLifecycleRejection> | null = null;
       try {

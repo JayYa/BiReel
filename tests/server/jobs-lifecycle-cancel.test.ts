@@ -269,20 +269,70 @@ describe('Job lifecycle: cancel (integration)', () => {
     });
   });
 
-  it('rejects cancelling a completed job with 409 and leaves it completed', async () => {
+  it('rejects cancelling a completed job with 409 without side effects: .part files stay and other jobs keep running', async () => {
     const jobId = 'seeded-completed';
+    let seededFolder = '';
+    const otherStarted = createDeferred<void>();
+    const releaseOther = createDeferred<void>();
+    let otherAborted = false;
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call, ctx) {
+        const outputBase = extractOutputBase(call.argv);
+        otherStarted.resolve();
+        ctx.signal?.addEventListener('abort', () => {
+          otherAborted = true;
+        });
+        await releaseOther.promise;
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
     const app = await createTestApp({
-      jobs: ({ defaultDownloadDir }) => [
-        makeSeedJob({ id: jobId, videoId: 'doneCan0001', defaultDownloadDir, status: 'completed' }),
-      ],
+      fakeYtDlp,
+      jobs: ({ defaultDownloadDir }) => {
+        const job = makeSeedJob({ id: jobId, videoId: 'doneCan0001', defaultDownloadDir, status: 'completed' });
+        seededFolder = job.output.videoFolder;
+        return [job];
+      },
     });
     harnesses.push(app);
 
-    const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${jobId}/cancel`, {
+    await fs.mkdir(seededFolder, { recursive: true });
+    const partPath = path.join(seededFolder, 'leftover.f137.mp4.part');
+    await fs.writeFile(partPath, 'partial', 'utf8');
+
+    const otherRes = await fetch(`${app.baseUrl}/api/jobs`, {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video: makeSourceVideo({ videoId: 'otherRun001', title: 'Other Running' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      }),
     });
-    expect(cancelCompletedRes.status).toBe(409);
-    const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
-    expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');
+    const other = await readJson(otherRes, isJob);
+    await otherStarted.promise;
+
+    try {
+      const cancelCompletedRes = await fetch(`${app.baseUrl}/api/jobs/${jobId}/cancel`, {
+        method: 'POST',
+      });
+      expect(cancelCompletedRes.status).toBe(409);
+      expect(await cancelCompletedRes.json()).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
+
+      const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
+      expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');
+      await expect(fs.access(partPath)).resolves.toBeUndefined();
+
+      releaseOther.resolve();
+      await waitForCondition(async () => {
+        const res = await fetch(`${app.baseUrl}/api/jobs`);
+        const data = await readJson(res, isJobsListResponse);
+        return data.jobs.find((j) => j.id === other.id)?.status === 'completed';
+      });
+      expect(otherAborted).toBe(false);
+    } finally {
+      releaseOther.resolve();
+    }
   });
 });

@@ -1,65 +1,23 @@
-import type { Job, JobTranslationProgress } from '../../shared/types.js';
-import { SOURCE_SUBTITLE_MISSING_MESSAGE, type TranslationOutcome } from '../../shared/jobLifecycle.js';
+import type { JobTranslationProgress } from '../../shared/types.js';
+import {
+  SOURCE_SUBTITLE_MISSING_MESSAGE,
+  translationOutcomeTransition,
+  translationProgressTransition,
+  type TranslationOutcome,
+} from '../../shared/jobLifecycle.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { Clock } from '../clock.js';
-import type { StageRun } from './stageRun.js';
 import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
 import { buildBilingualSubtitle } from '../subtitles/index.js';
 import { createDeepSeekAdapter } from '../deepseek.js';
+import type { StageDefinition } from './stage.js';
 
-interface TranslationJobContext {
+export interface TranslationStageDeps {
   settingsStore: SettingsStore;
   preconditions: JobPreconditions;
   clock: Clock;
   videoFolders: VideoFolders;
-}
-
-type TranslationStageRun = StageRun<JobTranslationProgress, TranslationOutcome>;
-
-export async function runTranslationJob(
-  ctx: TranslationJobContext,
-  initialJob: Job,
-  run: TranslationStageRun,
-): Promise<void> {
-  const translatingJob = await run.begin(await ctx.preconditions.beginTranslation(initialJob));
-  const subtitleTrack = translatingJob?.subtitleTrack;
-  if (translatingJob?.status !== 'translating' || !subtitleTrack) {
-    return;
-  }
-
-  try {
-    const folder = ctx.videoFolders.at(translatingJob.output);
-    const config = await ctx.settingsStore.getConfig();
-    const bilingual = await buildBilingualSubtitle({
-      sourceSubtitle: await folder.readSourceSubtitle(),
-      subtitleTrack,
-      videoTitle: translatingJob.title,
-      deepSeek: createDeepSeekAdapter(config.deepseek, { clock: ctx.clock }),
-      clock: ctx.clock,
-      signal: run.signal,
-      onProgress: (progress) => {
-        run.progress({ ...progress });
-      },
-    });
-
-    if (run.stopped()) {
-      return;
-    }
-
-    const bilingualSubtitlePath = await folder.writeBilingual(bilingual.assContent);
-
-    await run.settle({
-      kind: 'completed',
-      bilingualSubtitlePath,
-      totalCues: bilingual.totalCues,
-    });
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      return;
-    }
-    await run.settle({ kind: 'failed', errorMessage: translationFailureMessage(err) });
-  }
 }
 
 function translationFailureMessage(err: unknown): string {
@@ -70,4 +28,47 @@ function translationFailureMessage(err: unknown): string {
     return err.message.trim();
   }
   return '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
+}
+
+export function translationStageDefinition(
+  deps: TranslationStageDeps,
+): StageDefinition<void, JobTranslationProgress, TranslationOutcome> {
+  const { settingsStore, preconditions, clock, videoFolders } = deps;
+
+  return {
+    name: '翻译',
+    runningStatus: 'translating',
+    transitions: {
+      progress: translationProgressTransition,
+      settle: translationOutcomeTransition,
+    },
+    begin: (job) => preconditions.beginTranslation(job),
+    work: async (job, handle) => {
+      const { subtitleTrack } = job;
+      if (!subtitleTrack) {
+        return 'stopped';
+      }
+      const folder = videoFolders.at(job.output);
+      const config = await settingsStore.getConfig();
+      const bilingual = await buildBilingualSubtitle({
+        sourceSubtitle: await folder.readSourceSubtitle(),
+        subtitleTrack,
+        videoTitle: job.title,
+        deepSeek: createDeepSeekAdapter(config.deepseek, { clock }),
+        clock,
+        signal: handle.signal,
+        onProgress: (progress) => {
+          handle.progress({ ...progress });
+        },
+      });
+
+      if (handle.stopped()) {
+        return 'stopped';
+      }
+
+      const bilingualSubtitlePath = await folder.writeBilingual(bilingual.assContent);
+      return { kind: 'completed', bilingualSubtitlePath, totalCues: bilingual.totalCues };
+    },
+    failureOutcome: (err) => ({ kind: 'failed', errorMessage: translationFailureMessage(err) }),
+  };
 }

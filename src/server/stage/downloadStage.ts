@@ -1,79 +1,93 @@
-import { downloadFailedMessage, type DownloadOutcome } from '../../shared/jobLifecycle.js';
-import type { Job, JobDownloadProgress } from '../../shared/types.js';
+import {
+  downloadFailedMessage,
+  downloadOutcomeTransition,
+  downloadProgressTransition,
+  type DownloadOutcome,
+} from '../../shared/jobLifecycle.js';
+import type { JobDownloadProgress } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
-import type { StageRun } from './stageRun.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp, type YtDlpProgress } from '../ytDlp/index.js';
+import type { StageDefinition } from './stage.js';
 
-export interface DownloadJobContext {
-  preconditions: JobPreconditions;
-  ytDlp: YtDlp;
-  clock: Clock;
-  videoFolders: VideoFolders;
+export interface DownloadEnqueueOptions {
   mayUseInspectionSnapshot: boolean;
 }
 
-export type DownloadStageRun = StageRun<JobDownloadProgress, DownloadOutcome>;
+export interface DownloadStageDeps {
+  preconditions: JobPreconditions;
+  ytDlp: YtDlp;
+  videoFolders: VideoFolders;
+  clock: Clock;
+}
 
 function failureMessage(err: unknown): string {
   return downloadFailedMessage(err instanceof Error ? err.message : String(err));
 }
 
-export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, run: DownloadStageRun): Promise<void> {
-  const downloadingJob = await run.begin(await ctx.preconditions.beginDownload(initialJob));
-  if (downloadingJob?.status !== 'downloading') {
-    return;
-  }
+export function downloadStageDefinition(
+  deps: DownloadStageDeps,
+): StageDefinition<DownloadEnqueueOptions, JobDownloadProgress, DownloadOutcome> {
+  const { preconditions, ytDlp, videoFolders, clock } = deps;
 
-  let lastBroadcastAt = 0;
-  let currentProgress: JobDownloadProgress = structuredClone(downloadingJob.downloadProgress);
+  return {
+    name: '下载',
+    runningStatus: 'downloading',
+    transitions: {
+      progress: downloadProgressTransition,
+      settle: downloadOutcomeTransition,
+    },
+    begin: (job) => preconditions.beginDownload(job),
+    work: async (job, handle, enqueued) => {
+      let lastBroadcastAt = 0;
+      let currentProgress: JobDownloadProgress = structuredClone(job.downloadProgress);
 
-  const handleProgress = (progress: YtDlpProgress) => {
-    currentProgress = {
-      ...currentProgress,
-      percent: Math.round(progress.percent * 10) / 10,
-      speedText: progress.speedText ?? currentProgress.speedText,
-      totalSizeText: progress.totalSizeText ?? currentProgress.totalSizeText,
-      etaText: progress.etaText ?? currentProgress.etaText,
-    };
+      const handleProgress = (progress: YtDlpProgress) => {
+        currentProgress = {
+          ...currentProgress,
+          percent: Math.round(progress.percent * 10) / 10,
+          speedText: progress.speedText ?? currentProgress.speedText,
+          totalSizeText: progress.totalSizeText ?? currentProgress.totalSizeText,
+          etaText: progress.etaText ?? currentProgress.etaText,
+        };
 
-    const now = ctx.clock.now();
-    const shouldPush = now - lastBroadcastAt >= 80 || currentProgress.percent === 100 || lastBroadcastAt === 0;
-    if (shouldPush) {
-      lastBroadcastAt = now;
-      run.progress(structuredClone(currentProgress));
-    }
-  };
+        const now = clock.now();
+        const shouldPush = now - lastBroadcastAt >= 80 || currentProgress.percent === 100 || lastBroadcastAt === 0;
+        if (shouldPush) {
+          lastBroadcastAt = now;
+          handle.progress(structuredClone(currentProgress));
+        }
+      };
 
-  try {
-    const folder = ctx.videoFolders.at(downloadingJob.output);
-    const received = await folder.receiveDownload(initialJob.subtitleTrack, async (target) => {
-      if (run.stopped()) {
-        return 'stopped';
-      }
-      await ctx.ytDlp.download(
-        {
-          url: initialJob.canonicalUrl,
-          qualityHeight: initialJob.qualityHeight,
-          subtitleTrack: initialJob.subtitleTrack,
-          outputDir: target.outputDir,
-          baseFileName: target.baseFileName,
-          inspectionSnapshotVideoId: ctx.mayUseInspectionSnapshot ? initialJob.videoId : null,
-        },
-        { signal: run.signal, onProgress: handleProgress },
-      );
-      return run.stopped() ? 'stopped' : 'downloaded';
-    });
-    if (received.kind === 'stopped') {
-      return;
-    }
-    await run.settle(received);
-  } catch (err) {
-    await run.settle({
+      const received = await videoFolders.at(job.output).receiveDownload(job.subtitleTrack, async (target) => {
+        if (handle.stopped()) {
+          return 'stopped';
+        }
+        await ytDlp.download(
+          {
+            url: job.canonicalUrl,
+            qualityHeight: job.qualityHeight,
+            subtitleTrack: job.subtitleTrack,
+            outputDir: target.outputDir,
+            baseFileName: target.baseFileName,
+            inspectionSnapshotVideoId: enqueued.mayUseInspectionSnapshot ? job.videoId : null,
+          },
+          { signal: handle.signal, onProgress: handleProgress },
+        );
+        return handle.stopped() ? 'stopped' : 'downloaded';
+      });
+      return received.kind === 'stopped' ? 'stopped' : received;
+    },
+    failureOutcome: (err) => ({
       kind: 'failed',
       errorMessage: err instanceof YtDlpError ? err.message : failureMessage(err),
       produced: null,
-    });
-  }
+    }),
+    onCancelled: async (job) => {
+      if (job.output.videoFolder) {
+        await videoFolders.at(job.output).cleanupPartials();
+      }
+    },
+  };
 }

@@ -5,8 +5,9 @@ import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
-import { createDownloadStage, type DownloadEnqueueOptions } from './downloadStage.js';
-import { createTranslationStage } from './translationStage.js';
+import { downloadStageDefinition, type DownloadEnqueueOptions } from './downloadStage.js';
+import { createStage } from './stage.js';
+import { translationStageDefinition } from './translationStage.js';
 
 export type { DownloadEnqueueOptions } from './downloadStage.js';
 
@@ -31,19 +32,22 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   const cancelling = new Map<string, number>();
   const heldHandOffs = new Set<string>();
 
-  const translationStage = createTranslationStage({ jobLedger, settingsStore, preconditions, videoFolders, clock });
-  const downloadStage = createDownloadStage({
+  const translationStage = createStage(
+    translationStageDefinition({ settingsStore, preconditions, clock, videoFolders }),
+    { jobLedger, clock, onSettled: () => {} },
+  );
+  const downloadStage = createStage(downloadStageDefinition({ preconditions, ytDlp, videoFolders, clock }), {
     jobLedger,
-    preconditions,
-    ytDlp,
-    videoFolders,
     clock,
-    onQueuedTranslation: (jobId) => {
-      if (cancelling.has(jobId)) {
-        heldHandOffs.add(jobId);
+    onSettled: (settled) => {
+      if (settled.status !== 'queued_translation') {
         return;
       }
-      translationStage.enqueue(jobId);
+      if (cancelling.has(settled.id)) {
+        heldHandOffs.add(settled.id);
+        return;
+      }
+      translationStage.enqueue(settled.id);
     },
   });
 

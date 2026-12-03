@@ -1,4 +1,5 @@
-import type { Job } from '../../shared/types.js';
+import type { JobTransition } from '../../shared/jobLifecycle.js';
+import type { Job, JobStatus } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
 import { CANCEL_WAIT_MS, SerialJobQueue, waitBounded } from './serialJobQueue.js';
@@ -10,20 +11,66 @@ export interface Stage<EnqueueOptions> {
   shutdown(): Promise<void>;
 }
 
-export interface StageOptions<EnqueueOptions, Progress, Outcome> {
+export interface StageWorkHandle<Progress> {
+  readonly signal: AbortSignal;
+  stopped(): boolean;
+  progress(progress: Progress): void;
+}
+
+export interface StageDefinition<EnqueueOptions, Progress, Outcome> {
   name: string;
-  jobLedger: JobLedger;
-  clock: Clock;
+  runningStatus: Extract<JobStatus, 'downloading' | 'translating'>;
   transitions: StageTransitions<Progress, Outcome>;
-  runJob: (job: Job, options: EnqueueOptions, run: StageRun<Progress, Outcome>) => Promise<void>;
-  onSettled: (job: Job) => void;
+  begin(job: Job): Promise<(current: Job) => JobTransition>;
+  work(job: Job, handle: StageWorkHandle<Progress>, options: EnqueueOptions): Promise<Outcome | 'stopped'>;
+  failureOutcome(err: unknown): Outcome;
   onCancelled?: (job: Job) => Promise<void>;
 }
 
+export interface StageOptions {
+  jobLedger: JobLedger;
+  clock: Clock;
+  onSettled: (job: Job) => void;
+}
+
+async function runStage<EnqueueOptions, Progress, Outcome>(
+  definition: StageDefinition<EnqueueOptions, Progress, Outcome>,
+  initialJob: Job,
+  options: EnqueueOptions,
+  run: StageRun<Progress, Outcome>,
+): Promise<void> {
+  const running = await run.begin(await definition.begin(initialJob));
+  if (running?.status !== definition.runningStatus) {
+    return;
+  }
+  const handle: StageWorkHandle<Progress> = {
+    signal: run.signal,
+    stopped: () => run.stopped(),
+    progress: (progress) => {
+      run.progress(progress);
+    },
+  };
+  let outcome: Outcome | 'stopped';
+  try {
+    outcome = await definition.work(running, handle, options);
+  } catch (err) {
+    if (run.stopped()) {
+      return;
+    }
+    outcome = definition.failureOutcome(err);
+  }
+  if (outcome === 'stopped' || run.stopped()) {
+    return;
+  }
+  await run.settle(outcome);
+}
+
 export function createStage<EnqueueOptions, Progress, Outcome>(
-  options: StageOptions<EnqueueOptions, Progress, Outcome>,
+  definition: StageDefinition<EnqueueOptions, Progress, Outcome>,
+  options: StageOptions,
 ): Stage<EnqueueOptions> {
-  const { name, jobLedger, clock, transitions, runJob, onSettled, onCancelled } = options;
+  const { name, transitions, onCancelled } = definition;
+  const { jobLedger, clock, onSettled } = options;
   let shuttingDown = false;
   const isShuttingDown = () => shuttingDown;
 
@@ -31,7 +78,8 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
     isShuttingDown,
     loadJob: (jobId) => jobLedger.getById(jobId),
     runJob: (job, enqueued, signal) =>
-      runJob(
+      runStage(
+        definition,
         job,
         enqueued,
         createStageRun({

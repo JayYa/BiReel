@@ -29,8 +29,8 @@ describe('Video Folder module lint boundaries', () => {
       '',
     ].join('\n');
     const files = {
-      'src/server/stage/downloadJobRunner.ts': '../videoFolder/naming.js',
-      'src/server/stage/translationJobRunner.ts': '../videoFolder/naming.js',
+      'src/server/stage/downloadStage.ts': '../videoFolder/naming.js',
+      'src/server/stage/translationStage.ts': '../videoFolder/naming.js',
       'src/server/jobOrchestrator.ts': './videoFolder/naming.js',
     };
     for (const [file, internal] of Object.entries(files)) {
@@ -66,7 +66,7 @@ describe('Stage module lint boundaries', () => {
 
   it('allows the entry from outside and internal files from inside the module', async () => {
     await writeSource('src/server/jobOrchestrator.ts', "export { SerialJobQueue } from './stage/index.js';\n");
-    await writeSource('src/server/stage/downloadJobRunner.ts', "export type { StageRun } from './stageRun.js';\n");
+    await writeSource('src/server/stage/downloadStage.ts', "export type { StageRun } from './stageRun.js';\n");
 
     expect(importDiagnostics()).toEqual([]);
   });

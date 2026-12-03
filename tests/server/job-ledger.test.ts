@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JobLedger } from '../../src/server/jobLedger.js';
 import { isRecord } from '../../src/shared/guards.js';
 import { isJob } from '../../src/shared/payloadGuards.js';
-import { cancelTransition, retryDownloadTransition } from '../../src/shared/jobLifecycle.js';
+import { cancelTransition, deleteTransition, retryDownloadTransition } from '../../src/shared/jobLifecycle.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
 import { isApiErrorResponse, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { readJson } from '../helpers/narrow.js';
@@ -194,7 +194,9 @@ describe('Job Ledger (direct)', () => {
       );
       expect(retried).toMatchObject({ kind: 'applied', job: { status: 'queued_download' } });
 
-      const removed = await ledger.remove('ledger-race');
+      const removed = await ledger.remove('ledger-race', (current) =>
+        deleteTransition(current, { videoFolderInUse: false }),
+      );
       expect(removed).toMatchObject({ kind: 'rejected', rejection: { ok: false, code: 'JOB_IS_ACTIVE' } });
 
       expect(await ledger.getById('ledger-race')).toMatchObject({ status: 'queued_download', revision: 5 });

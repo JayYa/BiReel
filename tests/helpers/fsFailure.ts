@@ -76,19 +76,30 @@ export interface HeldFsCall {
   release(): void;
 }
 
-export function holdFsCallFor(method: 'stat', targetPath: string): HeldFsCall {
+export function holdFsCallFor(method: 'stat' | 'rm', targetPath: string): HeldFsCall {
   const reached = createDeferred();
   const released = createDeferred();
   let held = false;
-
-  const real = fs[method].bind(fs);
-  vi.spyOn(fs, method).mockImplementation(async (...args) => {
-    if (!held && String(args[0]) === targetPath) {
+  const holdNow = async (target: unknown): Promise<void> => {
+    if (!held && String(target) === targetPath) {
       held = true;
       reached.resolve();
       await released.promise;
     }
-    return Reflect.apply(real, fs, args);
-  });
+  };
+
+  if (method === 'rm') {
+    const real = fs.rm.bind(fs);
+    vi.spyOn(fs, 'rm').mockImplementation(async (target, rmOptions) => {
+      await holdNow(target);
+      return real(target, rmOptions);
+    });
+  } else {
+    const real = fs.stat.bind(fs);
+    vi.spyOn(fs, 'stat').mockImplementation(async (...args) => {
+      await holdNow(args[0]);
+      return Reflect.apply(real, fs, args);
+    });
+  }
   return { reached: reached.promise, release: () => released.resolve() };
 }

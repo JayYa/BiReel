@@ -10,6 +10,7 @@ describe('Job preconditions at Stage begin', () => {
     const preconditions = createJobPreconditions({
       settingsStore: { getConfig: () => Promise.reject(new Error('settings.json 读取失败')) },
       videoFolders: makeVideoFolders(),
+      jobs: { list: async () => [] },
     });
     const job = makeSeedJob({
       id: 'job-1',
@@ -31,6 +32,7 @@ describe('Job preconditions at Stage begin', () => {
     const preconditions = createJobPreconditions({
       settingsStore: { getConfig: () => Promise.reject(new Error('settings.json 读取失败')) },
       videoFolders: makeVideoFolders(),
+      jobs: { list: async () => [] },
     });
     const job = makeSeedJob({
       id: 'job-1',

@@ -65,7 +65,7 @@ export function JobListItem({
     blockedMessage(showRetryDownload, retryDownload) ??
     blockedMessage(showRetryTranslation, retryTranslation);
   const showOpenFolder = openVideoFolderTransition(job, facts).ok && Boolean(onOpenFolder);
-  const showDelete = deleteTransition(job).ok && Boolean(onDelete);
+  const showDelete = deleteTransition(job, facts).ok && Boolean(onDelete);
   const translation = job.translationProgress;
 
   return (

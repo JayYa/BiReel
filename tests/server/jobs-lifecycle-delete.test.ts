@@ -1,8 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { isDeleteJobResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isApiErrorResponse, isDeleteJobResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { holdFsCallFor } from '../helpers/fsFailure.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import {
   createDeferred,
@@ -16,6 +18,10 @@ import { readJson } from '../helpers/narrow.js';
 
 describe('Job lifecycle: delete (integration)', () => {
   const { harnesses } = trackLifecycleResources();
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('protects active jobs from deletion, defaults to keeping VideoFolder on disk, and optionally deletes VideoFolder safely', async () => {
     const activeStarted = createDeferred<void>();
@@ -160,7 +166,7 @@ describe('Job lifecycle: delete (integration)', () => {
     await expect(fs.access(siblingFolder)).resolves.toBeUndefined();
   });
 
-  it('refuses to delete a VideoFolder shared with an active job when paths differ only by case', async () => {
+  it('refuses to delete a VideoFolder shared with an active job when paths differ only by case, but still deletes the Job alone', async () => {
     const activeStarted = createDeferred<void>();
     const fakeYtDlp = createFakeYtDlp({
       async download(call, ctx) {
@@ -218,6 +224,15 @@ describe('Job lifecycle: delete (integration)', () => {
     expect(await delRes.json()).toMatchObject({ code: 'VIDEO_FOLDER_IN_USE' });
     await expect(fs.access(folder)).resolves.toBeUndefined();
 
+    const keepFilesRes = await fetch(`${harness.baseUrl}/api/jobs/${doneJob.id}`, { method: 'DELETE' });
+    expect(keepFilesRes.status).toBe(200);
+    expect(await readJson(keepFilesRes, isDeleteJobResponse)).toEqual({
+      ok: true,
+      jobId: doneJob.id,
+      deletedFiles: false,
+    });
+    await expect(fs.access(folder)).resolves.toBeUndefined();
+
     await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
   });
 
@@ -240,5 +255,44 @@ describe('Job lifecycle: delete (integration)', () => {
     });
     const { jobs } = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
     expect(jobs.map((j) => j.id)).toEqual([jobId]);
+  });
+
+  it('refuses the deletion with 409 JOB_CHANGED when the Job is retried while its Video Folder is being deleted', async () => {
+    const harness = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        async download(call) {
+          await fs.writeFile(`${extractOutputBase(call.argv)}.f137.mp4.part`, 'partial', 'utf8');
+          return { exitCode: 1, stderr: 'ERROR: unable to download video data: HTTP Error 403: Forbidden' };
+        },
+      }),
+    });
+    harnesses.push(harness);
+    const created = await createDownloadJob(harness.baseUrl);
+    const failed = await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
+    const folder = failed.output.videoFolder;
+
+    const held = holdFsCallFor('rm', folder);
+    const staleDelete = fetch(`${harness.baseUrl}/api/jobs/${failed.id}?deleteFiles=true`, { method: 'DELETE' });
+    await held.reached;
+
+    const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${failed.id}/retry-download`, { method: 'POST' });
+    expect(retryRes.status).toBe(200);
+    const changed = await waitForJob(
+      harness.baseUrl,
+      failed.id,
+      (job) => job.status === 'download_failed' && job.revision > failed.revision,
+    );
+
+    held.release();
+    const staleRes = await staleDelete;
+
+    expect(staleRes.status).toBe(409);
+    expect(await readJson(staleRes, isApiErrorResponse)).toEqual({
+      error: '任务状态已变化，请刷新后重试',
+      code: 'JOB_CHANGED',
+    });
+    const after = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+    expect(after.jobs.find((job) => job.id === failed.id)).toEqual(changed);
+    await expect(fs.access(folder)).rejects.toThrow();
   });
 });

@@ -21,7 +21,8 @@ export type JobLifecycleErrorCode =
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
   | 'SOURCE_SUBTITLE_MISSING'
   | 'INVALID_DOWNLOAD_DIR'
-  | 'JOB_CHANGED';
+  | 'JOB_CHANGED'
+  | 'VIDEO_FOLDER_IN_USE';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -40,6 +41,7 @@ export interface JobCommandFacts {
   downloadDir: DownloadDirCheck;
   sourceSubtitleOnDisk: boolean;
   videoFolderOnDisk: boolean;
+  videoFolderInUse: boolean;
 }
 
 export type TranslationFacts = Pick<JobCommandFacts, 'translationConfigured'>;
@@ -55,6 +57,8 @@ export type RetryTranslationFacts = Pick<JobCommandFacts, 'translationConfigured
 export type BeginTranslationFacts = RetryTranslationFacts;
 
 export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
+
+export type DeleteFacts = Pick<JobCommandFacts, 'videoFolderInUse'>;
 
 export interface FactsUnavailable {
   unavailable: string;
@@ -84,6 +88,7 @@ export function optimisticClientFacts(job: Job, translationConfigured: boolean):
       downloadDir: { ok: true, path: '' },
       sourceSubtitleOnDisk: true,
       videoFolderOnDisk: true,
+      videoFolderInUse: false,
     },
     resolveLayout: () => job.output,
   };
@@ -121,9 +126,12 @@ export function interruptedRecoveryTransition(job: Job): Job | null {
   return { ...job, status: 'translation_failed', errorMessage: '服务重启导致翻译中断，可仅重试翻译' };
 }
 
-export function deleteTransition(job: Job): JobTransition {
+export function deleteTransition(job: Job, facts: DeleteFacts): JobTransition {
   if (isActiveJob(job)) {
     return reject('JOB_IS_ACTIVE', '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。');
+  }
+  if (facts.videoFolderInUse) {
+    return reject('VIDEO_FOLDER_IN_USE', '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。');
   }
   return { ok: true, job };
 }

@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Response } from 'express';
-import { deleteTransition, interruptedRecoveryTransition } from '../shared/jobLifecycle.js';
-import type { JobLifecycleRejection } from '../shared/jobLifecycle.js';
+import { interruptedRecoveryTransition } from '../shared/jobLifecycle.js';
 import { isRecord } from '../shared/guards.js';
 import { isJob } from '../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../shared/types.js';
@@ -168,16 +167,19 @@ export class JobLedger {
     return this.commit(saved);
   }
 
-  async remove(id: string): Promise<JobLedgerWrite<JobLifecycleRejection>> {
+  async remove<Rejection extends { ok: false }>(
+    id: string,
+    deletion: (current: Job) => JobLedgerOutcome<Rejection>,
+  ): Promise<JobLedgerWrite<Rejection>> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     const current = this.jobs[index];
     if (current === undefined) {
       return { kind: 'not_found' };
     }
-    const deletion = deleteTransition(structuredClone(current));
-    if (!deletion.ok) {
-      return { kind: 'rejected', rejection: deletion };
+    const outcome = deletion(structuredClone(current));
+    if (!outcome.ok) {
+      return { kind: 'rejected', rejection: outcome };
     }
     const snapshot = structuredClone(current);
     this.jobs.splice(index, 1);

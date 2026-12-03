@@ -1,13 +1,7 @@
 import crypto from 'node:crypto';
 import type { Response } from 'express';
 import type { DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
-import {
-  deleteTransition,
-  isActiveJob,
-  type JobLifecycleErrorCode,
-  type JobLifecycleRejection,
-  type JobTransition,
-} from '../shared/jobLifecycle.js';
+import { type JobLifecycleErrorCode, type JobLifecycleRejection, type JobTransition } from '../shared/jobLifecycle.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
@@ -17,13 +11,7 @@ import { createJobPreconditions, type GatheredTransition, type JobPreconditions 
 import { JobValidationError, validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import type { SettingsStore } from './settingsStore.js';
-import {
-  invalidVideoFolderPathError,
-  isSameVideoFolderPath,
-  VideoFolderError,
-  type VideoFolderErrorKind,
-  type VideoFolders,
-} from './videoFolder/index.js';
+import { VideoFolderError, type VideoFolderErrorKind, type VideoFolders } from './videoFolder/index.js';
 
 export { JobValidationError } from './jobValidation.js';
 
@@ -50,6 +38,7 @@ const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
   SOURCE_SUBTITLE_MISSING: 400,
   INVALID_DOWNLOAD_DIR: 400,
   JOB_CHANGED: 409,
+  VIDEO_FOLDER_IN_USE: 409,
 };
 
 function jobLifecycleError(rejection: JobLifecycleRejection): JobValidationError {
@@ -105,7 +94,11 @@ export class JobOrchestrator {
     this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
-    this.preconditions = createJobPreconditions({ settingsStore: this.settingsStore, videoFolders: this.videoFolders });
+    this.preconditions = createJobPreconditions({
+      settingsStore: this.settingsStore,
+      videoFolders: this.videoFolders,
+      jobs: this.jobLedger,
+    });
     this.jobPipeline = createJobPipeline({
       jobLedger: this.jobLedger,
       settingsStore: this.settingsStore,
@@ -151,8 +144,11 @@ export class JobOrchestrator {
   }
 
   private async decide(command: ExistingJobCommand): Promise<Job> {
-    const transition = await this.gatherFor(command);
-    const decided = transition(await this.requireJob(command.jobId));
+    return this.decideOn(command.jobId, await this.gatherFor(command));
+  }
+
+  private async decideOn(jobId: string, transition: GatheredTransition): Promise<Job> {
+    const decided = transition(await this.requireJob(jobId));
     if (!decided.ok) {
       throw jobLifecycleError(decided);
     }
@@ -189,58 +185,27 @@ export class JobOrchestrator {
   }
 
   async deleteJob(jobId: string, options: { deleteFiles?: boolean } = {}): Promise<DeleteJobResponse> {
-    const job = await this.requireJob(jobId);
-    const deletion = deleteTransition(job);
-    if (!deletion.ok) {
-      throw jobLifecycleError(deletion);
-    }
+    const deleteFiles = options.deleteFiles === true;
+    const gathered = await this.preconditions.deleteJob(await this.requireJob(jobId), { deleteFiles });
+    const deleting = await this.decideOn(jobId, gathered.transition);
 
     let deletedFiles = false;
-    if (options.deleteFiles) {
-      await this.assertVideoFolderNotInUse(job);
-      const config = await this.settingsStore.getConfig();
+    if (deleteFiles) {
       try {
-        if (!job.output.videoFolder) {
-          throw invalidVideoFolderPathError();
-        }
         deletedFiles = await this.videoFolders
-          .at(job.output)
-          .remove({ defaultDownloadDir: config.defaultDownloadDir, videoId: job.videoId });
+          .at(deleting.output)
+          .remove({ defaultDownloadDir: gathered.defaultDownloadDir, videoId: deleting.videoId });
       } catch (err) {
         throw err instanceof VideoFolderError ? videoFolderJobError(err) : err;
       }
     }
 
-    appliedJob(await this.jobLedger.remove(jobId));
+    appliedJob(await this.jobLedger.remove(jobId, gathered.transition));
     return {
       ok: true,
       jobId,
       deletedFiles,
     };
-  }
-
-  private async assertVideoFolderNotInUse(job: Job): Promise<void> {
-    const folder = job.output.videoFolder.trim();
-    if (!folder) {
-      return;
-    }
-    const others = await this.jobLedger.list();
-    const inUse = others.some((other) => {
-      const otherFolder = other.output.videoFolder.trim();
-      return (
-        other.id !== job.id &&
-        isActiveJob(other) &&
-        otherFolder.length > 0 &&
-        isSameVideoFolderPath(otherFolder, folder)
-      );
-    });
-    if (inUse) {
-      throw new JobValidationError(
-        '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。',
-        409,
-        'VIDEO_FOLDER_IN_USE',
-      );
-    }
   }
 
   async openVideoFolder(jobId: string): Promise<string> {

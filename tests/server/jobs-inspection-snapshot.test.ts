@@ -210,10 +210,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
   });
 
   it('stops without a URL download when a snapshot download is cancelled', async () => {
-    let started!: () => void;
-    const downloadStarted = new Promise<void>((resolve) => {
-      started = resolve;
-    });
+    const { promise: downloadStarted, resolve: started } = Promise.withResolvers<void>();
     const { harness, fakeYtDlp } = await startApp({
       async download(_call, ctx) {
         started();

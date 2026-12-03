@@ -294,16 +294,8 @@ export function connectSse(url: string): SseTestClient {
   let req: http.ClientRequest | null = null;
   let resStream: http.IncomingMessage | null = null;
   let settled = false;
-  let resolveReady!: () => void;
-  let rejectReady!: (err: Error) => void;
-  let resolveEnded!: () => void;
-  const ended = new Promise<void>((resolve) => {
-    resolveEnded = resolve;
-  });
-  const ready = new Promise<void>((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
+  const { promise: ended, resolve: resolveEnded } = Promise.withResolvers<void>();
+  const { promise: ready, resolve: resolveReady, reject: rejectReady } = Promise.withResolvers<void>();
 
   req = http.get(url, (res) => {
     resStream = res;

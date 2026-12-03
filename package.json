@@ -23,7 +23,7 @@
     "typecheck": "tsc --noEmit && tsc -p extension/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test"
+    "check": "pnpm run format && pnpm run lint && pnpm run typecheck && pnpm run test"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.23",

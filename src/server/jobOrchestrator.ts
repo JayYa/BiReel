@@ -254,12 +254,7 @@ export class JobOrchestrator {
   }
 
   async shutdown(): Promise<void> {
-    this.jobLedger.stopHeartbeat();
-
     await Promise.all([this.downloadStage.shutdown(), this.translationStage.shutdown()]);
-
-    this.jobLedger.closeSseClients();
-
-    await this.jobLedger.flush();
+    await this.jobLedger.close();
   }
 }

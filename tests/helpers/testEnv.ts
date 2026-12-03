@@ -286,6 +286,7 @@ export interface SseTestClient {
   events: JobSseEvent[];
   close: () => void;
   ready: Promise<void>;
+  ended: Promise<void>;
 }
 
 export function connectSse(url: string): SseTestClient {
@@ -295,6 +296,10 @@ export function connectSse(url: string): SseTestClient {
   let settled = false;
   let resolveReady!: () => void;
   let rejectReady!: (err: Error) => void;
+  let resolveEnded!: () => void;
+  const ended = new Promise<void>((resolve) => {
+    resolveEnded = resolve;
+  });
   const ready = new Promise<void>((resolve, reject) => {
     resolveReady = resolve;
     rejectReady = reject;
@@ -324,6 +329,7 @@ export function connectSse(url: string): SseTestClient {
         }
       }
     });
+    res.on('end', () => resolveEnded());
     res.on('close', () => {
       if (!settled) {
         settled = true;
@@ -342,6 +348,7 @@ export function connectSse(url: string): SseTestClient {
   return {
     events,
     ready,
+    ended,
     close() {
       resStream?.destroy();
       req?.destroy();

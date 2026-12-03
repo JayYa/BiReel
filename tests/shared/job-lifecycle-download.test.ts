@@ -221,6 +221,19 @@ describe('Download stage begin', () => {
     });
   });
 
+  it('a queued download whose begin facts could not be gathered fails with the reason', () => {
+    expect(
+      beginDownloadTransition(makeJob('queued_download'), { unavailable: 'settings.json 读取失败' }, resolveLayout),
+    ).toEqual({
+      ok: true,
+      job: {
+        ...makeJob('queued_download'),
+        status: 'download_failed',
+        errorMessage: '下载失败：settings.json 读取失败',
+      },
+    });
+  });
+
   it.each(NOT_QUEUED_FOR_DOWNLOAD)('a %s Job cannot begin downloading', (status) => {
     expect(beginDownloadTransition(makeJob(status), usableDir, resolveLayout)).toEqual({
       ok: false,

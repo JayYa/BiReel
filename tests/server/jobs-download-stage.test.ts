@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { failFsCallFor, holdFsCallFor } from '../helpers/fsFailure.js';
 import { createDeferred, makeSourceVideo, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -33,6 +34,10 @@ function blockingFakeYtDlp() {
 describe('Download Stage', () => {
   const { harnesses } = trackLifecycleResources();
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('a queued Job whose default download directory became unusable fails with the directory check message when it starts', async () => {
     const { fakeYtDlp, blockerStarted, releaseBlocker } = blockingFakeYtDlp();
     const harness = await createTestApp({ fakeYtDlp });
@@ -50,6 +55,48 @@ describe('Download Stage', () => {
     const failed = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'download_failed');
     expect(failed.errorMessage).toBe(
       `默认下载路径指向的不是文件夹（${notADirectory}），请前往「设置」页重新选择有效的默认下载目录。`,
+    );
+    expect(fakeYtDlp.calls.some((call) => call.url?.includes('queued00001'))).toBe(false);
+  });
+
+  it('a queued Job whose default download directory became inaccessible fails with the path in the message when it starts', async () => {
+    const { fakeYtDlp, blockerStarted, releaseBlocker } = blockingFakeYtDlp();
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    const downloadDir = path.join(harness.dataDir, 'locked-downloads');
+    await fs.mkdir(downloadDir, { recursive: true });
+    await setDefaultDownloadDir(harness, downloadDir);
+
+    await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+    await blockerStarted.promise;
+    const queued = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'queued00001' }));
+
+    failFsCallFor('stat', downloadDir, 'EACCES');
+    releaseBlocker.resolve();
+
+    const failed = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'download_failed');
+    expect(failed.errorMessage).toBe(
+      `无法访问默认下载路径（${downloadDir}），请前往「设置」页重新选择有效的默认下载目录。`,
+    );
+    expect(fakeYtDlp.calls.some((call) => call.url?.includes('queued00001'))).toBe(false);
+  });
+
+  it('a queued Job whose missing default download directory cannot be created fails with the path in the message when it starts', async () => {
+    const { fakeYtDlp, blockerStarted, releaseBlocker } = blockingFakeYtDlp();
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+    await blockerStarted.promise;
+    const queued = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'queued00001' }));
+
+    const downloadDir = path.join(harness.dataDir, 'missing-downloads');
+    await setDefaultDownloadDir(harness, downloadDir);
+    failFsCallFor('mkdir', downloadDir, 'EACCES');
+    releaseBlocker.resolve();
+
+    const failed = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'download_failed');
+    expect(failed.errorMessage).toBe(
+      `无法创建默认下载目录（${downloadDir}），请前往「设置」页重新选择有效的默认下载目录。`,
     );
     expect(fakeYtDlp.calls.some((call) => call.url?.includes('queued00001'))).toBe(false);
   });
@@ -158,5 +205,32 @@ describe('Download Stage', () => {
       `${job.output.baseFileName}.f137.mp4.part`,
       `${job.output.baseFileName}.keep.txt`,
     ]);
+  });
+
+  it('a Job cancelled while its download start gathers preconditions stays cancelled and never downloads', async () => {
+    const { fakeYtDlp, blockerStarted, releaseBlocker } = blockingFakeYtDlp();
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    const downloadDir = path.join(harness.dataDir, 'held-downloads');
+    await fs.mkdir(downloadDir, { recursive: true });
+    await setDefaultDownloadDir(harness, downloadDir);
+
+    await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+    await blockerStarted.promise;
+    const queued = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'queued00001' }));
+
+    const held = holdFsCallFor('stat', downloadDir);
+    releaseBlocker.resolve();
+    await held.reached;
+
+    const cancelRes = await fetch(`${harness.baseUrl}/api/jobs/${queued.id}/cancel`, { method: 'POST' });
+    expect(cancelRes.status).toBe(200);
+    held.release();
+
+    const later = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'later000001' }));
+    await waitForJob(harness.baseUrl, later.id, (job) => job.status === 'completed');
+    const cancelled = await waitForJob(harness.baseUrl, queued.id, () => true);
+    expect(cancelled.status).toBe('cancelled');
+    expect(fakeYtDlp.calls.some((call) => call.url?.includes('queued00001'))).toBe(false);
   });
 });

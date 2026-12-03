@@ -1,10 +1,7 @@
 import type { Job, JobTranslationProgress } from '../../shared/types.js';
-import {
-  SOURCE_SUBTITLE_MISSING_MESSAGE,
-  type BeginTranslationFacts,
-  type TranslationOutcome,
-} from '../../shared/jobLifecycle.js';
-import { isTranslationConfigured, type SettingsStore } from '../settingsStore.js';
+import { SOURCE_SUBTITLE_MISSING_MESSAGE, type TranslationOutcome } from '../../shared/jobLifecycle.js';
+import type { JobPreconditions } from '../jobPreconditions.js';
+import type { SettingsStore } from '../settingsStore.js';
 import type { Clock } from '../clock.js';
 import type { StageRun } from './stageRun.js';
 import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
@@ -13,29 +10,27 @@ import { createDeepSeekAdapter } from '../deepseek.js';
 
 interface TranslationJobContext {
   settingsStore: SettingsStore;
+  preconditions: JobPreconditions;
   clock: Clock;
   videoFolders: VideoFolders;
 }
 
-type TranslationStageRun = StageRun<[facts: BeginTranslationFacts], JobTranslationProgress, TranslationOutcome>;
+type TranslationStageRun = StageRun<JobTranslationProgress, TranslationOutcome>;
 
 export async function runTranslationJob(
   ctx: TranslationJobContext,
   initialJob: Job,
   run: TranslationStageRun,
 ): Promise<void> {
-  const config = await ctx.settingsStore.getConfig();
-  const folder = ctx.videoFolders.at(initialJob.output);
-  const translatingJob = await run.begin({
-    translationConfigured: isTranslationConfigured(config),
-    sourceSubtitleOnDisk: await folder.hasSourceSubtitle(),
-  });
+  const translatingJob = await run.begin(await ctx.preconditions.beginTranslation(initialJob));
   const subtitleTrack = translatingJob?.subtitleTrack;
   if (translatingJob?.status !== 'translating' || !subtitleTrack) {
     return;
   }
 
   try {
+    const folder = ctx.videoFolders.at(translatingJob.output);
+    const config = await ctx.settingsStore.getConfig();
     const bilingual = await buildBilingualSubtitle({
       sourceSubtitle: await folder.readSourceSubtitle(),
       subtitleTrack,

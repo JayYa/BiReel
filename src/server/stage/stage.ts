@@ -10,17 +10,17 @@ export interface Stage<EnqueueOptions> {
   shutdown(): Promise<void>;
 }
 
-export interface StageOptions<EnqueueOptions, BeginArgs extends unknown[], Progress, Outcome> {
+export interface StageOptions<EnqueueOptions, Progress, Outcome> {
   name: string;
   jobLedger: JobLedger;
   clock: Clock;
-  transitions: StageTransitions<BeginArgs, Progress, Outcome>;
-  runJob: (job: Job, options: EnqueueOptions, run: StageRun<BeginArgs, Progress, Outcome>) => Promise<void>;
+  transitions: StageTransitions<Progress, Outcome>;
+  runJob: (job: Job, options: EnqueueOptions, run: StageRun<Progress, Outcome>) => Promise<void>;
   onSettled: (job: Job) => void;
 }
 
-export function createStage<EnqueueOptions, BeginArgs extends unknown[], Progress, Outcome>(
-  options: StageOptions<EnqueueOptions, BeginArgs, Progress, Outcome>,
+export function createStage<EnqueueOptions, Progress, Outcome>(
+  options: StageOptions<EnqueueOptions, Progress, Outcome>,
 ): Stage<EnqueueOptions> {
   const { name, jobLedger, clock, transitions, runJob, onSettled } = options;
   let shuttingDown = false;

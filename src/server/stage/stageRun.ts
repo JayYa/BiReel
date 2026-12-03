@@ -3,27 +3,26 @@ import type { Job } from '../../shared/types.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
 
-export interface StageRun<BeginArgs extends unknown[], Progress, Outcome> {
+export interface StageRun<Progress, Outcome> {
   readonly signal: AbortSignal;
-  begin(...args: BeginArgs): Promise<Job | null>;
+  begin(transition: (current: Job) => JobTransition): Promise<Job | null>;
   progress(progress: Progress): void;
   settle(outcome: Outcome): Promise<void>;
   stopped(): boolean;
 }
 
-export interface StageTransitions<BeginArgs extends unknown[], Progress, Outcome> {
-  begin: (job: Job, ...args: BeginArgs) => JobTransition;
+export interface StageTransitions<Progress, Outcome> {
   progress: (job: Job, progress: Progress) => JobTransition;
   settle: (job: Job, outcome: Outcome, now: string) => JobTransition;
 }
 
-export interface StageRunOptions<BeginArgs extends unknown[], Progress, Outcome> {
+export interface StageRunOptions<Progress, Outcome> {
   jobId: string;
   signal: AbortSignal;
   isShuttingDown: () => boolean;
   clock: Clock;
   jobLedger: JobLedger;
-  transitions: StageTransitions<BeginArgs, Progress, Outcome>;
+  transitions: StageTransitions<Progress, Outcome>;
   onSettled: (job: Job) => void;
 }
 
@@ -34,9 +33,9 @@ interface StageStopped {
 
 const STAGE_STOPPED: StageStopped = { ok: false, stopped: true };
 
-export function createStageRun<BeginArgs extends unknown[], Progress, Outcome>(
-  options: StageRunOptions<BeginArgs, Progress, Outcome>,
-): StageRun<BeginArgs, Progress, Outcome> {
+export function createStageRun<Progress, Outcome>(
+  options: StageRunOptions<Progress, Outcome>,
+): StageRun<Progress, Outcome> {
   const { jobId, signal, isShuttingDown, clock, jobLedger, transitions, onSettled } = options;
   const stopped = () => isShuttingDown() || signal.aborted;
   const commit = async (transition: (current: Job) => JobTransition): Promise<Job | null> => {
@@ -48,7 +47,7 @@ export function createStageRun<BeginArgs extends unknown[], Progress, Outcome>(
 
   return {
     signal,
-    begin: (...args) => commit((current) => transitions.begin(current, ...args)),
+    begin: commit,
     progress: (progress) => {
       commit((current) => transitions.progress(current, progress)).catch(() => {});
     },

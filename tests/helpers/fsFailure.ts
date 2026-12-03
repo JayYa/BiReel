@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import { vi } from 'vitest';
+import { createDeferred } from './lifecycleJobs.js';
 
-type FailableFsMethod = 'readdir' | 'lstat' | 'rm' | 'readFile' | 'rename';
+type FailableFsMethod = 'readdir' | 'lstat' | 'stat' | 'mkdir' | 'rm' | 'readFile' | 'rename';
 
 export function failFsCallFor(
   method: FailableFsMethod,
@@ -32,6 +33,20 @@ export function failFsCallFor(
       if (error) throw error;
       return real(target);
     });
+  } else if (method === 'stat') {
+    const real = fs.stat.bind(fs);
+    vi.spyOn(fs, 'stat').mockImplementation(async (...args) => {
+      const error = failNow(args[0]);
+      if (error) throw error;
+      return Reflect.apply(real, fs, args);
+    });
+  } else if (method === 'mkdir') {
+    const real = fs.mkdir.bind(fs);
+    vi.spyOn(fs, 'mkdir').mockImplementation(async (...args) => {
+      const error = failNow(args[0]);
+      if (error) throw error;
+      return Reflect.apply(real, fs, args);
+    });
   } else if (method === 'rename') {
     const real = fs.rename.bind(fs);
     vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
@@ -54,4 +69,26 @@ export function failFsCallFor(
       return Reflect.apply(real, fs, args);
     });
   }
+}
+
+export interface HeldFsCall {
+  reached: Promise<void>;
+  release(): void;
+}
+
+export function holdFsCallFor(method: 'stat', targetPath: string): HeldFsCall {
+  const reached = createDeferred();
+  const released = createDeferred();
+  let held = false;
+
+  const real = fs[method].bind(fs);
+  vi.spyOn(fs, method).mockImplementation(async (...args) => {
+    if (!held && String(args[0]) === targetPath) {
+      held = true;
+      reached.resolve();
+      await released.promise;
+    }
+    return Reflect.apply(real, fs, args);
+  });
+  return { reached: reached.promise, release: () => released.resolve() };
 }

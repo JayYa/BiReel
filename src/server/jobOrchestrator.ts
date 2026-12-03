@@ -1,17 +1,11 @@
 import crypto from 'node:crypto';
 import type { Response } from 'express';
-import type { AppConfig, DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
+import type { DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
 import {
-  createJobTransition,
   deleteTransition,
   isActiveJob,
-  openVideoFolderTransition,
-  retryDownloadTransition,
-  retryTranslationTransition,
-  type DownloadFacts,
   type JobLifecycleRejection,
   type JobTransition,
-  type TranslationFacts,
 } from '../shared/jobLifecycle.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
@@ -19,9 +13,10 @@ import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
-import { JobValidationError, checkDefaultDownloadDir, validateCreateJobInput } from './jobValidation.js';
+import { createJobPreconditions, type JobPreconditions } from './jobPreconditions.js';
+import { JobValidationError, validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
-import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
+import type { SettingsStore } from './settingsStore.js';
 import {
   invalidVideoFolderPathError,
   isSameVideoFolderPath,
@@ -38,17 +33,6 @@ export interface JobOrchestratorOptions {
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   hostPlatform?: HostPlatform;
-}
-
-function translationFactsOf(config: AppConfig): TranslationFacts {
-  return { translationConfigured: isTranslationConfigured(config) };
-}
-
-async function downloadFactsOf(config: AppConfig): Promise<DownloadFacts> {
-  return {
-    ...translationFactsOf(config),
-    downloadDir: await checkDefaultDownloadDir(config.defaultDownloadDir),
-  };
 }
 
 function jobNotFoundError(): JobValidationError {
@@ -73,6 +57,7 @@ export class JobOrchestrator {
   private readonly hostPlatform: HostPlatform;
   private readonly clock: Clock;
   private readonly jobPipeline: JobPipeline;
+  private readonly preconditions: JobPreconditions;
 
   constructor(options: JobOrchestratorOptions) {
     this.jobLedger = options.jobLedger;
@@ -81,9 +66,11 @@ export class JobOrchestrator {
     this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
+    this.preconditions = createJobPreconditions({ settingsStore: this.settingsStore, videoFolders: this.videoFolders });
     this.jobPipeline = createJobPipeline({
       jobLedger: this.jobLedger,
       settingsStore: this.settingsStore,
+      preconditions: this.preconditions,
       ytDlp: options.ytDlp,
       videoFolders: this.videoFolders,
       clock: this.clock,
@@ -116,13 +103,10 @@ export class JobOrchestrator {
 
   async createJob(rawInput: unknown): Promise<Job> {
     const input = validateCreateJobInput(rawInput);
-    const facts = await downloadFactsOf(await this.settingsStore.getConfig());
-    const created = createJobTransition({
+    const created = await this.preconditions.createJob({
       id: crypto.randomUUID(),
       now: isoNow(this.clock),
       request: input,
-      facts,
-      resolveLayout: (downloadDir) => this.videoFolders.locate(downloadDir, input.video),
     });
     const persisted = appliedJob(await this.jobLedger.create(created));
     this.jobPipeline.enqueueDownload(persisted.id, { mayUseInspectionSnapshot: true });
@@ -134,29 +118,15 @@ export class JobOrchestrator {
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
-    await this.requireJob(jobId);
-    const facts = await downloadFactsOf(await this.settingsStore.getConfig());
-    const updated = await this.transitionJob(jobId, (current) =>
-      retryDownloadTransition(current, facts, (downloadDir) => this.videoFolders.locate(downloadDir, current)),
-    );
+    const snapshot = await this.requireJob(jobId);
+    const updated = await this.transitionJob(jobId, await this.preconditions.retryDownload(snapshot));
     this.jobPipeline.enqueueDownload(updated.id, { mayUseInspectionSnapshot: false });
     return updated;
   }
 
   async retryTranslationJob(jobId: string): Promise<Job> {
     const snapshot = await this.requireJob(jobId);
-    const checkedPath = snapshot.output.sourceSubtitlePath;
-    const checkedOnDisk = snapshot.output.videoFolder
-      ? await this.videoFolders.at(snapshot.output).hasSourceSubtitle()
-      : false;
-    const translationFacts = translationFactsOf(await this.settingsStore.getConfig());
-
-    const updated = await this.transitionJob(jobId, (current) =>
-      retryTranslationTransition(current, {
-        ...translationFacts,
-        sourceSubtitleOnDisk: checkedOnDisk && current.output.sourceSubtitlePath === checkedPath,
-      }),
-    );
+    const updated = await this.transitionJob(jobId, await this.preconditions.retryTranslation(snapshot));
 
     this.jobPipeline.enqueueTranslation(updated.id);
 
@@ -220,9 +190,8 @@ export class JobOrchestrator {
 
   async openVideoFolder(jobId: string): Promise<string> {
     const job = await this.requireJob(jobId);
-    const opened = openVideoFolderTransition(job, {
-      videoFolderOnDisk: job.output.videoFolder ? await this.videoFolders.at(job.output).exists() : false,
-    });
+    const openFolder = await this.preconditions.openVideoFolder(job);
+    const opened = openFolder(await this.requireJob(jobId));
     if (!opened.ok) {
       throw jobLifecycleError(opened);
     }

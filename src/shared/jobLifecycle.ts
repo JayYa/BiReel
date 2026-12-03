@@ -20,7 +20,8 @@ export type JobLifecycleErrorCode =
   | 'MISSING_DEEPSEEK_API_KEY'
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
   | 'SOURCE_SUBTITLE_MISSING'
-  | 'INVALID_DOWNLOAD_DIR';
+  | 'INVALID_DOWNLOAD_DIR'
+  | 'JOB_CHANGED';
 
 export interface JobLifecycleRejection {
   ok: false;
@@ -54,6 +55,22 @@ export type RetryTranslationFacts = Pick<JobCommandFacts, 'translationConfigured
 export type BeginTranslationFacts = RetryTranslationFacts;
 
 export type OpenVideoFolderFacts = Pick<JobCommandFacts, 'videoFolderOnDisk'>;
+
+export interface FactsUnavailable {
+  unavailable: string;
+}
+
+function factsUnavailable<Facts extends object>(facts: Facts | FactsUnavailable): facts is FactsUnavailable {
+  return 'unavailable' in facts;
+}
+
+export function downloadFailedMessage(reason: string): string {
+  return `下载失败：${reason}`;
+}
+
+function translationFailedMessage(reason: string): string {
+  return `翻译失败：${reason}`;
+}
 
 export interface OptimisticClientFacts {
   facts: JobCommandFacts;
@@ -277,11 +294,17 @@ export function retryTranslationTransition(job: Job, facts: RetryTranslationFact
 
 export function beginDownloadTransition(
   job: Job,
-  facts: BeginDownloadFacts,
+  facts: BeginDownloadFacts | FactsUnavailable,
   resolveLayout: VideoFolderResolver,
 ): JobTransition {
   if (job.status !== 'queued_download') {
     return reject('JOB_NOT_QUEUED_FOR_DOWNLOAD', '任务已不在下载队列中，不再开始下载。');
+  }
+  if (factsUnavailable(facts)) {
+    return {
+      ok: true,
+      job: { ...job, status: 'download_failed', errorMessage: downloadFailedMessage(facts.unavailable) },
+    };
   }
   if (!facts.downloadDir.ok) {
     return { ok: true, job: { ...job, status: 'download_failed', errorMessage: facts.downloadDir.message } };
@@ -363,9 +386,15 @@ export function openVideoFolderTransition(job: Job, facts: OpenVideoFolderFacts)
   return { ok: true, job };
 }
 
-export function beginTranslationTransition(job: Job, facts: BeginTranslationFacts): JobTransition {
+export function beginTranslationTransition(job: Job, facts: BeginTranslationFacts | FactsUnavailable): JobTransition {
   if (job.status !== 'queued_translation') {
     return reject('JOB_NOT_QUEUED_FOR_TRANSLATION', '任务已不在翻译队列中，不再开始翻译。');
+  }
+  if (factsUnavailable(facts)) {
+    return {
+      ok: true,
+      job: { ...job, status: 'translation_failed', errorMessage: translationFailedMessage(facts.unavailable) },
+    };
   }
   const ready = translationPreconditions(job, facts, '无法翻译非中文字幕');
   if (!ready.ok) {

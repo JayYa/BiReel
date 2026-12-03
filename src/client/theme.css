@@ -1,0 +1,38 @@
+/* 主题：字幕琥珀（ADR-0019）。浅色用深琥珀（白字对比 4.8:1），深色用字幕黄（深字对比 10:1）。中性色微微偏暖。 */
+@layer ui-sdk {
+  :root {
+    --ui-background: light-dark(oklch(0.99 0.004 80), oklch(0.16 0.006 70));
+    --ui-foreground: light-dark(oklch(0.17 0.01 70), oklch(0.96 0.008 85));
+    --ui-muted: light-dark(oklch(0.96 0.008 80), oklch(0.22 0.008 70));
+    --ui-muted-foreground: light-dark(oklch(0.5 0.015 70), oklch(0.72 0.015 80));
+    --ui-border: light-dark(oklch(0.91 0.01 80), oklch(0.29 0.01 70));
+    --ui-input: light-dark(oklch(0.62 0.015 70), oklch(0.52 0.012 70));
+    --ui-primary: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
+    --ui-primary-foreground: light-dark(oklch(1 0 0), oklch(0.2 0.03 60));
+    --ui-ring: light-dark(oklch(0.88 0.07 80), oklch(0.38 0.07 70));
+    --ui-ring-border: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
+  }
+}
+
+::selection {
+  background: light-dark(oklch(0.9 0.08 85), oklch(0.45 0.1 70));
+  color: var(--ui-foreground);
+}
+
+body {
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  caret-color: var(--ui-primary);
+  accent-color: var(--ui-primary);
+}
+
+/* 品牌标记：场记板图标用主色 */
+.brand svg.lucide {
+  color: var(--ui-primary);
+}
+
+/* 当前页的导航按钮：主色细描边 + 淡琥珀底，不用实心，把实心留给每页唯一的主操作 */
+.topbar nav [aria-current='page'] {
+  border-color: var(--ui-primary);
+  background: color-mix(in oklch, var(--ui-primary) 12%, transparent);
+}

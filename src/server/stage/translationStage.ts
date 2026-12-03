@@ -1,32 +1,75 @@
-import { translationOutcomeTransition, translationProgressTransition } from '../../shared/jobLifecycle.js';
-import type { Clock } from '../clock.js';
-import type { JobLedger } from '../jobLedger.js';
+import type { JobTranslationProgress } from '../../shared/types.js';
+import {
+  SOURCE_SUBTITLE_MISSING_MESSAGE,
+  translationOutcomeTransition,
+  translationProgressTransition,
+  type TranslationOutcome,
+} from '../../shared/jobLifecycle.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
-import type { VideoFolders } from '../videoFolder/index.js';
-import { createStage, type Stage } from './stage.js';
-import { runTranslationJob } from './translationJobRunner.js';
+import type { Clock } from '../clock.js';
+import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
+import { buildBilingualSubtitle } from '../subtitles/index.js';
+import { createDeepSeekAdapter } from '../deepseek.js';
+import type { StageDefinition } from './stage.js';
 
-export interface TranslationStageOptions {
-  jobLedger: JobLedger;
+export interface TranslationStageDeps {
   settingsStore: SettingsStore;
   preconditions: JobPreconditions;
-  videoFolders: VideoFolders;
   clock: Clock;
+  videoFolders: VideoFolders;
 }
 
-export function createTranslationStage(options: TranslationStageOptions): Stage<void> {
-  const { jobLedger, settingsStore, preconditions, videoFolders, clock } = options;
-  return createStage({
+function translationFailureMessage(err: unknown): string {
+  if (err instanceof SourceSubtitleMissingError) {
+    return SOURCE_SUBTITLE_MISSING_MESSAGE;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim();
+  }
+  return '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';
+}
+
+export function translationStageDefinition(
+  deps: TranslationStageDeps,
+): StageDefinition<void, JobTranslationProgress, TranslationOutcome> {
+  const { settingsStore, preconditions, clock, videoFolders } = deps;
+
+  return {
     name: '翻译',
-    jobLedger,
-    clock,
+    runningStatus: 'translating',
     transitions: {
       progress: translationProgressTransition,
       settle: translationOutcomeTransition,
     },
-    runJob: (job, _enqueued: void, run) =>
-      runTranslationJob({ settingsStore, preconditions, clock, videoFolders }, job, run),
-    onSettled: () => {},
-  });
+    begin: (job) => preconditions.beginTranslation(job),
+    work: async (job, handle) => {
+      const { subtitleTrack } = job;
+      if (!subtitleTrack) {
+        throw new Error('翻译任务缺少字幕轨道，无法翻译。');
+      }
+      const folder = videoFolders.at(job.output);
+      const config = await settingsStore.getConfig();
+      const bilingual = await buildBilingualSubtitle({
+        sourceSubtitle: await folder.readSourceSubtitle(),
+        subtitleTrack,
+        videoTitle: job.title,
+        deepSeek: createDeepSeekAdapter(config.deepseek, { clock }),
+        clock,
+        signal: handle.signal,
+        onProgress: (progress) => {
+          handle.progress({ ...progress });
+        },
+      });
+
+      if (handle.stopped()) {
+        return 'stopped';
+      }
+
+      const bilingualSubtitlePath = await folder.writeBilingual(bilingual.assContent);
+      return { kind: 'completed', bilingualSubtitlePath, totalCues: bilingual.totalCues };
+    },
+    failureOutcome: (err) => ({ kind: 'failed', errorMessage: translationFailureMessage(err) }),
+    onCancelled: async () => {},
+  };
 }

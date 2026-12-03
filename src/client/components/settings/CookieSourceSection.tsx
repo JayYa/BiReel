@@ -85,7 +85,7 @@ export function CookieSourceSection({
 
   return (
     <section>
-      <div>
+      <div className="section-head">
         <div>
           <h2>
             <Cookie />
@@ -93,7 +93,7 @@ export function CookieSourceSection({
           </h2>
           <p>用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径</p>
         </div>
-        <div>
+        <div className="row">
           <span>
             {settings?.cookieSource.mode === 'browser'
               ? `浏览器：${getBrowserLabel(settings.cookieSource.browser)}`

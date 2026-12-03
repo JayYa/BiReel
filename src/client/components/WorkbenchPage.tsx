@@ -179,16 +179,16 @@ export function WorkbenchPage({
               onValueChange={setUrlInput}
               autoComplete="off"
             />
+            <Button type="submit" onClick={handleInspect} pendingAnnouncement="解析中">
+              <Search aria-hidden="true" />
+              解析
+            </Button>
             {inspectError && (
               <FieldError match>
                 <span>{inspectError.message}</span> {inspectError.hint && <span>{inspectError.hint}</span>}
               </FieldError>
             )}
           </Field>
-          <Button type="submit" onClick={handleInspect} pendingAnnouncement="解析中">
-            <Search aria-hidden="true" />
-            解析
-          </Button>
         </form>
       </section>
 

@@ -158,7 +158,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   return (
     <div className="app">
       <header className="topbar">
-        <div>
+        <div className="brand">
           <p>
             <Clapperboard aria-hidden="true" />
             <strong>BiReel</strong>

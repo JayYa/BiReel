@@ -15,7 +15,7 @@ const SWITCH_TO_EXTENSION_KINDS: ReadonlySet<YtDlpFailureKind> = new Set([
 export function CookieTestFeedback({ cookieTestResult, onSwitchToExtensionMode }: CookieTestFeedbackProps) {
   const failure = cookieTestResult.ok ? null : cookieTestResult.failure;
   return (
-    <div role="status">
+    <div role="status" className="media-row">
       {cookieTestResult.ok ? <CheckCircle2 /> : <AlertCircle />}
       <div>
         <p>

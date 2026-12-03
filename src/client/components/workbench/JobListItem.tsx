@@ -70,7 +70,7 @@ export function JobListItem({
 
   return (
     <article aria-label={`任务 ${job.title}`}>
-      <div>
+      <div className="job-head">
         <h3>{job.title}</h3>
         <span>
           {job.status === 'completed' && <CheckCircle2 aria-hidden="true" />}
@@ -78,13 +78,13 @@ export function JobListItem({
           {JOB_STATUS_LABEL[job.status]}
         </span>
       </div>
-      <div>
+      <div className="row">
         <span>{job.videoId}</span> <span>{job.qualityLabel}</span>{' '}
         <span>{formatJobSubtitleSummary(job.subtitleTrack)}</span>
         {job.durationText && <span> {job.durationText}</span>}
       </div>
 
-      <div>
+      <div className="row">
         {showCancel && (
           <Button onClick={onCancel}>
             <Ban aria-hidden="true" />

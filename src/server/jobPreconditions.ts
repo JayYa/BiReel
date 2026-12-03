@@ -11,6 +11,7 @@ import {
   type BeginTranslationFacts,
   type DownloadDirCheck,
   type DownloadFacts,
+  type FactsUnavailable,
   type JobLifecycleRejection,
   type JobTransition,
 } from '../shared/jobLifecycle.js';
@@ -19,7 +20,7 @@ import { isErrnoCode } from './errno.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { VideoFolders } from './videoFolder/index.js';
 
-export type JobCommand = (current: Job) => JobTransition;
+export type GatheredTransition = (current: Job) => JobTransition;
 
 export interface JobPreconditionsOptions {
   settingsStore: Pick<SettingsStore, 'getConfig'>;
@@ -34,11 +35,11 @@ export interface NewJob {
 
 export interface JobPreconditions {
   createJob(newJob: NewJob): Promise<JobTransition>;
-  retryDownload(job: Job): Promise<JobCommand>;
-  beginDownload(job: Job): Promise<JobCommand>;
-  beginTranslation(job: Job): Promise<JobCommand>;
-  retryTranslation(job: Job): Promise<JobCommand>;
-  openVideoFolder(job: Job): Promise<JobCommand>;
+  retryDownload(job: Job): Promise<GatheredTransition>;
+  beginDownload(job: Job): Promise<GatheredTransition>;
+  beginTranslation(job: Job): Promise<GatheredTransition>;
+  retryTranslation(job: Job): Promise<GatheredTransition>;
+  openVideoFolder(job: Job): Promise<GatheredTransition>;
 }
 
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
@@ -50,11 +51,6 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       translationConfigured: isTranslationConfigured(config),
       downloadDir: await createDefaultDownloadDirIfMissing(config.defaultDownloadDir),
     };
-  };
-
-  const gatherBeginDownloadFacts = async (): Promise<BeginDownloadFacts> => {
-    const config = await settingsStore.getConfig();
-    return { downloadDir: await createDefaultDownloadDirIfMissing(config.defaultDownloadDir) };
   };
 
   const gatherBeginTranslationFacts = async (job: Job): Promise<BeginTranslationFacts> => {
@@ -81,22 +77,14 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       );
     },
     beginDownload: async (job) => {
-      const resolveLayout = (downloadDir: string) => videoFolders.locate(downloadDir, job);
-      let facts: BeginDownloadFacts;
-      try {
-        facts = await gatherBeginDownloadFacts();
-      } catch (err) {
-        facts = { downloadDir: { ok: false, message: `下载失败：${errorReason(err)}` } };
-      }
-      return unlessJobChanged(job, (current) => beginDownloadTransition(current, facts, resolveLayout));
+      const facts: BeginDownloadFacts | FactsUnavailable = await gatherDownloadFacts().catch(factsUnavailable);
+      return unlessJobChanged(job, (current) =>
+        beginDownloadTransition(current, facts, (downloadDir) => videoFolders.locate(downloadDir, current)),
+      );
     },
     beginTranslation: async (job) => {
-      try {
-        const facts = await gatherBeginTranslationFacts(job);
-        return unlessJobChanged(job, (current) => beginTranslationTransition(current, facts));
-      } catch (err) {
-        return unlessJobChanged(job, failBeginTranslation(`翻译失败：${errorReason(err)}`));
-      }
+      const facts = await gatherBeginTranslationFacts(job).catch(factsUnavailable);
+      return unlessJobChanged(job, (current) => beginTranslationTransition(current, facts));
     },
     retryTranslation: async (job) => {
       const facts = await gatherBeginTranslationFacts(job);
@@ -114,15 +102,12 @@ const JOB_CHANGED: JobLifecycleRejection = {
   code: 'JOB_CHANGED',
   message: '任务状态已变化，请刷新后重试',
 };
-function unlessJobChanged(gatheredFrom: Job, command: JobCommand): JobCommand {
+function unlessJobChanged(gatheredFrom: Job, command: GatheredTransition): GatheredTransition {
   return (current) => (current.revision === gatheredFrom.revision ? command(current) : JOB_CHANGED);
 }
 
-function failBeginTranslation(errorMessage: string): JobCommand {
-  return (current) => {
-    const begun = beginTranslationTransition(current, { translationConfigured: false, sourceSubtitleOnDisk: false });
-    return begun.ok ? { ok: true, job: { ...begun.job, status: 'translation_failed', errorMessage } } : begun;
-  };
+function factsUnavailable(err: unknown): FactsUnavailable {
+  return { unavailable: err instanceof Error ? err.message : String(err) };
 }
 
 function invalidDir(message: string): DownloadDirCheck {
@@ -156,8 +141,4 @@ async function createDefaultDownloadDirIfMissing(rawDir: string): Promise<Downlo
   } catch {
     return invalidDir(`无法创建默认下载目录（${trimmed}），请前往「设置」页重新选择有效的默认下载目录。`);
   }
-}
-
-function errorReason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

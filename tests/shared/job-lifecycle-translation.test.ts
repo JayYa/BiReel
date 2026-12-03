@@ -150,6 +150,13 @@ describe('translation stage begin', () => {
     );
   });
 
+  it('a Job whose begin facts could not be gathered fails translation with the reason', () => {
+    const job = makeJob('queued_translation');
+    expect(beginTranslationTransition(job, { unavailable: 'settings.json 读取失败' })).toEqual(
+      failedWith(job, '翻译失败：settings.json 读取失败'),
+    );
+  });
+
   it.each([
     ['is not recorded', null, true],
     ['is gone from disk', `${FOLDER}/Translated Video [trVid000001].en.vtt`, false],

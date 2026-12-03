@@ -1,7 +1,7 @@
-import type { DownloadOutcome } from '../../shared/jobLifecycle.js';
+import { downloadFailedMessage, type DownloadOutcome } from '../../shared/jobLifecycle.js';
 import type { Job, JobDownloadProgress } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
-import type { JobCommand, JobPreconditions } from '../jobPreconditions.js';
+import type { JobPreconditions } from '../jobPreconditions.js';
 import type { StageRun } from './stageRun.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp, type YtDlpProgress } from '../ytDlp/index.js';
@@ -14,10 +14,10 @@ export interface DownloadJobContext {
   mayUseInspectionSnapshot: boolean;
 }
 
-export type DownloadStageRun = StageRun<[command: JobCommand], JobDownloadProgress, DownloadOutcome>;
+export type DownloadStageRun = StageRun<JobDownloadProgress, DownloadOutcome>;
 
 function failureMessage(err: unknown): string {
-  return `下载失败：${err instanceof Error ? err.message : String(err)}`;
+  return downloadFailedMessage(err instanceof Error ? err.message : String(err));
 }
 
 export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, run: DownloadStageRun): Promise<void> {

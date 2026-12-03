@@ -11,5 +11,13 @@
   "bracketSpacing": true,
   "endOfLine": "lf",
   "sortPackageJson": false,
-  "ignorePatterns": ["pnpm-lock.yaml", "dist/**", "coverage/**", "node_modules/**"]
+  "ignorePatterns": [
+    "pnpm-lock.yaml",
+    "dist/**",
+    "coverage/**",
+    "node_modules/**",
+    ".claude/skills/impeccable/**",
+    ".agents/skills/impeccable/**",
+    ".claude/agents/impeccable-*.md"
+  ]
 }

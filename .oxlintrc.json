@@ -5,7 +5,13 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": ["dist/**", "node_modules/**"],
+  "ignorePatterns": [
+    "dist/**",
+    "node_modules/**",
+    ".claude/skills/impeccable/**",
+    ".agents/skills/impeccable/**",
+    ".claude/agents/impeccable-*.md"
+  ],
   "rules": {
     "bireel/no-comments": "error",
     "no-unused-vars": [

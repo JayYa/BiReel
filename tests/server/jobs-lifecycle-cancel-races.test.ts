@@ -315,7 +315,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
     }
   });
 
-  it('prevents cancel vs. completion/failure status write-back race atomically', async () => {
+  it('keeps a job cancelled with no error message when yt-dlp reports a failure after the cancel', async () => {
     const downloadStarted = createDeferred<void>();
     const abortObserved = createDeferred<void>();
     const allowDownloadReturn = createDeferred<void>();

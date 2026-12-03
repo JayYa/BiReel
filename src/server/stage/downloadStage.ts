@@ -42,8 +42,8 @@ export function createDownloadStage(options: DownloadStageOptions): Stage<Downlo
         job,
         run,
       ),
-    onSettled: (settled, isShuttingDown) => {
-      if (settled.status === 'queued_translation' && !isShuttingDown()) {
+    onSettled: (settled) => {
+      if (settled.status === 'queued_translation') {
         onQueuedTranslation(settled.id);
       }
     },

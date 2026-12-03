@@ -269,6 +269,108 @@ describe('Job lifecycle: cancel (integration)', () => {
     });
   });
 
+  it('cancels a job waiting in the translation queue: it stays cancelled and DeepSeek never sees it', async () => {
+    const holdA = createDeferred<void>();
+    const aInFlight = createDeferred<void>();
+    const translatedTitles: string[] = [];
+
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const userMsg = extractUserMessage(body);
+        translatedTitles.push(userMsg);
+        const reply = () => {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: JSON.stringify({
+                      translations: extractTargetCues(body).map((c) => ({
+                        index: c.index,
+                        text: `中文译文 ${c.index}`,
+                      })),
+                    }),
+                  },
+                },
+              ],
+            }),
+          );
+        };
+        if (userMsg.includes('Queue Hold A')) {
+          aInFlight.resolve();
+          holdA.promise.then(reply, reply);
+          return;
+        }
+        reply();
+      });
+    });
+    rawServers.push(server);
+    await listenOnFetchSafePort(server);
+    const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
+
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nHello world.\n', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+
+    try {
+      await fetch(`${harness.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deepseek: { apiKey: 'sk-cancel-queued', baseUrl: stubUrl } }),
+      });
+
+      const postJob = async (videoId: string, title: string) =>
+        readJson(
+          await fetch(`${harness.baseUrl}/api/jobs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              video: makeSourceVideo({ videoId, title }),
+              qualityHeight: 1080,
+              subtitleTrack: makeEnglishTrack(),
+            }),
+          }),
+          isJob,
+        );
+      const statusOf = async (jobId: string) => {
+        const data = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+        return data.jobs.find((j) => j.id === jobId)?.status;
+      };
+
+      const jobA = await postJob('queueHoldA1', 'Queue Hold A');
+      await aInFlight.promise;
+      const jobB = await postJob('queueCanB01', 'Queue Cancel B');
+      await waitForCondition(async () => (await statusOf(jobB.id)) === 'queued_translation');
+
+      const cancelRes = await fetch(`${harness.baseUrl}/api/jobs/${jobB.id}/cancel`, { method: 'POST' });
+      expect(cancelRes.status).toBe(200);
+      expect(await readJson(cancelRes, isJob)).toMatchObject({ id: jobB.id, status: 'cancelled' });
+
+      holdA.resolve();
+      await waitForCondition(async () => (await statusOf(jobA.id)) === 'completed');
+
+      expect(await statusOf(jobB.id)).toBe('cancelled');
+      expect(translatedTitles.some((msg) => msg.includes('Queue Cancel B'))).toBe(false);
+      const entries = await fs.readdir(jobB.output.videoFolder);
+      expect(entries.some((name) => name.endsWith('.ass'))).toBe(false);
+    } finally {
+      holdA.resolve();
+    }
+  });
+
   it('rejects cancelling a completed job with 409 without side effects: .part files stay and other jobs keep running', async () => {
     const jobId = 'seeded-completed';
     let seededFolder = '';

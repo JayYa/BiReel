@@ -17,7 +17,7 @@ export interface TranslationStageOptions {
   clock: Clock;
 }
 
-export function createTranslationStage(options: TranslationStageOptions): Stage<null> {
+export function createTranslationStage(options: TranslationStageOptions): Stage<void> {
   const { jobLedger, settingsStore, videoFolders, clock } = options;
   return createStage({
     name: '翻译',
@@ -28,6 +28,7 @@ export function createTranslationStage(options: TranslationStageOptions): Stage<
       progress: translationProgressTransition,
       settle: translationOutcomeTransition,
     },
-    runJob: (job, _enqueued: null, run) => runTranslationJob({ settingsStore, clock, videoFolders }, job, run),
+    runJob: (job, _enqueued: void, run) => runTranslationJob({ settingsStore, clock, videoFolders }, job, run),
+    onSettled: () => {},
   });
 }

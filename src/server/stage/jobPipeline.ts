@@ -41,7 +41,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
         heldHandOffs.add(jobId);
         return;
       }
-      translationStage.enqueue(jobId, null);
+      translationStage.enqueue(jobId);
     },
   });
 
@@ -50,7 +50,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
       downloadStage.enqueue(jobId, enqueueOptions);
     },
     enqueueTranslation: (jobId) => {
-      translationStage.enqueue(jobId, null);
+      translationStage.enqueue(jobId);
     },
     cancel: async (jobId) => {
       const current = await jobLedger.getById(jobId);
@@ -74,7 +74,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
         } else {
           cancelling.delete(jobId);
           if (heldHandOffs.delete(jobId) && written?.kind !== 'applied') {
-            translationStage.enqueue(jobId, null);
+            translationStage.enqueue(jobId);
           }
         }
       }

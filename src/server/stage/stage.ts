@@ -16,7 +16,7 @@ export interface StageOptions<EnqueueOptions, BeginArgs extends unknown[], Progr
   clock: Clock;
   transitions: StageTransitions<BeginArgs, Progress, Outcome>;
   runJob: (job: Job, options: EnqueueOptions, run: StageRun<BeginArgs, Progress, Outcome>) => Promise<void>;
-  onSettled?: (job: Job, isShuttingDown: () => boolean) => void;
+  onSettled: (job: Job) => void;
 }
 
 export function createStage<EnqueueOptions, BeginArgs extends unknown[], Progress, Outcome>(
@@ -40,7 +40,11 @@ export function createStage<EnqueueOptions, BeginArgs extends unknown[], Progres
           clock,
           jobLedger,
           transitions,
-          onSettled: (settled) => onSettled?.(settled, isShuttingDown),
+          onSettled: (settled) => {
+            if (!shuttingDown) {
+              onSettled(settled);
+            }
+          },
         }),
       ),
     onRunError: (jobId, err) => {

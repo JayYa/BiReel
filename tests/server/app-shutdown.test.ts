@@ -19,22 +19,24 @@ async function readPersistedJob(harness: TestAppHarness, jobId: string): Promise
 
 function abortableDownload() {
   const downloadStarted = createDeferred<void>();
+  const downloadExited = createDeferred<void>();
   const fakeYtDlp = createFakeYtDlp({
     async download(_call, ctx) {
       await fs.writeFile(ctx.outputPath('f137.mp4.part'), 'partial-video', 'utf8');
       downloadStarted.resolve();
       await ctx.waitForAbort();
+      downloadExited.resolve();
       return { stderr: 'ERROR: interrupted', exitCode: 1 };
     },
   });
-  return { fakeYtDlp, downloadStarted };
+  return { fakeYtDlp, downloadStarted, downloadExited };
 }
 
 describe('Closing the app', () => {
   const { harnesses } = trackLifecycleResources();
 
   it('a download running at close writes no further Job changes once the app has stopped', async () => {
-    const { fakeYtDlp, downloadStarted } = abortableDownload();
+    const { fakeYtDlp, downloadStarted, downloadExited } = abortableDownload();
     const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
@@ -43,7 +45,8 @@ describe('Closing the app', () => {
     const downloading = await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'downloading');
 
     await harness.app.stop();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await downloadExited.promise;
+    await harness.app.jobLedger.flush();
 
     const persisted = await readPersistedJob(harness, job.id);
     expect(persisted?.status).toBe('downloading');

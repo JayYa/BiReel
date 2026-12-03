@@ -20,8 +20,8 @@ export function CompanionExtensionInstallGuide({ api }: CompanionExtensionInstal
   };
 
   return (
-    <div>
-      <div>
+    <div className="stack-tight">
+      <div className="row">
         <strong>安装配套扩展</strong>
         <Button onClick={handleOpenFolder}>
           <FolderOpen />

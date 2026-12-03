@@ -48,7 +48,7 @@ function InstallCommandBox({ command }: { command: string }) {
   };
 
   return (
-    <div>
+    <div className="row">
       <code ref={codeRef}>{command}</code>
       <Button onClick={handleCopy}>
         <Copy />
@@ -84,7 +84,7 @@ function BinaryStatusRow({ name, data }: { name: string; data: BinaryHealth | un
       {data?.available && <p>路径：{data.resolvedPath}</p>}
 
       {data && !data.available && (
-        <div>
+        <div className="stack-tight">
           <p>{data.installHint}</p>
           {data.installCommand && <InstallCommandBox command={data.installCommand} />}
         </div>

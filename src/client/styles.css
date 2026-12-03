@@ -1,31 +1,189 @@
-/* 临时布局，将来重新设计时整体替换。只放分栏、间距、缩略图限宽与列表排列，不含颜色、字体、圆角、阴影（ADR-0017）。 */
+/* 临时布局，将来重新设计时整体替换。只放分栏、间距、对齐、缩略图限宽与列表排列，不含颜色、字体、圆角、阴影（ADR-0017）。 */
 @layer ui-sdk;
 
-.app {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: 1rem;
+/* 唯一的字体规则：让正文用 ui-sdk 自己的默认字体，否则浏览器默认衬线体会和控件混排。 */
+body {
+  margin: 0;
+  font-family: var(--ui-font-sans);
 }
 
+.app {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 4rem;
+}
+
+/* 文字间的图标：ui-sdk 控件自己管图标尺寸，这里只管非控件里的 lucide 图标。 */
+.app :not([data-slot]) > svg.lucide {
+  width: 1.1em;
+  height: 1.1em;
+  flex-shrink: 0;
+  margin-inline-end: 0.35em;
+  vertical-align: -0.2em;
+}
+
+.app :is(h1, h2, h3, p, ol, pre) {
+  margin: 0;
+}
+
+.app p > span + span {
+  margin-inline-start: 0.5em;
+}
+
+.app :is(h2, h3) {
+  display: flex;
+  align-items: center;
+}
+
+.app :is(code, pre) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 顶栏 */
 .topbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 2.5rem;
 }
 
+.brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.topbar nav {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* 页面与区块：区块之间留大间距，区块内部用小间距 */
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 3rem;
+}
+
+.app section,
+.app article,
+.stack-tight {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.app :is(section, article, .stack-tight, form) > [data-slot='button'] {
+  align-self: flex-start;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.section-head > :first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.media-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.media-row strong {
+  margin-inline-end: 0.5em;
+}
+
+.media-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 1rem;
+  gap: 1rem 2rem;
+}
+
+.columns > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+/* 输入框带按钮的字段：标签、说明、错误各占一行，输入框与按钮同行，窄屏时按钮换行 */
+.app [data-slot='field']:has(> [data-slot='button']) {
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.app [data-slot='field']:has(> [data-slot='button']) > * {
+  flex-basis: 100%;
+}
+
+.app [data-slot='field']:has(> [data-slot='button']) > :is([data-slot='input'], [data-slot='password-input']) {
+  flex: 1 1 18rem;
+}
+
+.app [data-slot='field']:has(> [data-slot='button']) > [data-slot='button'] {
+  flex: 0 0 auto;
+}
+
+/* 单选项：圆点在左，标签和说明在右 */
+.app [data-slot='radio-group'] > [data-slot='field'] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+}
+
+.app [data-slot='radio-group'] > [data-slot='field'] > :not([data-slot='radio']) {
+  grid-column: 2;
+}
+
+.app [data-slot='radio-group'] {
+  gap: 0.75rem;
+}
+
+.app [data-slot='collapsible-panel'] > [data-slot='field'] {
+  margin-block-start: 0.75rem;
+}
+
+/* 视频解析预览：缩略图在左、信息在右，窄屏上下排 */
+.preview-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem 1.5rem;
+}
+
+@media (width < 40rem) {
+  .preview-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .preview-thumbnail {
@@ -33,4 +191,23 @@
   width: 100%;
   max-width: 20rem;
   height: auto;
+}
+
+/* 任务列表 */
+.job-list {
+  gap: 2rem;
+}
+
+.job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.app [role='alert'],
+.app [role='status'],
+.app [role='note'] {
+  overflow-wrap: anywhere;
 }

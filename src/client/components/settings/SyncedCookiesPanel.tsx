@@ -11,8 +11,8 @@ export interface SyncedCookiesPanelProps {
 
 export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelProps) {
   return (
-    <div>
-      <div>
+    <div className="stack-tight">
+      <div className="media-row">
         <RefreshCw />
         <div>
           {syncedCookies && syncedCookies.cookieCount === 0 ? (

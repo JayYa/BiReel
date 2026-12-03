@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { vi } from 'vitest';
+import { createDeferred } from './lifecycleJobs.js';
 
 type FailableFsMethod = 'readdir' | 'lstat' | 'stat' | 'mkdir' | 'rm' | 'readFile' | 'rename';
 
@@ -76,24 +77,18 @@ export interface HeldFsCall {
 }
 
 export function holdFsCallFor(method: 'stat', targetPath: string): HeldFsCall {
-  let markReached!: () => void;
-  const reached = new Promise<void>((resolve) => {
-    markReached = resolve;
-  });
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const reached = createDeferred();
+  const released = createDeferred();
   let held = false;
 
   const real = fs[method].bind(fs);
   vi.spyOn(fs, method).mockImplementation(async (...args) => {
     if (!held && String(args[0]) === targetPath) {
       held = true;
-      markReached();
-      await released;
+      reached.resolve();
+      await released.promise;
     }
     return Reflect.apply(real, fs, args);
   });
-  return { reached, release };
+  return { reached: reached.promise, release: () => released.resolve() };
 }

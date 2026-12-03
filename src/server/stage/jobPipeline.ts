@@ -1,7 +1,7 @@
 import { cancelTransition, type JobLifecycleRejection } from '../../shared/jobLifecycle.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
-import { createJobPreconditions } from '../jobPreconditions.js';
+import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
@@ -13,6 +13,7 @@ export type { DownloadEnqueueOptions } from './downloadStage.js';
 export interface JobPipelineOptions {
   jobLedger: JobLedger;
   settingsStore: SettingsStore;
+  preconditions: JobPreconditions;
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   clock: Clock;
@@ -26,11 +27,10 @@ export interface JobPipeline {
 }
 
 export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
-  const { jobLedger, settingsStore, ytDlp, videoFolders, clock } = options;
+  const { jobLedger, settingsStore, preconditions, ytDlp, videoFolders, clock } = options;
   const cancelling = new Map<string, number>();
   const heldHandOffs = new Set<string>();
 
-  const preconditions = createJobPreconditions({ settingsStore, videoFolders });
   const translationStage = createTranslationStage({ jobLedger, settingsStore, preconditions, videoFolders, clock });
   const downloadStage = createDownloadStage({
     jobLedger,

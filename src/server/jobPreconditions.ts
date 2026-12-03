@@ -3,14 +3,17 @@ import path from 'node:path';
 import {
   beginDownloadTransition,
   beginTranslationTransition,
+  createJobTransition,
   openVideoFolderTransition,
+  retryDownloadTransition,
   retryTranslationTransition,
   type BeginDownloadFacts,
   type BeginTranslationFacts,
   type DownloadDirCheck,
+  type DownloadFacts,
   type JobTransition,
 } from '../shared/jobLifecycle.js';
-import type { Job } from '../shared/types.js';
+import type { CreateJobRequest, Job } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import type { VideoFolders } from './videoFolder/index.js';
@@ -22,7 +25,15 @@ export interface JobPreconditionsOptions {
   videoFolders: VideoFolders;
 }
 
+export interface NewJob {
+  id: string;
+  now: string;
+  request: CreateJobRequest;
+}
+
 export interface JobPreconditions {
+  createJob(newJob: NewJob): Promise<JobTransition>;
+  retryDownload(job: Job): Promise<JobCommand>;
   beginDownload(job: Job): Promise<JobCommand>;
   beginTranslation(job: Job): Promise<JobCommand>;
   retryTranslation(job: Job): Promise<JobCommand>;
@@ -32,9 +43,17 @@ export interface JobPreconditions {
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
   const { settingsStore, videoFolders } = options;
 
+  const gatherDownloadFacts = async (): Promise<DownloadFacts> => {
+    const config = await settingsStore.getConfig();
+    return {
+      translationConfigured: isTranslationConfigured(config),
+      downloadDir: await createDefaultDownloadDirIfMissing(config.defaultDownloadDir),
+    };
+  };
+
   const gatherBeginDownloadFacts = async (): Promise<BeginDownloadFacts> => {
     const config = await settingsStore.getConfig();
-    return { downloadDir: await ensureDefaultDownloadDir(config.defaultDownloadDir) };
+    return { downloadDir: await createDefaultDownloadDirIfMissing(config.defaultDownloadDir) };
   };
 
   const gatherBeginTranslationFacts = async (job: Job): Promise<BeginTranslationFacts> => {
@@ -46,6 +65,19 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   };
 
   return {
+    createJob: async ({ id, now, request }) =>
+      createJobTransition({
+        id,
+        now,
+        request,
+        facts: await gatherDownloadFacts(),
+        resolveLayout: (downloadDir) => videoFolders.locate(downloadDir, request.video),
+      }),
+    retryDownload: async () => {
+      const facts = await gatherDownloadFacts();
+      return (current) =>
+        retryDownloadTransition(current, facts, (downloadDir) => videoFolders.locate(downloadDir, current));
+    },
     beginDownload: async (job) => {
       const resolveLayout = (downloadDir: string) => videoFolders.locate(downloadDir, job);
       let facts: BeginDownloadFacts;
@@ -91,7 +123,7 @@ function invalidDir(message: string): DownloadDirCheck {
   return { ok: false, message };
 }
 
-export async function ensureDefaultDownloadDir(rawDir: string): Promise<DownloadDirCheck> {
+async function createDefaultDownloadDirIfMissing(rawDir: string): Promise<DownloadDirCheck> {
   const trimmed = typeof rawDir === 'string' ? rawDir.trim() : '';
   if (!trimmed) {
     return invalidDir('尚未配置默认下载路径，请先前往「设置」页选择有效的默认下载目录。');

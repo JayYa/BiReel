@@ -31,6 +31,7 @@ describe('App shell', () => {
   it('marks the current page in the main navigation and switches pages from the keyboard', async () => {
     const user = userEvent.setup();
     await renderApp();
+    expect(await screen.findByText('环境就绪')).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: '主导航' });
     const workbench = within(nav).getByRole('button', { name: '工作台' });
@@ -42,12 +43,14 @@ describe('App shell', () => {
       await user.tab();
     }
     expect(settings).toHaveFocus();
+    expect(settings).toBeEnabled();
     await user.keyboard('{Enter}');
 
     expect(settings).toHaveAttribute('aria-current', 'page');
     expect(workbench).not.toHaveAttribute('aria-current');
     expect(await screen.findByRole('button', { name: '保存设置' })).toBeInTheDocument();
 
+    expect(workbench).toBeEnabled();
     await user.click(workbench);
     expect(workbench).toHaveAttribute('aria-current', 'page');
     expect(settings).not.toHaveAttribute('aria-current');

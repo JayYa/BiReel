@@ -23,7 +23,7 @@ describe('Job lifecycle: delete (integration)', () => {
     vi.restoreAllMocks();
   });
 
-  it('protects active jobs from deletion, defaults to keeping VideoFolder on disk, and optionally deletes VideoFolder safely', async () => {
+  it('protects active jobs from deletion, defaults to keeping Video Folder on disk, and optionally deletes Video Folder safely', async () => {
     const activeStarted = createDeferred<void>();
 
     const fakeYtDlp = createFakeYtDlp({
@@ -139,7 +139,7 @@ describe('Job lifecycle: delete (integration)', () => {
     }
   });
 
-  it('refuses to delete the download root when a job records it as its VideoFolder', async () => {
+  it('refuses to delete the download root when a job records it as its Video Folder', async () => {
     const jobId = 'seeded-root-folder';
     const harness = await createTestApp({
       jobs: ({ defaultDownloadDir }) => [
@@ -166,7 +166,7 @@ describe('Job lifecycle: delete (integration)', () => {
     await expect(fs.access(siblingFolder)).resolves.toBeUndefined();
   });
 
-  it('refuses to delete a VideoFolder shared with an active job when paths differ only by case, but still deletes the Job alone', async () => {
+  it('refuses to delete a Video Folder shared with an active job when paths differ only by case, but still deletes the Job alone', async () => {
     const activeStarted = createDeferred<void>();
     const fakeYtDlp = createFakeYtDlp({
       async download(call, ctx) {
@@ -236,7 +236,7 @@ describe('Job lifecycle: delete (integration)', () => {
     await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
   });
 
-  it('rejects deleting files for a job whose VideoFolder was never recorded and keeps the job', async () => {
+  it('rejects deleting files for a job whose Video Folder was never recorded and keeps the job', async () => {
     const jobId = 'seeded-no-folder';
     const harness = await createTestApp({
       jobs: ({ defaultDownloadDir }) => [

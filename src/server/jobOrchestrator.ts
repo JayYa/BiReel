@@ -77,6 +77,10 @@ interface ExistingJobCommand {
   gather: (job: Job) => Promise<GatheredTransition>;
 }
 
+type JobCommit =
+  | { write: 'create'; transition: JobTransition }
+  | { write: 'transition' | 'remove'; jobId: string; transition: GatheredTransition };
+
 export class JobOrchestrator {
   private readonly jobLedger: JobLedger;
   private readonly settingsStore: SettingsStore;
@@ -129,22 +133,33 @@ export class JobOrchestrator {
     return job;
   }
 
-  private async gatherFor(command: ExistingJobCommand): Promise<GatheredTransition> {
-    return command.gather(await this.requireJob(command.jobId));
+  private async commit(commit: JobCommit): Promise<Job> {
+    switch (commit.write) {
+      case 'create':
+        return appliedJob(await this.jobLedger.create(commit.transition));
+      case 'transition':
+        return appliedJob(await this.jobLedger.transition(commit.jobId, commit.transition));
+      case 'remove':
+        return appliedJob(await this.jobLedger.remove(commit.jobId, commit.transition));
+    }
   }
 
   private async submit(command: JobCommand, enqueue: (job: Job) => void): Promise<Job> {
-    const written =
+    const job = await this.commit(
       command.target === 'new'
-        ? await this.jobLedger.create(await command.gather())
-        : await this.jobLedger.transition(command.jobId, await this.gatherFor(command));
-    const job = appliedJob(written);
+        ? { write: 'create', transition: await command.gather() }
+        : {
+            write: 'transition',
+            jobId: command.jobId,
+            transition: await command.gather(await this.requireJob(command.jobId)),
+          },
+    );
     enqueue(job);
     return job;
   }
 
   private async decide(command: ExistingJobCommand): Promise<Job> {
-    return this.decideOn(command.jobId, await this.gatherFor(command));
+    return this.decideOn(command.jobId, await command.gather(await this.requireJob(command.jobId)));
   }
 
   private async decideOn(jobId: string, transition: GatheredTransition): Promise<Job> {
@@ -185,27 +200,28 @@ export class JobOrchestrator {
   }
 
   async deleteJob(jobId: string, options: { deleteFiles?: boolean } = {}): Promise<DeleteJobResponse> {
-    const deleteFiles = options.deleteFiles === true;
-    const gathered = await this.preconditions.deleteJob(await this.requireJob(jobId), { deleteFiles });
+    const gathered = await this.preconditions.deleteJob(await this.requireJob(jobId), {
+      deleteFiles: options.deleteFiles === true,
+    });
     const deleting = await this.decideOn(jobId, gathered.transition);
+    const deletedFiles = gathered.deleteFiles
+      ? await this.removeVideoFolder(deleting, gathered.defaultDownloadDir)
+      : false;
 
-    let deletedFiles = false;
-    if (deleteFiles) {
-      try {
-        deletedFiles = await this.videoFolders
-          .at(deleting.output)
-          .remove({ defaultDownloadDir: gathered.defaultDownloadDir, videoId: deleting.videoId });
-      } catch (err) {
-        throw err instanceof VideoFolderError ? videoFolderJobError(err) : err;
-      }
-    }
-
-    appliedJob(await this.jobLedger.remove(jobId, gathered.transition));
+    await this.commit({ write: 'remove', jobId, transition: gathered.transition });
     return {
       ok: true,
       jobId,
       deletedFiles,
     };
+  }
+
+  private async removeVideoFolder(deleting: Job, defaultDownloadDir: string): Promise<boolean> {
+    try {
+      return await this.videoFolders.at(deleting.output).remove({ defaultDownloadDir, videoId: deleting.videoId });
+    } catch (err) {
+      throw err instanceof VideoFolderError ? videoFolderJobError(err) : err;
+    }
   }
 
   async openVideoFolder(jobId: string): Promise<string> {

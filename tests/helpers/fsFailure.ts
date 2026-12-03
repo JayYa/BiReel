@@ -88,18 +88,18 @@ export function holdFsCallFor(method: 'stat' | 'rm', targetPath: string): HeldFs
     }
   };
 
-  if (method === 'rm') {
-    const real = fs.rm.bind(fs);
-    vi.spyOn(fs, 'rm').mockImplementation(async (target, rmOptions) => {
-      await holdNow(target);
-      return real(target, rmOptions);
-    });
-  } else {
-    const real = fs.stat.bind(fs);
-    vi.spyOn(fs, 'stat').mockImplementation(async (...args) => {
+  const heldBefore =
+    <Args extends [unknown, ...unknown[]], Result>(real: (...args: Args) => Promise<Result>) =>
+    async (...args: Args): Promise<Result> => {
       await holdNow(args[0]);
-      return Reflect.apply(real, fs, args);
-    });
+      return real(...args);
+    };
+  if (method === 'rm') {
+    const held = heldBefore(fs.rm.bind(fs));
+    vi.spyOn(fs, 'rm').mockImplementation(held);
+  } else {
+    const held = heldBefore(fs.stat.bind(fs));
+    vi.spyOn(fs, 'stat').mockImplementation(held);
   }
   return { reached: reached.promise, release: () => released.resolve() };
 }

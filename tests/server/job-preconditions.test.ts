@@ -1,7 +1,9 @@
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { JobLedger } from '../../src/server/jobLedger.js';
 import { createJobPreconditions } from '../../src/server/jobPreconditions.js';
+import { createFakeClock } from '../helpers/fakeClock.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { EN_TRACK, makeVideoFolders } from '../helpers/videoFolderFixture.js';
 
@@ -10,7 +12,7 @@ describe('Job preconditions at Stage begin', () => {
     const preconditions = createJobPreconditions({
       settingsStore: { getConfig: () => Promise.reject(new Error('settings.json 读取失败')) },
       videoFolders: makeVideoFolders(),
-      jobs: { list: async () => [] },
+      jobs: new JobLedger(path.join(os.tmpdir(), 'bireel-preconditions-ledger'), createFakeClock()),
     });
     const job = makeSeedJob({
       id: 'job-1',
@@ -32,7 +34,7 @@ describe('Job preconditions at Stage begin', () => {
     const preconditions = createJobPreconditions({
       settingsStore: { getConfig: () => Promise.reject(new Error('settings.json 读取失败')) },
       videoFolders: makeVideoFolders(),
-      jobs: { list: async () => [] },
+      jobs: new JobLedger(path.join(os.tmpdir(), 'bireel-preconditions-ledger'), createFakeClock()),
     });
     const job = makeSeedJob({
       id: 'job-1',

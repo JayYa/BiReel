@@ -30,10 +30,9 @@ export interface JobPreconditionsOptions {
   jobs: { list(): Promise<Job[]> };
 }
 
-export interface GatheredDeletion {
-  transition: GatheredTransition;
-  defaultDownloadDir: string;
-}
+export type GatheredDeletion =
+  | { deleteFiles: false; transition: GatheredTransition }
+  | { deleteFiles: true; transition: GatheredTransition; defaultDownloadDir: string };
 
 export interface NewJob {
   id: string;
@@ -122,13 +121,14 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
     deleteJob: async (job, { deleteFiles }) => {
       if (!deleteFiles) {
         return {
+          deleteFiles: false,
           transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),
-          defaultDownloadDir: '',
         };
       }
       const videoFolderInUse = await videoFolderInUseByOtherActiveJob(job);
       const { defaultDownloadDir } = await settingsStore.getConfig();
       return {
+        deleteFiles: true,
         transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse })),
         defaultDownloadDir,
       };

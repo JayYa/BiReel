@@ -1,6 +1,6 @@
 import type { Job, JobTranslationProgress } from '../../shared/types.js';
 import { SOURCE_SUBTITLE_MISSING_MESSAGE, type TranslationOutcome } from '../../shared/jobLifecycle.js';
-import type { JobCommand, JobPreconditions } from '../jobPreconditions.js';
+import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { Clock } from '../clock.js';
 import type { StageRun } from './stageRun.js';
@@ -15,7 +15,7 @@ interface TranslationJobContext {
   videoFolders: VideoFolders;
 }
 
-type TranslationStageRun = StageRun<[command: JobCommand], JobTranslationProgress, TranslationOutcome>;
+type TranslationStageRun = StageRun<JobTranslationProgress, TranslationOutcome>;
 
 export async function runTranslationJob(
   ctx: TranslationJobContext,

@@ -1,7 +1,7 @@
 import { translationOutcomeTransition, translationProgressTransition } from '../../shared/jobLifecycle.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
-import type { JobCommand, JobPreconditions } from '../jobPreconditions.js';
+import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { createStage, type Stage } from './stage.js';
@@ -22,7 +22,6 @@ export function createTranslationStage(options: TranslationStageOptions): Stage<
     jobLedger,
     clock,
     transitions: {
-      begin: (job, command: JobCommand) => command(job),
       progress: translationProgressTransition,
       settle: translationOutcomeTransition,
     },

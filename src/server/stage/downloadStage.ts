@@ -1,7 +1,7 @@
 import { downloadOutcomeTransition, downloadProgressTransition } from '../../shared/jobLifecycle.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
-import type { JobCommand, JobPreconditions } from '../jobPreconditions.js';
+import type { JobPreconditions } from '../jobPreconditions.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import { runDownloadJob } from './downloadJobRunner.js';
@@ -28,7 +28,6 @@ export function createDownloadStage(options: DownloadStageOptions): Stage<Downlo
     jobLedger,
     clock,
     transitions: {
-      begin: (job, command: JobCommand) => command(job),
       progress: downloadProgressTransition,
       settle: downloadOutcomeTransition,
     },

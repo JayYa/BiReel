@@ -36,6 +36,29 @@ const noArglessDate = {
   },
 };
 
+const noDefiniteAssignment = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Bans definite assignment assertions (`let x!: T`, `field!: T`).' },
+  },
+  create(context) {
+    const report = (node) =>
+      context.report({
+        node,
+        message:
+          'A definite assignment `!` asserts without narrowing. Capture resolvers with Promise.withResolvers(), or initialise the value.',
+      });
+    return {
+      VariableDeclarator(node) {
+        if (node.definite) report(node);
+      },
+      PropertyDefinition(node) {
+        if (node.definite) report(node);
+      },
+    };
+  },
+};
+
 const YT_DLP_FLAGS = new Set([
   '--cookies',
   '--cookies-from-browser',
@@ -88,6 +111,7 @@ export default {
   rules: {
     'no-comments': noComments,
     'no-argless-date': noArglessDate,
+    'no-definite-assignment': noDefiniteAssignment,
     'no-ytdlp-flags-outside-module': noYtDlpFlagsOutsideModule,
   },
 };

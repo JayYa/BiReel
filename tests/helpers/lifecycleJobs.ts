@@ -73,10 +73,7 @@ export function extractTargetCues(bodyJson: unknown): TargetCue[] {
 }
 
 export function createDeferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
+  const { promise, resolve } = Promise.withResolvers<T>();
   return { promise, resolve };
 }
 

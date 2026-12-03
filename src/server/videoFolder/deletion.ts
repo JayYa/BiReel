@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { invalidVideoFolderPathError, VideoFolderError } from './errors.js';
@@ -13,7 +12,6 @@ export interface RemoveOptions {
 }
 
 export interface DeletionContext {
-  clock: Clock;
   host: HostPlatform;
   dataDir: string;
 }
@@ -90,7 +88,7 @@ export async function removeVideoFolder(
   }
 
   try {
-    await removeTreeWithRetry(target, context.clock);
+    await removeTreeWithRetry(target);
   } catch (err) {
     throw deleteFailed(err);
   }

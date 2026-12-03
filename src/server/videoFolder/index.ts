@@ -1,6 +1,5 @@
 import type { VideoFolderLocation } from '../../shared/jobLifecycle.js';
 import type { SubtitleTrack } from '../../shared/types.js';
-import type { Clock } from '../clock.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { removeVideoFolder, type RemoveOptions } from './deletion.js';
 import { receiveDownload, type DownloadRun, type ReceivedDownload } from './download.js';
@@ -19,7 +18,6 @@ export type { DownloadRun, DownloadTarget, ReceivedDownload } from './download.j
 export type { VideoIdentity } from './naming.js';
 
 export interface VideoFoldersOptions {
-  clock: Clock;
   host: HostPlatform;
   dataDir: string;
 }
@@ -44,16 +42,15 @@ export interface VideoFolders {
 }
 
 export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
-  const { clock } = options;
-  const deletion = { clock, host: options.host, dataDir: options.dataDir };
+  const deletion = { host: options.host, dataDir: options.dataDir };
   return {
     locate: locateVideoFolder,
     at(location) {
       const paths = pathsOf(location);
       return {
-        receiveDownload: (track, download) => receiveDownload(paths, track, download, clock),
-        cleanupPartials: () => cleanupPartials(paths, clock),
-        writeBilingual: (ass) => writeBilingual(paths, ass, clock),
+        receiveDownload: (track, download) => receiveDownload(paths, track, download),
+        cleanupPartials: () => cleanupPartials(paths),
+        writeBilingual: (ass) => writeBilingual(paths, ass),
         readSourceSubtitle: () => readSourceSubtitle(location.sourceSubtitlePath),
         hasSourceSubtitle: () => hasSourceSubtitle(location.sourceSubtitlePath),
         exists: () => folderExists(paths),

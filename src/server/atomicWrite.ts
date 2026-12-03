@@ -1,18 +1,21 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { sleep, type Clock } from './clock.js';
+import { sleep, systemClock } from './clock.js';
 import { isWindowsLockError } from './errno.js';
 
 export interface AtomicWriteOptions {
-  clock: Clock;
   mode?: number;
 }
 
-export async function atomicWriteText(filePath: string, content: string, options: AtomicWriteOptions): Promise<void> {
+export async function atomicWriteText(
+  filePath: string,
+  content: string,
+  options: AtomicWriteOptions = {},
+): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
-  const tempFile = `${filePath}.${process.pid}.${options.clock.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  const tempFile = `${filePath}.${process.pid}.${systemClock.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
 
   try {
     if (options.mode === undefined) {
@@ -34,7 +37,7 @@ export async function atomicWriteText(filePath: string, content: string, options
     } catch (err) {
       if (isWindowsLockError(err)) {
         lastError = err;
-        await sleep(options.clock, 20 * (attempt + 1));
+        await sleep(systemClock, 20 * (attempt + 1));
         continue;
       }
       await fs.rm(tempFile, { force: true }).catch(() => {});
@@ -46,6 +49,10 @@ export async function atomicWriteText(filePath: string, content: string, options
   throw lastError;
 }
 
-export async function atomicWriteJson(filePath: string, payload: unknown, options: AtomicWriteOptions): Promise<void> {
+export async function atomicWriteJson(
+  filePath: string,
+  payload: unknown,
+  options: AtomicWriteOptions = {},
+): Promise<void> {
   await atomicWriteText(filePath, JSON.stringify(payload, null, 2), options);
 }

@@ -83,9 +83,9 @@ export function createInspectionSnapshots(deps: { dataDir: string; clock: Clock 
       const videoId = parseVideoId(rawVideoId);
       if (!videoId) return;
       await fs.rm(metaPath(videoId), { force: true });
-      await atomicWriteText(snapshotPath(videoId), rawJson, { clock: deps.clock });
+      await atomicWriteText(snapshotPath(videoId), rawJson);
       const meta: SnapshotMeta = { takenAt: deps.clock.now(), cookieMode };
-      await atomicWriteJson(metaPath(videoId), meta, { clock: deps.clock });
+      await atomicWriteJson(metaPath(videoId), meta);
       await pruneExpired();
     },
 

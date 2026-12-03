@@ -210,7 +210,7 @@ export class SettingsStore {
 
   private async writePrivateText(filePath: string, content: string): Promise<void> {
     await this.ensureDataDir();
-    await atomicWriteText(filePath, content, { clock: this.clock, mode: this.privateModes?.file });
+    await atomicWriteText(filePath, content, { mode: this.privateModes?.file });
   }
 
   private async runExclusive<T>(task: () => Promise<T>): Promise<T> {

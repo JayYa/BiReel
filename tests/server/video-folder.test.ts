@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFakeClock } from '../helpers/fakeClock.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import {
   EN_TRACK,
@@ -274,32 +273,22 @@ describe('receiveDownload', () => {
   });
 
   it('retries removing a subtitle held by a Windows file lock', async () => {
-    const clock = createFakeClock();
-    const fx = await makeFixture(clock);
+    const fx = await makeFixture();
     await fx.write('Demo Video.srt', 'old chinese');
     failFsCallFor('rm', fx.file('Demo Video.srt'), 'EBUSY', { times: 2 });
 
     const received = fx.folder.receiveDownload(null, writingInto({ 'Demo Video.mp4': 'video' }));
-    await clock.waitForTimer(30);
-    await clock.advance(30);
-    await clock.waitForTimer(60);
-    await clock.advance(60);
 
     await expect(received).resolves.toMatchObject({ kind: 'no_subtitle' });
     await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4']);
   });
 
   it('gives up on a file that stays locked and still settles the download', async () => {
-    const clock = createFakeClock();
-    const fx = await makeFixture(clock);
+    const fx = await makeFixture();
     await fx.write('Demo Video.srt', 'old chinese');
     failFsCallFor('rm', fx.file('Demo Video.srt'), 'EPERM');
 
     const received = fx.folder.receiveDownload(null, writingInto({ 'Demo Video.mp4': 'video' }));
-    for (const delay of [30, 60, 90, 120]) {
-      await clock.waitForTimer(delay);
-      await clock.advance(delay);
-    }
 
     await expect(received).resolves.toMatchObject({ kind: 'no_subtitle' });
     await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4', 'Demo Video.srt']);
@@ -357,16 +346,11 @@ describe('cleanupPartials', () => {
   });
 
   it('retries a .part file held by a Windows file lock', async () => {
-    const clock = createFakeClock();
-    const fx = await makeFixture(clock);
+    const fx = await makeFixture();
     await fx.write('video.mp4.part');
     failFsCallFor('rm', fx.file('video.mp4.part'), 'EBUSY', { times: 1 });
 
-    const cleaned = fx.folder.cleanupPartials();
-    await clock.waitForTimer(30);
-    await clock.advance(30);
-
-    await expect(cleaned).resolves.toBe(1);
+    await expect(fx.folder.cleanupPartials()).resolves.toBe(1);
     await expect(fx.listing()).resolves.toEqual([]);
   });
 });

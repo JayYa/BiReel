@@ -3,8 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createVideoFolders, type VideoFolders } from '../../src/server/videoFolder/index.js';
-import { systemClock, type Clock } from '../../src/server/clock.js';
-import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { makeDownloadDir, removeTempRoots } from '../helpers/videoFolderFixture.js';
@@ -22,7 +20,6 @@ describe('remove', () => {
     dataDir?: string;
     homedir?: string;
     cwd?: string;
-    clock?: Clock;
   }
 
   function videoFoldersFor(setup: RemovalSetup): VideoFolders {
@@ -30,7 +27,6 @@ describe('remove', () => {
     if (setup.homedir) overrides.homedir = setup.homedir;
     if (setup.cwd) overrides.cwd = setup.cwd;
     return createVideoFolders({
-      clock: setup.clock ?? systemClock,
       host: createFakeHostPlatform(process.platform === 'win32' ? 'win32' : 'linux', overrides),
       dataDir: setup.dataDir ?? path.join(os.tmpdir(), 'bireel-video-folder-data'),
     });
@@ -155,15 +151,8 @@ describe('remove', () => {
     const downloadDir = await makeDownloadDir();
     const folder = await makeFolder(path.join(downloadDir, `Demo Video [${VIDEO_ID}]`));
     failFsCallFor('rm', folder, 'EBUSY', { times: 2 });
-    const clock = createFakeClock();
 
-    const removed = removeAt({ downloadDir, clock }, folder);
-    await clock.waitForTimer(30);
-    await clock.advance(30);
-    await clock.waitForTimer(60);
-    await clock.advance(60);
-
-    await expect(removed).resolves.toBe(true);
+    await expect(removeAt({ downloadDir }, folder)).resolves.toBe(true);
     await expect(fs.access(folder)).rejects.toThrow();
   });
 

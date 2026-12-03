@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SubtitleTrack } from '../../src/shared/types.js';
 import { createVideoFolders, type VideoFolder, type VideoFolders } from '../../src/server/videoFolder/index.js';
-import { systemClock, type Clock } from '../../src/server/clock.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 
 const tempRoots: string[] = [];
@@ -21,9 +20,8 @@ export async function makeDownloadDir(): Promise<string> {
   return root;
 }
 
-export function makeVideoFolders(clock = systemClock): VideoFolders {
+export function makeVideoFolders(): VideoFolders {
   return createVideoFolders({
-    clock,
     host: createFakeHostPlatform(process.platform === 'win32' ? 'win32' : 'linux'),
     dataDir: path.join(os.tmpdir(), 'bireel-video-folder-data'),
   });
@@ -55,9 +53,9 @@ export interface Fixture {
   listing(): Promise<string[]>;
 }
 
-export async function makeFixture(clock: Clock = systemClock): Promise<Fixture> {
+export async function makeFixture(): Promise<Fixture> {
   const downloadDir = await makeDownloadDir();
-  const videos = makeVideoFolders(clock);
+  const videos = makeVideoFolders();
   const location = videos.locate(downloadDir, { title: 'Demo Video', videoId: 'abc12345678' });
   const file = (name: string) => path.join(location.videoFolder, name);
   return {

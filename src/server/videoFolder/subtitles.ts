@@ -1,14 +1,13 @@
 import fs from 'node:fs/promises';
-import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
 import { SourceSubtitleMissingError } from './errors.js';
 import type { FolderPaths } from './naming.js';
 import { overwrite, removeWithRetry } from './removal.js';
 
-export async function writeBilingual(paths: FolderPaths, ass: string, clock: Clock): Promise<string> {
+export async function writeBilingual(paths: FolderPaths, ass: string): Promise<string> {
   await fs.mkdir(paths.videoFolder, { recursive: true });
-  await overwrite(paths.bilingualSubtitle, ass, clock);
-  await removeWithRetry(paths.chineseSubtitle, clock);
+  await overwrite(paths.bilingualSubtitle, ass);
+  await removeWithRetry(paths.chineseSubtitle);
   return paths.bilingualSubtitle;
 }
 

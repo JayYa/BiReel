@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JobLedger } from '../../src/server/jobLedger.js';
 import { isRecord } from '../../src/shared/guards.js';
 import { isJob } from '../../src/shared/payloadGuards.js';
@@ -9,6 +9,8 @@ import { cancelTransition, retryDownloadTransition } from '../../src/shared/jobL
 import type { JobSseEvent } from '../../src/shared/types.js';
 import { isApiErrorResponse, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { readJson } from '../helpers/narrow.js';
+import { waitForJob } from '../helpers/downloadJobs.js';
+import { failFsCallFor } from '../helpers/fsFailure.js';
 import { createFakeClock, FAKE_CLOCK_START_MS } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
@@ -30,6 +32,10 @@ function changeEvents(events: JobSseEvent[]): JobSseEvent[] {
 
 describe('Job Ledger (HTTP + SSE)', () => {
   const { harnesses } = trackLifecycleResources();
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('emits exactly one job_updated per applied write, with increasing revisions and updatedAt from the clock', async () => {
     const clock = createFakeClock();
@@ -74,6 +80,23 @@ describe('Job Ledger (HTTP + SSE)', () => {
     } finally {
       sse.close();
     }
+  });
+
+  it('saves a write that Windows briefly locks while the clock stands still', async () => {
+    const harness = await createTestApp({
+      hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+      fakeYtDlp: failingDownloads(),
+      jobs: ({ defaultDownloadDir }) => [
+        makeSeedJob({ id: 'ledger-locked', videoId: 'ledgerLock1', defaultDownloadDir, status: 'download_failed' }),
+      ],
+    });
+    harnesses.push(harness);
+    failFsCallFor('rename', path.join(harness.dataDir, 'jobs.json'), 'EBUSY', { times: 1 });
+
+    const res = await fetch(`${harness.baseUrl}/api/jobs/ledger-locked/retry-download`, { method: 'POST' });
+
+    expect(res.status).toBe(200);
+    await waitForJob(harness.baseUrl, 'ledger-locked', (job) => job.status === 'download_failed');
   });
 
   it('emits nothing and keeps the revision when a command is rejected', async () => {

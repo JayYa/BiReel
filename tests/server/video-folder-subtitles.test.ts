@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SourceSubtitleMissingError, type VideoFolder } from '../../src/server/videoFolder/index.js';
-import { createFakeClock } from '../helpers/fakeClock.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { makeFixture, removeTempRoots, type Fixture } from '../helpers/videoFolderFixture.js';
 
@@ -38,16 +37,11 @@ describe('writeBilingual', () => {
   });
 
   it('retries removing a root .srt held by a Windows file lock', async () => {
-    const clock = createFakeClock();
-    const fx = await makeFixture(clock);
+    const fx = await makeFixture();
     await fx.write('Demo Video.srt', 'old chinese');
     failFsCallFor('rm', fx.file('Demo Video.srt'), 'EBUSY', { times: 1 });
 
-    const written = fx.folder.writeBilingual('ass');
-    await clock.waitForTimer(30);
-    await clock.advance(30);
-
-    await expect(written).resolves.toBe(fx.file('Demo Video.ass'));
+    await expect(fx.folder.writeBilingual('ass')).resolves.toBe(fx.file('Demo Video.ass'));
     await expect(fx.listing()).resolves.toEqual(['Demo Video.ass']);
   });
 });

@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { atomicWriteJson, atomicWriteText } from '../../src/server/atomicWrite.js';
-import { systemClock } from '../../src/server/clock.js';
 
 describe('Atomic file writes', () => {
   const tempRoots: string[] = [];
@@ -26,8 +25,8 @@ describe('Atomic file writes', () => {
     const root = await makeDir();
     const target = path.join(root, 'nested', 'settings.json');
 
-    await atomicWriteText(target, 'first', { clock: systemClock });
-    await atomicWriteJson(target, { a: 1 }, { clock: systemClock });
+    await atomicWriteText(target, 'first');
+    await atomicWriteJson(target, { a: 1 });
 
     await expect(fs.readFile(target, 'utf8')).resolves.toBe('{\n  "a": 1\n}');
     await expect(fs.readdir(path.dirname(target))).resolves.toEqual(['settings.json']);
@@ -46,7 +45,7 @@ describe('Atomic file writes', () => {
       return realRename(from, to);
     });
 
-    await atomicWriteText(target, 'cookie data', { clock: systemClock });
+    await atomicWriteText(target, 'cookie data');
 
     await expect(fs.readFile(target, 'utf8')).resolves.toBe('cookie data');
     await expect(fs.readdir(root)).resolves.toEqual(['cookies.txt']);
@@ -57,7 +56,7 @@ describe('Atomic file writes', () => {
     const target = path.join(root, 'jobs.json');
     vi.spyOn(fs, 'rename').mockRejectedValue(Object.assign(new Error('EIO: rename'), { code: 'EIO' }));
 
-    await expect(atomicWriteText(target, 'x', { clock: systemClock })).rejects.toMatchObject({ code: 'EIO' });
+    await expect(atomicWriteText(target, 'x')).rejects.toMatchObject({ code: 'EIO' });
 
     await expect(fs.readdir(root)).resolves.toEqual([]);
   });
@@ -66,7 +65,7 @@ describe('Atomic file writes', () => {
     const root = await makeDir();
     const target = path.join(root, 'secret.txt');
 
-    await atomicWriteText(target, 'secret', { clock: systemClock, mode: 0o600 });
+    await atomicWriteText(target, 'secret', { mode: 0o600 });
 
     expect((await fs.stat(target)).mode & 0o777).toBe(0o600);
   });

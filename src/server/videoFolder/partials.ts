@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Clock } from '../clock.js';
 import { describeFsError, isErrnoCode } from '../errno.js';
 import type { FolderPaths } from './naming.js';
 import { removeWithRetry } from './removal.js';
 
 const YT_DLP_PART_FILE_RE = /\.part(?:-frag\d+)?$/i;
 
-async function removePartFilesInDir(dirPath: string, clock: Clock): Promise<number> {
+async function removePartFilesInDir(dirPath: string): Promise<number> {
   let entries: string[];
   try {
     entries = await fs.readdir(dirPath);
@@ -26,7 +25,7 @@ async function removePartFilesInDir(dirPath: string, clock: Clock): Promise<numb
     const targetPath = path.join(dirPath, name);
     try {
       const stat = await fs.lstat(targetPath);
-      if (stat.isFile() && (await removeWithRetry(targetPath, clock))) {
+      if (stat.isFile() && (await removeWithRetry(targetPath))) {
         removedCount += 1;
       }
     } catch (err) {
@@ -38,11 +37,11 @@ async function removePartFilesInDir(dirPath: string, clock: Clock): Promise<numb
   return removedCount;
 }
 
-export async function cleanupPartials(paths: FolderPaths, clock: Clock): Promise<number> {
+export async function cleanupPartials(paths: FolderPaths): Promise<number> {
   if (!paths.videoFolder.trim()) {
     return 0;
   }
-  const rootRemoved = await removePartFilesInDir(paths.videoFolder, clock);
-  const sourceRemoved = await removePartFilesInDir(paths.sourceDir, clock);
+  const rootRemoved = await removePartFilesInDir(paths.videoFolder);
+  const sourceRemoved = await removePartFilesInDir(paths.sourceDir);
   return rootRemoved + sourceRemoved;
 }

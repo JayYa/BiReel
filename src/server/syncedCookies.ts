@@ -165,7 +165,7 @@ export class SyncedCookiesStore {
       syncedAt: isoNow(this.options.clock),
       cookieCount: kept.length,
     };
-    const writeOptions = { clock: this.options.clock, mode: this.options.privateModes?.file };
+    const writeOptions = { mode: this.options.privateModes?.file };
     await ensurePrivateDir(this.options.dataDir, this.options.privateModes);
     await atomicWriteText(this.filePath, content, writeOptions);
     await atomicWriteText(this.statusPath, JSON.stringify(status, null, 2), writeOptions);

@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DownloadedFiles, DownloadOutcome } from '../../shared/jobLifecycle.js';
 import type { SubtitleTrack } from '../../shared/types.js';
-import type { Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
 import { normalizeSubtitleToSrt } from '../subtitles/index.js';
 import { sourceSubtitlePathOf, type FolderPaths } from './naming.js';
@@ -57,11 +56,7 @@ function containerRank(filePath: string): number {
   return ext === '.mp4' ? 0 : ext === '.mkv' ? 1 : 2;
 }
 
-async function settleProducedVideo(
-  paths: FolderPaths,
-  before: Map<string, number>,
-  clock: Clock,
-): Promise<string | null> {
+async function settleProducedVideo(paths: FolderPaths, before: Map<string, number>): Promise<string | null> {
   const after = await snapshotVideoFiles(paths);
   const newlyCreated: string[] = [];
   const updated: string[] = [];
@@ -84,7 +79,7 @@ async function settleProducedVideo(
 
   for (const existing of after.keys()) {
     if (existing !== chosen) {
-      await removeWithRetry(existing, clock);
+      await removeWithRetry(existing);
     }
   }
   return chosen;
@@ -99,10 +94,10 @@ function intermediateSubtitleNames(names: string[], baseFileName: string): strin
   });
 }
 
-async function removeIntermediateSubtitles(paths: FolderPaths, clock: Clock): Promise<void> {
+async function removeIntermediateSubtitles(paths: FolderPaths): Promise<void> {
   const names = intermediateSubtitleNames(await listNames(paths.videoFolder), paths.baseFileName);
   for (const name of names) {
-    await removeWithRetry(path.join(paths.videoFolder, name), clock);
+    await removeWithRetry(path.join(paths.videoFolder, name));
   }
 }
 
@@ -124,34 +119,29 @@ async function findDownloadedSubtitle(paths: FolderPaths, languageCode: string):
   return best === undefined ? null : path.join(paths.videoFolder, best);
 }
 
-async function removeConflictingRootSubtitles(
-  paths: FolderPaths,
-  keep: 'none' | 'chinese',
-  clock: Clock,
-): Promise<void> {
+async function removeConflictingRootSubtitles(paths: FolderPaths, keep: 'none' | 'chinese'): Promise<void> {
   if (keep !== 'chinese') {
-    await removeWithRetry(paths.chineseSubtitle, clock);
+    await removeWithRetry(paths.chineseSubtitle);
   }
-  await removeWithRetry(paths.bilingualSubtitle, clock);
+  await removeWithRetry(paths.bilingualSubtitle);
 }
 
 export async function receiveDownload(
   paths: FolderPaths,
   track: SubtitleTrack | null,
   download: DownloadRun,
-  clock: Clock,
 ): Promise<ReceivedDownload> {
   await fs.mkdir(paths.videoFolder, { recursive: true });
   const before = await snapshotVideoFiles(paths);
   if (track) {
-    await removeIntermediateSubtitles(paths, clock);
+    await removeIntermediateSubtitles(paths);
   }
 
   if ((await download({ outputDir: paths.videoFolder, baseFileName: paths.baseFileName })) === 'stopped') {
     return { kind: 'stopped' };
   }
 
-  const videoFilePath = await settleProducedVideo(paths, before, clock);
+  const videoFilePath = await settleProducedVideo(paths, before);
   if (!videoFilePath) {
     return {
       kind: 'failed',
@@ -167,8 +157,8 @@ export async function receiveDownload(
   };
 
   if (!track) {
-    await removeIntermediateSubtitles(paths, clock);
-    await removeConflictingRootSubtitles(paths, 'none', clock);
+    await removeIntermediateSubtitles(paths);
+    await removeConflictingRootSubtitles(paths, 'none');
     return { kind: 'no_subtitle', ...files };
   }
 
@@ -183,7 +173,7 @@ export async function receiveDownload(
 
   const normalized = normalizeSubtitleToSrt(await fs.readFile(downloaded, 'utf8'));
   if (normalized.kind === 'no_usable_cue') {
-    await removeIntermediateSubtitles(paths, clock);
+    await removeIntermediateSubtitles(paths);
     return {
       kind: 'failed',
       errorMessage: `所选字幕轨道（${track.languageCode}）内容为空或无法解析，请重试或更换字幕轨道。`,
@@ -192,13 +182,13 @@ export async function receiveDownload(
   }
 
   if (track.isChinese) {
-    await keepSubtitle(paths, paths.chineseSubtitle, normalized.srt, 'chinese', clock);
+    await keepSubtitle(paths, paths.chineseSubtitle, normalized.srt, 'chinese');
     return { kind: 'chinese', ...files, chineseSubtitlePath: paths.chineseSubtitle };
   }
 
   const sourceSubtitlePath = sourceSubtitlePathOf(paths, track.languageCode);
   await fs.mkdir(paths.sourceDir, { recursive: true });
-  await keepSubtitle(paths, sourceSubtitlePath, normalized.srt, 'none', clock);
+  await keepSubtitle(paths, sourceSubtitlePath, normalized.srt, 'none');
   return { kind: 'source_subtitle', ...files, sourceSubtitlePath };
 }
 
@@ -207,9 +197,8 @@ async function keepSubtitle(
   target: string,
   srt: string,
   keepRoot: 'none' | 'chinese',
-  clock: Clock,
 ): Promise<void> {
-  await overwrite(target, srt, clock);
-  await removeIntermediateSubtitles(paths, clock);
-  await removeConflictingRootSubtitles(paths, keepRoot, clock);
+  await overwrite(target, srt);
+  await removeIntermediateSubtitles(paths);
+  await removeConflictingRootSubtitles(paths, keepRoot);
 }

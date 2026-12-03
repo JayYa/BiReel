@@ -1,11 +1,7 @@
-import {
-  beginDownloadTransition,
-  downloadOutcomeTransition,
-  downloadProgressTransition,
-} from '../../shared/jobLifecycle.js';
+import { downloadOutcomeTransition, downloadProgressTransition } from '../../shared/jobLifecycle.js';
 import type { Clock } from '../clock.js';
 import type { JobLedger } from '../jobLedger.js';
-import type { SettingsStore } from '../settingsStore.js';
+import type { JobCommand, JobPreconditions } from '../jobPreconditions.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import { runDownloadJob } from './downloadJobRunner.js';
@@ -17,7 +13,7 @@ export interface DownloadEnqueueOptions {
 
 export interface DownloadStageOptions {
   jobLedger: JobLedger;
-  settingsStore: SettingsStore;
+  preconditions: JobPreconditions;
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   clock: Clock;
@@ -25,20 +21,20 @@ export interface DownloadStageOptions {
 }
 
 export function createDownloadStage(options: DownloadStageOptions): Stage<DownloadEnqueueOptions> {
-  const { jobLedger, settingsStore, ytDlp, videoFolders, clock, onQueuedTranslation } = options;
+  const { jobLedger, preconditions, ytDlp, videoFolders, clock, onQueuedTranslation } = options;
 
   const stage = createStage({
     name: '下载',
     jobLedger,
     clock,
     transitions: {
-      begin: beginDownloadTransition,
+      begin: (job, command: JobCommand) => command(job),
       progress: downloadProgressTransition,
       settle: downloadOutcomeTransition,
     },
     runJob: (job, enqueued: DownloadEnqueueOptions, run) =>
       runDownloadJob(
-        { settingsStore, ytDlp, clock, videoFolders, mayUseInspectionSnapshot: enqueued.mayUseInspectionSnapshot },
+        { preconditions, ytDlp, clock, videoFolders, mayUseInspectionSnapshot: enqueued.mayUseInspectionSnapshot },
         job,
         run,
       ),

@@ -34,7 +34,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   const translationStage = createTranslationStage({ jobLedger, settingsStore, preconditions, videoFolders, clock });
   const downloadStage = createDownloadStage({
     jobLedger,
-    settingsStore,
+    preconditions,
     ytDlp,
     videoFolders,
     clock,

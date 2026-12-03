@@ -19,7 +19,8 @@ import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { jobLifecycleError, videoFolderJobError } from './jobErrors.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
-import { JobValidationError, checkDefaultDownloadDir, validateCreateJobInput } from './jobValidation.js';
+import { ensureDefaultDownloadDir } from './jobPreconditions.js';
+import { JobValidationError, validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import { isTranslationConfigured, type SettingsStore } from './settingsStore.js';
 import {
@@ -47,7 +48,7 @@ function translationFactsOf(config: AppConfig): TranslationFacts {
 async function downloadFactsOf(config: AppConfig): Promise<DownloadFacts> {
   return {
     ...translationFactsOf(config),
-    downloadDir: await checkDefaultDownloadDir(config.defaultDownloadDir),
+    downloadDir: await ensureDefaultDownloadDir(config.defaultDownloadDir),
   };
 }
 

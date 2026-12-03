@@ -1,42 +1,27 @@
-import type { BeginDownloadFacts, DownloadOutcome, VideoFolderResolver } from '../../shared/jobLifecycle.js';
+import type { DownloadOutcome } from '../../shared/jobLifecycle.js';
 import type { Job, JobDownloadProgress } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
-import type { SettingsStore } from '../settingsStore.js';
+import type { JobCommand, JobPreconditions } from '../jobPreconditions.js';
 import type { StageRun } from './stageRun.js';
-import { checkDefaultDownloadDir } from '../jobValidation.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp, type YtDlpProgress } from '../ytDlp/index.js';
 
 export interface DownloadJobContext {
-  settingsStore: SettingsStore;
+  preconditions: JobPreconditions;
   ytDlp: YtDlp;
   clock: Clock;
   videoFolders: VideoFolders;
   mayUseInspectionSnapshot: boolean;
 }
 
-export type DownloadStageRun = StageRun<
-  [facts: BeginDownloadFacts, resolveLayout: VideoFolderResolver],
-  JobDownloadProgress,
-  DownloadOutcome
->;
+export type DownloadStageRun = StageRun<[command: JobCommand], JobDownloadProgress, DownloadOutcome>;
 
 function failureMessage(err: unknown): string {
   return `下载失败：${err instanceof Error ? err.message : String(err)}`;
 }
 
-async function gatherDownloadFacts(settingsStore: SettingsStore): Promise<BeginDownloadFacts> {
-  try {
-    const config = await settingsStore.getConfig();
-    return { downloadDir: await checkDefaultDownloadDir(config.defaultDownloadDir) };
-  } catch (err) {
-    return { downloadDir: { ok: false, message: failureMessage(err) } };
-  }
-}
-
 export async function runDownloadJob(ctx: DownloadJobContext, initialJob: Job, run: DownloadStageRun): Promise<void> {
-  const facts = await gatherDownloadFacts(ctx.settingsStore);
-  const downloadingJob = await run.begin(facts, (downloadDir) => ctx.videoFolders.locate(downloadDir, initialJob));
+  const downloadingJob = await run.begin(await ctx.preconditions.beginDownload(initialJob));
   if (downloadingJob?.status !== 'downloading') {
     return;
   }

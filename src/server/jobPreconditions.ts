@@ -11,6 +11,7 @@ import {
   type BeginTranslationFacts,
   type DownloadDirCheck,
   type DownloadFacts,
+  type JobLifecycleRejection,
   type JobTransition,
 } from '../shared/jobLifecycle.js';
 import type { CreateJobRequest, Job } from '../shared/types.js';
@@ -73,10 +74,11 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
         facts: await gatherDownloadFacts(),
         resolveLayout: (downloadDir) => videoFolders.locate(downloadDir, request.video),
       }),
-    retryDownload: async () => {
+    retryDownload: async (job) => {
       const facts = await gatherDownloadFacts();
-      return (current) =>
-        retryDownloadTransition(current, facts, (downloadDir) => videoFolders.locate(downloadDir, current));
+      return unlessJobChanged(job, (current) =>
+        retryDownloadTransition(current, facts, (downloadDir) => videoFolders.locate(downloadDir, current)),
+      );
     },
     beginDownload: async (job) => {
       const resolveLayout = (downloadDir: string) => videoFolders.locate(downloadDir, job);
@@ -86,30 +88,34 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       } catch (err) {
         facts = { downloadDir: { ok: false, message: `下载失败：${errorReason(err)}` } };
       }
-      return (current) => beginDownloadTransition(current, facts, resolveLayout);
+      return unlessJobChanged(job, (current) => beginDownloadTransition(current, facts, resolveLayout));
     },
     beginTranslation: async (job) => {
       try {
         const facts = await gatherBeginTranslationFacts(job);
-        return (current) => beginTranslationTransition(current, facts);
+        return unlessJobChanged(job, (current) => beginTranslationTransition(current, facts));
       } catch (err) {
-        return failBeginTranslation(`翻译失败：${errorReason(err)}`);
+        return unlessJobChanged(job, failBeginTranslation(`翻译失败：${errorReason(err)}`));
       }
     },
     retryTranslation: async (job) => {
-      const checkedPath = job.output.sourceSubtitlePath;
       const facts = await gatherBeginTranslationFacts(job);
-      return (current) =>
-        retryTranslationTransition(current, {
-          ...facts,
-          sourceSubtitleOnDisk: facts.sourceSubtitleOnDisk && current.output.sourceSubtitlePath === checkedPath,
-        });
+      return unlessJobChanged(job, (current) => retryTranslationTransition(current, facts));
     },
     openVideoFolder: async (job) => {
       const videoFolderOnDisk = job.output.videoFolder ? await videoFolders.at(job.output).exists() : false;
-      return (current) => openVideoFolderTransition(current, { videoFolderOnDisk });
+      return unlessJobChanged(job, (current) => openVideoFolderTransition(current, { videoFolderOnDisk }));
     },
   };
+}
+
+const JOB_CHANGED: JobLifecycleRejection = {
+  ok: false,
+  code: 'JOB_CHANGED',
+  message: '任务状态已变化，请刷新后重试',
+};
+function unlessJobChanged(gatheredFrom: Job, command: JobCommand): JobCommand {
+  return (current) => (current.revision === gatheredFrom.revision ? command(current) : JOB_CHANGED);
 }
 
 function failBeginTranslation(errorMessage: string): JobCommand {

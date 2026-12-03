@@ -20,7 +20,8 @@ export type JobLifecycleErrorCode =
   | 'MISSING_DEEPSEEK_API_KEY'
   | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
   | 'SOURCE_SUBTITLE_MISSING'
-  | 'INVALID_DOWNLOAD_DIR';
+  | 'INVALID_DOWNLOAD_DIR'
+  | 'JOB_CHANGED';
 
 export interface JobLifecycleRejection {
   ok: false;

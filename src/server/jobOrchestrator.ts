@@ -190,7 +190,8 @@ export class JobOrchestrator {
 
   async openVideoFolder(jobId: string): Promise<string> {
     const job = await this.requireJob(jobId);
-    const opened = (await this.preconditions.openVideoFolder(job))(job);
+    const openFolder = await this.preconditions.openVideoFolder(job);
+    const opened = openFolder(await this.requireJob(jobId));
     if (!opened.ok) {
       throw jobLifecycleError(opened);
     }

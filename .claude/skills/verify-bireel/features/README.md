@@ -1,0 +1,51 @@
+# BiReel verification map
+
+This directory is the maintained source for verifying the user-facing behavior of BiReel. Read the index before you drive the app, then use the matching feature file as the recipe.
+
+Source reviewed at: 1fb4b3a
+
+## Baseline preconditions
+
+- Launch with `node .claude/skills/verify-bireel/scripts/bireel-verify.mjs launch --run $RUN` using a fresh `RUN_ID`.
+- The run has its own data dir and download dir under `<os.tmpdir()>/bireel-verify/$RUN/`. `settings.json` is seeded only with `defaultDownloadDir`, which points at that download dir. There is no DeepSeek key, the cookie source is `不使用`, there are no custom tool paths, and there are no jobs.
+- `doctor --run $RUN` exits 0.
+- Never drive an instance that this verification run did not start.
+
+## Scope
+
+Only local behavior is in this map. YouTube inspect and download, jobs, DeepSeek configuration and translation, the cookie check, and the companion extension are **manual-only**. See the Scope table in `../SKILL.md`. Do not add feature files for them. When a change touches them, report it for human testing.
+
+## Driving conventions
+
+- Set `B="node .claude/skills/verify-bireel/scripts/bireel-verify.mjs browser --run $RUN"` and run commands from the repo root.
+- Start every recipe from the baseline state unless its preconditions say otherwise. Run `$B goto` to reset the page.
+- Use ARIA roles and exact accessible names with `--role`, `--name`, and `--within role:name`. Names are Chinese and must match exactly, including full-width punctuation such as `（` and `）`.
+- Use `wait` with a timeout instead of `sleep`.
+- Switching between `工作台` and `设置` remounts the page and discards unsaved form input.
+- Read stored state from the run's data dir (`paths --run $RUN`) or with a read-only `GET /api/settings` or `GET /api/health`. Never cause a change through the API.
+
+## Evidence and skip reporting
+
+- Capture the user action and the resulting state. Take `$B snapshot --out <feature>/<step>.aria.txt` before and after, plus `$B screenshot --out <feature>/<step>.png` for the key state.
+- Mutation evidence includes a second view: the JSON file on disk, or the same value after a reload with `$B goto`.
+- Record the feature ID and entry point in each artifact's file name.
+- Report an unreachable path with the attempted command and the unmet precondition.
+- Report a manual-only path as manual-only. Do not report it as verified or skipped.
+- Do not report a skipped entry point as verified through a different path.
+
+## Feature entry contract
+
+Each feature file starts with an H1 title and one paragraph describing the user-visible behavior. It then uses exactly four H2 sections in this order.
+
+1. `Sub-features` lists short IDs with one line for each behavior.
+2. `How to get to it (user POV)` lists every user entry point.
+3. `Driving it with bireel-verify` starts with `Preconditions:` and uses labeled bullets. Each bullet pairs a user action with an exact command and an observable result.
+4. `Gotchas` lists traps that can waste or invalidate a verification run.
+
+Keep implementation details out of the map. Name only user paths, stable handles, required state, commands, and observable evidence.
+
+## Features
+
+- [App shell and health badge](./app-shell.md) covers the main navigation, the environment badge, and the load-error retry.
+- [Settings](./settings.md) covers editing, saving, and persisting the download path and cookie source mode, and the required-field check. This feature was proven end to end when the map was written.
+- [Environment check](./environment-check.md) covers yt-dlp and ffmpeg detection, custom binary paths, re-checking, and the missing-tool warnings.

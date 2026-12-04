@@ -52,9 +52,12 @@ interface QueuedRun<EnqueueOptions> {
 
 interface ActiveRun {
   jobId: string;
-  phase: 'running' | 'finishing';
   controller: AbortController;
   promise: Promise<void>;
+}
+
+function isRunning(run: ActiveRun | null, jobId: string): boolean {
+  return run?.jobId === jobId && !run.controller.signal.aborted;
 }
 
 function waitBounded(clock: Clock, promise: Promise<unknown> | null): Promise<void> {
@@ -148,7 +151,7 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
             active = null;
           }
         });
-        active = { jobId: next.jobId, phase: 'running', controller, promise };
+        active = { jobId: next.jobId, controller, promise };
         await promise;
       }
     } finally {
@@ -163,7 +166,6 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
     if (!active) {
       return null;
     }
-    active.phase = 'finishing';
     active.controller.abort();
     return active.promise;
   };
@@ -187,7 +189,7 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
       const queued = queue.find((run) => run.jobId === jobId);
       if (queued) {
         queued.options = enqueueOptions;
-      } else if (!(active?.jobId === jobId && active.phase === 'running')) {
+      } else if (!isRunning(active, jobId)) {
         queue.push({ jobId, options: enqueueOptions });
       }
       pump().catch(() => undefined);

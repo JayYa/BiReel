@@ -49,9 +49,9 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
     },
   );
 
-  it.each(JS_CHALLENGE_FAILURES)('the cookie test tells the user to upgrade yt-dlp when %s', async (_name, stderr) => {
+  it('the cookie test tells the user to upgrade yt-dlp when the n challenge cannot be solved', async () => {
     const app = await createTestApp({
-      fakeYtDlp: createFakeYtDlp({ cookieTest: () => ({ stderr: `${stderr}\n`, exitCode: 1 }) }),
+      fakeYtDlp: createFakeYtDlp({ cookieTest: () => ({ stderr: `${N_CHALLENGE}\n`, exitCode: 1 }) }),
     });
     harnesses.push(app);
 

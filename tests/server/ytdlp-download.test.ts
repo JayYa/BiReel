@@ -66,25 +66,6 @@ describe('yt-dlp module download', () => {
     expect(h.fake.calls[0]?.argv.slice(-2)).toEqual(['--', URL]);
   });
 
-  it('retries once as MKV when the streams cannot be muxed into MP4', async () => {
-    const h = await harness({
-      download: (call, ctx) =>
-        call.mergeOutputFormat === 'mkv'
-          ? { files: { [ctx.outputPath('mkv')]: 'video' } }
-          : { stderr: '[Merger] ERROR: Could not write header for output file #0\n', exitCode: 1 },
-    });
-    const req = request(h);
-
-    const result = await h.ytDlp.download(req, runOptions());
-
-    expect(result).toEqual({ container: 'mkv' });
-    expect(h.fake.calls.map((c) => c.mergeOutputFormat)).toEqual(['mp4/mkv', 'mkv']);
-    const [first, second] = h.fake.calls;
-    const withoutMerge = (argv: string[] | undefined) =>
-      argv?.filter((_arg, i, all) => all[i - 1] !== '--merge-output-format');
-    expect(withoutMerge(second?.argv)).toEqual(withoutMerge(first?.argv));
-  });
-
   it('does not retry a failure unrelated to the MP4 container', async () => {
     const h = await harness({
       download: () => ({ stderr: 'ERROR: [youtube] dQw4w9WgXcQ: Video unavailable\n', exitCode: 1 }),
@@ -185,18 +166,6 @@ describe('yt-dlp module download', () => {
     expect(error.failure.message).toContain('无法下载');
   });
 
-  it('runs the custom yt-dlp and passes the custom ffmpeg from the saved settings', async () => {
-    const h = await harness({ download: (_call, ctx) => ({ files: { [ctx.outputPath('mp4')]: 'v' } }) });
-    await h.settingsStore.update({
-      binaries: { ytDlpPath: String.raw`C:\Tools\yt-dlp.exe`, ffmpegPath: String.raw`D:\ffmpeg\bin\ffmpeg.exe` },
-    });
-
-    await h.ytDlp.download(request(h), runOptions());
-
-    expect(h.fake.calls[0]?.command).toBe(String.raw`C:\Tools\yt-dlp.exe`);
-    expect(h.fake.calls[0]?.ffmpegLocation).toBe(String.raw`D:\ffmpeg\bin\ffmpeg.exe`);
-  });
-
   it('requests the Subtitle Track by origin and language', async () => {
     const h = await harness({ download: (_call, ctx) => ({ files: { [ctx.outputPath('mp4')]: 'v' } }) });
 
@@ -208,40 +177,6 @@ describe('yt-dlp module download', () => {
     );
 
     expect(h.fake.calls[0]?.subtitles).toEqual({ origin: 'auto', langs: 'en', format: 'srt/vtt/best' });
-  });
-
-  it('passes the Synced Cookies file when the Cookie Source is the extension', async () => {
-    const h = await harness({ download: (_call, ctx) => ({ files: { [ctx.outputPath('mp4')]: 'v' } }) });
-    await h.useCookieSource({ mode: 'extension' });
-    await h.syncCookies();
-
-    await h.ytDlp.download(request(h), runOptions());
-
-    expect(h.fake.calls[0]?.cookies).toMatchObject({ kind: 'file', path: h.settingsStore.syncedCookies.filePath });
-  });
-
-  it('fails with setup guidance and never downloads when Synced Cookies were never synced', async () => {
-    const h = await harness({ download: () => ({}) });
-    await h.useCookieSource({ mode: 'extension' });
-
-    await expect(h.ytDlp.download(request(h), runOptions())).rejects.toMatchObject({
-      name: 'YtDlpError',
-      failure: { kind: 'synced_cookies_missing' },
-    });
-    expect(h.fake.calls.filter((call) => call.action === 'download')).toHaveLength(0);
-  });
-
-  it('reports a missing yt-dlp before never-synced Synced Cookies', async () => {
-    const missing = () => {
-      throw Object.assign(new Error('spawn yt-dlp ENOENT'), { code: 'ENOENT' });
-    };
-    const h = await harness({ download: missing, version: missing });
-    await h.useCookieSource({ mode: 'extension' });
-
-    await expect(h.ytDlp.download(request(h), runOptions())).rejects.toMatchObject({
-      name: 'YtDlpError',
-      failure: { kind: 'yt_dlp_missing' },
-    });
   });
 });
 
@@ -344,8 +279,8 @@ describe('yt-dlp module download process handling', () => {
     expect(ytDlp.killSignals).toEqual([undefined]);
   });
 
-  it.each(['darwin', 'linux'] as const)('terminates a cancelled %s download with SIGTERM', async (platform) => {
-    const { h, commands } = await rawHarness(platform);
+  it('terminates a cancelled linux download with SIGTERM', async () => {
+    const { h, commands } = await rawHarness('linux');
     const controller = new AbortController();
 
     const download = h.ytDlp

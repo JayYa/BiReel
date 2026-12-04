@@ -6,6 +6,7 @@ import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
 import { createTestApp } from '../helpers/testEnv.js';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 const ytDlpNotFound = async (customPath?: string) => ({
   available: false,
@@ -49,8 +50,7 @@ describe('App shell', () => {
     expect(workbench).not.toHaveAttribute('aria-current');
     expect(await screen.findByRole('button', { name: '保存设置' })).toBeInTheDocument();
 
-    expect(workbench).toBeEnabled();
-    await user.click(workbench);
+    await clickWhenEnabled(user, workbench);
     expect(workbench).toHaveAttribute('aria-current', 'page');
     expect(settings).not.toHaveAttribute('aria-current');
   });

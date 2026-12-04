@@ -6,6 +6,7 @@ import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { instanceOf } from '../helpers/narrow.js';
 import { createDeferred } from '../helpers/lifecycleJobs.js';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 import { chooseOption, readOptionNames } from '../helpers/uiSelect.js';
 
 const RICH_VIDEO_JSON = JSON.stringify({
@@ -215,9 +216,7 @@ describe('Workbench video inspect & preview card UI', () => {
     render(<App apiBaseUrl={backend.baseUrl} />);
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
-    const inspectButton = screen.getByRole('button', { name: '解析' });
-    await waitFor(() => expect(inspectButton).toBeEnabled());
-    await user.click(inspectButton);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => expect(urlInput).toHaveAccessibleDescription(message));
     await user.click(screen.getByRole('button', { name: /前往设置/ }));
@@ -236,9 +235,7 @@ describe('Workbench video inspect & preview card UI', () => {
     render(<App apiBaseUrl={backend.baseUrl} />);
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
-    const inspectButton = screen.getByRole('button', { name: '解析' });
-    await waitFor(() => expect(inspectButton).toBeEnabled());
-    await user.click(inspectButton);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => expect(urlInput).toHaveAccessibleDescription(/无法访问该视频/));
     expect(screen.queryByRole('button', { name: /前往设置/ })).not.toBeInTheDocument();
@@ -259,8 +256,7 @@ describe('Workbench video inspect & preview card UI', () => {
     render(<App apiBaseUrl={backend.baseUrl} />);
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/jNQXAC9IVRw');
     const inspectButton = screen.getByRole('button', { name: '解析' });
-    expect(inspectButton).toBeEnabled();
-    await user.click(inspectButton);
+    await clickWhenEnabled(user, inspectButton);
 
     await waitFor(() => {
       expect(fakeYtDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(1);

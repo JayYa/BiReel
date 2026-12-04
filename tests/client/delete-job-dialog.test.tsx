@@ -6,6 +6,7 @@ import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
 import { createTestApp } from '../helpers/testEnv.js';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 function createBackendWithJob() {
   return createTestApp({
@@ -30,8 +31,7 @@ describe('Delete Job dialog', () => {
     render(<App apiBaseUrl={backend.baseUrl} />);
     const jobList = screen.getByRole('region', { name: '任务列表' });
     const deleteButton = await within(jobList).findByRole('button', { name: '删除' });
-    expect(deleteButton).toBeEnabled();
-    await user.click(deleteButton);
+    await clickWhenEnabled(user, deleteButton);
 
     const dialog = await screen.findByRole('alertdialog', { name: '删除任务记录' });
     await waitFor(() =>
@@ -67,8 +67,7 @@ describe('Delete Job dialog', () => {
 
     const dialog = await screen.findByRole('alertdialog', { name: '删除任务记录' });
     const confirm = within(dialog).getByRole('button', { name: '确认删除' });
-    expect(confirm).toBeEnabled();
-    await user.click(confirm);
+    await clickWhenEnabled(user, confirm);
     await waitFor(() => expect(deleteRequests).toHaveLength(1));
 
     await user.keyboard('{Escape}');
@@ -104,8 +103,7 @@ describe('Delete Job dialog', () => {
     const dialog = await screen.findByRole('alertdialog', { name: '删除任务记录' });
     await user.click(within(dialog).getByRole('checkbox', { name: /同时删除本地文件夹/ }));
     const confirm = within(dialog).getByRole('button', { name: '确认删除' });
-    expect(confirm).toBeEnabled();
-    await user.click(confirm);
+    await clickWhenEnabled(user, confirm);
 
     expect(await within(dialog).findByText(/已阻止删除磁盘目录/)).toBeInTheDocument();
     expect(screen.getByRole('alertdialog', { name: '删除任务记录' })).toBeInTheDocument();

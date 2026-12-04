@@ -137,7 +137,8 @@
     {
       "files": ["src/server/**/*.ts"],
       "rules": {
-        "bireel/no-ytdlp-flags-outside-module": "error"
+        "bireel/no-ytdlp-flags-outside-module": "error",
+        "bireel/no-direct-error-status": "error"
       }
     },
     {

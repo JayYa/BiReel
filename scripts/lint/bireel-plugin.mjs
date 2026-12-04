@@ -106,6 +106,34 @@ const noYtDlpFlagsOutsideModule = {
   },
 };
 
+const noDirectErrorStatus = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Bans writing 4xx/5xx HTTP status literals directly in server routes.' },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (
+          node.callee.type !== 'MemberExpression' ||
+          node.callee.computed ||
+          node.callee.property.type !== 'Identifier' ||
+          (node.callee.property.name !== 'status' && node.callee.property.name !== 'sendStatus')
+        ) {
+          return;
+        }
+        const firstArg = node.arguments[0];
+        if (firstArg?.type === 'Literal' && typeof firstArg.value === 'number' && firstArg.value >= 400) {
+          context.report({
+            node,
+            message: `Routes must throw a coded error instead of writing HTTP ${firstArg.value}. Map error statuses in src/server/errorResponse.ts.`,
+          });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'bireel' },
   rules: {
@@ -113,5 +141,6 @@ export default {
     'no-argless-date': noArglessDate,
     'no-definite-assignment': noDefiniteAssignment,
     'no-ytdlp-flags-outside-module': noYtDlpFlagsOutsideModule,
+    'no-direct-error-status': noDirectErrorStatus,
   },
 };

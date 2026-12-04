@@ -5,6 +5,7 @@ import { App } from '../../src/client/App.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createTestApp } from '../helpers/testEnv.js';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 describe('设置页表单', () => {
   const { harnesses } = trackLifecycleResources();
@@ -35,8 +36,7 @@ describe('设置页表单', () => {
     expect(downloadDir).toHaveAccessibleDescription(/应用数据目录/);
 
     await user.clear(downloadDir);
-    expect(saveButton()).toBeEnabled();
-    await user.click(saveButton());
+    await clickWhenEnabled(user, saveButton());
 
     await waitFor(() => {
       expect(downloadDir).toBeInvalid();
@@ -59,8 +59,7 @@ describe('设置页表单', () => {
 
     await user.click(screen.getByRole('button', { name: '清除' }));
     expect(screen.getByLabelText('DeepSeek API Key')).toHaveAccessibleDescription(/将清除已保存的 DeepSeek API Key/);
-    expect(saveButton()).toBeEnabled();
-    await user.click(saveButton());
+    await clickWhenEnabled(user, saveButton());
     await waitFor(() => {
       expect(screen.getByText('未配置')).toBeInTheDocument();
     });
@@ -88,8 +87,7 @@ describe('设置页表单', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
-    expect(saveButton()).toBeEnabled();
-    await user.click(saveButton());
+    await clickWhenEnabled(user, saveButton());
 
     const region = await screen.findByRole('region', { name: '通知' });
     expect(await within(region).findByText('设置已保存')).toBeInTheDocument();
@@ -106,8 +104,7 @@ describe('设置页表单', () => {
     const downloadDir = screen.getByLabelText('默认下载路径');
     await user.clear(downloadDir);
     await user.type(downloadDir, '   ');
-    expect(saveButton()).toBeEnabled();
-    await user.click(saveButton());
+    await clickWhenEnabled(user, saveButton());
 
     expect(await within(screen.getByRole('main')).findByText('默认下载路径不能为空')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '通知' })).toBeNull();
@@ -126,8 +123,7 @@ describe('设置页表单', () => {
     gated = true;
     const checksBefore = backend.hostCalls.checkYtDlpPaths.length;
 
-    expect(saveButton()).toBeEnabled();
-    await user.click(saveButton());
+    await clickWhenEnabled(user, saveButton());
     await waitFor(() => {
       expect(backend.hostCalls.checkYtDlpPaths.length).toBe(checksBefore + 1);
     });
@@ -149,8 +145,7 @@ describe('设置页表单', () => {
     const backend = await renderSettings({ pickFolder: () => gate.promise });
 
     const pick = screen.getByRole('button', { name: '选择文件夹' });
-    expect(pick).toBeEnabled();
-    await user.click(pick);
+    await clickWhenEnabled(user, pick);
     await waitFor(() => {
       expect(backend.hostCalls.pickFolderInitialDirs).toHaveLength(1);
     });

@@ -57,7 +57,7 @@ describe('Workbench: a failed Job Command shows its error on that Job card only'
     expect(await within(rejectedCard).findByText(REJECTION)).toBeInTheDocument();
     expect(within(bystanderCard).queryByText(REJECTION)).not.toBeInTheDocument();
 
-    await user.click(within(rejectedCard).getByRole('button', { name: '删除' }));
+    await clickWhenEnabled(user, within(rejectedCard).getByRole('button', { name: '删除' }));
 
     await waitFor(() => {
       expect(within(rejectedCard).queryByText(REJECTION)).not.toBeInTheDocument();

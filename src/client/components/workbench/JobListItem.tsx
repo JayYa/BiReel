@@ -23,14 +23,14 @@ function disabledNotice(availability: JobCommandAvailability | undefined): Error
 export interface JobListItemProps {
   job: Job;
   commands: OfferedJobCommands;
-  actionError: ErrorNotice | undefined;
+  commandError: ErrorNotice | undefined;
   onRun: (command: ExecutableJobCommand) => Promise<void>;
   onDelete: () => void;
   onNavigateSettings: () => void;
 }
 
-export function JobListItem({ job, commands, actionError, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
-  const notice = actionError ?? disabledNotice(commands.retryDownload) ?? disabledNotice(commands.retryTranslation);
+export function JobListItem({ job, commands, commandError, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
+  const notice = commandError ?? disabledNotice(commands.retryDownload) ?? disabledNotice(commands.retryTranslation);
   const translation = job.translationProgress;
 
   return (

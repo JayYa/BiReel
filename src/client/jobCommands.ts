@@ -14,9 +14,7 @@ import { type Dispatch, useCallback, useState } from 'react';
 import { type BiReelApiClient, errorNotice } from './api.js';
 import type { JobListInput } from './jobList.js';
 
-const JOB_COMMANDS = ['cancel', 'retryDownload', 'retryTranslation', 'openVideoFolder', 'delete'] as const;
-
-export type JobCommand = (typeof JOB_COMMANDS)[number];
+export type JobCommand = 'cancel' | 'retryDownload' | 'retryTranslation' | 'openVideoFolder' | 'delete';
 
 export interface JobCommandDisabledReason {
   code: JobLifecycleErrorCode;
@@ -33,10 +31,6 @@ export function isTranslationConfigured(settings: PublicSettings | null): boolea
 
 const ENABLED: JobCommandAvailability = { disabled: false };
 
-function offeredWhenAllowed(check: JobCheck): JobCommandAvailability | undefined {
-  return check.ok ? ENABLED : undefined;
-}
-
 function offeredUnlessBlockedByMoreThanMissingKey(check: JobCheck): JobCommandAvailability | undefined {
   if (check.ok) return ENABLED;
   if (check.code === 'MISSING_DEEPSEEK_API_KEY') {
@@ -47,47 +41,45 @@ function offeredUnlessBlockedByMoreThanMissingKey(check: JobCheck): JobCommandAv
 
 export function offeredJobCommands(job: Job, translationConfigured: boolean): OfferedJobCommands {
   const { facts, resolveLayout } = optimisticClientFacts(job, translationConfigured);
-  const availability: Record<JobCommand, JobCommandAvailability | undefined> = {
-    cancel: offeredWhenAllowed(cancelTransition(job)),
-    retryDownload: offeredUnlessBlockedByMoreThanMissingKey(retryDownloadTransition(job, facts, resolveLayout)),
-    retryTranslation: offeredUnlessBlockedByMoreThanMissingKey(retryTranslationTransition(job, facts)),
-    openVideoFolder: offeredWhenAllowed(openVideoFolderTransition(job, facts)),
-    delete: offeredWhenAllowed(deleteTransition(job, facts)),
-  };
   const offered: OfferedJobCommands = {};
-  for (const command of JOB_COMMANDS) {
-    const value = availability[command];
-    if (value) offered[command] = value;
-  }
+  if (cancelTransition(job).ok) offered.cancel = ENABLED;
+  const retryDownload = offeredUnlessBlockedByMoreThanMissingKey(retryDownloadTransition(job, facts, resolveLayout));
+  if (retryDownload) offered.retryDownload = retryDownload;
+  const retryTranslation = offeredUnlessBlockedByMoreThanMissingKey(retryTranslationTransition(job, facts));
+  if (retryTranslation) offered.retryTranslation = retryTranslation;
+  if (openVideoFolderTransition(job, facts).ok) offered.openVideoFolder = ENABLED;
+  if (deleteTransition(job, facts).ok) offered.delete = ENABLED;
   return offered;
 }
 
 export type ExecutableJobCommand = Exclude<JobCommand, 'delete'>;
 
-const FALLBACK_ERROR: Record<ExecutableJobCommand, string> = {
-  cancel: '取消任务失败',
-  retryDownload: '重试下载失败',
-  retryTranslation: '重试翻译失败',
-  openVideoFolder: '打开所在文件夹失败',
-};
+interface ExecutableJobCommandSpec {
+  execute: (api: BiReelApiClient, jobId: string) => Promise<JobListInput | null>;
+  fallbackError: string;
+}
 
-async function executeJobCommand(
-  api: BiReelApiClient,
-  command: ExecutableJobCommand,
-  jobId: string,
-): Promise<JobListInput | null> {
-  switch (command) {
-    case 'cancel':
-      return { type: 'job', job: await api.cancelJob(jobId) };
-    case 'retryDownload':
-      return { type: 'job', job: await api.retryJobDownload(jobId) };
-    case 'retryTranslation':
-      return { type: 'job', job: await api.retryJobTranslation(jobId) };
-    case 'openVideoFolder':
+const EXECUTABLE_JOB_COMMANDS: Record<ExecutableJobCommand, ExecutableJobCommandSpec> = {
+  cancel: {
+    execute: async (api, jobId) => ({ type: 'job', job: await api.cancelJob(jobId) }),
+    fallbackError: '取消任务失败',
+  },
+  retryDownload: {
+    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobDownload(jobId) }),
+    fallbackError: '重试下载失败',
+  },
+  retryTranslation: {
+    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobTranslation(jobId) }),
+    fallbackError: '重试翻译失败',
+  },
+  openVideoFolder: {
+    execute: async (api, jobId) => {
       await api.openVideoFolder(jobId);
       return null;
-  }
-}
+    },
+    fallbackError: '打开所在文件夹失败',
+  },
+};
 
 export interface UseJobCommandsOptions {
   api: BiReelApiClient;
@@ -97,17 +89,17 @@ export interface UseJobCommandsOptions {
 
 export interface JobCommands {
   offeredFor: (job: Job) => OfferedJobCommands;
-  actionErrorFor: (jobId: string) => ErrorNotice | undefined;
+  commandErrorFor: (jobId: string) => ErrorNotice | undefined;
   run: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
-  requestDelete: (jobId: string) => void;
+  clearCommandError: (jobId: string) => void;
   deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
 }
 
 export function useJobCommands({ api, dispatchJobList, translationConfigured }: UseJobCommandsOptions): JobCommands {
-  const [actionErrors, setActionErrors] = useState<Record<string, ErrorNotice>>({});
+  const [commandErrors, setCommandErrors] = useState<Record<string, ErrorNotice>>({});
 
-  const clearActionError = useCallback((jobId: string) => {
-    setActionErrors((prev) => {
+  const clearCommandError = useCallback((jobId: string) => {
+    setCommandErrors((prev) => {
       if (!(jobId in prev)) return prev;
       const next = { ...prev };
       delete next[jobId];
@@ -117,16 +109,17 @@ export function useJobCommands({ api, dispatchJobList, translationConfigured }: 
 
   const run = useCallback(
     async (jobId: string, command: ExecutableJobCommand) => {
-      clearActionError(jobId);
+      clearCommandError(jobId);
+      const { execute, fallbackError } = EXECUTABLE_JOB_COMMANDS[command];
       try {
-        const input = await executeJobCommand(api, command, jobId);
+        const input = await execute(api, jobId);
         if (input) dispatchJobList(input);
       } catch (err) {
-        const notice = errorNotice(err, FALLBACK_ERROR[command]);
-        setActionErrors((prev) => ({ ...prev, [jobId]: notice }));
+        const notice = errorNotice(err, fallbackError);
+        setCommandErrors((prev) => ({ ...prev, [jobId]: notice }));
       }
     },
-    [api, dispatchJobList, clearActionError],
+    [api, dispatchJobList, clearCommandError],
   );
 
   const deleteJob = useCallback(
@@ -139,9 +132,9 @@ export function useJobCommands({ api, dispatchJobList, translationConfigured }: 
 
   return {
     offeredFor: (job) => offeredJobCommands(job, translationConfigured),
-    actionErrorFor: (jobId) => actionErrors[jobId],
+    commandErrorFor: (jobId) => commandErrors[jobId],
     run,
-    requestDelete: clearActionError,
+    clearCommandError,
     deleteJob,
   };
 }

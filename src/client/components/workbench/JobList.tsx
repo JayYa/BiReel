@@ -29,11 +29,11 @@ export function JobList({ jobs, jobCommands, onRequestDelete, onNavigateSettings
               key={job.id}
               job={job}
               commands={jobCommands.offeredFor(job)}
-              actionError={jobCommands.actionErrorFor(job.id)}
+              commandError={jobCommands.commandErrorFor(job.id)}
               onNavigateSettings={onNavigateSettings}
               onRun={(command) => jobCommands.run(job.id, command)}
               onDelete={() => {
-                jobCommands.requestDelete(job.id);
+                jobCommands.clearCommandError(job.id);
                 onRequestDelete(job);
               }}
             />

@@ -2,7 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertTriangle, ArrowRight, CheckCircle2, FolderOpen, KeyRound, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type Dispatch, useMemo, useState } from 'react';
 import {
   DEFAULT_DEEPSEEK_MODEL,
   type HealthResponse,
@@ -14,6 +14,8 @@ import {
 import { translationKeyCheck } from '../../shared/jobLifecycle.js';
 import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
+import { isTranslationConfigured, useJobCommands } from '../jobCommands.js';
+import type { JobListInput } from '../jobList.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { NO_SUBTITLE_VALUE, VideoPreviewCard } from './workbench/VideoPreviewCard.js';
@@ -30,12 +32,8 @@ export interface WorkbenchPageProps {
   settings: PublicSettings | null;
   jobs?: Job[];
   onNavigateSettings: () => void;
+  dispatchJobList: Dispatch<JobListInput>;
   onStartDownload?: (selection: StartDownloadSelection) => void | Promise<void>;
-  onOpenVideoFolder?: (jobId: string) => void | Promise<void>;
-  onCancelJob?: (jobId: string) => void | Promise<void>;
-  onRetryDownload?: (jobId: string) => void | Promise<void>;
-  onRetryTranslation?: (jobId: string) => void | Promise<void>;
-  onDeleteJob?: (jobId: string, options: { deleteFiles: boolean }) => void | Promise<void>;
 }
 
 export function WorkbenchPage({
@@ -44,13 +42,14 @@ export function WorkbenchPage({
   settings,
   jobs = [],
   onNavigateSettings,
+  dispatchJobList,
   onStartDownload,
-  onOpenVideoFolder,
-  onCancelJob,
-  onRetryDownload,
-  onRetryTranslation,
-  onDeleteJob,
 }: WorkbenchPageProps) {
+  const jobCommands = useJobCommands({
+    api,
+    dispatchJobList,
+    translationConfigured: isTranslationConfigured(settings),
+  });
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const [submitError, setSubmitError] = useState<ErrorNotice | null>(null);
@@ -124,10 +123,10 @@ export function WorkbenchPage({
   };
 
   const handleConfirmDelete = async (options: { deleteFiles: boolean }) => {
-    if (!onDeleteJob || !deleteTargetJob) {
+    if (!deleteTargetJob) {
       return;
     }
-    await onDeleteJob(deleteTargetJob.id, options);
+    await jobCommands.deleteJob(deleteTargetJob.id, options);
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
@@ -215,13 +214,9 @@ export function WorkbenchPage({
 
       <JobList
         jobs={jobs}
-        settings={settings}
+        jobCommands={jobCommands}
+        onRequestDelete={setDeleteTargetJob}
         onNavigateSettings={onNavigateSettings}
-        onOpenVideoFolder={onOpenVideoFolder}
-        onCancelJob={onCancelJob}
-        onRetryDownload={onRetryDownload}
-        onRetryTranslation={onRetryTranslation}
-        onRequestDelete={onDeleteJob ? setDeleteTargetJob : undefined}
       />
 
       <section>

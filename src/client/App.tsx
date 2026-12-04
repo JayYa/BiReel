@@ -3,7 +3,7 @@ import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { HealthResponse, JobSseEvent, PublicSettings } from '../shared/types.js';
-import { createApiClient } from './api.js';
+import { type BiReelApiClient, createApiClient } from './api.js';
 import { initialJobListState, type JobListInput, reduceJobList, selectJobs } from './jobList.js';
 import { SettingsPage } from './components/SettingsPage.js';
 import { type StartDownloadSelection, WorkbenchPage } from './components/WorkbenchPage.js';
@@ -36,7 +36,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const jobs = useMemo(() => selectJobs(jobList), [jobList]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
-  const settingsMutatedRef = useRef(false);
+  const activeApiRef = useRef<BiReelApiClient | null>(null);
+  const settingsRevisionRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -57,46 +58,33 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     }
   }, [api]);
 
-  const loadInitialData = useCallback(async () => {
-    if (!mountedRef.current) return;
-    try {
-      const [nextSettings, nextHealth, nextJobs] = await Promise.all([
-        api.fetchSettings(),
-        api.fetchHealth(),
-        api.fetchJobs(),
-      ]);
-      if (!mountedRef.current) return;
-      setLoadError(null);
-      setSettings(nextSettings);
-      setHealth(nextHealth);
-      dispatchJobList({ type: 'snapshot', ...nextJobs });
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setLoadError(err instanceof Error ? err.message : '加载配置失败');
-    }
-  }, [api]);
-
-  useEffect(() => {
-    let cancelled = false;
-    settingsMutatedRef.current = false;
-    void Promise.all([api.fetchSettings(), api.fetchHealth(), api.fetchJobs()])
+  const loadInitialData = useCallback((): Promise<void> => {
+    const isActive = () => activeApiRef.current === api;
+    if (!isActive()) return Promise.resolve();
+    const settingsRevision = settingsRevisionRef.current;
+    return Promise.all([api.fetchSettings(), api.fetchHealth(), api.fetchJobs()])
       .then(([nextSettings, nextHealth, nextJobs]) => {
-        if (cancelled) return;
+        if (!isActive()) return;
         setLoadError(null);
-        if (!settingsMutatedRef.current) {
+        if (settingsRevisionRef.current === settingsRevision) {
           setSettings(nextSettings);
         }
         setHealth(nextHealth);
         dispatchJobList({ type: 'snapshot', ...nextJobs });
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (!isActive()) return;
         setLoadError(err instanceof Error ? err.message : '加载配置失败');
       });
-    return () => {
-      cancelled = true;
-    };
   }, [api]);
+
+  useEffect(() => {
+    activeApiRef.current = api;
+    void loadInitialData().catch(() => undefined);
+    return () => {
+      activeApiRef.current = null;
+    };
+  }, [api, loadInitialData]);
 
   useEffect(() => {
     return subscribeToJobEvents(api.getEventsUrl(), (event) => {
@@ -112,45 +100,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
         subtitleTrack: selection.subtitleTrack,
       });
       dispatchJobList({ type: 'job', job: created });
-    },
-    [api],
-  );
-
-  const handleOpenVideoFolder = useCallback(
-    async (jobId: string) => {
-      await api.openVideoFolder(jobId);
-    },
-    [api],
-  );
-
-  const handleCancelJob = useCallback(
-    async (jobId: string) => {
-      const updated = await api.cancelJob(jobId);
-      dispatchJobList({ type: 'job', job: updated });
-    },
-    [api],
-  );
-
-  const handleRetryDownload = useCallback(
-    async (jobId: string) => {
-      const updated = await api.retryJobDownload(jobId);
-      dispatchJobList({ type: 'job', job: updated });
-    },
-    [api],
-  );
-
-  const handleRetryTranslation = useCallback(
-    async (jobId: string) => {
-      const updated = await api.retryJobTranslation(jobId);
-      dispatchJobList({ type: 'job', job: updated });
-    },
-    [api],
-  );
-
-  const handleDeleteJob = useCallback(
-    async (jobId: string, options: { deleteFiles: boolean }) => {
-      await api.deleteJob(jobId, options);
-      dispatchJobList({ type: 'deleted', jobId });
     },
     [api],
   );
@@ -216,12 +165,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             health={health}
             settings={settings}
             jobs={jobs}
+            dispatchJobList={dispatchJobList}
             onStartDownload={handleStartDownload}
-            onOpenVideoFolder={handleOpenVideoFolder}
-            onCancelJob={handleCancelJob}
-            onRetryDownload={handleRetryDownload}
-            onRetryTranslation={handleRetryTranslation}
-            onDeleteJob={handleDeleteJob}
             onNavigateSettings={() => setActiveTab('settings')}
           />
         ) : (
@@ -231,7 +176,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             settings={settings}
             onRefreshHealth={refreshHealth}
             onSettingsSaved={(updated) => {
-              settingsMutatedRef.current = true;
+              settingsRevisionRef.current += 1;
               setSettings(updated);
             }}
           />

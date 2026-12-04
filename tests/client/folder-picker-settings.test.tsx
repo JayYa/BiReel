@@ -38,15 +38,4 @@ describe('设置页文件夹选择器可用性', () => {
     expect(screen.getByText(/请手动输入路径/)).toBeInTheDocument();
     expect(backend.hostCalls.pickFolderInitialDirs).toEqual([]);
   });
-
-  it('keeps 选择文件夹 enabled when a picker is available', async () => {
-    const backend = await createTestApp();
-    harnesses.push(backend);
-
-    render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
-    await waitForSettingsHydration(backend);
-
-    expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled();
-    expect(screen.queryByText(/请手动输入路径/)).not.toBeInTheDocument();
-  });
 });

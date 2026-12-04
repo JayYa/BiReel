@@ -71,6 +71,7 @@ describe('BiReel React UI integration (against real backend)', () => {
       expect(screen.getByText('winget install Gyan.FFmpeg')).toBeInTheDocument();
     });
 
+    expect(screen.queryByText(/请手动输入路径/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '选择文件夹' }));
     const downloadDirInput = instanceOf(screen.getByLabelText('默认下载路径'), HTMLInputElement);
     await waitFor(() => {

@@ -12,40 +12,29 @@ import {
   XCircle,
 } from 'lucide-react';
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
-import {
-  cancelTransition,
-  deleteTransition,
-  type JobCheck,
-  openVideoFolderTransition,
-  optimisticClientFacts,
-  retryDownloadTransition,
-  retryTranslationTransition,
-} from '../../../shared/jobLifecycle.js';
 import type { Job } from '../../../shared/types.js';
+import type { JobCommandAvailability, OfferedJobCommands } from '../../jobCommands.js';
 import { formatJobSubtitleSummary, JOB_STATUS_LABEL } from './jobDisplay.js';
 
-function blockedOnlyByMissingKey(check: JobCheck): boolean {
-  return check.ok || check.code === 'MISSING_DEEPSEEK_API_KEY';
-}
-
-function blockedNotice(shown: boolean, check: JobCheck): ErrorNotice | undefined {
-  return shown && !check.ok ? errorNoticeForCode(check.code, check.message) : undefined;
+function disabledNotice(availability: JobCommandAvailability | undefined): ErrorNotice | undefined {
+  return availability?.disabled ? errorNoticeForCode(availability.reason.code, availability.reason.message) : undefined;
 }
 
 export interface JobListItemProps {
   job: Job;
+  commands: OfferedJobCommands;
   actionError: ErrorNotice | undefined;
-  onCancel?: () => Promise<void>;
-  onRetryDownload?: () => Promise<void>;
-  onRetryTranslation?: () => Promise<void>;
-  onOpenFolder?: () => Promise<void>;
-  onDelete?: () => void;
+  onCancel: () => Promise<void>;
+  onRetryDownload: () => Promise<void>;
+  onRetryTranslation: () => Promise<void>;
+  onOpenFolder: () => Promise<void>;
+  onDelete: () => void;
   onNavigateSettings: () => void;
-  translationConfigured: boolean;
 }
 
 export function JobListItem({
   job,
+  commands,
   actionError,
   onCancel,
   onRetryDownload,
@@ -53,20 +42,8 @@ export function JobListItem({
   onOpenFolder,
   onDelete,
   onNavigateSettings,
-  translationConfigured,
 }: JobListItemProps) {
-  const showCancel = cancelTransition(job).ok && Boolean(onCancel);
-  const { facts, resolveLayout } = optimisticClientFacts(job, translationConfigured);
-  const retryDownload = retryDownloadTransition(job, facts, resolveLayout);
-  const showRetryDownload = Boolean(onRetryDownload) && blockedOnlyByMissingKey(retryDownload);
-  const retryTranslation = retryTranslationTransition(job, facts);
-  const showRetryTranslation = Boolean(onRetryTranslation) && blockedOnlyByMissingKey(retryTranslation);
-  const notice =
-    actionError ??
-    blockedNotice(showRetryDownload, retryDownload) ??
-    blockedNotice(showRetryTranslation, retryTranslation);
-  const showOpenFolder = openVideoFolderTransition(job, facts).ok && Boolean(onOpenFolder);
-  const showDelete = deleteTransition(job, facts).ok && Boolean(onDelete);
+  const notice = actionError ?? disabledNotice(commands.retryDownload) ?? disabledNotice(commands.retryTranslation);
   const translation = job.translationProgress;
 
   return (
@@ -86,31 +63,31 @@ export function JobListItem({
       </div>
 
       <div className="row">
-        {showCancel && (
+        {commands.cancel && (
           <Button onClick={onCancel}>
             <Ban aria-hidden="true" />
             取消
           </Button>
         )}
-        {showRetryDownload && (
-          <Button disabled={!retryDownload.ok} onClick={onRetryDownload}>
+        {commands.retryDownload && (
+          <Button disabled={commands.retryDownload.disabled} onClick={onRetryDownload}>
             <RotateCcw aria-hidden="true" />
             重试下载
           </Button>
         )}
-        {showRetryTranslation && (
-          <Button disabled={!retryTranslation.ok} onClick={onRetryTranslation}>
+        {commands.retryTranslation && (
+          <Button disabled={commands.retryTranslation.disabled} onClick={onRetryTranslation}>
             <RefreshCw aria-hidden="true" />
             仅重试翻译
           </Button>
         )}
-        {showOpenFolder && (
+        {commands.openVideoFolder && (
           <Button onClick={onOpenFolder}>
             <FolderOpen aria-hidden="true" />
             打开所在文件夹
           </Button>
         )}
-        {showDelete && (
+        {commands.delete && (
           <Button onClick={onDelete}>
             <Trash2 aria-hidden="true" />
             删除

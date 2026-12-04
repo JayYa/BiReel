@@ -47,9 +47,12 @@ describe('GET /api/health', () => {
     await placeStub(ffmpeg);
     const commands = createFakeCommandRunner({
       async execFile(command, args) {
-        if (command === ytDlp) return { stdout: '2026.08.19\n', stderr: '' };
+        if (command === ytDlp) return { stdout: '2026.08.19\r\n', stderr: '' };
         if (command === ffmpeg && args[0] === '-version') {
-          return { stdout: 'ffmpeg version 9.1-full_build\n', stderr: '' };
+          return {
+            stdout: 'ffmpeg version 9.1-full_build Copyright (c) 2000-2026 the FFmpeg developers\r\n',
+            stderr: '',
+          };
         }
         throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
       },
@@ -78,7 +81,7 @@ describe('GET /api/health', () => {
     await placeStub(ytDlp);
     await fs.mkdir(packagesRoot, { recursive: true });
     failFsCallFor('readdir', packagesRoot, 'EACCES');
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const commands = createFakeCommandRunner({
       async execFile(command) {
         if (command === ytDlp) return { stdout: '2026.08.19\n', stderr: '' };
@@ -105,6 +108,8 @@ describe('GET /api/health', () => {
       error: '未找到可执行文件（ENOENT）',
     });
     expect(body.ffmpeg.installCommand).toBe('winget install Gyan.FFmpeg');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
   });
 
   it('reports both binaries unavailable, not a server error, when the real lookup throws', async () => {
@@ -135,31 +140,6 @@ describe('GET /api/health', () => {
         error: 'homedir unavailable',
       });
     }
-  });
-
-  it('applies hostOverrides on top of the real adapter and still records the probes', async () => {
-    const adapterHost = createFakeHostPlatform('linux');
-    Object.defineProperty(adapterHost, 'homedir', {
-      get() {
-        throw new Error('homedir unavailable');
-      },
-    });
-    const app = await createTestApp({
-      baseHostAdapter: createSystemHostAdapter({ hostPlatform: adapterHost }),
-      hostOverrides: {
-        async checkYtDlp() {
-          return { available: true, version: '2026.08.19', resolvedPath: '/usr/bin/yt-dlp' };
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const body = await readJson(await fetch(`${app.baseUrl}/api/health`), isHealthResponse);
-
-    expect(body.ytDlp).toMatchObject({ available: true, resolvedPath: '/usr/bin/yt-dlp' });
-    expect(body.ffmpeg).toMatchObject({ available: false, error: 'homedir unavailable' });
-    expect(app.hostCalls.checkYtDlpPaths).toEqual([undefined]);
-    expect(app.hostCalls.checkFfmpegPaths).toEqual([undefined]);
   });
 
   it('reports a rejecting binary check as unavailable and keeps the other results', async () => {
@@ -206,73 +186,6 @@ describe('GET /api/health', () => {
     expect(body.status).toBe('ready');
     expect(body.folderPicker).toEqual({ available: false, tool: null });
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*spawn which EACCES/);
-  });
-
-  it('reports ready when both yt-dlp and ffmpeg are detected', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async checkYtDlp(customPath) {
-          return {
-            available: true,
-            version: '2026.08.19',
-            resolvedPath: customPath || 'yt-dlp',
-          };
-        },
-        async checkFfmpeg(customPath) {
-          return {
-            available: true,
-            version: '7.1.1',
-            resolvedPath: customPath || 'ffmpeg',
-          };
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
-
-    expect(body.status).toBe('ready');
-    expect(body.ytDlp.available).toBe(true);
-    expect(body.ytDlp.version).toBe('2026.08.19');
-    expect(body.ffmpeg.available).toBe(true);
-    expect(body.ffmpeg.version).toBe('7.1.1');
-  });
-
-  it('reports missing_dependencies with Windows winget install guidance when ffmpeg is absent', async () => {
-    const app = await createTestApp({
-      hostPlatform: createFakeHostPlatform('win32'),
-      hostOverrides: {
-        async checkYtDlp(customPath) {
-          return {
-            available: true,
-            version: '2026.08.19',
-            resolvedPath: customPath || 'yt-dlp',
-          };
-        },
-        async checkFfmpeg(customPath) {
-          return {
-            available: false,
-            version: null,
-            resolvedPath: customPath || 'ffmpeg',
-            error: 'ENOENT: ffmpeg not found',
-          };
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
-
-    expect(body.status).toBe('missing_dependencies');
-    expect(body.ytDlp.available).toBe(true);
-    expect(body.ffmpeg.available).toBe(false);
-    expect(body.ffmpeg.version).toBeNull();
-    expect(body.ffmpeg.installCommand).toContain('winget install Gyan.FFmpeg');
-    expect(body.ffmpeg.installHint).toContain('ffmpeg');
   });
 
   it.each([

@@ -54,8 +54,8 @@ describe('Video Folder module lint boundaries', () => {
 
 describe('Stage module lint boundaries', () => {
   it('rejects importing a Stage internal file from outside the module', async () => {
-    await writeSource('src/server/jobOrchestrator.ts', "export { SerialJobQueue } from './stage/serialJobQueue.js';\n");
-    await writeSource('src/server/app.ts', "export { createStageRun } from './stage/stageRun.js';\n");
+    await writeSource('src/server/jobOrchestrator.ts', "export { createStage } from './stage/stage.js';\n");
+    await writeSource('src/server/app.ts', "export { createJobPipeline } from './stage/jobPipeline.js';\n");
 
     const diagnostics = importDiagnostics();
     expect(diagnostics.map((d) => d.filename)).toEqual(['src/server/app.ts', 'src/server/jobOrchestrator.ts']);
@@ -65,8 +65,8 @@ describe('Stage module lint boundaries', () => {
   });
 
   it('allows the entry from outside and internal files from inside the module', async () => {
-    await writeSource('src/server/jobOrchestrator.ts', "export { SerialJobQueue } from './stage/index.js';\n");
-    await writeSource('src/server/stage/downloadStage.ts', "export type { StageRun } from './stageRun.js';\n");
+    await writeSource('src/server/jobOrchestrator.ts', "export { createJobPipeline } from './stage/index.js';\n");
+    await writeSource('src/server/stage/downloadStage.ts', "export type { StageDefinition } from './stage.js';\n");
 
     expect(importDiagnostics()).toEqual([]);
   });

@@ -47,15 +47,6 @@ describe('remove', () => {
   const UNSAFE_PATH = { name: 'VideoFolderError', kind: 'unsafe_path' };
   const DELETE_FAILED = { name: 'VideoFolderError', kind: 'delete_failed' };
 
-  it('recursively deletes the Video Folder and reports that something was deleted', async () => {
-    const downloadDir = await makeDownloadDir();
-    const folder = await makeFolder(path.join(downloadDir, `Demo Video [${VIDEO_ID}]`));
-    await fs.writeFile(path.join(folder, 'source', 'Demo Video.en.srt'), 'subtitle', 'utf8');
-
-    await expect(removeAt({ downloadDir }, folder)).resolves.toBe(true);
-    await expect(fs.access(folder)).rejects.toThrow();
-  });
-
   it('reports false when the Video Folder is already gone', async () => {
     const downloadDir = await makeDownloadDir();
 

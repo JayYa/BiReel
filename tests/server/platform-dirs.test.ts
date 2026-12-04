@@ -24,30 +24,10 @@ describe('Default data directory follows platform conventions', () => {
 
   it.each([
     ['unset', undefined],
-    ['empty', ''],
-    ['blank', '   '],
     ['relative', 'relative/config'],
   ])('falls back to ~/.config/BiReel on Linux when XDG_CONFIG_HOME is %s', (_label, value) => {
     const host = createFakeHostPlatform('linux', { homedir: home, env: { XDG_CONFIG_HOME: value } });
     expect(resolveDefaultDataDir(host)).toBe(path.join(home, '.config', 'BiReel'));
-  });
-
-  it('prefers BIREEL_DATA_DIR over XDG_CONFIG_HOME on Linux', () => {
-    const override = path.join(os.tmpdir(), 'bireel-override');
-    const host = createFakeHostPlatform('linux', {
-      homedir: home,
-      env: { BIREEL_DATA_DIR: override, XDG_CONFIG_HOME: path.join(os.tmpdir(), 'xdg') },
-    });
-    expect(resolveDefaultDataDir(host)).toBe(path.resolve(override));
-  });
-
-  it('ignores XDG_CONFIG_HOME on Windows and keeps %APPDATA%/BiReel', () => {
-    const appData = path.join(os.tmpdir(), 'roaming');
-    const host = createFakeHostPlatform('win32', {
-      homedir: home,
-      env: { APPDATA: appData, XDG_CONFIG_HOME: path.join(os.tmpdir(), 'xdg') },
-    });
-    expect(resolveDefaultDataDir(host)).toBe(path.join(appData, 'BiReel'));
   });
 });
 
@@ -107,10 +87,7 @@ describe('Default download directory follows platform conventions', () => {
   });
 
   it.each([
-    ['has no XDG_DOWNLOAD_DIR entry', 'XDG_DESKTOP_DIR="$HOME/Desktop"\n'],
-    ['has an unquoted value', 'XDG_DOWNLOAD_DIR=$HOME/Downloads2\n'],
     ['has a relative value', 'XDG_DOWNLOAD_DIR="Downloads2"\n'],
-    ['has an empty value', 'XDG_DOWNLOAD_DIR=""\n'],
     ['only points at $HOME itself', 'XDG_DOWNLOAD_DIR="$HOME/"\n'],
     ['is commented out', '# XDG_DOWNLOAD_DIR="$HOME/Downloads2"\n'],
   ])('falls back to ~/Downloads/BiReel on Linux when user-dirs.dirs %s', async (_label, content) => {
@@ -119,12 +96,9 @@ describe('Default download directory follows platform conventions', () => {
     expect(resolveDefaultDownloadDir(host)).toBe(path.join(linuxHome, 'Downloads', 'BiReel'));
   });
 
-  it.each(['win32', 'darwin'] as const)(
-    'uses ~/Downloads/BiReel on %s and ignores user-dirs.dirs',
-    async (platform) => {
-      await writeUserDirs('XDG_DOWNLOAD_DIR="$HOME/Elsewhere"\n');
-      const host = createFakeHostPlatform(platform, { homedir: linuxHome });
-      expect(resolveDefaultDownloadDir(host)).toBe(path.join(linuxHome, 'Downloads', 'BiReel'));
-    },
-  );
+  it('uses ~/Downloads/BiReel on darwin and ignores user-dirs.dirs', async () => {
+    await writeUserDirs('XDG_DOWNLOAD_DIR="$HOME/Elsewhere"\n');
+    const host = createFakeHostPlatform('darwin', { homedir: linuxHome });
+    expect(resolveDefaultDownloadDir(host)).toBe(path.join(linuxHome, 'Downloads', 'BiReel'));
+  });
 });

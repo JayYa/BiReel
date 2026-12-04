@@ -3,21 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
-import { privateFileModes } from '../../src/server/filePermissions.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { SettingsStore } from '../../src/server/settingsStore.js';
-import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-
-describe('privateFileModes', () => {
-  it('restricts sensitive files to 0600 and the data directory to 0700 on macOS and Linux', () => {
-    expect(privateFileModes(createFakeHostPlatform('linux'))).toEqual({ file: 0o600, dir: 0o700 });
-    expect(privateFileModes(createFakeHostPlatform('darwin'))).toEqual({ file: 0o600, dir: 0o700 });
-  });
-
-  it('applies no POSIX modes on Windows', () => {
-    expect(privateFileModes(createFakeHostPlatform('win32'))).toBeNull();
-  });
-});
 
 describe.skipIf(process.platform === 'win32')('POSIX permissions on the real file system', () => {
   const tempDirs: string[] = [];

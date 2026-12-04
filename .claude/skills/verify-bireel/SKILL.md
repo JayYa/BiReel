@@ -1,6 +1,6 @@
 ---
 name: verify-bireel
-description: Drive the real BiReel web app (local Express server + React UI) in an isolated instance with a headless Edge/Chrome over CDP, and capture ARIA snapshots, screenshots and on-disk side effects as evidence. Covers local-only behavior (app shell, settings, environment check); anything touching YouTube or DeepSeek is manual-only. Use when you need to prove a BiReel UI behavior works end to end — after a change to src/client or src/server, or before claiming a local feature works.
+description: Run before marking a PR ready for review, writing PR evidence, or claiming a local feature works whenever src/client or src/server changed. Drives the real BiReel web app in an isolated headless Edge/Chrome over CDP, capturing ARIA snapshots, screenshots, API responses, and on-disk side effects. Local behavior only (app shell, settings, environment check); YouTube inspect (解析), downloads, jobs, DeepSeek, and cookie checks are manual-only.
 ---
 
 # Verify BiReel
@@ -97,7 +97,8 @@ $B wait  --role heading --name 环境体检 --timeout 10000
 $B wait  --gone --name-contains 设置已保存
 $B count --role button --name 环境待配置
 $B goto [path]                                # reload app root (or a path relative to it)
-$B text  [--out file]                         # document.body.innerText, read-only
+$B text    [--out file]                       # document.body.innerText, read-only
+$B network [--last N] [--url substr] [--clear] [--out file]  # read captured /api/* responses from the UI
 ```
 
 Matching rules:
@@ -124,11 +125,12 @@ Beyond the manual-only list, never click `选择文件夹`. It opens a native fo
 $B snapshot   --out <feature>/<step>.aria.txt
 $B screenshot --out <feature>/<step>.png [--full]
 $B text       --out <feature>/<step>.txt
+$B network    --last 5 --out <feature>/<step>.network.json
 ```
 
-Relative `--out` paths land in `<os.tmpdir()>/bireel-verify-evidence/<RUN_ID>/`. Standards:
+Relative `--out` paths land in `<os.tmpdir()>/bireel-verify-evidence/<RUN_ID>/`. Passing `--out` writes to the file (stdout only prints the path); omit `--out` to pipe stdout. Standards:
 
-- Exercise the real user path by clicking and typing in the UI. Do not call `/api/*` with curl to _cause_ a state change. Use it only to _read_ state as a second view. Do not edit `settings.json` by hand mid-run.
+- Exercise the real user path by clicking and typing in the UI. Do not call `/api/*` with curl to _cause_ a state change. Use `browser network` to inspect status codes and JSON error codes from UI-triggered requests, or read-only `GET` as a second view. Do not edit `settings.json` by hand mid-run.
 - Capture the action and the resulting state: a snapshot before the action and one after, not only the final screen.
 - Verify side effects alongside what is visible. After a save, read `settings.json` in the run's data dir. Get its path from `paths --run $RUN`.
 - Prove persistence with a reload: run `$B goto`, then check again.
@@ -144,7 +146,7 @@ Cleanup closes the browser through CDP `Browser.close`. Then it kills the browse
 
 ## Helpers
 
-`scripts/bireel-verify.mjs` is the only helper. Its commands are `launch`, `doctor`, `browser <goto|snapshot|text|screenshot|click|fill|press|wait|count>`, `cleanup`, and `paths`. Each takes `--run <id>`, or you can set `BIREEL_VERIFY_RUN` in the environment instead.
+`scripts/bireel-verify.mjs` is the only helper. Its commands are `launch`, `doctor`, `browser <goto|snapshot|text|screenshot|click|fill|press|wait|count|network>`, `cleanup`, and `paths`. Each takes `--run <id>`, or you can set `BIREEL_VERIFY_RUN` in the environment instead.
 
 ## Known environment facts
 

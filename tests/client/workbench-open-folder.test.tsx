@@ -7,6 +7,7 @@ import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createDeferred, extractOutputBase, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createTestApp } from '../helpers/testEnv.js';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 describe('Workbench: open Video Folder', () => {
   const { harnesses } = trackLifecycleResources();
@@ -42,9 +43,7 @@ describe('Workbench: open Video Folder', () => {
     const openBtn = within(jobList).getByRole('button', {
       name: '打开所在文件夹',
     });
-    expect(openBtn).toBeEnabled();
-
-    await user.click(openBtn);
+    await clickWhenEnabled(user, openBtn);
 
     await waitFor(() => {
       expect(backend.hostCalls.openedFolders).toEqual([failed.output.videoFolder]);
@@ -79,9 +78,7 @@ describe('Workbench: open Video Folder', () => {
     const openBtn = await within(jobList).findByRole('button', {
       name: '打开所在文件夹',
     });
-    expect(openBtn).toBeEnabled();
-
-    await user.click(openBtn);
+    await clickWhenEnabled(user, openBtn);
     await waitFor(() => {
       expect(backend.hostCalls.openedFolders).toHaveLength(1);
     });

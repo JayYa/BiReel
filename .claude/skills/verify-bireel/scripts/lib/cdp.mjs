@@ -1,5 +1,41 @@
 import { die, fetchJson, sleep, writeState } from './runtime.mjs';
 
+const NETWORK_HOOK_SCRIPT = `(() => {
+  if (window.__bireelVerifyNetworkInstalled) return;
+  window.__bireelVerifyNetworkInstalled = true;
+  const entries = [];
+  window.__bireelVerifyNetwork = entries;
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const req = input instanceof Request ? input : null;
+    const rawUrl = req ? req.url : String(input);
+    const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+    const res = await origFetch(input, init);
+    try {
+      const parsed = new URL(rawUrl, window.location.origin);
+      const ct = res.headers.get('content-type') ?? '';
+      if (parsed.pathname.startsWith('/api/') && !ct.includes('text/event-stream')) {
+        const entry = {
+          method,
+          url: parsed.pathname + parsed.search,
+          status: res.status,
+          body: null,
+        };
+        entries.push(entry);
+        if (entries.length > 100) entries.shift();
+        res.clone().text().then((text) => {
+          try {
+            entry.body = JSON.parse(text);
+          } catch {
+            entry.body = text;
+          }
+        }).catch(() => {});
+      }
+    } catch {}
+    return res;
+  };
+})();`;
+
 export async function withPage(state, fn) {
   const targets = (await fetchJson(`http://127.0.0.1:${state.cdpPort}/json/list`)).body;
   const isOurs = (t) => t.type === 'page' && !/^(edge|chrome|devtools):/.test(t.url);
@@ -40,6 +76,7 @@ export async function withPage(state, fn) {
     on: (fn2) => listeners.push(fn2),
     async goto(url) {
       await send('Page.enable');
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: NETWORK_HOOK_SCRIPT });
       const loaded = new Promise((r) => listeners.push((m) => m.method === 'Page.loadEventFired' && r()));
       await send('Page.navigate', { url });
       await Promise.race([loaded, sleep(15000)]);

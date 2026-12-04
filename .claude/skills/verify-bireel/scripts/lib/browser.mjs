@@ -112,9 +112,38 @@ export async function browserCmd() {
         console.log((await findNodes(page, queryFromOpts())).length);
         break;
       }
+      case 'network': {
+        if (opts.clear) {
+          await page.send('Runtime.evaluate', {
+            expression: 'if (Array.isArray(window.__bireelVerifyNetwork)) window.__bireelVerifyNetwork.length = 0;',
+            returnByValue: true,
+          });
+          log('cleared network log');
+          break;
+        }
+        const { result } = await page.send('Runtime.evaluate', {
+          expression: 'Promise.resolve().then(() => window.__bireelVerifyNetwork ?? [])',
+          awaitPromise: true,
+          returnByValue: true,
+        });
+        let entries = Array.isArray(result.value) ? result.value : [];
+        if (opts.url && opts.url !== true) entries = entries.filter((e) => e.url.includes(opts.url));
+        if (opts.last !== undefined && opts.last !== true) {
+          const count = Number(opts.last);
+          if (!Number.isInteger(count) || count < 1) die('--last needs a positive integer');
+          entries = entries.slice(-count);
+        }
+        const text = JSON.stringify(entries, null, 2);
+        if (opts.out) {
+          const out = evidencePath(id, opts.out);
+          writeFileSync(out, text);
+          log(`network log (${entries.length}) -> ${out}`);
+        } else console.log(text);
+        break;
+      }
       default:
         die(
-          'browser subcommands: goto [path] | snapshot [--out f] | text [--out f] | screenshot --out f [--full] | click | fill --value v | press --key k | wait [--gone] | count',
+          'browser subcommands: goto [path] | snapshot [--out f] | text [--out f] | screenshot --out f [--full] | click | fill --value v | press --key k | wait [--gone] | count | network [--last N] [--url s] [--clear] [--out f]',
         );
     }
   });

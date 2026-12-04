@@ -11,6 +11,7 @@ import { startGatedProxy } from '../helpers/gatedProxy.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { makeEnglishTrack, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 function videoMetadata(videoId: string, title: string): string {
   return JSON.stringify({
@@ -86,13 +87,9 @@ describe('Workbench: 前往设置 follows the error code, not the message wordin
 
     render(<App apiBaseUrl={proxyUrl} />);
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://www.youtube.com/watch?v=badDir00001');
-    const inspectButton = screen.getByRole('button', { name: '解析' });
-    await waitFor(() => expect(inspectButton).toBeEnabled());
-    await user.click(inspectButton);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
     expect(await screen.findByText('Bad Dir Video')).toBeInTheDocument();
-    const startButton = screen.getByRole('button', { name: '开始下载' });
-    await waitFor(() => expect(startButton).toBeEnabled());
-    await user.click(startButton);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '开始下载' }));
 
     const previewCard = screen.getByRole('region', { name: '视频解析预览' });
     const alert = await within(previewCard).findByRole('alert');
@@ -163,9 +160,7 @@ describe('Workbench: 前往设置 follows the error code, not the message wordin
 
     render(<App apiBaseUrl={proxyUrl} />);
     const jobList = screen.getByRole('region', { name: '任务列表' });
-    const retryButton = await within(jobList).findByRole('button', { name: '重试下载' });
-    await waitFor(() => expect(retryButton).toBeEnabled());
-    await user.click(retryButton);
+    await clickWhenEnabled(user, await within(jobList).findByRole('button', { name: '重试下载' }));
 
     const jobCard = within(jobList).getByRole('article', { name: '任务 Changed Job' });
     expect(await within(jobCard).findByText('任务状态已变化，请刷新后重试（无需修改设置）')).toBeInTheDocument();
@@ -196,9 +191,7 @@ describe('Workbench: 前往设置 follows the error code, not the message wordin
 
     render(<App apiBaseUrl={proxyUrl} />);
     const jobList = screen.getByRole('region', { name: '任务列表' });
-    const retryButton = await within(jobList).findByRole('button', { name: '重试下载' });
-    await waitFor(() => expect(retryButton).toBeEnabled());
-    await user.click(retryButton);
+    await clickWhenEnabled(user, await within(jobList).findByRole('button', { name: '重试下载' }));
 
     const jobCard = within(jobList).getByRole('article', { name: '任务 Future Code Job' });
     expect(await within(jobCard).findByText('新版服务器才有的错误，请前往设置')).toBeInTheDocument();

@@ -12,6 +12,7 @@ import {
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
+import { CodedError } from './codedError.js';
 import { normalizeDeepSeekConfig, normalizeDeepSeekConfigOrDefaultBaseUrl } from './deepseek.js';
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
@@ -123,9 +124,21 @@ function isRetiredCookieSource(input: unknown): boolean {
   return candidate.mode === 'file' || (candidate.mode === 'browser' && !isSupportedBrowser(candidate.browser));
 }
 
+export class CookieSourceInputError extends CodedError<'INVALID_COOKIE_SOURCE'> {
+  constructor(message: string) {
+    super('INVALID_COOKIE_SOURCE', message);
+  }
+}
+
+export class SettingsSaveError extends CodedError<'SETTINGS_SAVE_FAILED'> {
+  constructor(message: string, options?: ErrorOptions) {
+    super('SETTINGS_SAVE_FAILED', message, options);
+  }
+}
+
 export function validateCookieSourceInput(input: unknown): CookieSource {
   if (!input || typeof input !== 'object') {
-    throw new Error('Cookie Source 配置格式无效');
+    throw new CookieSourceInputError('Cookie Source 配置格式无效');
   }
   const candidate = toRecord(input);
   if (candidate.mode === 'none') {
@@ -136,14 +149,14 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
   }
   if (candidate.mode === 'browser') {
     if (!isSupportedBrowser(candidate.browser)) {
-      throw new Error('仅支持从 Firefox 读取 Cookies；Chromium 内核浏览器请改用扩展同步');
+      throw new CookieSourceInputError('仅支持从 Firefox 读取 Cookies；Chromium 内核浏览器请改用扩展同步');
     }
     return {
       mode: 'browser',
       browser: candidate.browser,
     };
   }
-  throw new Error('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
+  throw new CookieSourceInputError('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
 }
 
 function stringFields<K extends string>(input: unknown, keys: readonly K[]): Partial<Record<K, string>> | undefined {

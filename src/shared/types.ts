@@ -175,9 +175,9 @@ export interface YtDlpFailure {
   detail?: string;
 }
 
-export interface ApiErrorResponse {
+export interface ApiErrorResponse<Code extends string = string> {
   error: string;
-  code?: string;
+  code: Code;
   failure?: YtDlpFailure;
 }
 

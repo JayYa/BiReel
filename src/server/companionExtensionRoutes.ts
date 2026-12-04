@@ -1,15 +1,14 @@
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import type {
-  ApiErrorResponse,
   CompanionExtensionIdentity,
   OpenCompanionExtensionFolderResponse,
   SyncedCookiesStatus,
 } from '../shared/types.js';
 import {
   COMPANION_EXTENSION_ORIGIN,
+  CookiePushOriginError,
   parseCookiePush,
-  SyncedCookiesInputError,
   type SyncedCookiesStore,
 } from './syncedCookies.js';
 import type { HostAdapter } from './hostAdapter.js';
@@ -25,15 +24,12 @@ export function registerCompanionExtensionRoutes(
 ): void {
   expressApp.post(
     '/api/extension/open-folder',
-    async (_req: Request, res: Response<OpenCompanionExtensionFolderResponse | ApiErrorResponse>) => {
+    async (_req: Request, res: Response<OpenCompanionExtensionFolderResponse>) => {
       const folderPath = resolveCompanionExtensionDir();
-      try {
-        await hostAdapter.openFolder(folderPath);
-      } catch (err) {
+      await hostAdapter.openFolder(folderPath).catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
-        res.status(500).json({ error: `打开扩展文件夹失败：${message}` });
-        return;
-      }
+        throw new Error(`打开扩展文件夹失败：${message}`, { cause: err });
+      });
       res.json({ ok: true, folderPath });
     },
   );
@@ -42,24 +38,10 @@ export function registerCompanionExtensionRoutes(
     res.json({ app: 'BiReel', protocol: 1 });
   });
 
-  expressApp.post(
-    '/api/extension/cookies',
-    async (req: Request, res: Response<SyncedCookiesStatus | ApiErrorResponse>) => {
-      if (req.get('origin') !== COMPANION_EXTENSION_ORIGIN) {
-        res.status(403).json({ error: '只接受来自 BiReel 配套扩展的 Cookies 推送' });
-        return;
-      }
-      let cookies;
-      try {
-        cookies = parseCookiePush(req.body);
-      } catch (err) {
-        if (err instanceof SyncedCookiesInputError) {
-          res.status(400).json({ error: err.message });
-          return;
-        }
-        throw err;
-      }
-      res.json(await syncedCookies.save(cookies));
-    },
-  );
+  expressApp.post('/api/extension/cookies', async (req: Request, res: Response<SyncedCookiesStatus>) => {
+    if (req.get('origin') !== COMPANION_EXTENSION_ORIGIN) {
+      throw new CookiePushOriginError();
+    }
+    res.json(await syncedCookies.save(parseCookiePush(req.body)));
+  });
 }

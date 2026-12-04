@@ -1,17 +1,18 @@
+import type { ApiErrorCode } from '../shared/apiErrors.js';
 import { isRecord } from '../shared/guards.js';
 import { isSourceVideoDetails } from '../shared/payloadGuards.js';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
+import { CodedError } from './codedError.js';
 import { isChineseSubtitleLanguage, normalizeYouTubeUrl, SourceVideoUrlError } from './sourceVideo.js';
 
-export class JobValidationError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
+type JobValidationErrorCode = Extract<
+  ApiErrorCode,
+  'JOB_VALIDATION_ERROR' | 'INVALID_VIDEO_URL' | 'INVALID_SOURCE_VIDEO' | 'INVALID_SUBTITLE_TRACK'
+>;
 
-  constructor(message: string, statusCode = 400, code = 'JOB_VALIDATION_ERROR') {
-    super(message);
-    this.name = 'JobValidationError';
-    this.statusCode = statusCode;
-    this.code = code;
+export class JobValidationError extends CodedError<JobValidationErrorCode> {
+  constructor(message: string, code: JobValidationErrorCode) {
+    super(code, message);
   }
 }
 
@@ -21,14 +22,14 @@ const SUBTITLE_LANGUAGE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
 function requiredText(value: unknown, message: string): string {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new JobValidationError(message);
+    throw new JobValidationError(message, 'JOB_VALIDATION_ERROR');
   }
   return value;
 }
 
 export function validateCreateJobInput(input: unknown): CreateJobRequest {
   if (!isRecord(input) || !isRecord(input.video)) {
-    throw new JobValidationError('缺少视频信息，请先解析 YouTube 链接后再开始下载。');
+    throw new JobValidationError('缺少视频信息，请先解析 YouTube 链接后再开始下载。', 'JOB_VALIDATION_ERROR');
   }
   const video = input.video;
   requiredText(video.videoId, '视频 ID 缺失，请重新解析链接。');
@@ -40,16 +41,16 @@ export function validateCreateJobInput(input: unknown): CreateJobRequest {
   } catch (err) {
     const message =
       err instanceof SourceVideoUrlError ? err.message : '视频链接无效，请重新解析有效的 YouTube 单个视频链接。';
-    throw new JobValidationError(message, 400, 'INVALID_VIDEO_URL');
+    throw new JobValidationError(message, 'INVALID_VIDEO_URL');
   }
 
   const title = requiredText(video.title, '视频标题缺失，请重新解析链接。');
   if (!isSourceVideoDetails(video)) {
-    throw new JobValidationError(INCOMPLETE_VIDEO_MESSAGE, 400, 'INVALID_SOURCE_VIDEO');
+    throw new JobValidationError(INCOMPLETE_VIDEO_MESSAGE, 'INVALID_SOURCE_VIDEO');
   }
   const qualityHeight = Number(input.qualityHeight);
   if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
-    throw new JobValidationError('请选择有效的视频清晰度。');
+    throw new JobValidationError('请选择有效的视频清晰度。', 'JOB_VALIDATION_ERROR');
   }
 
   let subtitleTrack: SubtitleTrack | null = null;
@@ -61,11 +62,11 @@ export function validateCreateJobInput(input: unknown): CreateJobRequest {
       !rawTrack.languageCode.trim() ||
       (rawTrack.origin !== 'manual' && rawTrack.origin !== 'auto')
     ) {
-      throw new JobValidationError('字幕轨道参数无效，请重新选择字幕轨道。');
+      throw new JobValidationError('字幕轨道参数无效，请重新选择字幕轨道。', 'JOB_VALIDATION_ERROR');
     }
     const languageCode = rawTrack.languageCode.trim();
     if (!SUBTITLE_LANGUAGE_CODE_RE.test(languageCode)) {
-      throw new JobValidationError('字幕语言代码格式无效，请重新选择字幕轨道。', 400, 'INVALID_SUBTITLE_TRACK');
+      throw new JobValidationError('字幕语言代码格式无效，请重新选择字幕轨道。', 'INVALID_SUBTITLE_TRACK');
     }
     subtitleTrack = {
       id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : `${rawTrack.origin}:${languageCode}`,

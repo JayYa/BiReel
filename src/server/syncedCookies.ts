@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SyncedCookiesStatus } from '../shared/types.js';
 import type { Clock } from './clock.js';
+import { CodedError } from './codedError.js';
 import { isoNow } from './clock.js';
 import { ensurePrivateDir, type PrivateFileModes } from './filePermissions.js';
 import { atomicWriteText } from './atomicWrite.js';
@@ -19,7 +20,17 @@ export interface PushedCookie {
   expirationDate?: number;
 }
 
-export class SyncedCookiesInputError extends Error {}
+export class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
+  constructor(message: string) {
+    super('INVALID_COOKIE_PUSH', message);
+  }
+}
+
+export class CookiePushOriginError extends CodedError<'UNTRUSTED_COOKIE_PUSH_ORIGIN'> {
+  constructor() {
+    super('UNTRUSTED_COOKIE_PUSH_ORIGIN', '只接受来自 BiReel 配套扩展的 Cookies 推送');
+  }
+}
 
 const FIELD_SEPARATORS = /[\t\r\n]/;
 

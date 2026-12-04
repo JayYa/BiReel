@@ -67,7 +67,7 @@ export const isYtDlpFailure = objectOf<YtDlpFailure>({
 
 export const isApiErrorResponse = objectOf<ApiErrorResponse>({
   error: isString,
-  code: optional(isString),
+  code: isString,
   failure: optional(isYtDlpFailure),
 });
 

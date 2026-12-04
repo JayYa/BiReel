@@ -13,6 +13,7 @@ import {
   Sparkles,
   Subtitles,
 } from 'lucide-react';
+import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import type { PublicSettings, SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 
 export const NO_SUBTITLE_VALUE = 'none';
@@ -66,7 +67,7 @@ export interface VideoPreviewCardProps {
   selectedTrack: SubtitleTrack | null;
   deepseekModel: string;
   needsApiKey: boolean;
-  submitError: string | null;
+  submitError: ErrorNotice | null;
   canStartDownload: boolean;
   onStartDownload: () => Promise<void>;
   onNavigateSettings: () => void;
@@ -230,9 +231,9 @@ export function VideoPreviewCard({
         <div role="alert">
           <p>
             <AlertTriangle aria-hidden="true" />
-            {submitError}
+            {submitError.message}
           </p>
-          {submitError.includes('设置') && (
+          {submitError.needsSettingsFix && (
             <Button onClick={onNavigateSettings}>
               前往设置
               <ArrowRight aria-hidden="true" />

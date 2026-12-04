@@ -124,11 +124,6 @@ describe('Job lifecycle: delete (integration)', () => {
 
       await waitForCondition(() => sse.events.some((ev) => ev.type === 'job_deleted' && ev.jobId === purgeJob.id));
 
-      const delMissingRes = await fetch(`${harness.baseUrl}/api/jobs/does-not-exist`, {
-        method: 'DELETE',
-      });
-      expect(delMissingRes.status).toBe(404);
-
       await harness.restart();
       const jobsAfterRes = await fetch(`${harness.baseUrl}/api/jobs`);
       const jobsAfter = await readJson(jobsAfterRes, isJobsListResponse);

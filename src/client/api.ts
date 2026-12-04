@@ -1,3 +1,10 @@
+import {
+  type ApiErrorCode,
+  type ErrorNotice,
+  errorNoticeForCode,
+  errorNoticeForYtDlpFailure,
+  isApiErrorCode,
+} from '../shared/apiErrors.js';
 import { isRecord, type Guard } from '../shared/guards.js';
 import {
   isCookiesTestResponse,
@@ -33,13 +40,25 @@ import type {
 } from '../shared/types.js';
 
 export class ApiRequestError extends Error {
+  readonly code: ApiErrorCode | undefined;
   readonly failure: YtDlpFailure | undefined;
 
-  constructor(message: string, failure?: YtDlpFailure) {
+  constructor(message: string, options: { code?: ApiErrorCode; failure?: YtDlpFailure } = {}) {
     super(message);
     this.name = 'ApiRequestError';
-    this.failure = failure;
+    this.code = options.code;
+    this.failure = options.failure;
   }
+}
+
+export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice {
+  if (err instanceof ApiRequestError && err.failure) {
+    return errorNoticeForYtDlpFailure(err.failure);
+  }
+  if (err instanceof ApiRequestError) {
+    return errorNoticeForCode(err.code, err.message);
+  }
+  return errorNoticeForCode(undefined, err instanceof Error ? err.message : fallbackMessage);
 }
 
 export interface BiReelApiClient {
@@ -70,7 +89,10 @@ async function parseJsonResponse<T>(response: Response, isExpected: Guard<T>): P
   if (!response.ok) {
     const body = isRecord(data) ? data : {};
     const errorMessage = typeof body.error === 'string' ? body.error : `请求失败（HTTP ${response.status}）`;
-    throw new ApiRequestError(errorMessage, isYtDlpFailure(body.failure) ? body.failure : undefined);
+    throw new ApiRequestError(errorMessage, {
+      code: isApiErrorCode(body.code) ? body.code : undefined,
+      failure: isYtDlpFailure(body.failure) ? body.failure : undefined,
+    });
   }
   if (!isExpected(data)) {
     throw new ApiRequestError(MALFORMED_RESPONSE_MESSAGE);

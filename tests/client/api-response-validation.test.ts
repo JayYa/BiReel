@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiRequestError, MALFORMED_RESPONSE_MESSAGE, createApiClient } from '../../src/client/api.js';
+import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 
 const servers: http.Server[] = [];
@@ -42,5 +43,18 @@ describe('API client response validation', () => {
 
     expect(error).toBeInstanceOf(ApiRequestError);
     expect(error).toMatchObject({ message: '解析失败', failure: undefined });
+  });
+
+  it('treats an error code it does not know as no code, not as a malformed response', async () => {
+    const body = { error: '新版服务端的错误', code: 'SOME_FUTURE_CODE' };
+    const baseUrl = await startStubServer(409, body);
+
+    const error: unknown = await createApiClient(baseUrl)
+      .fetchJobs()
+      .catch((err: unknown) => err);
+
+    expect(isApiErrorResponse(body)).toBe(true);
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect(error).toMatchObject({ message: '新版服务端的错误', code: undefined });
   });
 });

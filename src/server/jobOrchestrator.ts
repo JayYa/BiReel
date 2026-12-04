@@ -1,19 +1,18 @@
 import crypto from 'node:crypto';
 import type { Response } from 'express';
 import type { DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
-import { type JobLifecycleErrorCode, type JobLifecycleRejection, type JobTransition } from '../shared/jobLifecycle.js';
+import { type JobLifecycleRejection, type JobTransition } from '../shared/jobLifecycle.js';
 import { isoNow, type Clock } from './clock.js';
 import type { HostAdapter } from './hostAdapter.js';
 import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type GatheredTransition, type JobPreconditions } from './jobPreconditions.js';
-import { JobValidationError, validateCreateJobInput } from './jobValidation.js';
+import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
+import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import type { SettingsStore } from './settingsStore.js';
-import { VideoFolderError, type VideoFolderErrorKind, type VideoFolders } from './videoFolder/index.js';
-
-export { JobValidationError } from './jobValidation.js';
+import type { VideoFolders } from './videoFolder/index.js';
 
 export interface JobOrchestratorOptions {
   jobLedger: JobLedger;
@@ -24,47 +23,12 @@ export interface JobOrchestratorOptions {
   hostPlatform?: HostPlatform;
 }
 
-const JOB_LIFECYCLE_HTTP_STATUS: Record<JobLifecycleErrorCode, number> = {
-  JOB_NOT_CANCELLABLE: 409,
-  JOB_IS_ACTIVE: 409,
-  JOB_NOT_QUEUED_FOR_DOWNLOAD: 409,
-  JOB_NOT_DOWNLOADING: 409,
-  JOB_NOT_QUEUED_FOR_TRANSLATION: 409,
-  JOB_NOT_TRANSLATING: 409,
-  VIDEO_FOLDER_NOT_FOUND: 404,
-  TRANSLATION_NOT_APPLICABLE: 400,
-  MISSING_DEEPSEEK_API_KEY: 400,
-  JOB_RETRY_DOWNLOAD_NOT_ALLOWED: 409,
-  SOURCE_SUBTITLE_MISSING: 400,
-  INVALID_DOWNLOAD_DIR: 400,
-  JOB_CHANGED: 409,
-  VIDEO_FOLDER_IN_USE: 409,
-};
-
-function jobLifecycleError(rejection: JobLifecycleRejection): JobValidationError {
-  return new JobValidationError(rejection.message, JOB_LIFECYCLE_HTTP_STATUS[rejection.code], rejection.code);
-}
-
-const VIDEO_FOLDER_ERROR_RESPONSE: Record<VideoFolderErrorKind, { status: number; code: string }> = {
-  unsafe_path: { status: 400, code: 'UNSAFE_VIDEO_FOLDER_PATH' },
-  delete_failed: { status: 500, code: 'DELETE_FILES_FAILED' },
-};
-
-function videoFolderJobError(err: VideoFolderError): JobValidationError {
-  const { status, code } = VIDEO_FOLDER_ERROR_RESPONSE[err.kind];
-  return new JobValidationError(err.message, status, code);
-}
-
-function jobNotFoundError(): JobValidationError {
-  return new JobValidationError('未找到对应的任务记录。', 404, 'JOB_NOT_FOUND');
-}
-
 function appliedJob(written: JobLedgerWrite<JobLifecycleRejection>): Job {
   if (written.kind === 'not_found') {
-    throw jobNotFoundError();
+    throw new JobNotFoundError();
   }
   if (written.kind === 'rejected') {
-    throw jobLifecycleError(written.rejection);
+    throw new JobLifecycleError(written.rejection);
   }
   return written.job;
 }
@@ -128,7 +92,7 @@ export class JobOrchestrator {
   private async requireJob(jobId: string): Promise<Job> {
     const job = await this.jobLedger.getById(jobId);
     if (!job) {
-      throw jobNotFoundError();
+      throw new JobNotFoundError();
     }
     return job;
   }
@@ -165,7 +129,7 @@ export class JobOrchestrator {
   private async decideOn(jobId: string, transition: GatheredTransition): Promise<Job> {
     const decided = transition(await this.requireJob(jobId));
     if (!decided.ok) {
-      throw jobLifecycleError(decided);
+      throw new JobLifecycleError(decided);
     }
     return decided.job;
   }
@@ -205,7 +169,9 @@ export class JobOrchestrator {
     });
     const deleting = await this.decideOn(jobId, gathered.transition);
     const deletedFiles = gathered.deleteFiles
-      ? await this.removeVideoFolder(deleting, gathered.defaultDownloadDir)
+      ? await this.videoFolders
+          .at(deleting.output)
+          .remove({ defaultDownloadDir: gathered.defaultDownloadDir, videoId: deleting.videoId })
       : false;
 
     await this.commit({ write: 'remove', jobId, transition: gathered.transition });
@@ -214,14 +180,6 @@ export class JobOrchestrator {
       jobId,
       deletedFiles,
     };
-  }
-
-  private async removeVideoFolder(deleting: Job, defaultDownloadDir: string): Promise<boolean> {
-    try {
-      return await this.videoFolders.at(deleting.output).remove({ defaultDownloadDir, videoId: deleting.videoId });
-    } catch (err) {
-      throw err instanceof VideoFolderError ? videoFolderJobError(err) : err;
-    }
   }
 
   async openVideoFolder(jobId: string): Promise<string> {

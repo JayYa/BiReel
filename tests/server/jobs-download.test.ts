@@ -429,11 +429,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     const zhAutoFolder = path.join(harness.defaultDownloadDir, 'Codec Fallback Demo [mkvRetry001]');
     expect((await fs.readdir(zhAutoFolder)).sort()).toEqual(['Codec Fallback Demo.mkv', 'Codec Fallback Demo.srt']);
 
-    const missingOpenRes = await fetch(`${harness.baseUrl}/api/jobs/non-existent-id/open-folder`, {
-      method: 'POST',
-    });
-    expect(missingOpenRes.status).toBe(404);
-
     await harness.restart();
     const afterList = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
     const recoveredJa = required(

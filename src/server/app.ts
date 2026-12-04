@@ -3,7 +3,6 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
-  ApiErrorResponse,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
@@ -14,22 +13,23 @@ import type {
   JobsListResponse,
   OpenVideoFolderResponse,
   PickFolderResponse,
-  YtDlpFailureKind,
+  PublicSettings,
 } from '../shared/types.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
-import { FolderPickerUnavailableError } from './folderPicker.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { installGuidanceFor } from './installGuidance.js';
-import { JobOrchestrator, JobValidationError } from './jobOrchestrator.js';
+import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
+import { errorResponseOf } from './errorResponse.js';
+import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
-import { normalizeYouTubeUrl, SourceVideoUrlError } from './sourceVideo.js';
+import { SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
+import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createVideoFolders } from './videoFolder/index.js';
-import { createYtDlp, YtDlpError } from './ytDlp/index.js';
+import { createYtDlp } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
   dataDir?: string;
@@ -50,52 +50,6 @@ export interface BiReelApp {
   checkHealth: () => Promise<HealthResponse>;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
-}
-
-function sendJobRouteError(res: Response<ApiErrorResponse>, err: unknown, fallbackMessage: string): void {
-  if (err instanceof JobValidationError) {
-    res.status(err.statusCode).json({ error: err.message, code: err.code });
-    return;
-  }
-  const message = err instanceof Error ? err.message : fallbackMessage;
-  res.status(500).json({ error: message });
-}
-
-function handleJobRoute<T>(
-  fallbackMessage: string,
-  handler: (req: Request, res: Response<T | ApiErrorResponse>) => Promise<void>,
-): (req: Request, res: Response<T | ApiErrorResponse>) => Promise<void> {
-  return async (req, res) => {
-    try {
-      await handler(req, res);
-    } catch (err) {
-      sendJobRouteError(res, err, fallbackMessage);
-    }
-  };
-}
-
-const INSPECT_FAILURE_STATUS: Record<YtDlpFailureKind, number> = {
-  yt_dlp_missing: 502,
-  synced_cookies_missing: 409,
-  login_required: 502,
-  browser_locked_or_encrypted: 502,
-  browser_not_found: 502,
-  video_unavailable: 502,
-  ffmpeg_missing: 502,
-  js_challenge_unsolved: 502,
-  unknown: 502,
-};
-
-function sendInspectError(res: Response<ApiErrorResponse>, err: unknown): void {
-  if (err instanceof YtDlpError) {
-    res.status(INSPECT_FAILURE_STATUS[err.failure.kind]).json({ error: err.message, failure: err.failure });
-    return;
-  }
-  if (err instanceof SourceVideoUrlError) {
-    res.status(400).json({ error: err.message });
-    return;
-  }
-  res.status(500).json({ error: err instanceof Error ? err.message : '解析视频失败' });
 }
 
 function errorMessage(err: unknown): string {
@@ -120,6 +74,10 @@ async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Prom
     console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
     return { available: false, tool: null };
   }
+}
+
+function jobIdParamOf(req: Request): string {
+  return typeof req.params.id === 'string' ? req.params.id : '';
 }
 
 function deepSeekTestField(body: unknown, field: keyof DeepSeekTestRequest): string | null {
@@ -208,41 +166,29 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.put('/api/settings', async (req: Request, res: Response) => {
+    let settings: PublicSettings;
     try {
-      const updated = await settingsStore.update(settingsUpdateInputOf(req.body));
-      res.json(updated);
+      settings = await settingsStore.update(settingsUpdateInputOf(req.body));
     } catch (err) {
-      const message = err instanceof Error ? err.message : '保存设置失败';
-      res.status(400).json({ error: message } satisfies ApiErrorResponse);
+      throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
     }
+    res.json(settings);
   });
 
-  expressApp.post(
-    '/api/settings/pick-folder',
-    async (req: Request, res: Response<PickFolderResponse | ApiErrorResponse>) => {
-      const body: unknown = req.body;
-      const requestedDir =
-        typeof body === 'object' && body !== null && 'initialDir' in body && typeof body.initialDir === 'string'
-          ? body.initialDir.trim()
-          : '';
-      const config = await settingsStore.getConfig();
-      const initialDir = requestedDir.length > 0 ? requestedDir : config.defaultDownloadDir;
-      try {
-        const selected = await hostAdapter.pickFolder(initialDir);
-        res.json({
-          cancelled: selected === null,
-          path: selected,
-        });
-      } catch (err) {
-        if (err instanceof FolderPickerUnavailableError) {
-          res.status(503).json({ error: err.message, code: err.code });
-          return;
-        }
-        const message = err instanceof Error ? err.message : '打开文件夹选择器失败';
-        res.status(500).json({ error: message });
-      }
-    },
-  );
+  expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {
+    const body: unknown = req.body;
+    const requestedDir =
+      typeof body === 'object' && body !== null && 'initialDir' in body && typeof body.initialDir === 'string'
+        ? body.initialDir.trim()
+        : '';
+    const config = await settingsStore.getConfig();
+    const initialDir = requestedDir.length > 0 ? requestedDir : config.defaultDownloadDir;
+    const selected = await hostAdapter.pickFolder(initialDir);
+    res.json({
+      cancelled: selected === null,
+      path: selected,
+    });
+  });
 
   expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
     const body: unknown = req.body;
@@ -254,16 +200,12 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await testDeepSeekConnection({ apiKey, baseUrl, model }, { clock: hostPlatform.clock }));
   });
 
-  const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse | ApiErrorResponse>) => {
+  const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse>) => {
     const body: unknown = req.body;
     const rawUrl =
       typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
 
-    try {
-      res.json(await ytDlp.inspect(normalizeYouTubeUrl(rawUrl)));
-    } catch (err) {
-      sendInspectError(res, err);
-    }
+    res.json(await ytDlp.inspect(normalizeYouTubeUrl(rawUrl)));
   };
 
   expressApp.post('/api/inspect', handleInspectVideo);
@@ -276,65 +218,47 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await jobOrchestrator.listJobs());
   });
 
-  expressApp.post(
-    '/api/jobs',
-    handleJobRoute<Job>('创建下载任务失败', async (req, res) => {
-      const body: unknown = req.body;
-      const job = await jobOrchestrator.createJob(body);
-      res.status(201).json(job);
-    }),
-  );
+  expressApp.post('/api/jobs', async (req: Request, res: Response<Job>) => {
+    const body: unknown = req.body;
+    const job = await jobOrchestrator.createJob(body);
+    res.status(201).json(job);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/cancel',
-    handleJobRoute<Job>('取消任务失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const job = await jobOrchestrator.cancelJob(jobId);
-      res.json(job);
-    }),
-  );
+  expressApp.post('/api/jobs/:id/cancel', async (req: Request, res: Response<Job>) => {
+    const jobId = jobIdParamOf(req);
+    const job = await jobOrchestrator.cancelJob(jobId);
+    res.json(job);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/retry-download',
-    handleJobRoute<Job>('重试下载失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const job = await jobOrchestrator.retryDownloadJob(jobId);
-      res.json(job);
-    }),
-  );
+  expressApp.post('/api/jobs/:id/retry-download', async (req: Request, res: Response<Job>) => {
+    const jobId = jobIdParamOf(req);
+    const job = await jobOrchestrator.retryDownloadJob(jobId);
+    res.json(job);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/retry-translation',
-    handleJobRoute<Job>('重试翻译失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const job = await jobOrchestrator.retryTranslationJob(jobId);
-      res.json(job);
-    }),
-  );
+  expressApp.post('/api/jobs/:id/retry-translation', async (req: Request, res: Response<Job>) => {
+    const jobId = jobIdParamOf(req);
+    const job = await jobOrchestrator.retryTranslationJob(jobId);
+    res.json(job);
+  });
 
-  expressApp.delete(
-    '/api/jobs/:id',
-    handleJobRoute<DeleteJobResponse>('删除任务记录失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const rawQuery = req.query.deleteFiles;
-      const body: unknown = req.body;
-      const deleteFiles =
-        rawQuery === 'true' ||
-        rawQuery === '1' ||
-        (typeof body === 'object' && body !== null && 'deleteFiles' in body && body.deleteFiles === true);
-      const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
-      res.json(result);
-    }),
-  );
+  expressApp.delete('/api/jobs/:id', async (req: Request, res: Response<DeleteJobResponse>) => {
+    const jobId = jobIdParamOf(req);
+    const rawQuery = req.query.deleteFiles;
+    const body: unknown = req.body;
+    const deleteFiles =
+      rawQuery === 'true' ||
+      rawQuery === '1' ||
+      (typeof body === 'object' && body !== null && 'deleteFiles' in body && body.deleteFiles === true);
+    const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
+    res.json(result);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/open-folder',
-    handleJobRoute<OpenVideoFolderResponse>('打开所在文件夹失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const folderPath = await jobOrchestrator.openVideoFolder(jobId);
-      res.json({ ok: true, folderPath });
-    }),
-  );
+  expressApp.post('/api/jobs/:id/open-folder', async (req: Request, res: Response<OpenVideoFolderResponse>) => {
+    const jobId = jobIdParamOf(req);
+    const folderPath = await jobOrchestrator.openVideoFolder(jobId);
+    res.json({ ok: true, folderPath });
+  });
 
   expressApp.get('/api/events', async (_req: Request, res: Response) => {
     await jobOrchestrator.attachSseClient(res);
@@ -353,13 +277,13 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     });
   }
 
-  expressApp.use('/api', (_req: Request, res: Response<ApiErrorResponse>) => {
-    res.status(404).json({ error: '接口不存在' });
+  expressApp.use('/api', () => {
+    throw new ApiRouteNotFoundError();
   });
 
-  expressApp.use((err: unknown, _req: Request, res: Response<ApiErrorResponse>, _next: NextFunction) => {
-    const message = err instanceof Error ? err.message : '服务器内部错误';
-    res.status(500).json({ error: message });
+  expressApp.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const { status, body } = errorResponseOf(err);
+    res.status(status).json(body);
   });
 
   const server = http.createServer(expressApp);

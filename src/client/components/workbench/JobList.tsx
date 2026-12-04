@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import type { Job, PublicSettings } from '../../../shared/types.js';
 import { errorNotice } from '../../api.js';
+import { isTranslationConfigured, offeredJobCommands } from '../../jobCommands.js';
 import { JobListItem } from './JobListItem.js';
 
 export interface JobListProps {
@@ -47,7 +48,7 @@ export function JobList({
     }
   };
 
-  const translationConfigured = settings?.deepseek.hasApiKey ?? true;
+  const translationConfigured = isTranslationConfigured(settings);
 
   return (
     <section aria-label="任务列表">
@@ -66,26 +67,17 @@ export function JobList({
             <JobListItem
               key={job.id}
               job={job}
+              commands={offeredJobCommands(job, translationConfigured)}
               actionError={jobActionErrors[job.id]}
               onNavigateSettings={onNavigateSettings}
-              onCancel={onCancelJob && (() => runJobAction(job.id, '取消任务失败', () => onCancelJob(job.id)))}
-              onRetryDownload={
-                onRetryDownload && (() => runJobAction(job.id, '重试下载失败', () => onRetryDownload(job.id)))
-              }
-              onRetryTranslation={
-                onRetryTranslation && (() => runJobAction(job.id, '重试翻译失败', () => onRetryTranslation(job.id)))
-              }
-              translationConfigured={translationConfigured}
-              onOpenFolder={
-                onOpenVideoFolder && (() => runJobAction(job.id, '打开所在文件夹失败', () => onOpenVideoFolder(job.id)))
-              }
-              onDelete={
-                onRequestDelete &&
-                (() => {
-                  clearJobActionError(job.id);
-                  onRequestDelete(job);
-                })
-              }
+              onCancel={() => runJobAction(job.id, '取消任务失败', () => onCancelJob?.(job.id))}
+              onRetryDownload={() => runJobAction(job.id, '重试下载失败', () => onRetryDownload?.(job.id))}
+              onRetryTranslation={() => runJobAction(job.id, '重试翻译失败', () => onRetryTranslation?.(job.id))}
+              onOpenFolder={() => runJobAction(job.id, '打开所在文件夹失败', () => onOpenVideoFolder?.(job.id))}
+              onDelete={() => {
+                clearJobActionError(job.id);
+                onRequestDelete?.(job);
+              }}
             />
           ))}
         </div>

@@ -315,6 +315,79 @@ describe('Job lifecycle: cancel races (integration)', () => {
     }
   });
 
+  it('requeues a Job retried while its cancelled download is still finishing, starts the new download only after the old run ends, and drops the old run failure', async () => {
+    const clock = createFakeClock();
+    const oldRunStarted = createDeferred<void>();
+    const releaseOldRun = createDeferred<void>();
+    const newRunStarted = createDeferred<void>();
+    const releaseNewRun = createDeferred<void>();
+    let oldRunEnded = false;
+    let oldRunEndedBeforeNewRun: boolean | null = null;
+
+    const fakeYtDlp = createFakeYtDlp({
+      async download(_call, ctx) {
+        if (fakeYtDlp.calls.filter((c) => c.action === 'download').length === 1) {
+          oldRunStarted.resolve();
+          try {
+            await releaseOldRun.promise;
+            return { stderr: 'ERROR: late failure from the cancelled run', exitCode: 1 };
+          } finally {
+            oldRunEnded = true;
+          }
+        }
+        oldRunEndedBeforeNewRun = oldRunEnded;
+        newRunStarted.resolve();
+        await releaseNewRun.promise;
+        return { files: { [ctx.outputPath('mp4')]: 'fresh-video' } };
+      },
+    });
+    const harness = await createTestApp({
+      fakeYtDlp,
+      hostPlatform: createFakeHostPlatform('linux', { clock }),
+    });
+    harnesses.push(harness);
+
+    try {
+      const job = await postJob(harness, {
+        video: makeSourceVideo({ videoId: 'retryAbrt01', title: 'Retry While Finishing' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
+      });
+      await oldRunStarted.promise;
+
+      const cancelResPromise = fetch(`${harness.baseUrl}/api/jobs/${job.id}/cancel`, { method: 'POST' });
+      await clock.waitForTimer(CANCEL_WAIT_MS);
+      await clock.advance(CANCEL_WAIT_MS);
+      const cancelRes = await cancelResPromise;
+      expect(cancelRes.status).toBe(200);
+      expect(await cancelRes.json()).toMatchObject({ id: job.id, status: 'cancelled' });
+
+      const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-download`, { method: 'POST' });
+      expect(retryRes.status).toBe(200);
+      expect(await readJson(retryRes, isJob)).toMatchObject({ id: job.id, status: 'queued_download' });
+      expect(await statusOf(harness, job.id)).toBe('queued_download');
+
+      releaseOldRun.resolve();
+      await newRunStarted.promise;
+      expect(oldRunEndedBeforeNewRun).toBe(true);
+
+      await harness.app.jobLedger.flush();
+      const running = await harness.app.jobLedger.getById(job.id);
+      expect(running?.status).toBe('downloading');
+      expect(running?.errorMessage).toBeNull();
+
+      releaseNewRun.resolve();
+      await waitForCondition(async () => (await statusOf(harness, job.id)) === 'completed');
+      const done = await harness.app.jobLedger.getById(job.id);
+      expect(done?.errorMessage).toBeNull();
+      expect(await fs.readFile(done?.output.videoFilePath ?? '', 'utf8')).toBe('fresh-video');
+      expect(fakeYtDlp.calls.filter((c) => c.action === 'download')).toHaveLength(2);
+    } finally {
+      releaseOldRun.resolve();
+      releaseNewRun.resolve();
+    }
+  });
+
   it('keeps a job cancelled with no error message when yt-dlp reports a failure after the cancel', async () => {
     const downloadStarted = createDeferred<void>();
     const abortObserved = createDeferred<void>();

@@ -123,9 +123,27 @@ function isRetiredCookieSource(input: unknown): boolean {
   return candidate.mode === 'file' || (candidate.mode === 'browser' && !isSupportedBrowser(candidate.browser));
 }
 
+export class CookieSourceInputError extends Error {
+  readonly code = 'INVALID_COOKIE_SOURCE';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'CookieSourceInputError';
+  }
+}
+
+export class SettingsSaveError extends Error {
+  readonly code = 'SETTINGS_SAVE_FAILED';
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'SettingsSaveError';
+  }
+}
+
 export function validateCookieSourceInput(input: unknown): CookieSource {
   if (!input || typeof input !== 'object') {
-    throw new Error('Cookie Source 配置格式无效');
+    throw new CookieSourceInputError('Cookie Source 配置格式无效');
   }
   const candidate = toRecord(input);
   if (candidate.mode === 'none') {
@@ -136,14 +154,14 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
   }
   if (candidate.mode === 'browser') {
     if (!isSupportedBrowser(candidate.browser)) {
-      throw new Error('仅支持从 Firefox 读取 Cookies；Chromium 内核浏览器请改用扩展同步');
+      throw new CookieSourceInputError('仅支持从 Firefox 读取 Cookies；Chromium 内核浏览器请改用扩展同步');
     }
     return {
       mode: 'browser',
       browser: candidate.browser,
     };
   }
-  throw new Error('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
+  throw new CookieSourceInputError('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
 }
 
 function stringFields<K extends string>(input: unknown, keys: readonly K[]): Partial<Record<K, string>> | undefined {
@@ -315,6 +333,14 @@ export class SettingsStore {
       syncedCookies: await this.syncedCookies.status(),
       cookieMigrationNotice: cfg.cookieMigrationNotice,
     };
+  }
+
+  async save(body: unknown): Promise<PublicSettings> {
+    try {
+      return await this.update(settingsUpdateInputOf(body));
+    } catch (err) {
+      throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
+    }
   }
 
   async update(patch: SettingsUpdateInput): Promise<PublicSettings> {

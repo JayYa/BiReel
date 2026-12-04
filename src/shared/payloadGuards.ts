@@ -1,3 +1,4 @@
+import { isApiErrorCode } from './apiErrors.js';
 import {
   allOf,
   arrayOf,
@@ -67,7 +68,7 @@ export const isYtDlpFailure = objectOf<YtDlpFailure>({
 
 export const isApiErrorResponse = objectOf<ApiErrorResponse>({
   error: isString,
-  code: optional(isString),
+  code: isApiErrorCode,
   failure: optional(isYtDlpFailure),
 });
 

@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import type { ApiErrorResponse, CookieSource, CookiesTestResponse, PublicSettings } from '../shared/types.js';
+import type { CookiesTestResponse, PublicSettings } from '../shared/types.js';
 import { validateCookieSourceInput, type SettingsStore } from './settingsStore.js';
 import type { YtDlp } from './ytDlp/index.js';
 
@@ -23,24 +23,12 @@ export function registerCookieRoutes(expressApp: Express, deps: CookieRoutesDeps
     },
   );
 
-  expressApp.post(
-    '/api/settings/cookies/test',
-    async (req: Request, res: Response<CookiesTestResponse | ApiErrorResponse>) => {
-      const body = bodyRecord(req);
+  expressApp.post('/api/settings/cookies/test', async (req: Request, res: Response<CookiesTestResponse>) => {
+    const body = bodyRecord(req);
 
-      let cookieSource: CookieSource | undefined;
-      if (body.cookieSource !== undefined) {
-        try {
-          cookieSource = validateCookieSourceInput(body.cookieSource);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'Cookie Source 参数无效';
-          res.status(400).json({ error: message });
-          return;
-        }
-      }
-      const ytDlpPath = typeof body.ytDlpPath === 'string' ? body.ytDlpPath : undefined;
+    const cookieSource = body.cookieSource === undefined ? undefined : validateCookieSourceInput(body.cookieSource);
+    const ytDlpPath = typeof body.ytDlpPath === 'string' ? body.ytDlpPath : undefined;
 
-      res.json(await ytDlp.testCookies({ cookieSource, ytDlpPath }));
-    },
-  );
+    res.json(await ytDlp.testCookies({ cookieSource, ytDlpPath }));
+  });
 }

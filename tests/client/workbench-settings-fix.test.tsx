@@ -165,4 +165,35 @@ describe('Workbench: 前往设置 follows the error code, not the message wordin
     expect(await within(jobCard).findByText('任务状态已变化，请刷新后重试（无需修改设置）')).toBeInTheDocument();
     expect(within(jobCard).queryByRole('button', { name: /前往设置/ })).not.toBeInTheDocument();
   });
+
+  it('shows the message of an error whose code this client does not know, without offering 前往设置', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({
+      jobs: ({ defaultDownloadDir }) => [
+        makeSeedJob({
+          id: 'job-future-code',
+          videoId: 'futureCode1',
+          title: 'Future Code Job',
+          status: 'download_failed',
+          errorMessage: '下载失败：网络错误',
+          defaultDownloadDir,
+        }),
+      ],
+    });
+    harnesses.push(backend);
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
+      if (req.method !== 'POST' || !req.url?.endsWith('/retry-download')) return false;
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: '新版服务器才有的错误，请前往设置', code: 'CODE_FROM_A_NEWER_SERVER' }));
+      return true;
+    });
+
+    render(<App apiBaseUrl={proxyUrl} />);
+    const jobList = screen.getByRole('region', { name: '任务列表' });
+    await user.click(await within(jobList).findByRole('button', { name: '重试下载' }));
+
+    const jobCard = within(jobList).getByRole('article', { name: '任务 Future Code Job' });
+    expect(await within(jobCard).findByText('新版服务器才有的错误，请前往设置')).toBeInTheDocument();
+    expect(within(jobCard).queryByRole('button', { name: /前往设置/ })).not.toBeInTheDocument();
+  });
 });

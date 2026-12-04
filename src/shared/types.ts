@@ -1,3 +1,5 @@
+import type { ApiErrorCode } from './apiErrors.js';
+
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 
@@ -177,7 +179,7 @@ export interface YtDlpFailure {
 
 export interface ApiErrorResponse {
   error: string;
-  code?: string;
+  code: ApiErrorCode;
   failure?: YtDlpFailure;
 }
 

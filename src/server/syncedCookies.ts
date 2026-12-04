@@ -19,7 +19,18 @@ export interface PushedCookie {
   expirationDate?: number;
 }
 
-export class SyncedCookiesInputError extends Error {}
+export class SyncedCookiesInputError extends Error {
+  readonly code = 'INVALID_COOKIE_PUSH';
+}
+
+export class CookiePushOriginError extends Error {
+  readonly code = 'UNTRUSTED_COOKIE_PUSH_ORIGIN';
+
+  constructor() {
+    super('只接受来自 BiReel 配套扩展的 Cookies 推送');
+    this.name = 'CookiePushOriginError';
+  }
+}
 
 const FIELD_SEPARATORS = /[\t\r\n]/;
 

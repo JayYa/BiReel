@@ -6,6 +6,8 @@ export interface NormalizedYouTubeUrl {
 }
 
 export class SourceVideoUrlError extends Error {
+  readonly code = 'INVALID_VIDEO_URL';
+
   constructor(message: string) {
     super(message);
     this.name = 'SourceVideoUrlError';

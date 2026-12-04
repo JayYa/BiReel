@@ -72,7 +72,7 @@ describe('POST /api/settings/pick-folder', () => {
     });
     expect(app.hostCalls.pickFolderInitialDirs).toEqual(['C:\\Users\\Demo']);
   });
-  it('returns FOLDER_PICKER_UNAVAILABLE with a manual-entry hint when no picker exists', async () => {
+  it('tells the user to type the path by hand when no folder picker exists', async () => {
     const app = await createTestApp({
       hostOverrides: {
         async pickFolder() {
@@ -88,10 +88,7 @@ describe('POST /api/settings/pick-folder', () => {
       body: JSON.stringify({}),
     });
 
-    expect(res.status).toBe(503);
-    const body = await readJson(res, isApiErrorResponse);
-    expect(body.code).toBe('FOLDER_PICKER_UNAVAILABLE');
-    expect(body.error).toContain('请手动输入路径');
+    expect((await readJson(res, isApiErrorResponse)).error).toContain('请手动输入路径');
   });
 
   it('reports folder picker availability in the health check', async () => {

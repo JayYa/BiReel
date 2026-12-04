@@ -274,7 +274,7 @@ describe('POST /api/videos/inspect', () => {
 
     expect(res.status).toBe(502);
     const body = await readJson(res, isApiErrorResponse);
-    expect(body.code).toBeUndefined();
+    expect(body.code).toBe('YT_DLP_FAILURE');
     expect(body.failure).toMatchObject({ kind: 'login_required' });
     expect(body.failure?.hint).toContain('将 Cookie Source 设为「扩展同步」');
     expect(body.error).toBe(`${body.failure?.message}${body.failure?.hint}`);

@@ -100,4 +100,48 @@ describe('App shell', () => {
     await waitFor(() => expect(within(main).queryByRole('alert')).not.toBeInTheDocument());
     expect(await within(main).findByText(backend.defaultDownloadDir)).toBeInTheDocument();
   });
+
+  it('keeps settings saved while a retried initial load is in flight instead of overwriting them with the stale response', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    const staleResponseGate = createDeferred();
+    let settingsRequests = 0;
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
+      if (req.method !== 'GET' || req.url !== '/api/settings') return false;
+      settingsRequests += 1;
+      if (settingsRequests === 1) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '配置暂不可用' }));
+        return true;
+      }
+      void fetch(`${backend.baseUrl}/api/settings`)
+        .then(async (upstream) => {
+          const body = await upstream.text();
+          await staleResponseGate.promise;
+          res.writeHead(upstream.status, { 'content-type': 'application/json' });
+          res.end(body);
+        })
+        .catch(() => res.destroy());
+      return true;
+    });
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+
+    const main = screen.getByRole('main');
+    const banner = await within(main).findByRole('alert');
+    await user.click(within(banner).getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(settingsRequests).toBe(2));
+
+    const savedDir = `${backend.defaultDownloadDir}-saved`;
+    const downloadDir = screen.getByLabelText('默认下载路径');
+    await user.clear(downloadDir);
+    await user.type(downloadDir, savedDir);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '保存设置' }));
+    const toasts = await screen.findByRole('region', { name: '通知' });
+    expect(await within(toasts).findByText('设置已保存')).toBeInTheDocument();
+
+    staleResponseGate.resolve();
+    await waitFor(() => expect(within(main).queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('默认下载路径')).toHaveValue(savedDir);
+  });
 });

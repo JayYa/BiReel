@@ -10,7 +10,7 @@ import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
 
-export interface RecordedHostCalls {
+interface RecordedHostCalls {
   checkYtDlpPaths: Array<string | undefined>;
   checkFfmpegPaths: Array<string | undefined>;
   pickFolderInitialDirs: Array<string | undefined>;
@@ -18,7 +18,7 @@ export interface RecordedHostCalls {
   openedBrowsers: string[];
 }
 
-export interface FakeHostAdapterBundle {
+interface FakeHostAdapterBundle {
   adapter: HostAdapter;
   calls: RecordedHostCalls;
 }
@@ -193,7 +193,7 @@ async function seedJobsFile(dataDir: string, jobs: Job[]): Promise<void> {
   await fs.writeFile(path.join(dataDir, 'jobs.json'), JSON.stringify({ version: 1, revision, jobs }, null, 2), 'utf8');
 }
 
-export interface RecordedHttpRequest {
+interface RecordedHttpRequest {
   method: string;
   url: string;
   headers: http.IncomingHttpHeaders;
@@ -282,7 +282,7 @@ function isJobSseEvent(value: unknown): value is JobSseEvent {
   );
 }
 
-export interface SseTestClient {
+interface SseTestClient {
   events: JobSseEvent[];
   close: () => void;
   ready: Promise<void>;

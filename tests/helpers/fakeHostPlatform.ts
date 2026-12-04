@@ -7,7 +7,7 @@ import {
   type HostPlatformName,
 } from '../../src/server/hostPlatform.js';
 
-export interface RecordedCommand {
+interface RecordedCommand {
   kind: 'execFile' | 'spawn';
   command: string;
   args: string[];

@@ -17,10 +17,14 @@ async function breakDownloadDir(harness: TestAppHarness): Promise<void> {
   const invalidFilePath = path.join(harness.dataDir, 'not-a-directory.txt');
   await fs.mkdir(harness.dataDir, { recursive: true });
   await fs.writeFile(invalidFilePath, 'file', 'utf8');
+  await putSettings(harness, { defaultDownloadDir: invalidFilePath });
+}
+
+async function putSettings(harness: TestAppHarness, body: unknown): Promise<void> {
   const res = await fetch(`${harness.baseUrl}/api/settings`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ defaultDownloadDir: invalidFilePath }),
+    body: JSON.stringify(body),
   });
   expect(res.status).toBe(200);
 }
@@ -42,6 +46,27 @@ describe('Job lifecycle: error precedence over an invalid download directory', (
         subtitleTrack: makeEnglishTrack(),
       }),
     });
+
+    expect(res.status).toBe(400);
+    expect(await readJson(res, isApiErrorResponse)).toMatchObject({ code: 'MISSING_DEEPSEEK_API_KEY' });
+  });
+
+  it('retrying the download of a non-Chinese Subtitle Job without a DeepSeek key reports the missing key, not the download directory', async () => {
+    const harness = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        async download() {
+          return { exitCode: 1, stdout: '', stderr: 'ERROR: network timeout' };
+        },
+      }),
+    });
+    harnesses.push(harness);
+    await putSettings(harness, { deepseek: { apiKey: 'sk-cleared-later' } });
+    const created = await createDownloadJob(harness.baseUrl, makeSourceVideo(), makeEnglishTrack());
+    await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
+    await putSettings(harness, { deepseek: { apiKey: '' } });
+    await breakDownloadDir(harness);
+
+    const res = await fetch(`${harness.baseUrl}/api/jobs/${created.id}/retry-download`, { method: 'POST' });
 
     expect(res.status).toBe(400);
     expect(await readJson(res, isApiErrorResponse)).toMatchObject({ code: 'MISSING_DEEPSEEK_API_KEY' });

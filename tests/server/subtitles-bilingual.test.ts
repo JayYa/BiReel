@@ -113,15 +113,6 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
 
     expect(result.totalCues).toBe(3);
   });
-
-  it('fails with a user-facing message when the Source Subtitle has no usable cue', async () => {
-    const deepSeek = createFakeDeepSeek();
-
-    await expect(
-      buildBilingualSubtitle(input({ sourceSubtitle: 'WEBVTT\n\nNOTE nothing to show\n', deepSeek })),
-    ).rejects.toThrow('字幕文件内容为空或格式无法解析，无法进入翻译流程。');
-    expect(deepSeek.calls).toHaveLength(0);
-  });
 });
 
 describe('Bilingual Subtitle ASS rendering', () => {

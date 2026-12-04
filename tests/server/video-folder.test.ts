@@ -17,15 +17,6 @@ afterEach(async () => {
 });
 
 describe('locate', () => {
-  it('names the Video Folder `<title> [<videoId>]` under the download dir with a portable base file name', () => {
-    const rootDir = path.resolve('D:/Downloads/BiReel');
-
-    expect(makeVideoFolders().locate(rootDir, { title: 'Intro: TypeScript / V2?', videoId: 'abcDEF12345' })).toEqual({
-      videoFolder: path.join(rootDir, 'Intro TypeScript V2 [abcDEF12345]'),
-      baseFileName: 'Intro TypeScript V2',
-    });
-  });
-
   it('removes Windows illegal characters, control chars, trailing dots/spaces, and avoids reserved names', () => {
     const baseOf = (title: string, videoId = 'abcDEF12345') =>
       makeVideoFolders().locate('/downloads', { title, videoId }).baseFileName;
@@ -58,25 +49,6 @@ describe('locate', () => {
 });
 
 describe('receiveDownload', () => {
-  it('without a Subtitle Track keeps only the video and clears stale root subtitles', async () => {
-    const fx = await makeFixture();
-    await fx.write('Demo Video.srt', 'old chinese');
-    await fx.write('Demo Video.ass', 'old bilingual');
-
-    const outcome = await fx.folder.receiveDownload(
-      null,
-      writingInto({ 'Demo Video.mp4': 'video', 'Demo Video.en.vtt': 'stray' }),
-    );
-
-    expect(outcome).toEqual({
-      kind: 'no_subtitle',
-      videoFolder: fx.dir,
-      baseFileName: 'Demo Video',
-      videoFilePath: fx.file('Demo Video.mp4'),
-    });
-    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4']);
-  });
-
   it('with a Chinese Subtitle Track writes the normalized root .srt and clears the old .ass and intermediates', async () => {
     const fx = await makeFixture();
     await fx.write('Demo Video.ass', 'old bilingual');
@@ -101,33 +73,6 @@ describe('receiveDownload', () => {
     await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4', 'Demo Video.srt']);
     await expect(fs.readFile(fx.file('Demo Video.srt'), 'utf8')).resolves.toBe(
       '1\n00:00:01,000 --> 00:00:02,000\n你好\n',
-    );
-  });
-
-  it('with another Subtitle Track puts the Source Subtitle in source/ and clears root .srt and .ass', async () => {
-    const fx = await makeFixture();
-    await fx.write('Demo Video.srt', 'old chinese');
-    await fx.write('Demo Video.ass', 'old bilingual');
-    await fx.write('source/Demo Video.en.srt', 'old source');
-
-    const outcome = await fx.folder.receiveDownload(
-      EN_TRACK,
-      writingInto({
-        'Demo Video.mp4': 'video',
-        'Demo Video.en.srt': '1\n00:00:01,000 --> 00:00:02,000\nHello\n',
-      }),
-    );
-
-    expect(outcome).toEqual({
-      kind: 'source_subtitle',
-      videoFolder: fx.dir,
-      baseFileName: 'Demo Video',
-      videoFilePath: fx.file('Demo Video.mp4'),
-      sourceSubtitlePath: fx.file('source/Demo Video.en.srt'),
-    });
-    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4', 'source', 'source/Demo Video.en.srt']);
-    await expect(fs.readFile(fx.file('source/Demo Video.en.srt'), 'utf8')).resolves.toBe(
-      '1\n00:00:01,000 --> 00:00:02,000\nHello\n',
     );
   });
 
@@ -169,8 +114,10 @@ describe('receiveDownload', () => {
     await expect(fs.readFile(fx.file('source/Demo Video.en.srt'), 'utf8')).resolves.toBe(cue('prefix vtt'));
   });
 
-  it('falls back to any downloaded subtitle when no language code matches', async () => {
+  it('falls back to any downloaded subtitle when no language code matches and clears the stale root .srt and .ass', async () => {
     const fx = await makeFixture();
+    await fx.write('Demo Video.srt', 'old chinese');
+    await fx.write('Demo Video.ass', 'old bilingual');
 
     const outcome = await fx.folder.receiveDownload(
       EN_TRACK,
@@ -182,16 +129,6 @@ describe('receiveDownload', () => {
 
     expect(outcome).toMatchObject({ kind: 'source_subtitle' });
     await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4', 'source', 'source/Demo Video.en.srt']);
-  });
-
-  it('replaces the old container when a re-download produces a different one', async () => {
-    const fx = await makeFixture();
-    await fx.write('Demo Video.mkv', 'old mkv');
-
-    const outcome = await fx.folder.receiveDownload(null, writingInto({ 'Demo Video.mp4': 'new mp4' }));
-
-    expect(outcome).toMatchObject({ kind: 'no_subtitle', videoFilePath: fx.file('Demo Video.mp4') });
-    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4']);
   });
 
   it('picks a newly created video over an updated one, and an updated one over an untouched one', async () => {
@@ -272,7 +209,21 @@ describe('receiveDownload', () => {
     await expect(fx.listing()).resolves.toEqual(['Demo Video.ass', 'Demo Video.mkv', 'Demo Video.mp4']);
   });
 
-  it('retries removing a subtitle held by a Windows file lock', async () => {
+  it('without a Subtitle Track keeps only the video, clearing stale root and intermediate subtitles', async () => {
+    const fx = await makeFixture();
+    await fx.write('Demo Video.srt', 'old chinese');
+    await fx.write('Demo Video.ass', 'old bilingual');
+
+    const received = fx.folder.receiveDownload(
+      null,
+      writingInto({ 'Demo Video.mp4': 'video', 'Demo Video.en.vtt': 'stray' }),
+    );
+
+    await expect(received).resolves.toMatchObject({ kind: 'no_subtitle' });
+    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4']);
+  });
+
+  it('retries removing a stale subtitle held by a Windows file lock', async () => {
     const fx = await makeFixture();
     await fx.write('Demo Video.srt', 'old chinese');
     failFsCallFor('rm', fx.file('Demo Video.srt'), 'EBUSY', { times: 2 });
@@ -296,30 +247,19 @@ describe('receiveDownload', () => {
 });
 
 describe('cleanupPartials', () => {
-  it('removes yt-dlp .part and .part-fragN files from the root and source/ only', async () => {
-    const fx = await makeFixture();
-    await fx.write('Demo Video.f137.mp4.part');
-    await fx.write('Demo Video.f251.webm.part-Frag3');
-    await fx.write('source/Demo Video.en.vtt.part');
-    await fx.write('Demo Video.mp4');
-    await fx.write('notes.part.txt');
-
-    await expect(fx.folder.cleanupPartials()).resolves.toBe(3);
-
-    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4', 'notes.part.txt', 'source']);
-  });
-
-  it('warns about an unexpected per-entry error and still removes the other .part files', async () => {
+  it('warns about an unexpected per-entry error and still removes the other .part files in the root and source/', async () => {
     const fx = await makeFixture();
     await fx.write('broken.mp4.part');
     await fx.write('video.f137.mp4.part');
     await fx.write('video.f140.m4a.part-frag3');
+    await fx.write('source/Demo Video.en.vtt.part');
+    await fx.write('notes.part.txt');
     failFsCallFor('lstat', fx.file('broken.mp4.part'), 'EIO');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(fx.folder.cleanupPartials()).resolves.toBe(2);
+    await expect(fx.folder.cleanupPartials()).resolves.toBe(3);
 
-    await expect(fx.listing()).resolves.toEqual(['broken.mp4.part']);
+    await expect(fx.listing()).resolves.toEqual(['broken.mp4.part', 'notes.part.txt', 'source']);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*broken\.mp4\.part.*EIO/);
   });

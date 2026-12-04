@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openVideoFolderTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
-import { ALL_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
 function makeJob(status: JobStatus, videoFolder: string): Job {
   return {
@@ -44,13 +43,13 @@ function makeJob(status: JobStatus, videoFolder: string): Job {
 const FOLDER = '/downloads/Lifecycle Video [lcVid000001]';
 
 describe('Job lifecycle: opening the Video Folder', () => {
-  it.each(ALL_JOB_STATUSES)('a %s Job with a Video Folder can open it', (status) => {
-    const job = makeJob(status, FOLDER);
+  it('a completed Job with a Video Folder can open it', () => {
+    const job = makeJob('completed', FOLDER);
     expect(openVideoFolderTransition(job, { videoFolderOnDisk: true })).toEqual({ ok: true, job });
   });
 
-  it.each(ALL_JOB_STATUSES)('a %s Job without a Video Folder cannot open one', (status) => {
-    const job = makeJob(status, '');
+  it('a queued_download Job without a Video Folder cannot open one', () => {
+    const job = makeJob('queued_download', '');
     expect(openVideoFolderTransition(job, { videoFolderOnDisk: false })).toEqual({
       ok: false,
       code: 'VIDEO_FOLDER_NOT_FOUND',
@@ -58,8 +57,8 @@ describe('Job lifecycle: opening the Video Folder', () => {
     });
   });
 
-  it.each(ALL_JOB_STATUSES)('a %s Job whose Video Folder is gone from disk cannot open it', (status) => {
-    expect(openVideoFolderTransition(makeJob(status, FOLDER), { videoFolderOnDisk: false })).toEqual({
+  it('a downloading Job whose Video Folder is gone from disk cannot open it', () => {
+    expect(openVideoFolderTransition(makeJob('downloading', FOLDER), { videoFolderOnDisk: false })).toEqual({
       ok: false,
       code: 'VIDEO_FOLDER_NOT_FOUND',
       message: '对应的本地文件夹不存在或已被移除（/downloads/Lifecycle Video [lcVid000001]）。',

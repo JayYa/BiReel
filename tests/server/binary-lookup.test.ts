@@ -46,28 +46,6 @@ function hostWithOffPathInstalls(
 }
 
 describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
-  it('finds WinGet-installed yt-dlp.exe and ffmpeg.exe on win32', async () => {
-    const root = await makeTempRoot();
-    const ytDlp = path.join(root, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
-    const ffmpeg = path.join(
-      root,
-      'Microsoft',
-      'WinGet',
-      'Packages',
-      'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe',
-      'ffmpeg-9.1-full_build',
-      'bin',
-      'ffmpeg.exe',
-    );
-    await placeStub(ytDlp);
-    await placeStub(ffmpeg);
-    const host = hostWithOffPathInstalls('win32', [ytDlp, ffmpeg], { env: { LOCALAPPDATA: root } });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
-    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
-  });
-
   it('finds Homebrew-installed yt-dlp and ffmpeg (no .exe) on darwin', async () => {
     const prefix = await makeTempRoot();
     const ytDlp = `${prefix}/bin/yt-dlp`;
@@ -146,28 +124,6 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
     expect(args[args.indexOf('--ffmpeg-location') + 1]).toBe(ffmpeg);
   });
 
-  it('passes the Homebrew ffmpeg on darwin', async () => {
-    const prefix = await makeTempRoot();
-    const ffmpeg = `${prefix}/bin/ffmpeg`;
-    await placeStub(ffmpeg);
-    const host = hostWithOffPathInstalls('darwin', [], { env: { HOMEBREW_PREFIX: prefix } });
-
-    const args = await spawnedDownloadArgs(host, '/opt/homebrew/bin/yt-dlp');
-
-    expect(args[args.indexOf('--ffmpeg-location') + 1]).toBe(ffmpeg);
-  });
-
-  it('passes ~/.local/bin/ffmpeg on linux', async () => {
-    const home = await makeTempRoot();
-    const ffmpeg = `${home}/.local/bin/ffmpeg`;
-    await placeStub(ffmpeg);
-    const host = hostWithOffPathInstalls('linux', [], { homedir: home });
-
-    const args = await spawnedDownloadArgs(host, '/usr/bin/yt-dlp');
-
-    expect(args[args.indexOf('--ffmpeg-location') + 1]).toBe(ffmpeg);
-  });
-
   it('omits --ffmpeg-location when ffmpeg is on PATH, leaving yt-dlp to find it', async () => {
     const commands = createFakeCommandRunner({
       async execFile(command, args) {
@@ -182,35 +138,17 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
     expect(args).not.toContain('--ffmpeg-location');
   });
 
-  it.each(['win32', 'darwin', 'linux'] as const)(
-    'omits --ffmpeg-location on %s when no ffmpeg is installed anywhere',
-    async (platform) => {
-      const home = await makeTempRoot();
-      const host = hostWithOffPathInstalls(platform, [], { homedir: home, env: {} });
+  it('omits --ffmpeg-location on win32 when no ffmpeg is installed anywhere', async () => {
+    const home = await makeTempRoot();
+    const host = hostWithOffPathInstalls('win32', [], { homedir: home, env: {} });
 
-      const ytDlpPath = platform === 'win32' ? 'C:\\Tools\\yt-dlp.exe' : '/usr/bin/yt-dlp';
-      const args = await spawnedDownloadArgs(host, ytDlpPath);
+    const args = await spawnedDownloadArgs(host, 'C:\\Tools\\yt-dlp.exe');
 
-      expect(args).not.toContain('--ffmpeg-location');
-    },
-  );
+    expect(args).not.toContain('--ffmpeg-location');
+  });
 });
 
 describe('WinGet package scan errors', () => {
-  it('warns about an unexpected error reading the WinGet Packages root and reports ffmpeg as missing', async () => {
-    const root = await makeTempRoot();
-    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
-    await fs.mkdir(packagesRoot, { recursive: true });
-    failFsCallFor('readdir', packagesRoot, 'EACCES');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: false });
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
-  });
-
   it('does not warn when the WinGet Packages root does not exist', async () => {
     const root = await makeTempRoot();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

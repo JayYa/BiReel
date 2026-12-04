@@ -242,21 +242,13 @@ describe('POST /api/settings/deepseek/test', () => {
     const app = await createTestApp();
     harnesses.push(app);
 
-    const invalid = await testConnection(app, { apiKey: 'sk-key', baseUrl: 'not-a-valid-url' });
-    expect(invalid).toMatchObject({ ok: false, baseUrl: 'not-a-valid-url', latencyMs: 0 });
+    const invalid = await testConnection(app, { apiKey: 'sk-key', baseUrl: ' not-a-valid-url/ ', model: ' ' });
+    expect(invalid).toMatchObject({ ok: false, baseUrl: 'not-a-valid-url', model: 'deepseek-flash', latencyMs: 0 });
     expect(invalid.message).toContain('格式不正确');
 
     const ftp = await testConnection(app, { apiKey: 'sk-key', baseUrl: 'ftp://example.com' });
     expect(ftp.ok).toBe(false);
     expect(ftp.message).toContain('仅支持 http:// 或 https://');
-  });
-
-  it('reports the invalid Base URL the way the other results do, without its trailing slash', async () => {
-    const app = await createTestApp();
-    harnesses.push(app);
-
-    const invalid = await testConnection(app, { apiKey: 'sk-key', baseUrl: ' not-a-valid-url/ ', model: ' ' });
-    expect(invalid).toMatchObject({ ok: false, baseUrl: 'not-a-valid-url', model: 'deepseek-flash', latencyMs: 0 });
   });
 
   it('asks for an API Key before judging the Base URL when both are missing or wrong', async () => {

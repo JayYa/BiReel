@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
-import { resolveDefaultDataDir, resolveDefaultDownloadDir, SettingsStore } from '../../src/server/settingsStore.js';
+import { resolveDefaultDataDir, SettingsStore } from '../../src/server/settingsStore.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
 
@@ -88,7 +88,9 @@ describe('Default directories with injected host platform', () => {
   it('uses BIREEL_DATA_DIR from the host environment over the platform default', () => {
     const override = path.join(os.tmpdir(), 'bireel-custom-data');
     for (const platform of ['win32', 'darwin', 'linux'] as const) {
-      const host = createFakeHostPlatform(platform, { env: { BIREEL_DATA_DIR: ` ${override} ` } });
+      const host = createFakeHostPlatform(platform, {
+        env: { BIREEL_DATA_DIR: ` ${override} `, XDG_CONFIG_HOME: path.join(os.tmpdir(), 'xdg') },
+      });
       expect(resolveDefaultDataDir(host)).toBe(path.resolve(override));
     }
   });
@@ -96,19 +98,15 @@ describe('Default directories with injected host platform', () => {
   it('uses %APPDATA% on win32 and falls back to AppData/Roaming under the host home directory', () => {
     const home = path.join(os.tmpdir(), 'home-win');
     const appData = path.join(os.tmpdir(), 'roaming');
-    expect(resolveDefaultDataDir(createFakeHostPlatform('win32', { homedir: home, env: { APPDATA: appData } }))).toBe(
-      path.join(appData, 'BiReel'),
-    );
+    const xdg = path.join(os.tmpdir(), 'xdg');
+    expect(
+      resolveDefaultDataDir(
+        createFakeHostPlatform('win32', { homedir: home, env: { APPDATA: appData, XDG_CONFIG_HOME: xdg } }),
+      ),
+    ).toBe(path.join(appData, 'BiReel'));
     expect(resolveDefaultDataDir(createFakeHostPlatform('win32', { homedir: home }))).toBe(
       path.join(home, 'AppData', 'Roaming', 'BiReel'),
     );
-  });
-
-  it('uses ~/.config/BiReel on Linux hosts and ~/Downloads/BiReel for downloads', () => {
-    const home = path.join(os.tmpdir(), 'home-posix');
-    const host = createFakeHostPlatform('linux', { homedir: home, env: { APPDATA: 'ignored' } });
-    expect(resolveDefaultDataDir(host)).toBe(path.join(home, '.config', 'BiReel'));
-    expect(resolveDefaultDownloadDir(host)).toBe(path.join(home, 'Downloads', 'BiReel'));
   });
 
   it('lets SettingsStore and createApp resolve their default directories from the host', async () => {

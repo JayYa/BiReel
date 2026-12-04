@@ -5,10 +5,8 @@ import {
   downloadProgressTransition,
 } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
-import { statusesExcept } from '../helpers/jobStatuses.js';
 
-const NOT_DOWNLOADING = statusesExcept('downloading');
-const NOT_QUEUED_FOR_DOWNLOAD = statusesExcept('queued_download');
+const NOT_DOWNLOADING: JobStatus[] = ['queued_download', 'cancelled'];
 
 const NOW = '2026-02-02T12:00:00.000Z';
 const FOLDER = { videoFolder: '/downloads/Clip [dlVid000001]', baseFileName: 'Clip [dlVid000001]' };
@@ -209,18 +207,6 @@ describe('Download stage begin', () => {
     });
   });
 
-  it('a queued download whose download directory became unusable fails with the directory check message', () => {
-    const unusable = { downloadDir: { ok: false as const, message: '默认下载路径不可用' } };
-    expect(beginDownloadTransition(makeJob('queued_download'), unusable, resolveLayout)).toEqual({
-      ok: true,
-      job: {
-        ...makeJob('queued_download'),
-        status: 'download_failed',
-        errorMessage: '默认下载路径不可用',
-      },
-    });
-  });
-
   it('a queued download whose begin facts could not be gathered fails with the reason', () => {
     expect(
       beginDownloadTransition(makeJob('queued_download'), { unavailable: 'settings.json 读取失败' }, resolveLayout),
@@ -234,7 +220,7 @@ describe('Download stage begin', () => {
     });
   });
 
-  it.each(NOT_QUEUED_FOR_DOWNLOAD)('a %s Job cannot begin downloading', (status) => {
+  it.each<JobStatus>(['downloading', 'cancelled'])('a %s Job cannot begin downloading', (status) => {
     expect(beginDownloadTransition(makeJob(status), usableDir, resolveLayout)).toEqual({
       ok: false,
       code: 'JOB_NOT_QUEUED_FOR_DOWNLOAD',

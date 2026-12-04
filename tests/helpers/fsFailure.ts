@@ -71,7 +71,7 @@ export function failFsCallFor(
   }
 }
 
-export interface HeldFsCall {
+interface HeldFsCall {
   reached: Promise<void>;
   release(): void;
 }

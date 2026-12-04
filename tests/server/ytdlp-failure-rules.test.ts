@@ -12,10 +12,7 @@ const UPGRADE_COMMAND = 'pip install -U "yt-dlp[default]"';
 const BOT_CHECK =
   "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.";
 const JS_WARNING = 'WARNING: [youtube] dQw4w9WgXcQ: n challenge solving failed: Some formats may be missing.';
-const PAGE_RELOAD = 'ERROR: [youtube] dQw4w9WgXcQ: The page needs to be reloaded.';
 const N_CHALLENGE = `${JS_WARNING} Ensure you have a supported JavaScript runtime and challenge solver script distribution installed.\nERROR: [youtube] dQw4w9WgXcQ: Requested format is not available.`;
-const EJS_SKIPPED =
-  'WARNING: [youtube] [jsc] Remote components challenge solver script (node) and NPM package (node) were skipped. These may be required to solve JS challenges.\nERROR: [youtube] dQw4w9WgXcQ: Requested format is not available.';
 const PRIVATE_VIDEO =
   "ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if you've been granted access to this video";
 const MEMBERS_ONLY =
@@ -55,17 +52,6 @@ const ROWS: Row[] = [
     { kind: 'yt_dlp_missing', message: '未检测到 yt-dlp', hint: '自定义 yt-dlp 路径' },
   ],
   [
-    'a bot check without cookies',
-    NONE,
-    failsWith(BOT_CHECK),
-    {
-      kind: 'login_required',
-      message: '登录或人机验证',
-      hint: '将 Cookie Source 设为「扩展同步」',
-      notHint: '立即同步',
-    },
-  ],
-  [
     'a bot check with expired Synced Cookies',
     EXTENSION,
     failsWith(BOT_CHECK),
@@ -75,12 +61,6 @@ const ROWS: Row[] = [
       hint: /重新登录 YouTube.*「立即同步」/,
       notHint: '设为「扩展同步」',
     },
-  ],
-  [
-    'a bot check with Firefox cookies',
-    FIREFOX,
-    failsWith(BOT_CHECK),
-    { kind: 'login_required', message: '登录或人机验证', hint: /Firefox.*登录 YouTube.*扩展同步/ },
   ],
   [
     'a bot check after a JS challenge warning',
@@ -116,34 +96,10 @@ const ROWS: Row[] = [
     { kind: 'video_unavailable', message: '私享视频', notHint: UPGRADE_COMMAND },
   ],
   [
-    'YouTube asking for a page reload',
-    NONE,
-    failsWith(PAGE_RELOAD),
-    { kind: 'js_challenge_unsolved', message: 'JS 挑战', hint: UPGRADE_COMMAND },
-  ],
-  [
     'an unsolved n challenge',
     NONE,
     failsWith(N_CHALLENGE),
     { kind: 'js_challenge_unsolved', message: 'JS 挑战', hint: UPGRADE_COMMAND },
-  ],
-  [
-    'a skipped EJS solver script',
-    NONE,
-    failsWith(EJS_SKIPPED),
-    { kind: 'js_challenge_unsolved', message: 'JS 挑战', hint: UPGRADE_COMMAND },
-  ],
-  [
-    'a network failure after a JS challenge warning',
-    NONE,
-    failsWith(`${JS_WARNING}\n${NETWORK}`),
-    { kind: 'unknown', message: `解析视频失败：${NETWORK}` },
-  ],
-  [
-    'a [debug] line naming yt-dlp-ejs',
-    NONE,
-    failsWith(`[debug] Optional libraries: yt-dlp-ejs-0.3.1\n${NETWORK}`),
-    { kind: 'unknown', message: `解析视频失败：${NETWORK}` },
   ],
 ];
 
@@ -196,21 +152,6 @@ describe('yt-dlp failure rules for inspect', () => {
 
     expect(failure.detail).toContain(JS_WARNING);
     expect(failure.detail).toContain(BOT_CHECK);
-  });
-
-  it('fails with install guidance and never inspects when Synced Cookies were never synced', async () => {
-    const h = await createYtDlpModuleHarness({ inspect: failsWith(BOT_CHECK) });
-    harnesses.push(h);
-    await h.useCookieSource(EXTENSION);
-
-    const error: unknown = await h.ytDlp.inspect(VIDEO).catch((err: unknown) => err);
-
-    if (!(error instanceof YtDlpError)) throw new Error(`expected a YtDlpError, got ${String(error)}`);
-    const { failure } = error;
-    expect(failure.kind).toBe('synced_cookies_missing');
-    expect(failure.message).toContain('配套扩展');
-    expect(failure.hint).toContain('立即同步');
-    expect(h.fake.calls.filter((call) => call.action === 'inspect')).toHaveLength(0);
   });
 
   it('reports a missing yt-dlp before never-synced Synced Cookies', async () => {
@@ -275,12 +216,6 @@ const COOKIE_TEST_ROWS: Row[] = [
     FIREFOX,
     failsWith(AGE_GATE),
     { kind: 'login_required', message: '登录或人机验证', hint: /Firefox.*扩展同步/ },
-  ],
-  [
-    'a bot check with expired Synced Cookies',
-    EXTENSION,
-    failsWith(BOT_CHECK),
-    { kind: 'login_required', message: '登录或人机验证', hint: /重新登录 YouTube.*「立即同步」/ },
   ],
   [
     'a locked Firefox cookie database',

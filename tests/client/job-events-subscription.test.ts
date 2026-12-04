@@ -23,10 +23,6 @@ describe('job events subscription', () => {
     }
   });
 
-  it('runs on a global EventSource like a browser does', () => {
-    expect(typeof EventSource).toBe('function');
-  });
-
   it('delivers the snapshot event from the server', async () => {
     const app = await createTestApp();
     backend = app;

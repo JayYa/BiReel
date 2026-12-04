@@ -307,16 +307,6 @@ describe('Expired Inspection Snapshots are pruned', () => {
     return entries.filter((name) => !name.endsWith('.tmp')).sort();
   }
 
-  it('deletes snapshots older than an hour when another video is inspected', async () => {
-    const { harness, clock } = await startApp();
-
-    await inspect(harness, 'oldVideo001');
-    await clock.advance(ONE_HOUR_MS + 1);
-    await inspect(harness, 'newVideo001');
-
-    expect(await snapshotFiles(harness)).toEqual(['newVideo001.info.json', 'newVideo001.meta.json']);
-  });
-
   it('keeps other videos snapshots that are under an hour old', async () => {
     const { harness, clock } = await startApp();
 

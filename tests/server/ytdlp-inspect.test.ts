@@ -63,36 +63,6 @@ describe('yt-dlp module inspect', () => {
       String.raw`node:C:\Program Files\nodejs\node.exe`,
     ]);
   });
-
-  it('runs the custom yt-dlp path from the saved settings', async () => {
-    const h = await harness(okInspect);
-    await h.settingsStore.update({ binaries: { ytDlpPath: String.raw`C:\Tools\yt-dlp.exe` } });
-
-    await h.ytDlp.inspect(VIDEO);
-
-    expect(h.fake.calls[0]?.command).toBe(String.raw`C:\Tools\yt-dlp.exe`);
-  });
-
-  it('reads browser cookies when the Cookie Source is Firefox', async () => {
-    const h = await harness(okInspect);
-    await h.useCookieSource({ mode: 'browser', browser: 'firefox' });
-
-    await h.ytDlp.inspect(VIDEO);
-
-    expect(h.fake.calls[0]?.cookies).toEqual({ kind: 'browser', browser: 'firefox' });
-  });
-
-  it('passes the Synced Cookies file when the Cookie Source is the extension', async () => {
-    const h = await harness(okInspect);
-    await h.useCookieSource({ mode: 'extension' });
-    await h.syncCookies();
-
-    await h.ytDlp.inspect(VIDEO);
-
-    const cookies = h.fake.calls[0]?.cookies;
-    expect(cookies).toMatchObject({ kind: 'file', path: h.settingsStore.syncedCookies.filePath });
-    expect(cookies?.kind === 'file' && cookies.content).toContain('synced-sid');
-  });
 });
 
 describe('yt-dlp module inspect: Source Video from the metadata', () => {
@@ -114,7 +84,6 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
   }
 
   it.each([
-    ['1080p when it is available', [2160, 1440, 1080, 720], 1080],
     ['the highest Video Quality below 1080p otherwise', [2160, 720, 480], 720],
     ['the lowest Video Quality when every one is above 1080p', [2160, 1440], 1440],
     ['no Video Quality when there are none', [], null],

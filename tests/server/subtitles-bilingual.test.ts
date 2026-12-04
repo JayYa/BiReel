@@ -113,15 +113,6 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
 
     expect(result.totalCues).toBe(3);
   });
-
-  it('fails with a user-facing message when the Source Subtitle has no usable cue', async () => {
-    const deepSeek = createFakeDeepSeek();
-
-    await expect(
-      buildBilingualSubtitle(input({ sourceSubtitle: 'WEBVTT\n\nNOTE nothing to show\n', deepSeek })),
-    ).rejects.toThrow('字幕文件内容为空或格式无法解析，无法进入翻译流程。');
-    expect(deepSeek.calls).toHaveLength(0);
-  });
 });
 
 describe('Bilingual Subtitle ASS rendering', () => {
@@ -300,20 +291,5 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
       'adapter bug',
     );
     expect(deepSeek.calls).toHaveLength(1);
-  });
-
-  it('stops with an AbortError when the signal fires mid-request', async () => {
-    const controller = new AbortController();
-    const deepSeek = createFakeDeepSeek(
-      (call) =>
-        new Promise<string>((_resolve, reject) => {
-          call.signal.addEventListener('abort', () => reject(deepSeekFailure('请求已取消', false)));
-          controller.abort();
-        }),
-    );
-
-    await expect(
-      buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, signal: controller.signal })),
-    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

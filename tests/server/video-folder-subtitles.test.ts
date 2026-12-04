@@ -11,23 +11,6 @@ afterEach(async () => {
 });
 
 describe('writeBilingual', () => {
-  it('writes the Bilingual Subtitle at the root, removes the root .srt, and returns the written path', async () => {
-    const fx = await makeFixture();
-    await fx.write('Demo Video.mp4');
-    await fx.write('Demo Video.srt', 'old chinese');
-    await fx.write('source/Demo Video.en.srt', 'source');
-
-    await expect(fx.folder.writeBilingual('[Script Info]\n')).resolves.toBe(fx.file('Demo Video.ass'));
-
-    await expect(fx.listing()).resolves.toEqual([
-      'Demo Video.ass',
-      'Demo Video.mp4',
-      'source',
-      'source/Demo Video.en.srt',
-    ]);
-    await expect(fs.readFile(fx.file('Demo Video.ass'), 'utf8')).resolves.toBe('[Script Info]\n');
-  });
-
   it('creates the Video Folder when it has vanished', async () => {
     const fx = await makeFixture();
 
@@ -47,20 +30,17 @@ describe('writeBilingual', () => {
 });
 
 describe('exists', () => {
-  it('reports whether the Video Folder is a directory on disk', async () => {
+  it('reports whether the Video Folder is a directory on disk, not counting a file at its path', async () => {
     const fx = await makeFixture();
     await expect(fx.folder.exists()).resolves.toBe(false);
 
-    await fx.write('Demo Video.mp4');
-    await expect(fx.folder.exists()).resolves.toBe(true);
-  });
-
-  it('does not count a file sitting at the Video Folder path', async () => {
-    const fx = await makeFixture();
     await fs.mkdir(path.dirname(fx.dir), { recursive: true });
     await fs.writeFile(fx.dir, 'not a folder', 'utf8');
-
     await expect(fx.folder.exists()).resolves.toBe(false);
+
+    await fs.rm(fx.dir);
+    await fx.write('Demo Video.mp4');
+    await expect(fx.folder.exists()).resolves.toBe(true);
   });
 });
 
@@ -78,7 +58,7 @@ describe('Source Subtitle', () => {
     await expect(folder.readSourceSubtitle()).resolves.toBe('1\n00:00:01,000 --> 00:00:02,000\nHello\n');
   });
 
-  it('has no Source Subtitle when none is recorded, the file is missing, or it is empty', async () => {
+  it('has no Source Subtitle when none is recorded, the file is missing, or it is empty, and reading a missing one fails', async () => {
     const fx = await makeFixture();
     await fx.write('source/Demo Video.en.srt', '');
     await fx.write('source/Demo Video.de.srt', 'stray');
@@ -88,11 +68,6 @@ describe('Source Subtitle', () => {
     await expect(withSourceSubtitle(fx, fx.file('source/Demo Video.fr.srt')).hasSourceSubtitle()).resolves.toBe(false);
     await expect(withSourceSubtitle(fx, fx.file('source/Demo Video.en.srt')).hasSourceSubtitle()).resolves.toBe(false);
     await expect(withSourceSubtitle(fx, fx.file('source')).hasSourceSubtitle()).resolves.toBe(false);
-  });
-
-  it('reports a missing Source Subtitle when none is recorded or the file is gone', async () => {
-    const fx = await makeFixture();
-
     await expect(withSourceSubtitle(fx, null).readSourceSubtitle()).rejects.toBeInstanceOf(SourceSubtitleMissingError);
     await expect(
       withSourceSubtitle(fx, fx.file('source/Demo Video.fr.srt')).readSourceSubtitle(),

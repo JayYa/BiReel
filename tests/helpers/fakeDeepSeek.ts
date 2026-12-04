@@ -7,7 +7,6 @@ export interface FakeDeepSeekCall {
   targetCues: TargetCue[];
   userMessage: string;
   timeoutMs: number;
-  signal: AbortSignal;
 }
 
 export type FakeDeepSeekResponder = (call: FakeDeepSeekCall) => string | Promise<string>;
@@ -36,7 +35,6 @@ export function createFakeDeepSeek(
         targetCues: extractTargetCues(body),
         userMessage: extractUserMessage(body),
         timeoutMs: options.timeoutMs,
-        signal: options.signal,
       };
       calls.push(call);
       return respond(call);

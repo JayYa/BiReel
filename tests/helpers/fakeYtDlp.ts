@@ -5,9 +5,9 @@ import path from 'node:path';
 import type { CommandRunner } from '../../src/server/hostPlatform.js';
 import { createFakeChildProcess } from './fakeHostPlatform.js';
 
-export type YtDlpAction = 'inspect' | 'download' | 'cookieTest' | 'version' | 'unknown';
+type YtDlpAction = 'inspect' | 'download' | 'cookieTest' | 'version' | 'unknown';
 
-export type YtDlpCookiesArg =
+type YtDlpCookiesArg =
   | {
       kind: 'file';
       path: string;
@@ -15,7 +15,7 @@ export type YtDlpCookiesArg =
     }
   | { kind: 'browser'; browser: string };
 
-export interface YtDlpSubtitleArgs {
+interface YtDlpSubtitleArgs {
   origin: 'manual' | 'auto';
   langs: string | undefined;
   format: string | undefined;
@@ -38,9 +38,9 @@ export interface YtDlpCall {
   subtitles: YtDlpSubtitleArgs | undefined;
 }
 
-export type FakeYtDlpOutputLine = { stream: 'stdout' | 'stderr'; text: string };
+type FakeYtDlpOutputLine = { stream: 'stdout' | 'stderr'; text: string };
 
-export interface FakeYtDlpResponse {
+interface FakeYtDlpResponse {
   json?: unknown;
   stdout?: string;
   stderr?: string;
@@ -49,7 +49,7 @@ export interface FakeYtDlpResponse {
   exitCode?: number;
 }
 
-export interface FakeYtDlpContext {
+interface FakeYtDlpContext {
   signal: AbortSignal;
   waitForAbort(): Promise<void>;
   outputPath(ext: string): string;
@@ -74,7 +74,7 @@ const DEFAULT_HANDLERS: Required<Omit<FakeYtDlpHandlers, 'inspect' | 'download' 
   version: () => ({ stdout: '2026.08.19\n' }),
 };
 
-export function isYtDlpCommand(command: string): boolean {
+function isYtDlpCommand(command: string): boolean {
   const base = command.split(/[\\/]/).pop() ?? command;
   return /^yt-dlp(\.exe)?$/i.test(base);
 }
@@ -106,7 +106,7 @@ function readCookieFile(filePath: string): string | null {
   }
 }
 
-export function parseYtDlpArgv(
+function parseYtDlpArgv(
   command: string,
   argv: readonly string[],
   meta: { via: 'execFile' | 'spawn'; cwd?: string },

@@ -192,12 +192,9 @@ describe('Creating a Job', () => {
     expect(newJob(NON_CHINESE, false)).toEqual(MISSING_KEY);
   });
 
-  it.each(TRACKS.slice(2))(
-    'with %s is refused with the download directory message when the directory is invalid',
-    (_label, subtitleTrack) => {
-      expect(newJob(subtitleTrack, true, INVALID_DIR)).toEqual(DIR_INVALID);
-    },
-  );
+  it('with a non-Chinese subtitle is refused with the download directory message when the directory is invalid', () => {
+    expect(newJob(NON_CHINESE, true, INVALID_DIR)).toEqual(DIR_INVALID);
+  });
 });
 
 function requeuedForDownload(job: Job): Job {
@@ -222,19 +219,13 @@ describe('Retrying a download', () => {
     expect(retry(nonChinese, true)).toEqual({ ok: true, job: requeuedForDownload(nonChinese) });
   });
 
-  it.each<JobStatus>(['cancelled'])(
-    'of a %s Job with a non-Chinese subtitle is refused while no DeepSeek key is configured',
-    (status) => {
-      expect(retry(existingJob(status, NON_CHINESE), false)).toEqual(MISSING_KEY);
-    },
-  );
+  it('of a cancelled Job with a non-Chinese subtitle is refused while no DeepSeek key is configured', () => {
+    expect(retry(existingJob('cancelled', NON_CHINESE), false)).toEqual(MISSING_KEY);
+  });
 
-  it.each<JobStatus>(['download_failed'])(
-    'of a %s Job is refused with the download directory message when the directory is invalid',
-    (status) => {
-      expect(retry(existingJob(status, null), true, INVALID_DIR)).toEqual(DIR_INVALID);
-    },
-  );
+  it('of a download_failed Job is refused with the download directory message when the directory is invalid', () => {
+    expect(retry(existingJob('download_failed', null), true, INVALID_DIR)).toEqual(DIR_INVALID);
+  });
 
   it.each(NOT_RETRYABLE)(
     'of a %s Job is refused as not retryable, before a missing key or an invalid directory',

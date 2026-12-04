@@ -53,45 +53,42 @@ describe('Job lifecycle', () => {
     expect(isActiveJob(makeJob(status))).toBe(false);
   });
 
-  it.each<JobStatus>(['downloading'])('cancelling a %s Job yields a cancelled Job with the error cleared', (status) => {
-    expect(cancelTransition(makeJob(status))).toEqual({
+  it('cancelling a downloading Job yields a cancelled Job with the error cleared', () => {
+    expect(cancelTransition(makeJob('downloading'))).toEqual({
       ok: true,
-      job: { ...makeJob(status), status: 'cancelled', errorMessage: null },
+      job: { ...makeJob('downloading'), status: 'cancelled', errorMessage: null },
     });
   });
 
-  it.each<JobStatus>(['completed'])('cancelling a %s Job is refused as already finished', (status) => {
-    expect(cancelTransition(makeJob(status))).toEqual({
+  it('cancelling a completed Job is refused as already finished', () => {
+    expect(cancelTransition(makeJob('completed'))).toEqual({
       ok: false,
       code: 'JOB_NOT_CANCELLABLE',
       message: '当前任务已结束，无法取消。',
     });
   });
 
-  it.each<JobStatus>(['download_failed'])('deleting a %s Job is allowed and leaves the Job unchanged', (status) => {
-    expect(deleteTransition(makeJob(status), FOLDER_FREE)).toEqual({ ok: true, job: makeJob(status) });
+  it('deleting a download_failed Job is allowed and leaves the Job unchanged', () => {
+    expect(deleteTransition(makeJob('download_failed'), FOLDER_FREE)).toEqual({
+      ok: true,
+      job: makeJob('download_failed'),
+    });
   });
 
-  it.each<JobStatus>(['cancelled'])(
-    'deleting a %s Job is refused while its Video Folder is used by another active Job',
-    (status) => {
-      expect(deleteTransition(makeJob(status), FOLDER_IN_USE)).toEqual({
-        ok: false,
-        code: 'VIDEO_FOLDER_IN_USE',
-        message: '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。',
-      });
-    },
-  );
+  it('deleting a cancelled Job is refused while its Video Folder is used by another active Job', () => {
+    expect(deleteTransition(makeJob('cancelled'), FOLDER_IN_USE)).toEqual({
+      ok: false,
+      code: 'VIDEO_FOLDER_IN_USE',
+      message: '该本地文件夹正被另一个进行中的任务使用，请先取消该任务后再删除文件夹。',
+    });
+  });
 
-  it.each<JobStatus>(['translating'])(
-    'deleting a %s Job is refused as active before the Video Folder is considered',
-    (status) => {
-      expect(deleteTransition(makeJob(status), FOLDER_IN_USE)).toMatchObject({ ok: false, code: 'JOB_IS_ACTIVE' });
-    },
-  );
+  it('deleting a translating Job is refused as active before the Video Folder is considered', () => {
+    expect(deleteTransition(makeJob('translating'), FOLDER_IN_USE)).toMatchObject({ ok: false, code: 'JOB_IS_ACTIVE' });
+  });
 
-  it.each<JobStatus>(['queued_download'])('deleting a %s Job is refused until it is cancelled', (status) => {
-    expect(deleteTransition(makeJob(status), FOLDER_FREE)).toEqual({
+  it('deleting a queued_download Job is refused until it is cancelled', () => {
+    expect(deleteTransition(makeJob('queued_download'), FOLDER_FREE)).toEqual({
       ok: false,
       code: 'JOB_IS_ACTIVE',
       message: '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',

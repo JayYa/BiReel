@@ -64,27 +64,30 @@ const TRACKS: [string, SubtitleTrack | null][] = [
 const MISSING_KEY_MESSAGE = '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。';
 
 describe('Job lifecycle: retry translation', () => {
-  describe.each<JobStatus>(['translating'])('a %s Job', (status) => {
-    it.each([['a non-Chinese Subtitle Track', ENGLISH, true]] as const)(
-      'with %s is refused while it is still running (DeepSeek configured: %s)',
-      (_label, track, translationConfigured) => {
-        expect(
-          retryTranslationTransition(makeJob(status, track), { translationConfigured, sourceSubtitleOnDisk: true }),
-        ).toEqual({
-          ok: false,
-          code: 'JOB_IS_ACTIVE',
-          message: '任务正在进行中，无法重试翻译。',
-        });
-      },
-    );
+  it('a translating Job with a non-Chinese Subtitle Track is refused while it is still running, even with DeepSeek configured', () => {
+    expect(
+      retryTranslationTransition(makeJob('translating', ENGLISH), {
+        translationConfigured: true,
+        sourceSubtitleOnDisk: true,
+      }),
+    ).toEqual({
+      ok: false,
+      code: 'JOB_IS_ACTIVE',
+      message: '任务正在进行中，无法重试翻译。',
+    });
   });
 
-  describe.each<JobStatus>(['translation_failed'])('a %s Job', (status) => {
-    it.each(TRACKS.map(([label, track]) => [label, track, false] as const))(
-      'with %s is refused as having nothing to translate (DeepSeek configured: %s)',
-      (_label, track, translationConfigured) => {
+  describe('a translation_failed Job', () => {
+    const status: JobStatus = 'translation_failed';
+
+    it.each(TRACKS)(
+      'with %s is refused as having nothing to translate, before a missing DeepSeek key',
+      (_label, track) => {
         expect(
-          retryTranslationTransition(makeJob(status, track), { translationConfigured, sourceSubtitleOnDisk: true }),
+          retryTranslationTransition(makeJob(status, track), {
+            translationConfigured: false,
+            sourceSubtitleOnDisk: true,
+          }),
         ).toEqual({
           ok: false,
           code: 'TRANSLATION_NOT_APPLICABLE',

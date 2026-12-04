@@ -98,8 +98,8 @@ describe('translation stage outcome', () => {
     });
   });
 
-  it.each<JobStatus>(['cancelled'])('a failed translation is refused for a %s Job', (status) => {
-    expect(translationOutcomeTransition(makeJob(status), failed, NOW)).toEqual(NOT_TRANSLATING);
+  it('a failed translation is refused for a cancelled Job', () => {
+    expect(translationOutcomeTransition(makeJob('cancelled'), failed, NOW)).toEqual(NOT_TRANSLATING);
   });
 });
 

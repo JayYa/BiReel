@@ -1,3 +1,5 @@
+import { CodedError } from './codedError.js';
+
 export interface NormalizedYouTubeUrl {
   videoId: string;
   canonicalUrl: string;
@@ -5,12 +7,9 @@ export interface NormalizedYouTubeUrl {
   strippedPlaylist: boolean;
 }
 
-export class SourceVideoUrlError extends Error {
-  readonly code = 'INVALID_VIDEO_URL';
-
+export class SourceVideoUrlError extends CodedError<'INVALID_VIDEO_URL'> {
   constructor(message: string) {
-    super(message);
-    this.name = 'SourceVideoUrlError';
+    super('INVALID_VIDEO_URL', message);
   }
 }
 

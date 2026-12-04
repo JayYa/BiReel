@@ -1,17 +1,8 @@
 import type { ApiErrorCode } from '../shared/apiErrors.js';
 import type { ApiErrorResponse, YtDlpFailureKind } from '../shared/types.js';
-import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
-import { FolderPickerUnavailableError } from './folderPicker.js';
-import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
-import { JobValidationError } from './jobValidation.js';
-import { LoopbackGuardError } from './loopbackGuard.js';
-import { CookieSourceInputError, SettingsSaveError } from './settingsStore.js';
-import { SourceVideoUrlError } from './sourceVideo.js';
-import { CookiePushOriginError, SyncedCookiesInputError } from './syncedCookies.js';
+import { isCodedError, type CodedApiErrorCode } from './codedError.js';
 import { VideoFolderError, type VideoFolderErrorKind } from './videoFolder/index.js';
 import { YtDlpError } from './ytDlp/index.js';
-
-type CodedApiErrorCode = Exclude<ApiErrorCode, 'YT_DLP_FAILURE'>;
 
 const API_ERROR_STATUS: Record<CodedApiErrorCode, number> = {
   JOB_NOT_CANCELLABLE: 409,
@@ -64,19 +55,7 @@ const VIDEO_FOLDER_ERROR_CODE: Record<VideoFolderErrorKind, CodedApiErrorCode> =
 };
 
 function codedErrorOf(err: unknown): { code: CodedApiErrorCode; message: string } {
-  if (
-    err instanceof JobValidationError ||
-    err instanceof JobNotFoundError ||
-    err instanceof JobLifecycleError ||
-    err instanceof FolderPickerUnavailableError ||
-    err instanceof SourceVideoUrlError ||
-    err instanceof SettingsSaveError ||
-    err instanceof CookieSourceInputError ||
-    err instanceof SyncedCookiesInputError ||
-    err instanceof CookiePushOriginError ||
-    err instanceof LoopbackGuardError ||
-    err instanceof ApiRouteNotFoundError
-  ) {
+  if (isCodedError(err)) {
     return { code: err.code, message: err.message };
   }
   if (err instanceof VideoFolderError) {
@@ -85,9 +64,9 @@ function codedErrorOf(err: unknown): { code: CodedApiErrorCode; message: string 
   return { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : '服务器内部错误' };
 }
 
-export interface ErrorResponse {
+interface ErrorResponse {
   status: number;
-  body: ApiErrorResponse;
+  body: ApiErrorResponse<ApiErrorCode>;
 }
 
 export function errorResponseOf(err: unknown): ErrorResponse {

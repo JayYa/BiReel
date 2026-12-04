@@ -13,6 +13,7 @@ import type {
   JobsListResponse,
   OpenVideoFolderResponse,
   PickFolderResponse,
+  PublicSettings,
 } from '../shared/types.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
@@ -25,7 +26,7 @@ import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsStore } from './settingsStore.js';
+import { SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp } from './ytDlp/index.js';
@@ -73,6 +74,10 @@ async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Prom
     console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
     return { available: false, tool: null };
   }
+}
+
+function jobIdParamOf(req: Request): string {
+  return typeof req.params.id === 'string' ? req.params.id : '';
 }
 
 function deepSeekTestField(body: unknown, field: keyof DeepSeekTestRequest): string | null {
@@ -161,7 +166,13 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.put('/api/settings', async (req: Request, res: Response) => {
-    res.json(await settingsStore.save(req.body));
+    let settings: PublicSettings;
+    try {
+      settings = await settingsStore.update(settingsUpdateInputOf(req.body));
+    } catch (err) {
+      throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
+    }
+    res.json(settings);
   });
 
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {
@@ -214,25 +225,25 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.post('/api/jobs/:id/cancel', async (req: Request, res: Response<Job>) => {
-    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const jobId = jobIdParamOf(req);
     const job = await jobOrchestrator.cancelJob(jobId);
     res.json(job);
   });
 
   expressApp.post('/api/jobs/:id/retry-download', async (req: Request, res: Response<Job>) => {
-    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const jobId = jobIdParamOf(req);
     const job = await jobOrchestrator.retryDownloadJob(jobId);
     res.json(job);
   });
 
   expressApp.post('/api/jobs/:id/retry-translation', async (req: Request, res: Response<Job>) => {
-    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const jobId = jobIdParamOf(req);
     const job = await jobOrchestrator.retryTranslationJob(jobId);
     res.json(job);
   });
 
   expressApp.delete('/api/jobs/:id', async (req: Request, res: Response<DeleteJobResponse>) => {
-    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const jobId = jobIdParamOf(req);
     const rawQuery = req.query.deleteFiles;
     const body: unknown = req.body;
     const deleteFiles =
@@ -244,7 +255,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.post('/api/jobs/:id/open-folder', async (req: Request, res: Response<OpenVideoFolderResponse>) => {
-    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const jobId = jobIdParamOf(req);
     const folderPath = await jobOrchestrator.openVideoFolder(jobId);
     res.json({ ok: true, folderPath });
   });

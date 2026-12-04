@@ -1,8 +1,7 @@
-export class ApiRouteNotFoundError extends Error {
-  readonly code = 'API_ROUTE_NOT_FOUND';
+import { CodedError } from './codedError.js';
 
+export class ApiRouteNotFoundError extends CodedError<'API_ROUTE_NOT_FOUND'> {
   constructor() {
-    super('接口不存在');
-    this.name = 'ApiRouteNotFoundError';
+    super('API_ROUTE_NOT_FOUND', '接口不存在');
   }
 }

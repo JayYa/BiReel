@@ -12,6 +12,7 @@ import {
   type SettingsUpdateInput,
   type SupportedBrowser,
 } from '../shared/types.js';
+import { CodedError } from './codedError.js';
 import { normalizeDeepSeekConfig, normalizeDeepSeekConfigOrDefaultBaseUrl } from './deepseek.js';
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
@@ -123,21 +124,15 @@ function isRetiredCookieSource(input: unknown): boolean {
   return candidate.mode === 'file' || (candidate.mode === 'browser' && !isSupportedBrowser(candidate.browser));
 }
 
-export class CookieSourceInputError extends Error {
-  readonly code = 'INVALID_COOKIE_SOURCE';
-
+export class CookieSourceInputError extends CodedError<'INVALID_COOKIE_SOURCE'> {
   constructor(message: string) {
-    super(message);
-    this.name = 'CookieSourceInputError';
+    super('INVALID_COOKIE_SOURCE', message);
   }
 }
 
-export class SettingsSaveError extends Error {
-  readonly code = 'SETTINGS_SAVE_FAILED';
-
+export class SettingsSaveError extends CodedError<'SETTINGS_SAVE_FAILED'> {
   constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'SettingsSaveError';
+    super('SETTINGS_SAVE_FAILED', message, options);
   }
 }
 
@@ -333,14 +328,6 @@ export class SettingsStore {
       syncedCookies: await this.syncedCookies.status(),
       cookieMigrationNotice: cfg.cookieMigrationNotice,
     };
-  }
-
-  async save(body: unknown): Promise<PublicSettings> {
-    try {
-      return await this.update(settingsUpdateInputOf(body));
-    } catch (err) {
-      throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
-    }
   }
 
   async update(patch: SettingsUpdateInput): Promise<PublicSettings> {

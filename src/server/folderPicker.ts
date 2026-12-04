@@ -2,17 +2,15 @@ import fs from 'node:fs/promises';
 import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type FolderPickerHealth } from '../shared/types.js';
 import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
+import { CodedError } from './codedError.js';
 
 export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
 
 const PICKER_PROMPT = '选择 BiReel 默认下载目录';
 
-export class FolderPickerUnavailableError extends Error {
-  readonly code = FOLDER_PICKER_UNAVAILABLE;
-
+export class FolderPickerUnavailableError extends CodedError<typeof FOLDER_PICKER_UNAVAILABLE> {
   constructor(message = FOLDER_PICKER_UNAVAILABLE_MESSAGE) {
-    super(message);
-    this.name = 'FolderPickerUnavailableError';
+    super(FOLDER_PICKER_UNAVAILABLE, message);
   }
 }
 

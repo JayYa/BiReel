@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { CodedError } from './codedError.js';
 import { COMPANION_EXTENSION_ORIGIN } from './syncedCookies.js';
 
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -39,15 +40,7 @@ function isTrustedOrigin(originHeader: string | undefined): boolean {
   return parsed.protocol === 'http:' && LOOPBACK_HOSTNAMES.has(parsed.hostname);
 }
 
-export class LoopbackGuardError extends Error {
-  readonly code: 'NON_LOOPBACK_HOST' | 'CROSS_SITE_REQUEST';
-
-  constructor(code: LoopbackGuardError['code'], message: string) {
-    super(message);
-    this.name = 'LoopbackGuardError';
-    this.code = code;
-  }
-}
+export class LoopbackGuardError extends CodedError<'NON_LOOPBACK_HOST' | 'CROSS_SITE_REQUEST'> {}
 
 export function loopbackGuard(req: Request, _res: Response, next: NextFunction): void {
   if (!isLoopbackHost(req.get('host'), req.socket.localPort)) {

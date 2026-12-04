@@ -60,6 +60,26 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
 
+  it('hands non-yt-dlp commands to the fallback fake host platform runner', async () => {
+    const fallback = createFakeCommandRunner({
+      execFile: async (command) => ({ stdout: `ran ${command}`, stderr: '' }),
+    });
+    const ytDlp = createFakeYtDlp();
+    const runner = ytDlp.wrap(fallback);
+
+    await expect(runner.execFile('ffmpeg', ['-version'], {})).resolves.toEqual({
+      stdout: 'ran ffmpeg',
+      stderr: '',
+    });
+    runner.spawn('xdg-open', ['/tmp'], {});
+
+    expect(ytDlp.calls).toEqual([]);
+    expect(fallback.commands.map((c) => [c.kind, c.command])).toEqual([
+      ['execFile', 'ffmpeg'],
+      ['spawn', 'xdg-open'],
+    ]);
+  });
+
   it('fails a call with no declared handler so a missing stub is loud', async () => {
     const runner = createFakeYtDlp().wrap(createFakeCommandRunner());
 

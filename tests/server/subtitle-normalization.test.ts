@@ -59,6 +59,10 @@ describe('Subtitle normalization to SRT', () => {
     });
   });
 
+  it('reports empty content as having no usable cue', () => {
+    expect(normalizeSubtitleToSrt('')).toEqual({ kind: 'no_usable_cue' });
+  });
+
   it('reports a WebVTT file with only headers and NOTE blocks as having no usable cue', () => {
     expect(normalizeSubtitleToSrt('WEBVTT\n\nNOTE nothing to show\n')).toEqual({ kind: 'no_usable_cue' });
   });

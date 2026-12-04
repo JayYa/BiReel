@@ -190,3 +190,30 @@ describe('WinGet package scan errors', () => {
     await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
   });
 });
+
+describe('Binary checks never reject', () => {
+  function hostWhoseFallbackLookupThrows() {
+    const host = hostWithOffPathInstalls('linux', [], {});
+    Object.defineProperty(host, 'homedir', {
+      get() {
+        throw new Error('homedir unavailable');
+      },
+    });
+    return host;
+  }
+
+  it.each(['checkYtDlp', 'checkFfmpeg'] as const)(
+    '%s reports the binary unavailable when the fallback lookup throws',
+    async (check) => {
+      const adapter = createSystemHostAdapter({ hostPlatform: hostWhoseFallbackLookupThrows() });
+      const binary = check === 'checkYtDlp' ? 'yt-dlp' : 'ffmpeg';
+
+      await expect(adapter[check]()).resolves.toEqual({
+        available: false,
+        version: null,
+        resolvedPath: binary,
+        error: 'homedir unavailable',
+      });
+    },
+  );
+});

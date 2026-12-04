@@ -87,6 +87,7 @@ describe('Default download directory follows platform conventions', () => {
   });
 
   it.each([
+    ['has an unquoted value', 'XDG_DOWNLOAD_DIR=$HOME/Downloads2\n'],
     ['has a relative value', 'XDG_DOWNLOAD_DIR="Downloads2"\n'],
     ['only points at $HOME itself', 'XDG_DOWNLOAD_DIR="$HOME/"\n'],
     ['is commented out', '# XDG_DOWNLOAD_DIR="$HOME/Downloads2"\n'],

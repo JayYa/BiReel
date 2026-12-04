@@ -292,4 +292,19 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
     );
     expect(deepSeek.calls).toHaveLength(1);
   });
+
+  it('stops with an AbortError when the signal fires mid-request', async () => {
+    const controller = new AbortController();
+    const deepSeek = createFakeDeepSeek(
+      (call) =>
+        new Promise<string>((_resolve, reject) => {
+          call.signal.addEventListener('abort', () => reject(deepSeekFailure('请求已取消', false)));
+          controller.abort();
+        }),
+    );
+
+    await expect(
+      buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, signal: controller.signal })),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
 });

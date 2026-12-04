@@ -91,7 +91,7 @@ Doctor exits 0 only if every line is `OK`:
 B="node .claude/skills/verify-bireel/scripts/bireel-verify.mjs browser --run $RUN"
 $B snapshot                                   # ARIA tree to stdout: role "name" value="…" [states]
 $B click --role button --name 设置
-$B fill  --role textbox --name 默认下载路径 --value "D:\\tmp\\x"   # --value "" clears
+$B fill  --role textbox --name 默认下载路径 --value 'D:\tmp\x'     # single-quote literal Windows paths (or use /); --value "" clears
 $B press --key Enter                          # Enter Tab Escape Space ArrowDown ArrowUp Backspace
 $B wait  --role heading --name 环境体检 --timeout 10000
 $B wait  --gone --name-contains 设置已保存

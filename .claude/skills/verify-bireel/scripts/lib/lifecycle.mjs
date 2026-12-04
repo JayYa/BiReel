@@ -29,11 +29,10 @@ export async function launch() {
   const { isBuildStale } = await import(pathToFileURL(path.join(repoRoot, 'scripts/build-staleness.mjs')).href);
   if (opts.rebuild || isBuildStale({ rootDir: repoRoot })) {
     log('dist is stale or missing; running pnpm run build');
-    const b = spawnSync('pnpm', ['run', 'build'], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-      shell: process.platform === 'win32',
-    });
+    const b =
+      process.platform === 'win32'
+        ? spawnSync('pnpm run build', { cwd: repoRoot, stdio: 'inherit', shell: true })
+        : spawnSync('pnpm', ['run', 'build'], { cwd: repoRoot, stdio: 'inherit' });
     if (b.status !== 0) die('pnpm run build failed');
   }
   for (const d of [p.data, p.downloads, p.profile, p.evidence]) mkdirSync(d, { recursive: true });

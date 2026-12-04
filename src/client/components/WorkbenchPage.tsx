@@ -13,22 +13,10 @@ import {
 } from '../../shared/types.js';
 import { translationKeyCheck } from '../../shared/jobLifecycle.js';
 import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
-import { ApiRequestError, type BiReelApiClient, errorNotice } from '../api.js';
+import { type BiReelApiClient, errorNotice } from '../api.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { NO_SUBTITLE_VALUE, VideoPreviewCard } from './workbench/VideoPreviewCard.js';
-
-interface InspectErrorView {
-  message: string;
-  hint?: string;
-}
-
-function inspectErrorView(err: unknown): InspectErrorView {
-  if (err instanceof ApiRequestError && err.failure) {
-    return { message: err.failure.message, hint: err.failure.hint };
-  }
-  return { message: err instanceof Error ? err.message : '解析视频信息失败，请稍后重试' };
-}
 
 export interface StartDownloadSelection {
   video: SourceVideo;
@@ -64,7 +52,7 @@ export function WorkbenchPage({
   onDeleteJob,
 }: WorkbenchPageProps) {
   const [urlInput, setUrlInput] = useState('');
-  const [inspectError, setInspectError] = useState<InspectErrorView | null>(null);
+  const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const [submitError, setSubmitError] = useState<ErrorNotice | null>(null);
   const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
   const [video, setVideo] = useState<SourceVideo | null>(null);
@@ -97,7 +85,7 @@ export function WorkbenchPage({
 
     const trimmed = urlInput.trim();
     if (!trimmed) {
-      setInspectError({ message: '请输入 YouTube 视频链接' });
+      setInspectError(errorNoticeForCode(undefined, '请输入 YouTube 视频链接'));
       return;
     }
 
@@ -107,7 +95,7 @@ export function WorkbenchPage({
       setSelectedQualityHeight(inspected.defaultQualityHeight !== null ? String(inspected.defaultQualityHeight) : '');
       setSelectedSubtitleId(inspected.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
     } catch (err) {
-      setInspectError(inspectErrorView(err));
+      setInspectError(errorNotice(err, '解析视频信息失败，请稍后重试'));
     }
   };
 
@@ -190,6 +178,12 @@ export function WorkbenchPage({
               </FieldError>
             )}
           </Field>
+          {inspectError?.needsSettingsFix && (
+            <Button onClick={onNavigateSettings}>
+              前往设置
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          )}
         </form>
       </section>
 

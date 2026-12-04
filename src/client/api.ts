@@ -1,4 +1,10 @@
-import { type ApiErrorCode, type ErrorNotice, errorNoticeForCode, isApiErrorCode } from '../shared/apiErrors.js';
+import {
+  type ApiErrorCode,
+  type ErrorNotice,
+  errorNoticeForCode,
+  errorNoticeForYtDlpFailure,
+  isApiErrorCode,
+} from '../shared/apiErrors.js';
 import { isRecord, type Guard } from '../shared/guards.js';
 import {
   isCookiesTestResponse,
@@ -46,6 +52,9 @@ export class ApiRequestError extends Error {
 }
 
 export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice {
+  if (err instanceof ApiRequestError && err.failure) {
+    return errorNoticeForYtDlpFailure(err.failure);
+  }
   if (err instanceof ApiRequestError) {
     return errorNoticeForCode(err.code, err.message);
   }

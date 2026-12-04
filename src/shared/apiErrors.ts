@@ -1,4 +1,5 @@
 import type { JobLifecycleErrorCode } from './jobLifecycle.js';
+import type { YtDlpFailure, YtDlpFailureKind } from './types.js';
 
 export type ApiErrorCode =
   | JobLifecycleErrorCode
@@ -36,15 +37,36 @@ const NEEDS_SETTINGS_FIX: Record<ApiErrorCode, boolean> = {
   FOLDER_PICKER_UNAVAILABLE: false,
 };
 
+const YT_DLP_FAILURE_NEEDS_SETTINGS_FIX: Record<YtDlpFailureKind, boolean> = {
+  yt_dlp_missing: true,
+  synced_cookies_missing: true,
+  login_required: true,
+  browser_locked_or_encrypted: true,
+  browser_not_found: true,
+  video_unavailable: false,
+  ffmpeg_missing: true,
+  js_challenge_unsolved: false,
+  unknown: false,
+};
+
 export function isApiErrorCode(value: unknown): value is ApiErrorCode {
   return typeof value === 'string' && Object.hasOwn(NEEDS_SETTINGS_FIX, value);
 }
 
 export interface ErrorNotice {
   message: string;
+  hint?: string;
   needsSettingsFix: boolean;
 }
 
 export function errorNoticeForCode(code: ApiErrorCode | undefined, message: string): ErrorNotice {
   return { message, needsSettingsFix: code === undefined ? false : NEEDS_SETTINGS_FIX[code] };
+}
+
+export function errorNoticeForYtDlpFailure(failure: YtDlpFailure): ErrorNotice {
+  return {
+    message: failure.message,
+    hint: failure.hint,
+    needsSettingsFix: YT_DLP_FAILURE_NEEDS_SETTINGS_FIX[failure.kind],
+  };
 }

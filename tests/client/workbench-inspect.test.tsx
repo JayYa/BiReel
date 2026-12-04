@@ -185,6 +185,61 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(message).not.toHaveTextContent('立即同步');
   });
 
+  it.each([
+    [
+      'yt-dlp is missing',
+      { mode: 'none' },
+      () => {
+        throw Object.assign(new Error('spawn yt-dlp ENOENT'), { code: 'ENOENT' });
+      },
+      /未检测到 yt-dlp/,
+    ],
+    [
+      'Synced Cookies were never synced',
+      { mode: 'extension' },
+      () => ({ stdout: NO_SUBTITLE_VIDEO_JSON }),
+      /尚未从配套扩展同步/,
+    ],
+    [
+      'YouTube asks to sign in',
+      { mode: 'none' },
+      () => ({ stderr: "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot.\n", exitCode: 1 }),
+      /登录或人机验证/,
+    ],
+  ] as const)('offers 前往设置 under the inspect error when %s', async (_name, cookieSource, inspect, message) => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({ fakeYtDlp: createFakeYtDlp({ inspect }) });
+    harnesses.push(backend);
+    await backend.app.settingsStore.update({ cookieSource });
+
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    const urlInput = screen.getByLabelText('YouTube 视频链接');
+    await user.type(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
+    await user.click(screen.getByRole('button', { name: '解析' }));
+
+    await waitFor(() => expect(urlInput).toHaveAccessibleDescription(message));
+    await user.click(screen.getByRole('button', { name: /前往设置/ }));
+    expect(await screen.findByLabelText('默认下载路径')).toBeInTheDocument();
+  });
+
+  it('does not offer 前往设置 when the video is unavailable', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        inspect: () => ({ stderr: 'ERROR: [youtube] dQw4w9WgXcQ: Video unavailable\n', exitCode: 1 }),
+      }),
+    });
+    harnesses.push(backend);
+
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    const urlInput = screen.getByLabelText('YouTube 视频链接');
+    await user.type(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
+    await user.click(screen.getByRole('button', { name: '解析' }));
+
+    await waitFor(() => expect(urlInput).toHaveAccessibleDescription(/无法访问该视频/));
+    expect(screen.queryByRole('button', { name: /前往设置/ })).not.toBeInTheDocument();
+  });
+
   it('keeps 解析 pending while the inspection runs so a second press sends no second inspection', async () => {
     const user = userEvent.setup();
     const inspectGate = createDeferred<void>();

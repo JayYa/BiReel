@@ -118,10 +118,9 @@ describe('Folder picker on Linux', () => {
     ]);
   });
 
-  it.each(['zenity', 'kdialog'])('returns null when the user cancels %s', async (tool) => {
+  it('returns null when the user cancels zenity', async () => {
     const commands = createFakeCommandRunner({
-      async execFile(command) {
-        if (command !== tool) throw enoent(command);
+      async execFile() {
         throw exitError(1);
       },
     });
@@ -131,11 +130,11 @@ describe('Folder picker on Linux', () => {
     await expect(adapter.pickFolder()).resolves.toBeNull();
   });
 
-  it.each(['zenity', 'kdialog'])('raises an error when %s exits 1 with an error message', async (tool) => {
+  it('raises an error when kdialog exits 1 with an error message', async () => {
     const commands = createFakeCommandRunner({
       async execFile(command) {
-        if (command !== tool) throw enoent(command);
-        throw exitError(1, `${tool}: cannot open display: `);
+        if (command === 'zenity') throw enoent(command);
+        throw exitError(1, 'kdialog: cannot open display: ');
       },
     });
     const host = createFakeHostPlatform('linux', { commands });

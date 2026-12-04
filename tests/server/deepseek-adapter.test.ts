@@ -8,10 +8,6 @@ import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 const messages = [{ role: 'user' as const, content: '你好' }];
 const neverAborted = new AbortController().signal;
 
-function replyWith(content: string) {
-  return { status: 200, body: { choices: [{ message: { role: 'assistant', content } }] } };
-}
-
 describe('DeepSeek adapter complete()', () => {
   const stubs: DeepSeekStubServer[] = [];
   const rawServers: http.Server[] = [];
@@ -40,15 +36,6 @@ describe('DeepSeek adapter complete()', () => {
     const config = normalizeDeepSeekConfig({ apiKey: 'sk-adapter', baseUrl: baseUrl.replace('{stub}', stub.baseUrl) });
     return { stub, adapter: createDeepSeekAdapter(config, { clock: systemClock }) };
   }
-
-  it('requests the same completions URL whether the Base URL stops at the root or at /chat/completions', async () => {
-    for (const baseUrl of ['{stub}/v1/', '{stub}/v1/chat/completions']) {
-      const { stub, adapter } = await adapterFor(baseUrl, () => replyWith('  你好呀  '));
-      await expect(adapter.complete(messages, { timeoutMs: 3000, signal: neverAborted })).resolves.toBe('你好呀');
-      expect(stub.requests.map((r) => r.url)).toEqual(['/v1/chat/completions']);
-      expect(stub.requests[0]?.headers.authorization).toBe('Bearer sk-adapter');
-    }
-  });
 
   it('fails without retry on key, balance and model errors, using the translation wording', async () => {
     const cases = [

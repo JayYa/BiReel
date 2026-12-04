@@ -1,55 +1,16 @@
 import { ListVideo } from 'lucide-react';
-import { useState } from 'react';
-import type { ErrorNotice } from '../../../shared/apiErrors.js';
-import type { Job, PublicSettings } from '../../../shared/types.js';
-import { errorNotice } from '../../api.js';
-import { isTranslationConfigured, offeredJobCommands } from '../../jobCommands.js';
+import type { Job } from '../../../shared/types.js';
+import type { JobCommands } from '../../jobCommands.js';
 import { JobListItem } from './JobListItem.js';
 
 export interface JobListProps {
   jobs: Job[];
-  settings: PublicSettings | null;
+  jobCommands: JobCommands;
+  onRequestDelete: (job: Job) => void;
   onNavigateSettings: () => void;
-  onOpenVideoFolder?: (jobId: string) => void | Promise<void>;
-  onCancelJob?: (jobId: string) => void | Promise<void>;
-  onRetryDownload?: (jobId: string) => void | Promise<void>;
-  onRetryTranslation?: (jobId: string) => void | Promise<void>;
-  onRequestDelete?: (job: Job) => void;
 }
 
-export function JobList({
-  jobs,
-  settings,
-  onNavigateSettings,
-  onOpenVideoFolder,
-  onCancelJob,
-  onRetryDownload,
-  onRetryTranslation,
-  onRequestDelete,
-}: JobListProps) {
-  const [jobActionErrors, setJobActionErrors] = useState<Record<string, ErrorNotice>>({});
-
-  const clearJobActionError = (jobId: string) => {
-    setJobActionErrors((prev) => {
-      if (!(jobId in prev)) return prev;
-      const next = { ...prev };
-      delete next[jobId];
-      return next;
-    });
-  };
-
-  const runJobAction = async (jobId: string, fallbackError: string, action: () => void | Promise<void>) => {
-    clearJobActionError(jobId);
-    try {
-      await action();
-    } catch (err) {
-      const notice = errorNotice(err, fallbackError);
-      setJobActionErrors((prev) => ({ ...prev, [jobId]: notice }));
-    }
-  };
-
-  const translationConfigured = isTranslationConfigured(settings);
-
+export function JobList({ jobs, jobCommands, onRequestDelete, onNavigateSettings }: JobListProps) {
   return (
     <section aria-label="任务列表">
       <h2>
@@ -67,16 +28,13 @@ export function JobList({
             <JobListItem
               key={job.id}
               job={job}
-              commands={offeredJobCommands(job, translationConfigured)}
-              actionError={jobActionErrors[job.id]}
+              commands={jobCommands.offeredFor(job)}
+              actionError={jobCommands.actionErrorFor(job.id)}
               onNavigateSettings={onNavigateSettings}
-              onCancel={() => runJobAction(job.id, '取消任务失败', () => onCancelJob?.(job.id))}
-              onRetryDownload={() => runJobAction(job.id, '重试下载失败', () => onRetryDownload?.(job.id))}
-              onRetryTranslation={() => runJobAction(job.id, '重试翻译失败', () => onRetryTranslation?.(job.id))}
-              onOpenFolder={() => runJobAction(job.id, '打开所在文件夹失败', () => onOpenVideoFolder?.(job.id))}
+              onRun={(command) => jobCommands.run(job.id, command)}
               onDelete={() => {
-                clearJobActionError(job.id);
-                onRequestDelete?.(job);
+                jobCommands.requestDelete(job.id);
+                onRequestDelete(job);
               }}
             />
           ))}

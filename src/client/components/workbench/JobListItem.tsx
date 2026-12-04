@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import type { Job } from '../../../shared/types.js';
-import type { JobCommandAvailability, OfferedJobCommands } from '../../jobCommands.js';
+import type { ExecutableJobCommand, JobCommandAvailability, OfferedJobCommands } from '../../jobCommands.js';
 import { formatJobSubtitleSummary, JOB_STATUS_LABEL } from './jobDisplay.js';
 
 function disabledNotice(availability: JobCommandAvailability | undefined): ErrorNotice | undefined {
@@ -24,25 +24,12 @@ export interface JobListItemProps {
   job: Job;
   commands: OfferedJobCommands;
   actionError: ErrorNotice | undefined;
-  onCancel: () => Promise<void>;
-  onRetryDownload: () => Promise<void>;
-  onRetryTranslation: () => Promise<void>;
-  onOpenFolder: () => Promise<void>;
+  onRun: (command: ExecutableJobCommand) => Promise<void>;
   onDelete: () => void;
   onNavigateSettings: () => void;
 }
 
-export function JobListItem({
-  job,
-  commands,
-  actionError,
-  onCancel,
-  onRetryDownload,
-  onRetryTranslation,
-  onOpenFolder,
-  onDelete,
-  onNavigateSettings,
-}: JobListItemProps) {
+export function JobListItem({ job, commands, actionError, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
   const notice = actionError ?? disabledNotice(commands.retryDownload) ?? disabledNotice(commands.retryTranslation);
   const translation = job.translationProgress;
 
@@ -64,25 +51,25 @@ export function JobListItem({
 
       <div className="row">
         {commands.cancel && (
-          <Button onClick={onCancel}>
+          <Button onClick={() => onRun('cancel')}>
             <Ban aria-hidden="true" />
             取消
           </Button>
         )}
         {commands.retryDownload && (
-          <Button disabled={commands.retryDownload.disabled} onClick={onRetryDownload}>
+          <Button disabled={commands.retryDownload.disabled} onClick={() => onRun('retryDownload')}>
             <RotateCcw aria-hidden="true" />
             重试下载
           </Button>
         )}
         {commands.retryTranslation && (
-          <Button disabled={commands.retryTranslation.disabled} onClick={onRetryTranslation}>
+          <Button disabled={commands.retryTranslation.disabled} onClick={() => onRun('retryTranslation')}>
             <RefreshCw aria-hidden="true" />
             仅重试翻译
           </Button>
         )}
         {commands.openVideoFolder && (
-          <Button onClick={onOpenFolder}>
+          <Button onClick={() => onRun('openVideoFolder')}>
             <FolderOpen aria-hidden="true" />
             打开所在文件夹
           </Button>

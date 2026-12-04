@@ -104,45 +104,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     [api],
   );
 
-  const handleOpenVideoFolder = useCallback(
-    async (jobId: string) => {
-      await api.openVideoFolder(jobId);
-    },
-    [api],
-  );
-
-  const handleCancelJob = useCallback(
-    async (jobId: string) => {
-      const updated = await api.cancelJob(jobId);
-      dispatchJobList({ type: 'job', job: updated });
-    },
-    [api],
-  );
-
-  const handleRetryDownload = useCallback(
-    async (jobId: string) => {
-      const updated = await api.retryJobDownload(jobId);
-      dispatchJobList({ type: 'job', job: updated });
-    },
-    [api],
-  );
-
-  const handleRetryTranslation = useCallback(
-    async (jobId: string) => {
-      const updated = await api.retryJobTranslation(jobId);
-      dispatchJobList({ type: 'job', job: updated });
-    },
-    [api],
-  );
-
-  const handleDeleteJob = useCallback(
-    async (jobId: string, options: { deleteFiles: boolean }) => {
-      await api.deleteJob(jobId, options);
-      dispatchJobList({ type: 'deleted', jobId });
-    },
-    [api],
-  );
-
   return (
     <div className="app">
       <header className="topbar">
@@ -204,12 +165,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             health={health}
             settings={settings}
             jobs={jobs}
+            dispatchJobList={dispatchJobList}
             onStartDownload={handleStartDownload}
-            onOpenVideoFolder={handleOpenVideoFolder}
-            onCancelJob={handleCancelJob}
-            onRetryDownload={handleRetryDownload}
-            onRetryTranslation={handleRetryTranslation}
-            onDeleteJob={handleDeleteJob}
             onNavigateSettings={() => setActiveTab('settings')}
           />
         ) : (

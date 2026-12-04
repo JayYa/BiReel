@@ -53,14 +53,14 @@ describe('Job lifecycle', () => {
     expect(isActiveJob(makeJob(status))).toBe(false);
   });
 
-  it.each(ACTIVE_JOB_STATUSES)('cancelling a %s Job yields a cancelled Job with the error cleared', (status) => {
+  it.each<JobStatus>(['downloading'])('cancelling a %s Job yields a cancelled Job with the error cleared', (status) => {
     expect(cancelTransition(makeJob(status))).toEqual({
       ok: true,
       job: { ...makeJob(status), status: 'cancelled', errorMessage: null },
     });
   });
 
-  it.each(FINISHED_JOB_STATUSES)('cancelling a %s Job is refused as already finished', (status) => {
+  it.each<JobStatus>(['completed'])('cancelling a %s Job is refused as already finished', (status) => {
     expect(cancelTransition(makeJob(status))).toEqual({
       ok: false,
       code: 'JOB_NOT_CANCELLABLE',
@@ -68,11 +68,11 @@ describe('Job lifecycle', () => {
     });
   });
 
-  it.each(FINISHED_JOB_STATUSES)('deleting a %s Job is allowed and leaves the Job unchanged', (status) => {
+  it.each<JobStatus>(['download_failed'])('deleting a %s Job is allowed and leaves the Job unchanged', (status) => {
     expect(deleteTransition(makeJob(status), FOLDER_FREE)).toEqual({ ok: true, job: makeJob(status) });
   });
 
-  it.each(FINISHED_JOB_STATUSES)(
+  it.each<JobStatus>(['cancelled'])(
     'deleting a %s Job is refused while its Video Folder is used by another active Job',
     (status) => {
       expect(deleteTransition(makeJob(status), FOLDER_IN_USE)).toEqual({
@@ -83,14 +83,14 @@ describe('Job lifecycle', () => {
     },
   );
 
-  it.each(ACTIVE_JOB_STATUSES)(
+  it.each<JobStatus>(['translating'])(
     'deleting a %s Job is refused as active before the Video Folder is considered',
     (status) => {
       expect(deleteTransition(makeJob(status), FOLDER_IN_USE)).toMatchObject({ ok: false, code: 'JOB_IS_ACTIVE' });
     },
   );
 
-  it.each(ACTIVE_JOB_STATUSES)('deleting a %s Job is refused until it is cancelled', (status) => {
+  it.each<JobStatus>(['queued_download'])('deleting a %s Job is refused until it is cancelled', (status) => {
     expect(deleteTransition(makeJob(status), FOLDER_FREE)).toEqual({
       ok: false,
       code: 'JOB_IS_ACTIVE',

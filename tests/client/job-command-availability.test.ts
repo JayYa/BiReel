@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type OfferedJobCommands, offeredJobCommands } from '../../src/client/jobCommands.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
-
-const VIDEO_FOLDER = '/downloads/Command Video [cmdVid00001]';
+import { makeSeedJob } from '../helpers/jobFixtures.js';
 
 const ENGLISH_TRACK: SubtitleTrack = {
   id: 'manual:en',
@@ -13,42 +12,16 @@ const ENGLISH_TRACK: SubtitleTrack = {
 };
 
 function makeJob(status: JobStatus, overrides: Partial<Job> = {}): Job {
-  return {
+  const job = makeSeedJob({
     id: 'job-1',
     videoId: 'cmdVid00001',
-    canonicalUrl: 'https://www.youtube.com/watch?v=cmdVid00001',
+    defaultDownloadDir: '/downloads',
     title: 'Command Video',
-    channel: null,
-    thumbnailUrl: null,
-    durationSeconds: 180,
-    durationText: '03:00',
-    qualityHeight: 1080,
-    qualityLabel: '1080p',
-    subtitleTrack: ENGLISH_TRACK,
     status,
-    downloadProgress: {
-      percent: 100,
-      speedText: null,
-      totalSizeText: null,
-      downloadedText: null,
-      etaText: null,
-    },
-    translationProgress: null,
-    output: {
-      videoFolder: VIDEO_FOLDER,
-      baseFileName: 'Command Video [cmdVid00001]',
-      videoFilePath: null,
-      chineseSubtitlePath: null,
-      sourceSubtitlePath: `${VIDEO_FOLDER}/source/Command Video [cmdVid00001].en.srt`,
-      bilingualSubtitlePath: null,
-    },
-    errorMessage: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    completedAt: null,
-    revision: 0,
-    ...overrides,
-  };
+    subtitleTrack: ENGLISH_TRACK,
+  });
+  const sourceSubtitlePath = `${job.output.videoFolder}/source/Command Video [cmdVid00001].en.srt`;
+  return { ...job, output: { ...job.output, sourceSubtitlePath }, ...overrides };
 }
 
 function summarize(offered: OfferedJobCommands): Record<string, string> {
@@ -69,6 +42,8 @@ describe('Job Command availability', () => {
     ['queued_translation', true, { cancel: 'enabled', openVideoFolder: 'enabled' }],
     ['translating', true, { cancel: 'enabled', openVideoFolder: 'enabled' }],
     ['queued_download', false, { cancel: 'enabled', openVideoFolder: 'enabled' }],
+    ['downloading', false, { cancel: 'enabled', openVideoFolder: 'enabled' }],
+    ['queued_translation', false, { cancel: 'enabled', openVideoFolder: 'enabled' }],
     ['translating', false, { cancel: 'enabled', openVideoFolder: 'enabled' }],
     ['completed', true, { retryTranslation: 'enabled', openVideoFolder: 'enabled', delete: 'enabled' }],
     ['completed', false, { retryTranslation: MISSING_KEY, openVideoFolder: 'enabled', delete: 'enabled' }],

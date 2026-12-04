@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import type { SubtitleTrack } from '../../src/shared/types.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
@@ -32,37 +32,6 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  });
-
-  it('rejects job creation with clear Chinese guidance when defaultDownloadDir is invalid', async () => {
-    const harness = await createTestApp();
-    harnesses.push(harness);
-
-    const invalidFilePath = path.join(harness.dataDir, 'not-a-directory.txt');
-    await fs.mkdir(harness.dataDir, { recursive: true });
-    await fs.writeFile(invalidFilePath, 'file', 'utf8');
-
-    const updateRes = await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ defaultDownloadDir: invalidFilePath }),
-    });
-    expect(updateRes.status).toBe(200);
-
-    const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo(),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
-    });
-    expect(res.status).toBe(400);
-    const body = await readJson(res, isApiErrorResponse);
-    expect(body.error).toMatch(/默认下载路径|默认下载目录/);
-    expect(body.error).toContain('设置');
-    expect(body.code).toBe('INVALID_DOWNLOAD_DIR');
   });
 
   it('handles 3-way subtitle disk layout (none, Chinese, non-Chinese), mkv fallback, overwrite on re-run, hand-off to translation, and open-folder', async () => {

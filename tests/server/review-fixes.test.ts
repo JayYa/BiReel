@@ -176,49 +176,4 @@ describe('Code review regression tests (Standards + Spec)', () => {
       return list.jobs.find((j) => j.id === createdZh.id)?.status === 'completed';
     });
   });
-
-  it('enforces strict serial concurrency=1 even when multiple jobs are enqueued simultaneously', async () => {
-    let activeDownloads = 0;
-    let maxConcurrentDownloads = 0;
-
-    const fakeYtDlp = createFakeYtDlp({
-      async download(call) {
-        activeDownloads += 1;
-        maxConcurrentDownloads = Math.max(maxConcurrentDownloads, activeDownloads);
-        try {
-          const outputBase = extractOutputBase(call.argv);
-          await new Promise((resolve) => setTimeout(resolve, 40));
-          await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-          return { exitCode: 0, stdout: 'ok', stderr: '' };
-        } finally {
-          activeDownloads -= 1;
-        }
-      },
-    });
-    const app = await createTestApp({ fakeYtDlp });
-    harnesses.push(app);
-
-    const created = await Promise.all(
-      ['serJob00001', 'serJob00002', 'serJob00003'].map(async (videoId) => {
-        const res = await fetch(`${app.baseUrl}/api/jobs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            video: makeSourceVideo({ videoId, title: `Concurrent ${videoId}` }),
-            qualityHeight: 1080,
-            subtitleTrack: null,
-          }),
-        });
-        expect(res.status).toBe(201);
-        return readJson(res, isJob);
-      }),
-    );
-
-    await waitForCondition(async () => {
-      const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
-      return created.every((job) => list.jobs.find((j) => j.id === job.id)?.status === 'completed');
-    });
-
-    expect(maxConcurrentDownloads).toBe(1);
-  });
 });

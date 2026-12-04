@@ -40,6 +40,10 @@ _Avoid_: Dual subtitle, burned-in subtitle, embedded subtitle
 A persisted unit of work for one **Source Video** covering its selected **Video Quality** and optional **Subtitle Track**, separated into independently retryable download and translation stages.
 _Avoid_: Task, process, request
 
+**Job Command**:
+An action the user takes on an existing **Job**: cancel, retry download, retry translation only, open its **Video Folder**, or delete. The browser only previews which are offered; whether one may run is decided when it is submitted.
+_Avoid_: Job action, operation, button
+
 **Job Ledger**:
 The persisted list of **Jobs** and the only way to change a **Job**: it applies only Job lifecycle transitions, assigns every write a revision, and emits the matching change event.
 _Avoid_: Job store, job repository, job database

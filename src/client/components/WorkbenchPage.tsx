@@ -12,7 +12,8 @@ import {
   type SubtitleTrack,
 } from '../../shared/types.js';
 import { translationKeyCheck } from '../../shared/jobLifecycle.js';
-import { ApiRequestError, type BiReelApiClient } from '../api.js';
+import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
+import { ApiRequestError, type BiReelApiClient, errorNotice } from '../api.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { NO_SUBTITLE_VALUE, VideoPreviewCard } from './workbench/VideoPreviewCard.js';
@@ -64,7 +65,7 @@ export function WorkbenchPage({
 }: WorkbenchPageProps) {
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<InspectErrorView | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<ErrorNotice | null>(null);
   const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
   const [video, setVideo] = useState<SourceVideo | null>(null);
   const [selectedQualityHeight, setSelectedQualityHeight] = useState<string>('');
@@ -119,7 +120,7 @@ export function WorkbenchPage({
       return;
     }
     if (missingApiKey) {
-      setSubmitError(missingApiKey.message);
+      setSubmitError(errorNoticeForCode(missingApiKey.code, missingApiKey.message));
       return;
     }
     setSubmitError(null);
@@ -130,7 +131,7 @@ export function WorkbenchPage({
         subtitleTrack: selectedTrack,
       });
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : '创建下载任务失败，请稍后重试');
+      setSubmitError(errorNotice(err, '创建下载任务失败，请稍后重试'));
     }
   };
 

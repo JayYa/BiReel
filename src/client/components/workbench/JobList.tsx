@@ -1,6 +1,8 @@
 import { ListVideo } from 'lucide-react';
 import { useState } from 'react';
+import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import type { Job, PublicSettings } from '../../../shared/types.js';
+import { errorNotice } from '../../api.js';
 import { JobListItem } from './JobListItem.js';
 
 export interface JobListProps {
@@ -24,7 +26,7 @@ export function JobList({
   onRetryTranslation,
   onRequestDelete,
 }: JobListProps) {
-  const [jobActionErrors, setJobActionErrors] = useState<Record<string, string>>({});
+  const [jobActionErrors, setJobActionErrors] = useState<Record<string, ErrorNotice>>({});
 
   const clearJobActionError = (jobId: string) => {
     setJobActionErrors((prev) => {
@@ -40,8 +42,8 @@ export function JobList({
     try {
       await action();
     } catch (err) {
-      const message = err instanceof Error ? err.message : fallbackError;
-      setJobActionErrors((prev) => ({ ...prev, [jobId]: message }));
+      const notice = errorNotice(err, fallbackError);
+      setJobActionErrors((prev) => ({ ...prev, [jobId]: notice }));
     }
   };
 

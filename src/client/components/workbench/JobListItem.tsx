@@ -11,6 +11,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import {
   cancelTransition,
   deleteTransition,
@@ -27,13 +28,13 @@ function blockedOnlyByMissingKey(check: JobCheck): boolean {
   return check.ok || check.code === 'MISSING_DEEPSEEK_API_KEY';
 }
 
-function blockedMessage(shown: boolean, check: JobCheck): string | undefined {
-  return shown && !check.ok ? check.message : undefined;
+function blockedNotice(shown: boolean, check: JobCheck): ErrorNotice | undefined {
+  return shown && !check.ok ? errorNoticeForCode(check.code, check.message) : undefined;
 }
 
 export interface JobListItemProps {
   job: Job;
-  actionError: string | undefined;
+  actionError: ErrorNotice | undefined;
   onCancel?: () => Promise<void>;
   onRetryDownload?: () => Promise<void>;
   onRetryTranslation?: () => Promise<void>;
@@ -62,8 +63,8 @@ export function JobListItem({
   const showRetryTranslation = Boolean(onRetryTranslation) && blockedOnlyByMissingKey(retryTranslation);
   const notice =
     actionError ??
-    blockedMessage(showRetryDownload, retryDownload) ??
-    blockedMessage(showRetryTranslation, retryTranslation);
+    blockedNotice(showRetryDownload, retryDownload) ??
+    blockedNotice(showRetryTranslation, retryTranslation);
   const showOpenFolder = openVideoFolderTransition(job, facts).ok && Boolean(onOpenFolder);
   const showDelete = deleteTransition(job, facts).ok && Boolean(onDelete);
   const translation = job.translationProgress;
@@ -174,8 +175,8 @@ export function JobListItem({
       {notice && (
         <div role="alert">
           <AlertTriangle aria-hidden="true" />
-          <span>{notice}</span>
-          {notice.includes('设置') && (
+          <span>{notice.message}</span>
+          {notice.needsSettingsFix && (
             <Button onClick={onNavigateSettings}>
               前往设置
               <ArrowRight aria-hidden="true" />

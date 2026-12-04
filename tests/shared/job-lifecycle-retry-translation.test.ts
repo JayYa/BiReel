@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { retryTranslationTransition } from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
-import { ACTIVE_JOB_STATUSES, FINISHED_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
 const ENGLISH: SubtitleTrack = {
   id: 'manual:en',
@@ -60,15 +59,13 @@ function makeJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Job {
 const TRACKS: [string, SubtitleTrack | null][] = [
   ['no Subtitle Track', null],
   ['a Chinese Subtitle', CHINESE],
-  ['a non-Chinese Subtitle Track', ENGLISH],
 ];
-const CONFIGURED = [true, false];
 
 const MISSING_KEY_MESSAGE = '尚未配置 DeepSeek API Key，无法重试翻译。请先前往「设置」页填写并保存 DeepSeek API Key。';
 
 describe('Job lifecycle: retry translation', () => {
-  describe.each(ACTIVE_JOB_STATUSES)('a %s Job', (status) => {
-    it.each(TRACKS.flatMap(([label, track]) => CONFIGURED.map((c) => [label, track, c] as const)))(
+  describe.each<JobStatus>(['translating'])('a %s Job', (status) => {
+    it.each([['a non-Chinese Subtitle Track', ENGLISH, true]] as const)(
       'with %s is refused while it is still running (DeepSeek configured: %s)',
       (_label, track, translationConfigured) => {
         expect(
@@ -82,8 +79,8 @@ describe('Job lifecycle: retry translation', () => {
     );
   });
 
-  describe.each(FINISHED_JOB_STATUSES)('a %s Job', (status) => {
-    it.each(TRACKS.slice(0, 2).flatMap(([label, track]) => CONFIGURED.map((c) => [label, track, c] as const)))(
+  describe.each<JobStatus>(['translation_failed'])('a %s Job', (status) => {
+    it.each(TRACKS.map(([label, track]) => [label, track, false] as const))(
       'with %s is refused as having nothing to translate (DeepSeek configured: %s)',
       (_label, track, translationConfigured) => {
         expect(

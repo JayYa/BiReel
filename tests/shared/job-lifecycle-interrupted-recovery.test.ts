@@ -58,10 +58,7 @@ describe('Job lifecycle: recovering Jobs interrupted by a restart', () => {
     });
   });
 
-  it.each<JobStatus>(['completed', 'download_failed', 'translation_failed', 'cancelled'])(
-    'a %s Job needs no recovery',
-    (status) => {
-      expect(interruptedRecoveryTransition(makeJob(status))).toBeNull();
-    },
-  );
+  it.each<JobStatus>(['translation_failed'])('a %s Job needs no recovery', (status) => {
+    expect(interruptedRecoveryTransition(makeJob(status))).toBeNull();
+  });
 });

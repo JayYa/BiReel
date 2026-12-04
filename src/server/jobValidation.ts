@@ -1,16 +1,20 @@
+import type { ApiErrorCode } from '../shared/apiErrors.js';
 import { isRecord } from '../shared/guards.js';
 import { isSourceVideoDetails } from '../shared/payloadGuards.js';
 import type { CreateJobRequest, SubtitleTrack } from '../shared/types.js';
 import { isChineseSubtitleLanguage, normalizeYouTubeUrl, SourceVideoUrlError } from './sourceVideo.js';
 
-export class JobValidationError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
+type JobValidationErrorCode = Extract<
+  ApiErrorCode,
+  'JOB_VALIDATION_ERROR' | 'INVALID_VIDEO_URL' | 'INVALID_SOURCE_VIDEO' | 'INVALID_SUBTITLE_TRACK'
+>;
 
-  constructor(message: string, statusCode = 400, code = 'JOB_VALIDATION_ERROR') {
+export class JobValidationError extends Error {
+  readonly code: JobValidationErrorCode;
+
+  constructor(message: string, code: JobValidationErrorCode = 'JOB_VALIDATION_ERROR') {
     super(message);
     this.name = 'JobValidationError';
-    this.statusCode = statusCode;
     this.code = code;
   }
 }
@@ -40,12 +44,12 @@ export function validateCreateJobInput(input: unknown): CreateJobRequest {
   } catch (err) {
     const message =
       err instanceof SourceVideoUrlError ? err.message : '视频链接无效，请重新解析有效的 YouTube 单个视频链接。';
-    throw new JobValidationError(message, 400, 'INVALID_VIDEO_URL');
+    throw new JobValidationError(message, 'INVALID_VIDEO_URL');
   }
 
   const title = requiredText(video.title, '视频标题缺失，请重新解析链接。');
   if (!isSourceVideoDetails(video)) {
-    throw new JobValidationError(INCOMPLETE_VIDEO_MESSAGE, 400, 'INVALID_SOURCE_VIDEO');
+    throw new JobValidationError(INCOMPLETE_VIDEO_MESSAGE, 'INVALID_SOURCE_VIDEO');
   }
   const qualityHeight = Number(input.qualityHeight);
   if (!Number.isFinite(qualityHeight) || qualityHeight <= 0) {
@@ -65,7 +69,7 @@ export function validateCreateJobInput(input: unknown): CreateJobRequest {
     }
     const languageCode = rawTrack.languageCode.trim();
     if (!SUBTITLE_LANGUAGE_CODE_RE.test(languageCode)) {
-      throw new JobValidationError('字幕语言代码格式无效，请重新选择字幕轨道。', 400, 'INVALID_SUBTITLE_TRACK');
+      throw new JobValidationError('字幕语言代码格式无效，请重新选择字幕轨道。', 'INVALID_SUBTITLE_TRACK');
     }
     subtitleTrack = {
       id: typeof rawTrack.id === 'string' && rawTrack.id ? rawTrack.id : `${rawTrack.origin}:${languageCode}`,

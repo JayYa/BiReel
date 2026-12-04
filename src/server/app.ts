@@ -23,7 +23,8 @@ import { FolderPickerUnavailableError } from './folderPicker.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { installGuidanceFor } from './installGuidance.js';
-import { JobOrchestrator, JobValidationError } from './jobOrchestrator.js';
+import { errorResponseOf } from './errorResponse.js';
+import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
@@ -50,28 +51,6 @@ export interface BiReelApp {
   checkHealth: () => Promise<HealthResponse>;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
-}
-
-function sendJobRouteError(res: Response<ApiErrorResponse>, err: unknown, fallbackMessage: string): void {
-  if (err instanceof JobValidationError) {
-    res.status(err.statusCode).json({ error: err.message, code: err.code });
-    return;
-  }
-  const message = err instanceof Error ? err.message : fallbackMessage;
-  res.status(500).json({ error: message });
-}
-
-function handleJobRoute<T>(
-  fallbackMessage: string,
-  handler: (req: Request, res: Response<T | ApiErrorResponse>) => Promise<void>,
-): (req: Request, res: Response<T | ApiErrorResponse>) => Promise<void> {
-  return async (req, res) => {
-    try {
-      await handler(req, res);
-    } catch (err) {
-      sendJobRouteError(res, err, fallbackMessage);
-    }
-  };
 }
 
 const INSPECT_FAILURE_STATUS: Record<YtDlpFailureKind, number> = {
@@ -276,65 +255,47 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await jobOrchestrator.listJobs());
   });
 
-  expressApp.post(
-    '/api/jobs',
-    handleJobRoute<Job>('创建下载任务失败', async (req, res) => {
-      const body: unknown = req.body;
-      const job = await jobOrchestrator.createJob(body);
-      res.status(201).json(job);
-    }),
-  );
+  expressApp.post('/api/jobs', async (req: Request, res: Response<Job>) => {
+    const body: unknown = req.body;
+    const job = await jobOrchestrator.createJob(body);
+    res.status(201).json(job);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/cancel',
-    handleJobRoute<Job>('取消任务失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const job = await jobOrchestrator.cancelJob(jobId);
-      res.json(job);
-    }),
-  );
+  expressApp.post('/api/jobs/:id/cancel', async (req: Request, res: Response<Job>) => {
+    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const job = await jobOrchestrator.cancelJob(jobId);
+    res.json(job);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/retry-download',
-    handleJobRoute<Job>('重试下载失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const job = await jobOrchestrator.retryDownloadJob(jobId);
-      res.json(job);
-    }),
-  );
+  expressApp.post('/api/jobs/:id/retry-download', async (req: Request, res: Response<Job>) => {
+    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const job = await jobOrchestrator.retryDownloadJob(jobId);
+    res.json(job);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/retry-translation',
-    handleJobRoute<Job>('重试翻译失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const job = await jobOrchestrator.retryTranslationJob(jobId);
-      res.json(job);
-    }),
-  );
+  expressApp.post('/api/jobs/:id/retry-translation', async (req: Request, res: Response<Job>) => {
+    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const job = await jobOrchestrator.retryTranslationJob(jobId);
+    res.json(job);
+  });
 
-  expressApp.delete(
-    '/api/jobs/:id',
-    handleJobRoute<DeleteJobResponse>('删除任务记录失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const rawQuery = req.query.deleteFiles;
-      const body: unknown = req.body;
-      const deleteFiles =
-        rawQuery === 'true' ||
-        rawQuery === '1' ||
-        (typeof body === 'object' && body !== null && 'deleteFiles' in body && body.deleteFiles === true);
-      const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
-      res.json(result);
-    }),
-  );
+  expressApp.delete('/api/jobs/:id', async (req: Request, res: Response<DeleteJobResponse>) => {
+    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const rawQuery = req.query.deleteFiles;
+    const body: unknown = req.body;
+    const deleteFiles =
+      rawQuery === 'true' ||
+      rawQuery === '1' ||
+      (typeof body === 'object' && body !== null && 'deleteFiles' in body && body.deleteFiles === true);
+    const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
+    res.json(result);
+  });
 
-  expressApp.post(
-    '/api/jobs/:id/open-folder',
-    handleJobRoute<OpenVideoFolderResponse>('打开所在文件夹失败', async (req, res) => {
-      const jobId = typeof req.params.id === 'string' ? req.params.id : '';
-      const folderPath = await jobOrchestrator.openVideoFolder(jobId);
-      res.json({ ok: true, folderPath });
-    }),
-  );
+  expressApp.post('/api/jobs/:id/open-folder', async (req: Request, res: Response<OpenVideoFolderResponse>) => {
+    const jobId = typeof req.params.id === 'string' ? req.params.id : '';
+    const folderPath = await jobOrchestrator.openVideoFolder(jobId);
+    res.json({ ok: true, folderPath });
+  });
 
   expressApp.get('/api/events', async (_req: Request, res: Response) => {
     await jobOrchestrator.attachSseClient(res);
@@ -358,8 +319,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.use((err: unknown, _req: Request, res: Response<ApiErrorResponse>, _next: NextFunction) => {
-    const message = err instanceof Error ? err.message : '服务器内部错误';
-    res.status(500).json({ error: message });
+    const { status, body } = errorResponseOf(err);
+    res.status(status).json(body);
   });
 
   const server = http.createServer(expressApp);

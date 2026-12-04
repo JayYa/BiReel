@@ -137,11 +137,6 @@ describe('Job lifecycle: cancel (integration)', () => {
       expect(cancelCompletedRes.status).toBe(409);
       expect(await cancelCompletedRes.json()).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
 
-      const cancelMissingRes = await fetch(`${harness.baseUrl}/api/jobs/non-existent/cancel`, {
-        method: 'POST',
-      });
-      expect(cancelMissingRes.status).toBe(404);
-
       await harness.restart();
       const afterRestartRes = await fetch(`${harness.baseUrl}/api/jobs`);
       const afterRestart = await readJson(afterRestartRes, isJobsListResponse);

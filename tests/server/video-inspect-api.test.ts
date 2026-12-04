@@ -92,13 +92,7 @@ describe('POST /api/videos/inspect', () => {
     const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123&index=4',
-      }),
-    });
+    const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123&index=4');
 
     expect(res.status).toBe(200);
     const video = await readSourceVideo(res);
@@ -119,6 +113,67 @@ describe('POST /api/videos/inspect', () => {
     expect(video.defaultSubtitleTrackId).toBe('manual:en');
     expect(video.subtitleTracks.find((t) => t.id === 'manual:zh-Hans')?.isChinese).toBe(true);
     expect(video.subtitleTracks.find((t) => t.id === 'auto:ja')?.origin).toBe('auto');
+  });
+
+  it('inspects every accepted YouTube URL form as its canonical watch URL, dropping playlist and tracking parameters', async () => {
+    const ytDlp = createFakeYtDlp({ inspect: () => ({ json: JSON.parse(SAMPLE_YTDLP_JSON) }) });
+    const app = await createTestApp({ fakeYtDlp: ytDlp });
+    harnesses.push(app);
+    const urls = [
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s',
+      'https://m.youtube.com/watch?v=jNQXAC9IVRw',
+      'https://music.youtube.com/watch?v=jNQXAC9IVRw',
+      'youtube.com/watch?v=jNQXAC9IVRw',
+      'https://youtu.be/dQw4w9WgXcQ?si=sharetoken123',
+      'https://www.youtube.com/shorts/abcDEF123_-?feature=share',
+      'https://youtu.be/jNQXAC9IVRw?list=RDjNQXAC9IVRw&start_radio=1',
+      'https://www.youtube.com/shorts/jNQXAC9IVRw?list=PL999',
+    ];
+
+    const inspected: Record<string, unknown> = {};
+    for (const url of urls) {
+      const callsBefore = ytDlp.calls.length;
+      const res = await postInspect(app, url);
+      const body: unknown = await res.json();
+      inspected[url] = isSourceVideo(body)
+        ? {
+            status: res.status,
+            canonicalUrl: body.canonicalUrl,
+            keepsOriginalUrl: body.originalUrl === url,
+            strippedPlaylist: body.strippedPlaylist,
+            ytDlpUrl: ytDlp.calls[callsBefore]?.url,
+          }
+        : { status: res.status, body };
+    }
+
+    const watch = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;
+    const expected = (videoId: string, strippedPlaylist: boolean) => ({
+      status: 200,
+      canonicalUrl: watch(videoId),
+      keepsOriginalUrl: true,
+      strippedPlaylist,
+      ytDlpUrl: watch(videoId),
+    });
+    expect(inspected).toEqual({
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s': expected('dQw4w9WgXcQ', false),
+      'https://m.youtube.com/watch?v=jNQXAC9IVRw': expected('jNQXAC9IVRw', false),
+      'https://music.youtube.com/watch?v=jNQXAC9IVRw': expected('jNQXAC9IVRw', false),
+      'youtube.com/watch?v=jNQXAC9IVRw': expected('jNQXAC9IVRw', false),
+      'https://youtu.be/dQw4w9WgXcQ?si=sharetoken123': expected('dQw4w9WgXcQ', false),
+      'https://www.youtube.com/shorts/abcDEF123_-?feature=share': expected('abcDEF123_-', false),
+      'https://youtu.be/jNQXAC9IVRw?list=RDjNQXAC9IVRw&start_radio=1': expected('jNQXAC9IVRw', true),
+      'https://www.youtube.com/shorts/jNQXAC9IVRw?list=PL999': expected('jNQXAC9IVRw', true),
+    });
+  });
+
+  it('marks zh, zh-Hans, zh-Hant and the zh-CN/TW/HK region tracks as Chinese Subtitle Tracks, but not en-US or zhx', async () => {
+    const app = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ json: JSON.parse(SAMPLE_YTDLP_JSON) }) }),
+    });
+    harnesses.push(app);
+
+    const video = await readSourceVideo(await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'));
+
     expect(Object.fromEntries(video.subtitleTracks.map((t) => [t.id, t.isChinese]))).toEqual({
       'manual:en': false,
       'manual:zh-Hans': true,
@@ -133,55 +188,6 @@ describe('POST /api/videos/inspect', () => {
       'auto:en-orig': false,
       'auto:ja': false,
     });
-
-    const inspectAs = async (url: string) => {
-      const res = await postInspect(app, url);
-      expect(res.status).toBe(200);
-      return readSourceVideo(res);
-    };
-    expect(await inspectAs('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s')).toMatchObject({
-      canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      originalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s',
-      strippedPlaylist: false,
-    });
-    expect((await inspectAs('https://m.youtube.com/watch?v=jNQXAC9IVRw')).canonicalUrl).toBe(
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-    );
-    expect((await inspectAs('https://music.youtube.com/watch?v=jNQXAC9IVRw')).canonicalUrl).toBe(
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-    );
-    expect((await inspectAs('youtube.com/watch?v=jNQXAC9IVRw')).canonicalUrl).toBe(
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-    );
-    expect(await inspectAs('https://youtu.be/dQw4w9WgXcQ?si=sharetoken123')).toMatchObject({
-      canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      originalUrl: 'https://youtu.be/dQw4w9WgXcQ?si=sharetoken123',
-      strippedPlaylist: false,
-    });
-    expect(await inspectAs('https://www.youtube.com/shorts/abcDEF123_-?feature=share')).toMatchObject({
-      canonicalUrl: 'https://www.youtube.com/watch?v=abcDEF123_-',
-      originalUrl: 'https://www.youtube.com/shorts/abcDEF123_-?feature=share',
-      strippedPlaylist: false,
-    });
-    expect(await inspectAs('https://youtu.be/jNQXAC9IVRw?list=RDjNQXAC9IVRw&start_radio=1')).toMatchObject({
-      canonicalUrl: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      strippedPlaylist: true,
-    });
-    expect(await inspectAs('https://www.youtube.com/shorts/jNQXAC9IVRw?list=PL999')).toMatchObject({
-      canonicalUrl: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      strippedPlaylist: true,
-    });
-    expect(ytDlp.calls.map((call) => call.url)).toEqual([
-      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      'https://www.youtube.com/watch?v=abcDEF123_-',
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-    ]);
   });
 
   it('inspects with the saved Firefox Cookie Source and custom yt-dlp path', async () => {
@@ -198,11 +204,7 @@ describe('POST /api/videos/inspect', () => {
       }),
     });
 
-    const browserRes = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
-    });
+    const browserRes = await postInspect(app, 'https://youtu.be/dQw4w9WgXcQ');
     expect(browserRes.status).toBe(200);
     expect(await browserRes.json()).toMatchObject({ title: 'Understanding Distributed Systems' });
     expect(ytDlp.calls).toHaveLength(1);
@@ -220,11 +222,7 @@ describe('POST /api/videos/inspect', () => {
     const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://vimeo.com/123456789' }),
-    });
+    const res = await postInspect(app, 'https://vimeo.com/123456789');
 
     expect(res.status).toBe(400);
     const body = await readJson(res, isApiErrorResponse);
@@ -232,18 +230,32 @@ describe('POST /api/videos/inspect', () => {
     expect(body.failure).toBeUndefined();
     expect(ytDlp.calls).toHaveLength(0);
 
-    const rejectionOf = async (url: string) => {
+    const rejections: Record<string, unknown> = {};
+    for (const url of [
+      '   ',
+      'not a valid url',
+      'https://www.bilibili.com/video/BV1xx411c7mD',
+      'https://evil-youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://www.youtube.com/playlist?list=PL1234567890',
+      'https://www.youtube.com/@SomeChannel',
+      'https://www.youtube.com/watch?v=short',
+    ]) {
       const rejected = await postInspect(app, url);
-      expect(rejected.status).toBe(400);
-      return (await readJson(rejected, isApiErrorResponse)).error;
-    };
-    expect(await rejectionOf('   ')).toMatch(/请输入/);
-    expect(await rejectionOf('not a valid url')).toMatch(/格式无效/);
-    expect(await rejectionOf('https://www.bilibili.com/video/BV1xx411c7mD')).toMatch(/仅支持 YouTube/);
-    expect(await rejectionOf('https://evil-youtube.com/watch?v=dQw4w9WgXcQ')).toMatch(/仅支持 YouTube/);
-    expect(await rejectionOf('https://www.youtube.com/playlist?list=PL1234567890')).toMatch(/播放列表/);
-    expect(await rejectionOf('https://www.youtube.com/@SomeChannel')).toMatch(/视频 ID/);
-    expect(await rejectionOf('https://www.youtube.com/watch?v=short')).toMatch(/视频 ID/);
+      rejections[url] = { status: rejected.status, error: (await readJson(rejected, isApiErrorResponse)).error };
+    }
+    const rejectedWith = (pattern: RegExp): { status: number; error: unknown } => ({
+      status: 400,
+      error: expect.stringMatching(pattern),
+    });
+    expect(rejections).toEqual({
+      '   ': rejectedWith(/请输入/),
+      'not a valid url': rejectedWith(/格式无效/),
+      'https://www.bilibili.com/video/BV1xx411c7mD': rejectedWith(/仅支持 YouTube/),
+      'https://evil-youtube.com/watch?v=dQw4w9WgXcQ': rejectedWith(/仅支持 YouTube/),
+      'https://www.youtube.com/playlist?list=PL1234567890': rejectedWith(/播放列表/),
+      'https://www.youtube.com/@SomeChannel': rejectedWith(/视频 ID/),
+      'https://www.youtube.com/watch?v=short': rejectedWith(/视频 ID/),
+    });
     expect(ytDlp.calls).toHaveLength(0);
   });
 
@@ -258,11 +270,7 @@ describe('POST /api/videos/inspect', () => {
     const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
+    const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
 
     expect(res.status).toBe(502);
     const body = await readJson(res, isApiErrorResponse);
@@ -297,6 +305,7 @@ describe('POST /api/videos/inspect', () => {
       title: 'Inspect Alias Test',
     });
   });
+
   it('lists only Subtitle Tracks that really exist: drops tlang machine translations and keeps xx-orig over xx', async () => {
     const timedtext = (params: string) =>
       `https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&ei=abc&caps=asr&opi=112496729&xoaf=5&hl=en&ip=0.0.0.0&ipbits=0&expire=1764700000&sparams=ip%2Cipbits%2Cexpire%2Cv%2Cei%2Ccaps%2Copi%2Cxoaf&signature=ABC123&key=yt8&${params}&fmt=vtt`;
@@ -328,11 +337,7 @@ describe('POST /api/videos/inspect', () => {
     const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
+    const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
 
     expect(res.status).toBe(200);
     const video = await readSourceVideo(res);
@@ -383,11 +388,7 @@ describe('POST /api/videos/inspect', () => {
     const app = await createTestApp({ fakeYtDlp: ytDlp });
     harnesses.push(app);
 
-    const res = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
+    const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
 
     const video = await readSourceVideo(res);
     expect(video.subtitleTracks.map((t) => t.id)).toEqual(['auto:ja-orig']);

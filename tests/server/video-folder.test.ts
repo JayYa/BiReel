@@ -209,16 +209,26 @@ describe('receiveDownload', () => {
     await expect(fx.listing()).resolves.toEqual(['Demo Video.ass', 'Demo Video.mkv', 'Demo Video.mp4']);
   });
 
-  it('without a Subtitle Track clears stale root and intermediate subtitles, retrying one held by a Windows file lock', async () => {
+  it('without a Subtitle Track keeps only the video, clearing stale root and intermediate subtitles', async () => {
     const fx = await makeFixture();
     await fx.write('Demo Video.srt', 'old chinese');
     await fx.write('Demo Video.ass', 'old bilingual');
-    failFsCallFor('rm', fx.file('Demo Video.srt'), 'EBUSY', { times: 2 });
 
     const received = fx.folder.receiveDownload(
       null,
       writingInto({ 'Demo Video.mp4': 'video', 'Demo Video.en.vtt': 'stray' }),
     );
+
+    await expect(received).resolves.toMatchObject({ kind: 'no_subtitle' });
+    await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4']);
+  });
+
+  it('retries removing a stale subtitle held by a Windows file lock', async () => {
+    const fx = await makeFixture();
+    await fx.write('Demo Video.srt', 'old chinese');
+    failFsCallFor('rm', fx.file('Demo Video.srt'), 'EBUSY', { times: 2 });
+
+    const received = fx.folder.receiveDownload(null, writingInto({ 'Demo Video.mp4': 'video' }));
 
     await expect(received).resolves.toMatchObject({ kind: 'no_subtitle' });
     await expect(fx.listing()).resolves.toEqual(['Demo Video.mp4']);

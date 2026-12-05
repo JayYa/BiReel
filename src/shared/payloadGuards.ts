@@ -129,6 +129,7 @@ export const isCustomTerm = objectOf<CustomTerm>({
 export const isCustomTermsResponse = objectOf<CustomTermsResponse>({
   version: isNumber,
   entries: arrayOf(isCustomTerm),
+  lockedByVideoTitle: optional(isString),
 });
 
 export const isDeepSeekTestResponse = objectOf<DeepSeekTestResponse>({

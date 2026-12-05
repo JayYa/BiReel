@@ -18,6 +18,16 @@ export class CustomTermsVersionConflictError extends CodedError<'CUSTOM_TERMS_VE
   }
 }
 
+export function customTermsLockedMessage(videoTitle: string): string {
+  return `正在预分析《${videoTitle}》，完成后可编辑`;
+}
+
+export class CustomTermsLockedError extends CodedError<'CUSTOM_TERMS_LOCKED'> {
+  constructor(videoTitle: string) {
+    super('CUSTOM_TERMS_LOCKED', customTermsLockedMessage(videoTitle));
+  }
+}
+
 export class InvalidCustomTermError extends CodedError<'INVALID_CUSTOM_TERM'> {
   constructor(message: string) {
     super('INVALID_CUSTOM_TERM', message);
@@ -73,6 +83,7 @@ export class CustomTermsStore implements CustomTermsPort {
   private readonly privateModes: PrivateFileModes | null;
   private table: CustomTermsResponse | null = null;
   private chain: Promise<void> = Promise.resolve();
+  private readonly lockHolders: string[] = [];
 
   constructor(options: CustomTermsStoreOptions) {
     this.dataDir = options.dataDir;
@@ -81,7 +92,9 @@ export class CustomTermsStore implements CustomTermsPort {
   }
 
   async list(): Promise<CustomTermsResponse> {
-    return structuredClone(await this.load());
+    const table = structuredClone(await this.load());
+    const holder = this.lockHolders[0];
+    return holder === undefined ? table : { ...table, lockedByVideoTitle: holder };
   }
 
   add(expectedVersion: number, input: CustomTermInput): Promise<CustomTermsResponse> {
@@ -118,31 +131,40 @@ export class CustomTermsStore implements CustomTermsPort {
     originVideoTitle: string,
     analyze: (entries: readonly CustomTerm[]) => Promise<CustomTermsAppend<T>>,
   ): Promise<{ result: T; entries: readonly CustomTerm[] }> {
-    const { result, additions } = await analyze((await this.list()).entries);
-    const table = await this.append(originVideoTitle, additions);
-    return { result, entries: table.entries };
+    this.lockHolders.push(originVideoTitle);
+    try {
+      return await this.enqueue(async () => {
+        const { result, additions } = await analyze(structuredClone((await this.load()).entries));
+        const table = await this.append(originVideoTitle, additions);
+        return { result, entries: table.entries };
+      });
+    } finally {
+      this.lockHolders.splice(this.lockHolders.indexOf(originVideoTitle), 1);
+    }
   }
 
-  private append(originVideoTitle: string, additions: readonly CustomTermInput[]): Promise<CustomTermsResponse> {
-    return this.enqueue(async () => {
-      const current = await this.load();
-      const entries = [...current.entries];
-      for (const addition of additions) {
-        if (!entries.some((entry) => isDuplicate(entry, addition))) {
-          entries.push({ id: crypto.randomUUID(), ...addition, origin: 'preAnalysis', originVideoTitle });
-        }
+  private async append(originVideoTitle: string, additions: readonly CustomTermInput[]): Promise<CustomTermsResponse> {
+    const current = await this.load();
+    const entries = [...current.entries];
+    for (const addition of additions) {
+      if (!entries.some((entry) => isDuplicate(entry, addition))) {
+        entries.push({ id: crypto.randomUUID(), ...addition, origin: 'preAnalysis', originVideoTitle });
       }
-      if (entries.length === current.entries.length) {
-        return structuredClone(current);
-      }
-      return this.persist({ version: current.version + 1, entries });
-    });
+    }
+    if (entries.length === current.entries.length) {
+      return structuredClone(current);
+    }
+    return this.persist({ version: current.version + 1, entries });
   }
 
   private write(
     expectedVersion: number,
     change: (entries: CustomTerm[]) => CustomTerm[],
   ): Promise<CustomTermsResponse> {
+    const holder = this.lockHolders[0];
+    if (holder !== undefined) {
+      return Promise.reject(new CustomTermsLockedError(holder));
+    }
     return this.enqueue(async () => {
       const current = await this.load();
       if (current.version !== expectedVersion) {
@@ -159,7 +181,7 @@ export class CustomTermsStore implements CustomTermsPort {
     return structuredClone(next);
   }
 
-  private enqueue(task: () => Promise<CustomTermsResponse>): Promise<CustomTermsResponse> {
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
     const run = this.chain.then(task);
     this.chain = run.then(
       () => undefined,

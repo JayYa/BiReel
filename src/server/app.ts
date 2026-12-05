@@ -28,6 +28,7 @@ import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
 import { normalizeYouTubeUrl } from './sourceVideo.js';
+import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp } from './ytDlp/index.js';
 
@@ -108,6 +109,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       host: hostPlatform,
       dataDir: settingsStore.dataDir,
     }),
+    loadSubtitleFonts: createSubtitleFontLoader(),
     hostPlatform,
   });
 

@@ -254,10 +254,10 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       const dialogues = assContent.split('\n').filter((l) => l.startsWith('Dialogue:'));
       expect(dialogues).toHaveLength(2);
       expect(dialogues[0]).toContain(
-        '译文[1]：Hello everyone welcome to the ｛BiReel｝ demo.\\N{\\rSourceSub}Hello everyone welcome to the ｛BiReel｝ demo.',
+        '译文[1]：Hello everyone welcome to the ｛BiReel｝ demo.\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Hello everyone welcome to the ｛BiReel｝ demo.',
       );
       expect(dialogues[1]).toContain(
-        '译文[2]：Second sentence after pause.\\N{\\rSourceSub}Second sentence after pause.',
+        '译文[2]：Second sentence after pause.\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Second sentence after pause.',
       );
 
       await waitForCondition(() =>

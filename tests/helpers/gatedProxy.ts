@@ -24,6 +24,7 @@ export async function startGatedProxy(
           upstreamRes.pipe(res);
         },
       );
+      upstream.on('error', () => res.destroy());
       req.pipe(upstream);
     };
     if (!intercept(req, res, forward)) forward();

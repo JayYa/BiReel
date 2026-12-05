@@ -20,6 +20,7 @@ import {
   JOB_STATUSES,
   TRANSLATION_PHASES,
   SUBTITLE_ORIGINS,
+  VIDEO_ORIENTATIONS,
   SUPPORTED_BROWSERS,
   YT_DLP_FAILURE_KINDS,
   type ApiErrorResponse,
@@ -45,14 +46,13 @@ import {
   type SourceVideo,
   type SubtitleTrack,
   type SyncedCookiesStatus,
-  type VideoOrientation,
   type VideoQuality,
   type YtDlpFailure,
 } from './types.js';
 
 const isCookieMode = literal(...COOKIE_MODES);
 
-export const isVideoOrientation: Guard<VideoOrientation> = literal('landscape', 'portrait');
+const isVideoOrientation = literal(...VIDEO_ORIENTATIONS);
 
 export const isCookieSource = oneOf<CookieSource>(
   objectOf<Exclude<CookieSource, { mode: 'browser' }>>({ mode: literal(...BROWSERLESS_COOKIE_MODES) }),

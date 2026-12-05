@@ -183,7 +183,9 @@ export const SUBTITLE_ORIGINS = ['manual', 'auto'] as const;
 
 export type SubtitleOrigin = (typeof SUBTITLE_ORIGINS)[number];
 
-export type VideoOrientation = 'landscape' | 'portrait';
+export const VIDEO_ORIENTATIONS = ['landscape', 'portrait'] as const;
+
+export type VideoOrientation = (typeof VIDEO_ORIENTATIONS)[number];
 
 export interface VideoQuality {
   height: number;

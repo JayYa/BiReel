@@ -308,3 +308,66 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
+
+describe('Bilingual Subtitle rules for cues that need no translation', () => {
+  it('tells DeepSeek how to handle sound tags, untranslatable cues, short cues, line breaks and empty replies', async () => {
+    const deepSeek = createFakeDeepSeek();
+
+    await buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek }));
+
+    const systemMessage = required(deepSeek.calls[0], 'first batch').systemMessage;
+    for (const rule of [
+      '[Music]',
+      '[音乐]',
+      '[Applause]',
+      '[掌声]',
+      '(laughs)',
+      '（笑）',
+      '人名、数字、URL、代码、♪、emoji',
+      '原样返回',
+      'Yeah.',
+      'So—',
+      '不要求补充上下文',
+      '不与相邻条目合并',
+      '一行',
+      '不得返回空',
+      '与原文相同',
+    ]) {
+      expect(systemMessage).toContain(rule);
+    }
+  });
+
+  it('accepts a translation identical to its source cue and writes it into the Bilingual Subtitle', async () => {
+    const result = await buildBilingualSubtitle(
+      input({
+        sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', '♪'], ['00:00:02,000', '00:00:03,000', 'Lex Fridman']),
+        deepSeek: createFakeDeepSeek((call) => translationsReply(call.targetCues, (cue) => cue.text)),
+      }),
+    );
+
+    expect(dialogues(result.assContent)).toEqual([
+      'Dialogue: 0,0:00:01.00,0:00:02.00,ZhMain,,0,0,0,,♪\\N{\\rSourceSub}♪',
+      'Dialogue: 0,0:00:02.00,0:00:03.00,ZhMain,,0,0,0,,Lex Fridman\\N{\\rSourceSub}Lex Fridman',
+    ]);
+  });
+
+  it('still rejects an empty translation and retries the batch', async () => {
+    const clock = createFakeClock();
+    let attempts = 0;
+    const deepSeek = createFakeDeepSeek((call) => {
+      attempts += 1;
+      return translationsReply(call.targetCues, (cue) => (attempts === 1 ? '' : `中文 ${cue.index}`));
+    });
+
+    const translation = buildBilingualSubtitle(
+      input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', '♪']), deepSeek, clock }),
+    );
+    await clock.waitForTimer(600);
+    await clock.advance(600);
+
+    expect(dialogues((await translation).assContent)).toEqual([
+      'Dialogue: 0,0:00:01.00,0:00:02.00,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}♪',
+    ]);
+    expect(attempts).toBe(2);
+  });
+});

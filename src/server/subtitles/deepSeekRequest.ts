@@ -15,6 +15,30 @@ function isRetryable(err: unknown): boolean {
   return err instanceof MalformedReplyError || (err instanceof DeepSeekPortFailure && err.retryable);
 }
 
+export function parseJsonReply(rawContent: string, invalidJsonMessage: string): unknown {
+  const trimmed = rawContent.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1];
+  try {
+    return JSON.parse(fenced ?? trimmed);
+  } catch {
+    throw new MalformedReplyError(invalidJsonMessage);
+  }
+}
+
+export async function withForwardedAbort<T>(
+  signal: AbortSignal,
+  run: (internal: AbortController) => Promise<T>,
+): Promise<T> {
+  const internal = new AbortController();
+  const onExternalAbort = () => internal.abort();
+  signal.addEventListener('abort', onExternalAbort, { once: true });
+  try {
+    return await run(internal);
+  } finally {
+    signal.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 export function createAbortError(message = '翻译任务已取消'): Error {
   const err = new Error(message);
   err.name = 'AbortError';

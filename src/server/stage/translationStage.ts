@@ -52,6 +52,7 @@ export function translationStageDefinition(
       const folder = videoFolders.at(job.output);
       const config = await settingsStore.getConfig();
       const bilingual = await buildBilingualSubtitle({
+        jobId: job.id,
         sourceSubtitle: await folder.readSourceSubtitle(),
         subtitleTrack,
         videoTitle: job.title,

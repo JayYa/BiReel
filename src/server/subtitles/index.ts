@@ -6,5 +6,5 @@ export {
   type DeepSeekMessage,
   type DeepSeekPort,
 } from './deepSeekPort.js';
-export { customTermsAppearingIn, type CustomTermsAppend, type CustomTermsPort } from './customTerms.js';
+export { type CustomTermsPort, type PreAnalysisLock } from './customTerms.js';
 export { type TranslationProgress } from './translator.js';

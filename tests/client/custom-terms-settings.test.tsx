@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -13,8 +13,13 @@ const CONFLICT_MESSAGE = '术语表已被预分析更新，请刷新后重新修
 describe('设置页 Custom Terms 表格', () => {
   const { harnesses } = trackLifecycleResources();
 
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  });
+
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   async function seedTerms(backend: TestAppHarness): Promise<void> {

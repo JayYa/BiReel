@@ -2,17 +2,20 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertCircle, BookOpen, Lock, Pencil, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { CUSTOM_TERMS_VERSION_CONFLICT_MESSAGE, customTermsLockedMessage } from '../../../shared/customTerms.js';
 import type { CustomTerm, CustomTermInput, CustomTermsResponse } from '../../../shared/types.js';
 import { ApiRequestError, type BiReelApiClient } from '../../api.js';
 
 const EMPTY_DRAFT: CustomTermInput = { source: '', target: '', note: '' };
-const CONFLICT_NOTICE = '术语表已被预分析更新，请刷新后重新修改';
-const LOCK_POLL_MS = 1000;
+const REFRESH_POLL_MS = 2000;
 
 function originLabel(term: CustomTerm): string {
-  if (term.origin === 'manual') return '手动';
-  return term.originVideoTitle ? `预分析 · ${term.originVideoTitle}` : '预分析';
+  return term.origin === 'manual' ? '手动' : `预分析 · ${term.originVideoTitle}`;
+}
+
+function sameSnapshot(a: CustomTermsResponse, b: CustomTermsResponse): boolean {
+  return a.version === b.version && a.lockedByVideoTitle === b.lockedByVideoTitle;
 }
 
 interface EditingDraft extends CustomTermInput {
@@ -24,63 +27,75 @@ export function CustomTermsEditor({ api }: { api: BiReelApiClient }) {
   const [search, setSearch] = useState('');
   const [newDraft, setNewDraft] = useState<CustomTermInput>(EMPTY_DRAFT);
   const [editing, setEditing] = useState<EditingDraft | null>(null);
-  const [conflict, setConflict] = useState(false);
+  const [conflictAtVersion, setConflictAtVersion] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
 
   const lockedBy = table?.lockedByVideoTitle;
+  const conflict = table !== null && conflictAtVersion === table.version;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const reload = async () => {
     try {
-      setTable(await api.fetchCustomTerms());
-      setConflict(false);
+      const loaded = await api.fetchCustomTerms();
+      if (!mountedRef.current) return;
+      setTable(loaded);
+      setConflictAtVersion(null);
       setError(null);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : '读取术语表失败');
     }
   };
 
   useEffect(() => {
     const controller = new AbortController();
-    api.fetchCustomTerms({ signal: controller.signal }).then(
-      (loaded) => {
-        if (!controller.signal.aborted) setTable(loaded);
-      },
-      (err: unknown) => {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取术语表失败');
-      },
-    );
-    return () => {
-      controller.abort();
-    };
-  }, [api]);
-
-  useEffect(() => {
-    if (lockedBy === undefined) return;
-    const controller = new AbortController();
-    const timer = setInterval(() => {
+    let loadedOnce = false;
+    const refresh = () => {
       api.fetchCustomTerms({ signal: controller.signal }).then(
         (loaded) => {
-          if (!controller.signal.aborted && loaded.lockedByVideoTitle === undefined) setTable(loaded);
+          if (controller.signal.aborted) return;
+          if (loadedOnce) {
+            setTable((current) => (current && sameSnapshot(current, loaded) ? current : loaded));
+            return;
+          }
+          loadedOnce = true;
+          setTable(loaded);
         },
-        () => undefined,
+        (err: unknown) => {
+          if (!controller.signal.aborted && !loadedOnce) {
+            setError(err instanceof Error ? err.message : '读取术语表失败');
+          }
+        },
       );
-    }, LOCK_POLL_MS);
+    };
+    refresh();
+    const timer = setInterval(refresh, REFRESH_POLL_MS);
     return () => {
       clearInterval(timer);
       controller.abort();
     };
-  }, [api, lockedBy]);
+  }, [api]);
 
   const submit = async (write: (version: number) => Promise<CustomTermsResponse>): Promise<boolean> => {
     if (!table) return false;
     setError(null);
     try {
-      setTable(await write(table.version));
-      setConflict(false);
+      const saved = await write(table.version);
+      if (!mountedRef.current) return false;
+      setTable(saved);
+      setConflictAtVersion(null);
       return true;
     } catch (err) {
+      if (!mountedRef.current) return false;
       if (err instanceof ApiRequestError && err.code === 'CUSTOM_TERMS_VERSION_CONFLICT') {
-        setConflict(true);
+        setConflictAtVersion(table.version);
       } else if (err instanceof ApiRequestError && err.code === 'CUSTOM_TERMS_LOCKED') {
         await reload();
       } else {
@@ -129,13 +144,13 @@ export function CustomTermsEditor({ api }: { api: BiReelApiClient }) {
       {lockedBy !== undefined && (
         <p role="status">
           <Lock />
-          正在预分析《{lockedBy}》，完成后可编辑
+          {customTermsLockedMessage(lockedBy)}
         </p>
       )}
       {conflict && (
         <p role="alert">
           <AlertCircle />
-          {CONFLICT_NOTICE}
+          {CUSTOM_TERMS_VERSION_CONFLICT_MESSAGE}
           <Button onClick={reload}>
             <RefreshCw />
             刷新术语表

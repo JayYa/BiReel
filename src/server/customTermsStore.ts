@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isCustomTerm } from '../shared/payloadGuards.js';
-import type { CustomTermsAppend, CustomTermsPort } from './subtitles/index.js';
+import { CUSTOM_TERMS_VERSION_CONFLICT_MESSAGE, customTermsLockedMessage } from '../shared/customTerms.js';
+import type { CustomTermsPort, PreAnalysisLock } from './subtitles/index.js';
 import type { CustomTerm, CustomTermInput, CustomTermsResponse } from '../shared/types.js';
 import { atomicWriteJson } from './atomicWrite.js';
 import { CodedError } from './codedError.js';
@@ -10,16 +11,12 @@ import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, type PrivateFileModes } from './filePermissions.js';
 import { readRecord } from './record.js';
 
-export const CUSTOM_TERMS_FILE = 'custom-terms.json';
+const CUSTOM_TERMS_FILE = 'custom-terms.json';
 
 export class CustomTermsVersionConflictError extends CodedError<'CUSTOM_TERMS_VERSION_CONFLICT'> {
   constructor() {
-    super('CUSTOM_TERMS_VERSION_CONFLICT', '术语表已被预分析更新，请刷新后重新修改');
+    super('CUSTOM_TERMS_VERSION_CONFLICT', CUSTOM_TERMS_VERSION_CONFLICT_MESSAGE);
   }
-}
-
-export function customTermsLockedMessage(videoTitle: string): string {
-  return `正在预分析《${videoTitle}》，完成后可编辑`;
 }
 
 export class CustomTermsLockedError extends CodedError<'CUSTOM_TERMS_LOCKED'> {
@@ -83,7 +80,7 @@ export class CustomTermsStore implements CustomTermsPort {
   private readonly privateModes: PrivateFileModes | null;
   private table: CustomTermsResponse | null = null;
   private chain: Promise<void> = Promise.resolve();
-  private readonly lockHolders: string[] = [];
+  private readonly lockHolders: PreAnalysisLock[] = [];
 
   constructor(options: CustomTermsStoreOptions) {
     this.dataDir = options.dataDir;
@@ -94,7 +91,7 @@ export class CustomTermsStore implements CustomTermsPort {
   async list(): Promise<CustomTermsResponse> {
     const table = structuredClone(await this.load());
     const holder = this.lockHolders[0];
-    return holder === undefined ? table : { ...table, lockedByVideoTitle: holder };
+    return holder === undefined ? table : { ...table, lockedByVideoTitle: holder.videoTitle };
   }
 
   add(expectedVersion: number, input: CustomTermInput): Promise<CustomTermsResponse> {
@@ -127,19 +124,19 @@ export class CustomTermsStore implements CustomTermsPort {
     });
   }
 
-  async readThenAppend<T>(
-    originVideoTitle: string,
-    analyze: (entries: readonly CustomTerm[]) => Promise<CustomTermsAppend<T>>,
-  ): Promise<{ result: T; entries: readonly CustomTerm[] }> {
-    this.lockHolders.push(originVideoTitle);
+  async readThenAppend(
+    lock: PreAnalysisLock,
+    analyze: (entries: readonly CustomTerm[]) => Promise<readonly CustomTermInput[]>,
+  ): Promise<readonly CustomTerm[]> {
+    this.lockHolders.push(lock);
     try {
       return await this.enqueue(async () => {
-        const { result, additions } = await analyze(structuredClone((await this.load()).entries));
-        const table = await this.append(originVideoTitle, additions);
-        return { result, entries: table.entries };
+        const additions = await analyze(structuredClone((await this.load()).entries));
+        return (await this.append(lock.videoTitle, additions)).entries;
       });
     } finally {
-      this.lockHolders.splice(this.lockHolders.indexOf(originVideoTitle), 1);
+      const index = this.lockHolders.findIndex((holder) => holder.jobId === lock.jobId);
+      if (index !== -1) this.lockHolders.splice(index, 1);
     }
   }
 
@@ -163,7 +160,7 @@ export class CustomTermsStore implements CustomTermsPort {
   ): Promise<CustomTermsResponse> {
     const holder = this.lockHolders[0];
     if (holder !== undefined) {
-      return Promise.reject(new CustomTermsLockedError(holder));
+      return Promise.reject(new CustomTermsLockedError(holder.videoTitle));
     }
     return this.enqueue(async () => {
       const current = await this.load();

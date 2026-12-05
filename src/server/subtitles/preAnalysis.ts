@@ -1,10 +1,25 @@
 import { isRecord } from '../../shared/guards.js';
 import type { CustomTerm, CustomTermInput } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
+import { CodedError } from '../codedError.js';
 import { KEEP_SOURCE, customTermLines } from './customTerms.js';
 import type { DeepSeekMessage, DeepSeekPort } from './deepSeekPort.js';
-import { MalformedReplyError, completeWithRetry, createAbortError, isAbortError } from './deepSeekRequest.js';
+import {
+  MalformedReplyError,
+  completeWithRetry,
+  createAbortError,
+  isAbortError,
+  parseJsonReply,
+  withForwardedAbort,
+} from './deepSeekRequest.js';
 import type { SubtitleCue } from './pipeline.js';
+import { collapseWhitespace } from './text.js';
+
+export class PreAnalysisFailedError extends CodedError<'PRE_ANALYSIS_FAILED'> {
+  constructor(detail: string, options?: ErrorOptions) {
+    super('PRE_ANALYSIS_FAILED', `全文预分析失败：${detail}`, options);
+  }
+}
 
 export interface PreAnalysis {
   videoSummary: string;
@@ -31,7 +46,7 @@ const REQUEST_TIMEOUT_MS = 120_000;
 const SEGMENT_MAX_TERMS = 50;
 
 function subtitleLines(cues: readonly SubtitleCue[]): string[] {
-  return cues.map((cue) => cue.text.replace(/\s+/g, ' ').trim()).filter((line) => line.length > 0);
+  return cues.map((cue) => collapseWhitespace(cue.text)).filter((line) => line.length > 0);
 }
 
 function splitIntoSegments(lines: readonly string[]): string[] {
@@ -94,18 +109,7 @@ function buildPreAnalysisMessages(params: {
 }
 
 function parseSegmentAnalysis(rawContent: string): SegmentAnalysis {
-  let cleaned = rawContent.trim();
-  const fenced = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1];
-  if (fenced !== undefined) {
-    cleaned = fenced.trim();
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    throw new MalformedReplyError('DeepSeek 返回的预分析结果不是合法 JSON（已自动重试）');
-  }
+  const parsed = parseJsonReply(rawContent, 'DeepSeek 返回的预分析结果不是合法 JSON（已自动重试）');
 
   const summary = isRecord(parsed) && typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
   if (!summary) {
@@ -120,7 +124,7 @@ function parseSegmentAnalysis(rawContent: string): SegmentAnalysis {
 
 function textField(record: Record<string, unknown>, key: string): string {
   const value = record[key];
-  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  return typeof value === 'string' ? collapseWhitespace(value) : '';
 }
 
 function parseTerms(rawTerms: readonly unknown[]): CustomTermInput[] {
@@ -153,32 +157,30 @@ export async function preAnalyzeSubtitle(params: PreAnalyzeParams): Promise<PreA
     throw createAbortError();
   }
 
-  const internalAbortController = new AbortController();
-  const onExternalAbort = () => internalAbortController.abort();
-  params.signal.addEventListener('abort', onExternalAbort, { once: true });
-
   try {
-    const analyses = await Promise.all(
-      segments.map(async (segmentText) => {
-        try {
-          return await completeWithRetry({
-            deepSeek: params.deepSeek,
-            messages: buildPreAnalysisMessages({
-              sourceLanguage: params.sourceLanguage,
-              videoTitle: params.videoTitle,
-              customTerms: params.customTerms,
-              segmentText,
-            }),
-            timeoutMs: REQUEST_TIMEOUT_MS,
-            clock: params.clock,
-            signal: internalAbortController.signal,
-            parse: parseSegmentAnalysis,
-          });
-        } catch (err) {
-          internalAbortController.abort();
-          throw err;
-        }
-      }),
+    const analyses = await withForwardedAbort(params.signal, (internal) =>
+      Promise.all(
+        segments.map(async (segmentText) => {
+          try {
+            return await completeWithRetry({
+              deepSeek: params.deepSeek,
+              messages: buildPreAnalysisMessages({
+                sourceLanguage: params.sourceLanguage,
+                videoTitle: params.videoTitle,
+                customTerms: params.customTerms,
+                segmentText,
+              }),
+              timeoutMs: REQUEST_TIMEOUT_MS,
+              clock: params.clock,
+              signal: internal.signal,
+              parse: parseSegmentAnalysis,
+            });
+          } catch (err) {
+            internal.abort();
+            throw err;
+          }
+        }),
+      ),
     );
     return mergeSegmentAnalyses(analyses);
   } catch (err) {
@@ -186,8 +188,6 @@ export async function preAnalyzeSubtitle(params: PreAnalyzeParams): Promise<PreA
       throw createAbortError();
     }
     const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(`全文预分析失败：${detail}`, { cause: err });
-  } finally {
-    params.signal.removeEventListener('abort', onExternalAbort);
+    throw new PreAnalysisFailedError(detail, { cause: err });
   }
 }

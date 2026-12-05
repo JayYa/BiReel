@@ -32,13 +32,13 @@ describe('Custom Terms lock during Pre-analysis', () => {
     return app;
   }
 
-  function startPreAnalysis(app: TestAppHarness, title: string, additions: CustomTermInput[] = []) {
+  function startPreAnalysis(app: TestAppHarness, title: string, additions: CustomTermInput[] = [], jobId = title) {
     const seen = gate<readonly CustomTerm[]>();
     const finish = gate<void>();
-    const run = app.app.customTermsStore.readThenAppend(title, async (entries) => {
+    const run = app.app.customTermsStore.readThenAppend({ jobId, videoTitle: title }, async (entries) => {
       seen.open(entries);
       await finish.promise;
-      return { result: title, additions };
+      return additions;
     });
     return { seen: seen.promise, finish, run };
   }
@@ -101,7 +101,7 @@ describe('Custom Terms lock during Pre-analysis', () => {
     expect((await saving).version).toBe(1);
     expect((await analysis.seen).map((entry) => entry.source)).toEqual(['GPU']);
     analysis.finish.open();
-    const { entries } = await analysis.run;
+    const entries = await analysis.run;
     expect(entries.map((entry) => entry.source)).toEqual(['GPU', 'CUDA']);
     expect((await store.list()).version).toBe(2);
   });
@@ -134,5 +134,22 @@ describe('Custom Terms lock during Pre-analysis', () => {
     second.finish.open();
     await second.run;
     expect((await list(app)).lockedByVideoTitle).toBeUndefined();
+  });
+
+  it('keeps the table locked while a second job with the same video title still waits, after the first finishes', async () => {
+    const app = await startApp();
+    const first = startPreAnalysis(app, 'Same Title', [], 'job-a');
+    const second = startPreAnalysis(app, 'Same Title', [], 'job-b');
+    await first.seen;
+
+    first.finish.open();
+    await first.run;
+    await second.seen;
+    expect((await add(app, 0, 'GPU')).status).toBe(423);
+
+    second.finish.open();
+    await second.run;
+    expect((await list(app)).lockedByVideoTitle).toBeUndefined();
+    expect((await add(app, 0, 'GPU')).status).toBe(200);
   });
 });

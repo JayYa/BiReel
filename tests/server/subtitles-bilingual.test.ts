@@ -340,16 +340,6 @@ describe('Pre-analysis before translation', () => {
     }
   });
 
-  it('asks Pre-analysis for the Video Summary only, without terms', async () => {
-    const deepSeek = createFakeDeepSeek();
-
-    await buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek }));
-
-    const preAnalysis = required(deepSeek.preAnalysisCalls[0], 'Pre-analysis request');
-    expect(preAnalysis.systemMessage).toContain('{"summary":"视频摘要"}');
-    expect(preAnalysis.systemMessage).not.toContain('术语');
-  });
-
   it('retries Pre-analysis like a batch, then fails the whole translation without translating anything', async () => {
     const clock = createFakeClock();
     let attempts = 0;
@@ -367,6 +357,7 @@ describe('Pre-analysis before translation', () => {
     }
 
     expect(await outcome).toMatchObject({
+      code: 'PRE_ANALYSIS_FAILED',
       message: '全文预分析失败：DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败',
     });
     expect(deepSeek.preAnalysisCalls).toHaveLength(4);

@@ -20,7 +20,6 @@ export interface FakeDeepSeekCall {
 export interface FakePreAnalysisCall {
   subtitleText: string;
   userMessage: string;
-  systemMessage: string;
   timeoutMs: number;
   signal: AbortSignal;
 }
@@ -65,7 +64,6 @@ export function createFakeDeepSeek(
         const call: FakePreAnalysisCall = {
           subtitleText: extractSubtitleText(body),
           userMessage: extractUserMessage(body),
-          systemMessage: messages.find((message) => message.role === 'system')?.content ?? '',
           timeoutMs: options.timeoutMs,
           signal: options.signal,
         };

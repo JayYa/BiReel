@@ -209,7 +209,7 @@ export interface DeepSeekStubServer {
   close: () => Promise<void>;
 }
 
-type DeepSeekStubReply = { status?: number; body?: unknown };
+export type DeepSeekStubReply = { status?: number; body?: unknown };
 
 export function deepSeekCompletion(content: string): DeepSeekStubReply {
   return {

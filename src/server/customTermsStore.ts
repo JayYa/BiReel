@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isCustomTerm } from '../shared/payloadGuards.js';
+import type { CustomTermsAppend, CustomTermsPort } from './subtitles/index.js';
 import type { CustomTerm, CustomTermInput, CustomTermsResponse } from '../shared/types.js';
 import { atomicWriteJson } from './atomicWrite.js';
 import { CodedError } from './codedError.js';
@@ -66,7 +67,7 @@ export interface CustomTermsStoreOptions {
   privateModes: PrivateFileModes | null;
 }
 
-export class CustomTermsStore {
+export class CustomTermsStore implements CustomTermsPort {
   readonly filePath: string;
   private readonly dataDir: string;
   private readonly privateModes: PrivateFileModes | null;
@@ -113,21 +114,53 @@ export class CustomTermsStore {
     });
   }
 
+  async readThenAppend<T>(
+    originVideoTitle: string,
+    analyze: (entries: readonly CustomTerm[]) => Promise<CustomTermsAppend<T>>,
+  ): Promise<{ result: T; entries: readonly CustomTerm[] }> {
+    const { result, additions } = await analyze((await this.list()).entries);
+    const table = await this.append(originVideoTitle, additions);
+    return { result, entries: table.entries };
+  }
+
+  private append(originVideoTitle: string, additions: readonly CustomTermInput[]): Promise<CustomTermsResponse> {
+    return this.enqueue(async () => {
+      const current = await this.load();
+      const entries = [...current.entries];
+      for (const addition of additions) {
+        if (!entries.some((entry) => isDuplicate(entry, addition))) {
+          entries.push({ id: crypto.randomUUID(), ...addition, origin: 'preAnalysis', originVideoTitle });
+        }
+      }
+      if (entries.length === current.entries.length) {
+        return structuredClone(current);
+      }
+      return this.persist({ version: current.version + 1, entries });
+    });
+  }
+
   private write(
     expectedVersion: number,
     change: (entries: CustomTerm[]) => CustomTerm[],
   ): Promise<CustomTermsResponse> {
-    const run = this.chain.then(async () => {
+    return this.enqueue(async () => {
       const current = await this.load();
       if (current.version !== expectedVersion) {
         throw new CustomTermsVersionConflictError();
       }
-      const next: CustomTermsResponse = { version: current.version + 1, entries: change(current.entries) };
-      await ensurePrivateDir(this.dataDir, this.privateModes);
-      await atomicWriteJson(this.filePath, next, { mode: this.privateModes?.file });
-      this.table = next;
-      return structuredClone(next);
+      return this.persist({ version: current.version + 1, entries: change(current.entries) });
     });
+  }
+
+  private async persist(next: CustomTermsResponse): Promise<CustomTermsResponse> {
+    await ensurePrivateDir(this.dataDir, this.privateModes);
+    await atomicWriteJson(this.filePath, next, { mode: this.privateModes?.file });
+    this.table = next;
+    return structuredClone(next);
+  }
+
+  private enqueue(task: () => Promise<CustomTermsResponse>): Promise<CustomTermsResponse> {
+    const run = this.chain.then(task);
     this.chain = run.then(
       () => undefined,
       () => undefined,

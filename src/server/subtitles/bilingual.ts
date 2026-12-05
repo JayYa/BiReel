@@ -1,6 +1,6 @@
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
-import { customTermsAppearingIn, type CustomTermsPort } from './customTerms.js';
+import { customTermsAppearingIn, newPreAnalyzedTerms, type CustomTermsPort } from './customTerms.js';
 import type { DeepSeekPort } from './deepSeekPort.js';
 import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from './pipeline.js';
 import { preAnalyzeSubtitle } from './preAnalysis.js';
@@ -27,18 +27,21 @@ export async function buildBilingualSubtitle(input: BilingualSubtitleInput): Pro
   const cues = preprocessSubtitleCues(parseSubtitleCues(input.sourceSubtitle), subtitleTrack.origin);
   const sourceLanguage = `${subtitleTrack.languageName} (${subtitleTrack.languageCode})`;
 
-  const videoCustomTerms = customTermsAppearingIn(await input.customTerms.read(), cues);
-
   input.onProgress({ phase: 'preAnalyzing', completedCues: 0, totalCues: cues.length });
 
-  const preAnalysis = await preAnalyzeSubtitle({
-    cues,
-    sourceLanguage,
-    videoTitle,
-    deepSeek: input.deepSeek,
-    clock: input.clock,
-    signal: input.signal,
+  const { result: preAnalysis, entries } = await input.customTerms.readThenAppend(videoTitle, async (existing) => {
+    const analysis = await preAnalyzeSubtitle({
+      cues,
+      sourceLanguage,
+      videoTitle,
+      customTerms: customTermsAppearingIn(existing, cues),
+      deepSeek: input.deepSeek,
+      clock: input.clock,
+      signal: input.signal,
+    });
+    return { result: analysis, additions: newPreAnalyzedTerms(analysis.terms, existing) };
   });
+  const videoCustomTerms = customTermsAppearingIn(entries, cues);
 
   input.onProgress({ phase: 'translating', completedCues: 0, totalCues: cues.length });
 

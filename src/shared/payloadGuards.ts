@@ -14,6 +14,7 @@ import {
 import {
   BROWSERLESS_COOKIE_MODES,
   COOKIE_MODES,
+  CUSTOM_TERM_ORIGINS,
   FOLDER_PICKER_TOOLS,
   HEALTH_STATUSES,
   HOST_PLATFORM_NAMES,
@@ -27,6 +28,8 @@ import {
   type BinaryPathsConfig,
   type CookieSource,
   type CookiesTestResponse,
+  type CustomTerm,
+  type CustomTermsResponse,
   type DeepSeekPublicConfig,
   type DeepSeekTestResponse,
   type DeleteJobResponse,
@@ -112,6 +115,20 @@ export const isPublicSettings = objectOf<PublicSettings>({
 export const isPickFolderResponse = objectOf<PickFolderResponse>({
   cancelled: isBoolean,
   path: nullable(isString),
+});
+
+export const isCustomTerm = objectOf<CustomTerm>({
+  id: isString,
+  source: isString,
+  target: isString,
+  note: isString,
+  origin: literal(...CUSTOM_TERM_ORIGINS),
+  originVideoTitle: optional(isString),
+});
+
+export const isCustomTermsResponse = objectOf<CustomTermsResponse>({
+  version: isNumber,
+  entries: arrayOf(isCustomTerm),
 });
 
 export const isDeepSeekTestResponse = objectOf<DeepSeekTestResponse>({

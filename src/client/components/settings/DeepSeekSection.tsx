@@ -12,6 +12,7 @@ import {
   type PublicSettings,
 } from '../../../shared/types.js';
 import type { BiReelApiClient } from '../../api.js';
+import { CustomTermsEditor } from './CustomTermsEditor.js';
 
 export interface DeepSeekSectionProps {
   api: BiReelApiClient;
@@ -147,6 +148,8 @@ export function DeepSeekSection({
           </Field>
         </CollapsiblePanel>
       </Collapsible>
+
+      <CustomTermsEditor api={api} />
     </section>
   );
 }

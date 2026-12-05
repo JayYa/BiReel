@@ -66,6 +66,26 @@ export interface PublicSettings {
   cookieMigrationNotice: boolean;
 }
 
+export const CUSTOM_TERM_ORIGINS = ['manual', 'preAnalysis'] as const;
+export type CustomTermOrigin = (typeof CUSTOM_TERM_ORIGINS)[number];
+
+export interface CustomTermInput {
+  source: string;
+  target: string;
+  note: string;
+}
+
+export interface CustomTerm extends CustomTermInput {
+  id: string;
+  origin: CustomTermOrigin;
+  originVideoTitle?: string;
+}
+
+export interface CustomTermsResponse {
+  version: number;
+  entries: CustomTerm[];
+}
+
 export interface SettingsUpdateInput {
   defaultDownloadDir?: string;
   deepseek?: {

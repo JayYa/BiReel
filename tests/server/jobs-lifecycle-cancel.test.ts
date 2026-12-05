@@ -13,6 +13,7 @@ import {
   makeSourceVideo,
   trackLifecycleResources,
   waitForCondition,
+  answerPreAnalysis,
 } from '../helpers/lifecycleJobs.js';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
 import { readJson } from '../helpers/narrow.js';
@@ -163,6 +164,7 @@ describe('Job lifecycle: cancel (integration)', () => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
+        if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
         const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const userMsg = extractUserMessage(body);
         const cues = extractTargetCues(body);
@@ -273,6 +275,7 @@ describe('Job lifecycle: cancel (integration)', () => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
+        if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
         const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const userMsg = extractUserMessage(body);
         translatedTitles.push(userMsg);

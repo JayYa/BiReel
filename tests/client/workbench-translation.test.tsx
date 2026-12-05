@@ -7,7 +7,13 @@ import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { chooseOption } from '../helpers/uiSelect.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { createDeferred, extractOutputBase, extractTargetCues } from '../helpers/lifecycleJobs.js';
+import {
+  answerPreAnalysis,
+  createDeferred,
+  extractOutputBase,
+  extractTargetCues,
+  isPreAnalysisRequest,
+} from '../helpers/lifecycleJobs.js';
 import { required } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
@@ -118,8 +124,10 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     });
   });
 
-  it('displays live SSE translation progress bar and cue counts (completedCues / totalCues) on Workbench job card until completion', async () => {
+  it('shows 正在分析全文… during Pre-analysis, then the live translation progress bar and cue counts until completion', async () => {
     const user = userEvent.setup();
+    const preAnalysisReached = createDeferred<void>();
+    const preAnalysisGate = createDeferred<void>();
     const batch2Gate = createDeferred<void>();
     const batch1Done = createDeferred<void>();
     let batchRequests = 0;
@@ -131,6 +139,13 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
         'end',
         () =>
           void (async () => {
+            const bodyText = Buffer.concat(chunks).toString('utf8');
+            if (isPreAnalysisRequest(JSON.parse(bodyText))) {
+              preAnalysisReached.resolve();
+              await preAnalysisGate.promise;
+              answerPreAnalysis(bodyText, res);
+              return;
+            }
             batchRequests += 1;
             const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             const cues = extractTargetCues(body);
@@ -223,9 +238,16 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
       await user.click(screen.getByRole('button', { name: '开始下载' }));
 
+      await preAnalysisReached.promise;
+      const jobList = screen.getByRole('region', { name: '任务列表' });
+      await waitFor(() => {
+        expect(within(jobList).getByText('正在分析全文…')).toBeInTheDocument();
+      });
+      expect(within(jobList).queryByText(/\d+\s*\/\s*25\s*条/)).not.toBeInTheDocument();
+      preAnalysisGate.resolve();
+
       await batch1Done.promise;
 
-      const jobList = screen.getByRole('region', { name: '任务列表' });
       await waitFor(() => {
         expect(within(jobList).getByText('翻译中')).toBeInTheDocument();
         expect(within(jobList).getByText(/20\s*\/\s*25\s*条/)).toBeInTheDocument();
@@ -246,6 +268,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
       expect(batchRequests).toBe(2);
     } finally {
+      preAnalysisGate.resolve();
       batch2Gate.resolve();
     }
   });

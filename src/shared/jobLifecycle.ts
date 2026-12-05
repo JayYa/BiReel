@@ -445,7 +445,7 @@ export function translationOutcomeTransition(job: Job, outcome: TranslationOutco
     job: {
       ...job,
       status: 'completed',
-      translationProgress: { completedCues: outcome.totalCues, totalCues: outcome.totalCues },
+      translationProgress: { phase: 'translating', completedCues: outcome.totalCues, totalCues: outcome.totalCues },
       output: {
         ...job.output,
         chineseSubtitlePath: null,

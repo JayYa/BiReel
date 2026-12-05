@@ -109,7 +109,7 @@ function existingJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Jo
     subtitleTrack,
     status,
     downloadProgress: { ...EMPTY_PROGRESS, percent: 42, speedText: '1 MiB/s' },
-    translationProgress: { completedCues: 10, totalCues: 30 },
+    translationProgress: { phase: 'translating', completedCues: 10, totalCues: 30 },
     output: {
       videoFolder: '/old/folder',
       baseFileName: 'Old Title [lcVid000001]',

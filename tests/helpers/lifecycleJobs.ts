@@ -72,6 +72,36 @@ export function extractTargetCues(bodyJson: unknown): TargetCue[] {
   return parseJson(userMsg.slice(idx + marker.length).trim(), isTargetCues, 'TARGET_CUES_JSON');
 }
 
+const SUBTITLE_TEXT_MARKER = 'SUBTITLE_TEXT:';
+
+export function isPreAnalysisRequest(bodyJson: unknown): boolean {
+  return extractUserMessage(bodyJson).includes(SUBTITLE_TEXT_MARKER);
+}
+
+export function extractSubtitleText(bodyJson: unknown): string {
+  const userMsg = extractUserMessage(bodyJson);
+  const idx = userMsg.indexOf(SUBTITLE_TEXT_MARKER);
+  return idx === -1 ? '' : userMsg.slice(idx + SUBTITLE_TEXT_MARKER.length).trim();
+}
+
+export function answerPreAnalysis(bodyText: string, res: http.ServerResponse, summary = '测试视频摘要'): boolean {
+  let body: unknown;
+  try {
+    body = JSON.parse(bodyText);
+  } catch {
+    return false;
+  }
+  if (!isPreAnalysisRequest(body)) return false;
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(
+    JSON.stringify({
+      choices: [{ message: { role: 'assistant', content: JSON.stringify({ summary, terms: [] }) } }],
+    }),
+  );
+  return true;
+}
+
 export function createDeferred<T = void>() {
   const { promise, resolve } = Promise.withResolvers<T>();
   return { promise, resolve };

@@ -19,6 +19,7 @@ import {
   HEALTH_STATUSES,
   HOST_PLATFORM_NAMES,
   JOB_STATUSES,
+  TRANSLATION_PHASES,
   SUBTITLE_ORIGINS,
   SUPPORTED_BROWSERS,
   YT_DLP_FAILURE_KINDS,
@@ -209,7 +210,13 @@ export const isJob = objectOf<Job>({
     downloadedText: nullable(isString),
     etaText: nullable(isString),
   }),
-  translationProgress: nullable(objectOf<JobTranslationProgress>({ completedCues: isNumber, totalCues: isNumber })),
+  translationProgress: nullable(
+    objectOf<JobTranslationProgress>({
+      phase: literal(...TRANSLATION_PHASES),
+      completedCues: isNumber,
+      totalCues: isNumber,
+    }),
+  ),
   output: objectOf<JobOutputFiles>({
     videoFolder: isString,
     baseFileName: isString,

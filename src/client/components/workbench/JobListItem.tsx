@@ -102,7 +102,9 @@ export function JobListItem({ job, commands, commandError, onRun, onDelete, onNa
 
       {job.status === 'queued_translation' && <p>视频与原文字幕已落盘，等待进入双语字幕翻译队列…</p>}
 
-      {job.status === 'translating' && translation && (
+      {job.status === 'translating' && translation?.phase === 'preAnalyzing' && <p>正在分析全文…</p>}
+
+      {job.status === 'translating' && translation?.phase === 'translating' && (
         <div>
           <Progress
             value={translation.totalCues > 0 ? translation.completedCues : null}

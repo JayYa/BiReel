@@ -39,7 +39,7 @@ function makeJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Job {
       downloadedText: null,
       etaText: null,
     },
-    translationProgress: { completedCues: 3, totalCues: 10 },
+    translationProgress: { phase: 'translating', completedCues: 3, totalCues: 10 },
     output: {
       videoFolder: '/downloads/Lifecycle Video [lcVid000001]',
       baseFileName: 'Lifecycle Video [lcVid000001]',

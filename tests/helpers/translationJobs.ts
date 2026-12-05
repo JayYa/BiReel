@@ -21,4 +21,10 @@ export function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVid
   };
 }
 
-export { createDeferred, extractOutputBase, extractTargetCues, waitForCondition } from './lifecycleJobs.js';
+export {
+  answerPreAnalysis,
+  createDeferred,
+  extractOutputBase,
+  extractTargetCues,
+  waitForCondition,
+} from './lifecycleJobs.js';

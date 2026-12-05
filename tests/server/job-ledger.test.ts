@@ -255,4 +255,30 @@ describe('Job Ledger (persisted file)', () => {
       await fs.rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('reads translation progress saved before it carried a phase as the translating phase', async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-ledger-'));
+    try {
+      const seeded = makeSeedJob({
+        id: 'ledger-old-progress',
+        videoId: 'ledgerOld01',
+        defaultDownloadDir: dataDir,
+        status: 'translation_failed',
+      });
+      const saved = { ...seeded, translationProgress: { completedCues: 4, totalCues: 9 } };
+      await fs.writeFile(
+        path.join(dataDir, 'jobs.json'),
+        JSON.stringify({ version: 1, revision: seeded.revision, jobs: [saved] }),
+        'utf8',
+      );
+
+      const listed = await new JobLedger(dataDir, createFakeClock()).list();
+
+      expect(listed.map((job) => job.translationProgress)).toEqual([
+        { phase: 'translating', completedCues: 4, totalCues: 9 },
+      ]);
+    } finally {
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
+  });
 });

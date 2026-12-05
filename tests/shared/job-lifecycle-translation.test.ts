@@ -4,7 +4,7 @@ import {
   translationOutcomeTransition,
   translationProgressTransition,
 } from '../../src/shared/jobLifecycle.js';
-import type { Job, JobStatus } from '../../src/shared/types.js';
+import type { Job, JobStatus, JobTranslationProgress } from '../../src/shared/types.js';
 
 const NOW = '2026-02-02T12:00:00.000Z';
 const FOLDER = '/downloads/Translated Video [trVid000001]';
@@ -36,7 +36,7 @@ function makeJob(status: JobStatus): Job {
       downloadedText: null,
       etaText: null,
     },
-    translationProgress: { completedCues: 3, totalCues: 10 },
+    translationProgress: { phase: 'translating', completedCues: 3, totalCues: 10 },
     output: {
       videoFolder: FOLDER,
       baseFileName: 'Translated Video [trVid000001]',
@@ -72,7 +72,7 @@ describe('translation stage outcome', () => {
       job: {
         ...makeJob('translating'),
         status: 'completed',
-        translationProgress: { completedCues: 10, totalCues: 10 },
+        translationProgress: { phase: 'translating', completedCues: 10, totalCues: 10 },
         output: {
           ...makeJob('translating').output,
           chineseSubtitlePath: null,
@@ -145,7 +145,7 @@ describe('translation stage begin', () => {
 });
 
 describe('translation stage progress', () => {
-  const PROGRESS = { completedCues: 7, totalCues: 10 };
+  const PROGRESS: JobTranslationProgress = { phase: 'translating', completedCues: 7, totalCues: 10 };
 
   it('a translating Job records the latest progress', () => {
     expect(translationProgressTransition(makeJob('translating'), PROGRESS)).toEqual({

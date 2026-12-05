@@ -13,6 +13,7 @@ import {
   makeSourceVideo,
   trackLifecycleResources,
   waitForCondition,
+  answerPreAnalysis,
 } from '../helpers/lifecycleJobs.js';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
 import { readJson, required } from '../helpers/narrow.js';
@@ -108,6 +109,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
         req.on('end', () => {
+          if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
           const cues = extractTargetCues(JSON.parse(Buffer.concat(chunks).toString('utf8')));
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -180,6 +182,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
+        if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
         if (stubMode === 'fail_402') {
           res.statusCode = 402;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -306,6 +309,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
+        if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
         if (holdFirstAttempt) {
           firstAttemptInFlight.resolve();
           return;

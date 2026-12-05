@@ -1,32 +1,11 @@
 import type { BilingualCue, SubtitleCue } from './pipeline.js';
 import type { Clock } from '../clock.js';
 import { isRecord } from '../../shared/guards.js';
-
-export interface DeepSeekMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-}
-
-export interface DeepSeekCompleteOptions {
-  timeoutMs: number;
-  signal: AbortSignal;
-}
-
-export interface DeepSeekPort {
-  complete(messages: readonly DeepSeekMessage[], options: DeepSeekCompleteOptions): Promise<string>;
-}
-
-export class DeepSeekPortFailure extends Error {
-  readonly retryable: boolean;
-
-  constructor(message: string, retryable: boolean) {
-    super(message);
-    this.name = 'DeepSeekPortFailure';
-    this.retryable = retryable;
-  }
-}
+import type { DeepSeekMessage, DeepSeekPort } from './deepSeekPort.js';
+import { MalformedReplyError, completeWithRetry, createAbortError } from './deepSeekRequest.js';
 
 export interface TranslationProgress {
+  phase: 'preAnalyzing' | 'translating';
   completedCues: number;
   totalCues: number;
 }
@@ -36,6 +15,7 @@ export interface TranslateSubtitleCuesParams {
   cues: readonly SubtitleCue[];
   sourceLanguage: string;
   videoTitle: string;
+  videoSummary: string;
   deepSeek: DeepSeekPort;
   signal: AbortSignal;
   onProgress: (progress: TranslationProgress) => void;
@@ -44,47 +24,7 @@ export interface TranslateSubtitleCuesParams {
 const BATCH_SIZE = 20;
 const BATCH_CONCURRENCY = 3;
 const CONTEXT_SIZE = 3;
-const MAX_BATCH_RETRIES = 3;
-const RETRY_BASE_DELAY_MS = 600;
 const REQUEST_TIMEOUT_MS = 45_000;
-
-class MalformedReplyError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'MalformedReplyError';
-  }
-}
-
-function isRetryable(err: unknown): boolean {
-  return err instanceof MalformedReplyError || (err instanceof DeepSeekPortFailure && err.retryable);
-}
-
-function createAbortError(message = '翻译任务已取消'): Error {
-  const err = new Error(message);
-  err.name = 'AbortError';
-  return err;
-}
-
-function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === 'AbortError';
-}
-
-function sleepWithAbort(clock: Clock, ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) {
-    return Promise.reject(createAbortError());
-  }
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      timer.cancel();
-      reject(createAbortError());
-    };
-    const timer = clock.setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
 
 function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonly number[]): Map<number, string> {
   let cleaned = rawContent.trim();
@@ -147,6 +87,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
 function buildTranslationMessages(params: {
   sourceLanguage: string;
   videoTitle: string;
+  videoSummary: string;
   prevContext: readonly SubtitleCue[];
   targetCues: readonly SubtitleCue[];
   nextContext: readonly SubtitleCue[];
@@ -165,6 +106,7 @@ function buildTranslationMessages(params: {
     sections.push(`视频标题：${params.videoTitle}`);
   }
   sections.push(`源字幕语言：${params.sourceLanguage}`);
+  sections.push(`视频摘要：${params.videoSummary}`);
 
   if (params.prevContext.length > 0) {
     sections.push(
@@ -193,7 +135,7 @@ function buildTranslationMessages(params: {
 }
 
 export async function translateSubtitleCues(params: TranslateSubtitleCuesParams): Promise<BilingualCue[]> {
-  const { cues, sourceLanguage, videoTitle, deepSeek, signal, onProgress } = params;
+  const { cues, sourceLanguage, videoTitle, videoSummary, deepSeek, signal, onProgress } = params;
   if (cues.length === 0) {
     return [];
   }
@@ -236,41 +178,20 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
     const messages = buildTranslationMessages({
       sourceLanguage,
       videoTitle,
+      videoSummary,
       prevContext: batch.prevContext,
       targetCues: batch.targetCues,
       nextContext: batch.nextContext,
     });
 
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= MAX_BATCH_RETRIES; attempt += 1) {
-      if (internalAbortController.signal.aborted) {
-        throw createAbortError();
-      }
-
-      if (attempt > 0) {
-        const delayMs = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1);
-        await sleepWithAbort(params.clock, delayMs, internalAbortController.signal);
-      }
-
-      try {
-        const content = await deepSeek.complete(messages, {
-          timeoutMs: REQUEST_TIMEOUT_MS,
-          signal: internalAbortController.signal,
-        });
-        return parseBatchTranslationsJson(content, expectedIndices);
-      } catch (err) {
-        if (isAbortError(err) || internalAbortController.signal.aborted) {
-          throw createAbortError();
-        }
-
-        lastError = err;
-        if (!isRetryable(err) || attempt === MAX_BATCH_RETRIES) {
-          throw err;
-        }
-      }
-    }
-
-    throw lastError instanceof Error ? lastError : new Error('DeepSeek 翻译失败');
+    return completeWithRetry({
+      deepSeek,
+      messages,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      clock: params.clock,
+      signal: internalAbortController.signal,
+      parse: (content) => parseBatchTranslationsJson(content, expectedIndices),
+    });
   };
 
   const worker = async (): Promise<void> => {
@@ -291,6 +212,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
         }
         completedCues += batch.targetCues.length;
         onProgress({
+          phase: 'translating',
           completedCues: Math.min(completedCues, cues.length),
           totalCues: cues.length,
         });

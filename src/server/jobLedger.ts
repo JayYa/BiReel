@@ -27,11 +27,19 @@ function revisionOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+function translationProgressWithPhase(value: unknown): unknown {
+  return isRecord(value) && value.phase === undefined ? { ...value, phase: 'translating' } : value;
+}
+
 function storedJob(item: unknown): Job | null {
   if (!isRecord(item)) {
     return null;
   }
-  const candidate = { ...item, revision: revisionOrZero(item.revision) };
+  const candidate = {
+    ...item,
+    revision: revisionOrZero(item.revision),
+    translationProgress: translationProgressWithPhase(item.translationProgress),
+  };
   return isJob(candidate) ? candidate : null;
 }
 

@@ -14,6 +14,7 @@ import {
   type TestAppHarness,
 } from '../helpers/testEnv.js';
 import { waitForJob } from '../helpers/downloadJobs.js';
+import { extractUserMessage } from '../helpers/lifecycleJobs.js';
 import { extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
 
 describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (integration)', () => {
@@ -227,7 +228,10 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         `job ${created.id}`,
       );
 
+      expect(stub.preAnalysisRequests).toHaveLength(1);
+      expect(stub.preAnalysisRequests[0]?.bodyJson).toMatchObject({ response_format: { type: 'json_object' } });
       expect(stub.requests).toHaveLength(1);
+      expect(extractUserMessage(stub.requests[0]?.bodyJson)).toContain('视频摘要：测试视频摘要');
       expect(stub.requests[0]?.url).toBe('/chat/completions');
       expect(stub.requests[0]?.headers.authorization).toBe('Bearer sk-valid-key');
       expect(stub.requests[0]?.bodyJson).toMatchObject({
@@ -243,7 +247,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
 
       expect(doneJob.output.bilingualSubtitlePath).toBe(path.join(videoFolder, 'Auto Subtitles Test.ass'));
       expect(doneJob.output.sourceSubtitlePath).toBe(path.join(videoFolder, 'source', 'Auto Subtitles Test.en.srt'));
-      expect(doneJob.translationProgress).toEqual({ completedCues: 2, totalCues: 2 });
+      expect(doneJob.translationProgress).toEqual({ phase: 'translating', completedCues: 2, totalCues: 2 });
 
       const assContent = await fs.readFile(path.join(videoFolder, 'Auto Subtitles Test.ass'), 'utf8');
       expect(assContent).toContain('[V4+ Styles]');
@@ -322,5 +326,54 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       'DeepSeek 认证失败（HTTP 401）：请前往「设置」页检查 DeepSeek API Key 是否正确',
     );
     expect(stub.requests).toHaveLength(1);
+  });
+
+  it('fails the translation Job with a Pre-analysis error and translates nothing when Pre-analysis fails', async () => {
+    const stub = await createDeepSeekStubServer(undefined, {
+      preAnalysis: () => ({ status: 402, body: { error: { message: 'Insufficient Balance' } } }),
+    });
+    stubs.push(stub);
+    const fakeYtDlp = createFakeYtDlp({
+      async download(call) {
+        const outputBase = extractOutputBase(call.argv);
+        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
+        await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nHello\n', 'utf8');
+        return { exitCode: 0, stdout: 'ok', stderr: '' };
+      },
+    });
+    const harness = await createTestApp({ fakeYtDlp });
+    harnesses.push(harness);
+    await fetch(`${harness.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-poor', baseUrl: stub.baseUrl } }),
+    });
+
+    const job = await readJson(
+      await fetch(`${harness.baseUrl}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: makeSourceVideo({ videoId: 'preFail0001', title: 'Pre-analysis Fails' }),
+          qualityHeight: 720,
+          subtitleTrack: {
+            id: 'manual:en',
+            languageCode: 'en',
+            languageName: '英语 (en)',
+            origin: 'manual',
+            isChinese: false,
+          },
+        }),
+      }),
+      isJob,
+    );
+
+    const failed = await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'translation_failed');
+    expect(failed.errorMessage).toBe(
+      '全文预分析失败：DeepSeek 账户余额不足（HTTP 402）：请充值后重试翻译（Insufficient Balance）',
+    );
+    expect(failed.output.bilingualSubtitlePath).toBeNull();
+    expect(stub.preAnalysisRequests).toHaveLength(1);
+    expect(stub.requests).toHaveLength(0);
   });
 });

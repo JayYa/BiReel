@@ -5,5 +5,5 @@ export {
   type DeepSeekCompleteOptions,
   type DeepSeekMessage,
   type DeepSeekPort,
-  type TranslationProgress,
-} from './translator.js';
+} from './deepSeekPort.js';
+export { type TranslationProgress } from './translator.js';

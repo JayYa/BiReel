@@ -7,7 +7,7 @@ import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { isJobsListResponse } from '../../src/shared/payloadGuards.js';
-import { extractOutputBase, extractTargetCues } from '../helpers/lifecycleJobs.js';
+import { extractOutputBase, extractTargetCues, answerPreAnalysis } from '../helpers/lifecycleJobs.js';
 import { readJson, required } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
@@ -146,6 +146,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
+        if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
         if (failTranslation) {
           res.statusCode = 402;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');

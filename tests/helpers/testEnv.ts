@@ -8,6 +8,7 @@ import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlat
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';
+import { isPreAnalysisRequest } from './lifecycleJobs.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
 
 interface RecordedHostCalls {
@@ -204,16 +205,32 @@ interface RecordedHttpRequest {
 export interface DeepSeekStubServer {
   baseUrl: string;
   requests: RecordedHttpRequest[];
+  preAnalysisRequests: RecordedHttpRequest[];
   close: () => Promise<void>;
 }
 
+export type DeepSeekStubReply = { status?: number; body?: unknown };
+
+export function deepSeekCompletion(content: string): DeepSeekStubReply {
+  return {
+    status: 200,
+    body: {
+      id: 'chatcmpl-test',
+      object: 'chat.completion',
+      model: 'deepseek-flash',
+      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+    },
+  };
+}
+
 export async function createDeepSeekStubServer(
-  responder?: (req: RecordedHttpRequest) => {
-    status?: number;
-    body?: unknown;
-  },
+  responder?: (req: RecordedHttpRequest) => DeepSeekStubReply,
+  options: { preAnalysis?: (req: RecordedHttpRequest) => DeepSeekStubReply } = {},
 ): Promise<DeepSeekStubServer> {
   const requests: RecordedHttpRequest[] = [];
+  const preAnalysisRequests: RecordedHttpRequest[] = [];
+  const respondToPreAnalysis =
+    options.preAnalysis ?? (() => deepSeekCompletion(JSON.stringify({ summary: '测试视频摘要' })));
 
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -233,25 +250,11 @@ export async function createDeepSeekStubServer(
         bodyText,
         bodyJson,
       };
-      requests.push(recorded);
+      const preAnalysis = isPreAnalysisRequest(bodyJson);
+      (preAnalysis ? preAnalysisRequests : requests).push(recorded);
 
-      const reply = responder
-        ? responder(recorded)
-        : {
-            status: 200,
-            body: {
-              id: 'chatcmpl-test',
-              object: 'chat.completion',
-              model: 'deepseek-flash',
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: 'OK' },
-                  finish_reason: 'stop',
-                },
-              ],
-            },
-          };
+      const respond = preAnalysis ? respondToPreAnalysis : (responder ?? (() => deepSeekCompletion('OK')));
+      const reply = respond(recorded);
 
       res.statusCode = reply.status ?? 200;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -264,6 +267,7 @@ export async function createDeepSeekStubServer(
   return {
     baseUrl: `http://127.0.0.1:${port}`,
     requests,
+    preAnalysisRequests,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.closeIdleConnections?.();

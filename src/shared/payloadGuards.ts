@@ -14,7 +14,6 @@ import {
 import {
   BROWSERLESS_COOKIE_MODES,
   COOKIE_MODES,
-  CUSTOM_TERM_ORIGINS,
   FOLDER_PICKER_TOOLS,
   HEALTH_STATUSES,
   HOST_PLATFORM_NAMES,
@@ -29,6 +28,8 @@ import {
   type CookieSource,
   type CookiesTestResponse,
   type CustomTerm,
+  type ManualCustomTerm,
+  type PreAnalyzedCustomTerm,
   type CustomTermsResponse,
   type DeepSeekPublicConfig,
   type DeepSeekTestResponse,
@@ -117,14 +118,23 @@ export const isPickFolderResponse = objectOf<PickFolderResponse>({
   path: nullable(isString),
 });
 
-export const isCustomTerm = objectOf<CustomTerm>({
-  id: isString,
-  source: isString,
-  target: isString,
-  note: isString,
-  origin: literal(...CUSTOM_TERM_ORIGINS),
-  originVideoTitle: optional(isString),
-});
+export const isCustomTerm = oneOf<CustomTerm>(
+  objectOf<ManualCustomTerm>({
+    id: isString,
+    source: isString,
+    target: isString,
+    note: isString,
+    origin: literal('manual'),
+  }),
+  objectOf<PreAnalyzedCustomTerm>({
+    id: isString,
+    source: isString,
+    target: isString,
+    note: isString,
+    origin: literal('preAnalysis'),
+    originVideoTitle: isString,
+  }),
+);
 
 export const isCustomTermsResponse = objectOf<CustomTermsResponse>({
   version: isNumber,

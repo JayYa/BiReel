@@ -4,7 +4,13 @@ import { isRecord } from '../../shared/guards.js';
 import type { CustomTerm } from '../../shared/types.js';
 import { KEEP_SOURCE, customTermLines, customTermsAppearingIn } from './customTerms.js';
 import type { DeepSeekMessage, DeepSeekPort } from './deepSeekPort.js';
-import { MalformedReplyError, completeWithRetry, createAbortError } from './deepSeekRequest.js';
+import {
+  MalformedReplyError,
+  completeWithRetry,
+  createAbortError,
+  parseJsonReply,
+  withForwardedAbort,
+} from './deepSeekRequest.js';
 
 export interface TranslationProgress {
   phase: 'preAnalyzing' | 'translating';
@@ -30,19 +36,7 @@ const CONTEXT_SIZE = 3;
 const REQUEST_TIMEOUT_MS = 45_000;
 
 function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonly number[]): Map<number, string> {
-  let cleaned = rawContent.trim();
-  const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  const fenced = fenceMatch?.[1];
-  if (fenced !== undefined) {
-    cleaned = fenced.trim();
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    throw new MalformedReplyError('DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译');
-  }
+  const parsed = parseJsonReply(rawContent, 'DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译');
 
   let items: unknown;
   if (Array.isArray(parsed)) {
@@ -126,7 +120,9 @@ function buildTranslationMessages(params: {
     sections.push(`视频标题：${params.videoTitle}`);
   }
   sections.push(`源字幕语言：${params.sourceLanguage}`);
-  sections.push(`视频摘要：${params.videoSummary}`);
+  if (params.videoSummary) {
+    sections.push(`视频摘要：${params.videoSummary}`);
+  }
   const termsSection = customTermsSection(params.customTerms);
   if (termsSection) {
     sections.push(termsSection);
@@ -188,95 +184,89 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
     });
   }
 
-  const internalAbortController = new AbortController();
-  const onExternalAbort = () => internalAbortController.abort();
-  signal.addEventListener('abort', onExternalAbort, { once: true });
-
   const translationsByIndex = new Map<number, string>();
   let completedCues = 0;
   let nextBatchIndex = 0;
   const failure: { error: Error | null } = { error: null };
 
-  const translateSingleBatch = async (batch: BatchSpec): Promise<Map<number, string>> => {
-    const expectedIndices = batch.targetCues.map((c) => c.index);
-    const messages = buildTranslationMessages({
-      sourceLanguage,
-      videoTitle,
-      videoSummary,
-      customTerms: customTermsAppearingIn(customTerms, [
-        ...batch.prevContext,
-        ...batch.targetCues,
-        ...batch.nextContext,
-      ]),
-      prevContext: batch.prevContext,
-      targetCues: batch.targetCues,
-      nextContext: batch.nextContext,
-    });
+  await withForwardedAbort(signal, async (internal) => {
+    const translateSingleBatch = async (batch: BatchSpec): Promise<Map<number, string>> => {
+      const expectedIndices = batch.targetCues.map((c) => c.index);
+      const messages = buildTranslationMessages({
+        sourceLanguage,
+        videoTitle,
+        videoSummary,
+        customTerms: customTermsAppearingIn(customTerms, [
+          ...batch.prevContext,
+          ...batch.targetCues,
+          ...batch.nextContext,
+        ]),
+        prevContext: batch.prevContext,
+        targetCues: batch.targetCues,
+        nextContext: batch.nextContext,
+      });
 
-    return completeWithRetry({
-      deepSeek,
-      messages,
-      timeoutMs: REQUEST_TIMEOUT_MS,
-      clock: params.clock,
-      signal: internalAbortController.signal,
-      parse: (content) => parseBatchTranslationsJson(content, expectedIndices),
-    });
-  };
+      return completeWithRetry({
+        deepSeek,
+        messages,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        clock: params.clock,
+        signal: internal.signal,
+        parse: (content) => parseBatchTranslationsJson(content, expectedIndices),
+      });
+    };
 
-  const worker = async (): Promise<void> => {
-    while (!failure.error && !internalAbortController.signal.aborted) {
-      const batch = batches[nextBatchIndex];
-      if (batch === undefined) {
-        return;
-      }
-      nextBatchIndex += 1;
-
-      try {
-        const batchTranslations = await translateSingleBatch(batch);
-        if (internalAbortController.signal.aborted || failure.error) {
+    const worker = async (): Promise<void> => {
+      while (!failure.error && !internal.signal.aborted) {
+        const batch = batches[nextBatchIndex];
+        if (batch === undefined) {
           return;
         }
-        for (const [cueIndex, zhText] of batchTranslations.entries()) {
-          translationsByIndex.set(cueIndex, zhText);
-        }
-        completedCues += batch.targetCues.length;
-        onProgress({
-          phase: 'translating',
-          completedCues: Math.min(completedCues, cues.length),
-          totalCues: cues.length,
-        });
-      } catch (err) {
-        if (!failure.error) {
-          failure.error = err instanceof Error ? err : new Error(String(err), { cause: err });
-          internalAbortController.abort();
-        }
-        return;
-      }
-    }
-  };
+        nextBatchIndex += 1;
 
-  try {
+        try {
+          const batchTranslations = await translateSingleBatch(batch);
+          if (internal.signal.aborted || failure.error) {
+            return;
+          }
+          for (const [cueIndex, zhText] of batchTranslations.entries()) {
+            translationsByIndex.set(cueIndex, zhText);
+          }
+          completedCues += batch.targetCues.length;
+          onProgress({
+            phase: 'translating',
+            completedCues: Math.min(completedCues, cues.length),
+            totalCues: cues.length,
+          });
+        } catch (err) {
+          if (!failure.error) {
+            failure.error = err instanceof Error ? err : new Error(String(err), { cause: err });
+            internal.abort();
+          }
+          return;
+        }
+      }
+    };
+
     const workerCount = Math.min(BATCH_CONCURRENCY, batches.length);
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  });
 
-    if (signal.aborted) {
-      throw createAbortError();
-    }
-    if (failure.error) {
-      throw failure.error;
-    }
-
-    return cues.map((cue) => {
-      const translation = translationsByIndex.get(cue.index);
-      if (!translation) {
-        throw new Error(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`);
-      }
-      return {
-        ...cue,
-        translation,
-      };
-    });
-  } finally {
-    signal.removeEventListener('abort', onExternalAbort);
+  if (signal.aborted) {
+    throw createAbortError();
   }
+  if (failure.error) {
+    throw failure.error;
+  }
+
+  return cues.map((cue) => {
+    const translation = translationsByIndex.get(cue.index);
+    if (!translation) {
+      throw new Error(`字幕编号 #${cue.index} 缺少译文，无法生成双语字幕`);
+    }
+    return {
+      ...cue,
+      translation,
+    };
+  });
 }

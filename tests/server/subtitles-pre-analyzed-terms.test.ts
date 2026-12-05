@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
 import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
-import { createFakeCustomTerms, customTerm } from '../helpers/fakeCustomTerms.js';
+import {
+  createTempCustomTermsStore,
+  customTerm,
+  customTermsStoreWith,
+  storedTerms,
+} from '../helpers/customTermsStore.js';
 import { createFakeDeepSeek, deepSeekFailure } from '../helpers/fakeDeepSeek.js';
 import { required } from '../helpers/narrow.js';
 
@@ -26,13 +31,13 @@ describe('Pre-analyzed Terms', () => {
     const deepSeek = createFakeDeepSeek(undefined, () =>
       analysisReply([{ source: 'Lex Fridman', target: '莱克斯·弗里德曼', note: '播客主持人' }]),
     );
-    const customTerms = createFakeCustomTerms();
+    const customTerms = createTempCustomTermsStore();
 
     await buildBilingualSubtitle(
       input({ sourceSubtitle: cueTexts('Lex Fridman joins us.'), videoTitle: 'Podcast #1', deepSeek, customTerms }),
     );
 
-    expect(customTerms.entries).toEqual([
+    expect(await storedTerms(customTerms)).toEqual([
       expect.objectContaining({
         source: 'Lex Fridman',
         target: '莱克斯·弗里德曼',
@@ -61,7 +66,7 @@ describe('Pre-analyzed Terms', () => {
         { source: 'grid', target: '电网', note: '电力' },
       ]),
     );
-    const customTerms = createFakeCustomTerms(existing);
+    const customTerms = await customTermsStoreWith(existing);
 
     await buildBilingualSubtitle(
       input({
@@ -76,13 +81,16 @@ describe('Pre-analyzed Terms', () => {
     expect(request).toContain('- Transformer → 变换器（适用场景：机器学习）');
     expect(request).toContain('- Lex Fridman → 保留原文');
     expect(request).not.toContain('K8s');
-    expect(customTerms.appended).toEqual([
-      [
-        { source: 'Transformer', target: '变压器', note: '电力设备' },
-        { source: 'grid', target: '电网', note: '电力' },
-      ],
+    expect((await storedTerms(customTerms)).map(({ source, target, note }) => ({ source, target, note }))).toEqual([
+      ...existing,
+      { source: 'Transformer', target: '变压器', note: '电力设备' },
+      { source: 'grid', target: '电网', note: '电力' },
     ]);
-    expect(customTerms.entries.slice(0, 3)).toEqual(existing);
+    expect((await storedTerms(customTerms)).slice(0, 3).map((entry) => entry.origin)).toEqual([
+      'manual',
+      'manual',
+      'manual',
+    ]);
   });
 
   it('keeps at most 50 terms per segment and lets the first segment win when segments translate one term differently', async () => {
@@ -97,17 +105,15 @@ describe('Pre-analyzed Terms', () => {
             { source: 'Other', target: '其他' },
           ]),
     );
-    const customTerms = createFakeCustomTerms();
+    const customTerms = createTempCustomTermsStore();
 
     await buildBilingualSubtitle(input({ sourceSubtitle, deepSeek, customTerms }));
 
     expect(deepSeek.preAnalysisCalls).toHaveLength(2);
-    expect(customTerms.appended).toEqual([
-      [
-        { source: 'Shared', target: '甲', note: '' },
-        ...numbered.slice(0, 49).map((term) => ({ ...term, note: '' })),
-        { source: 'Other', target: '其他', note: '' },
-      ],
+    expect((await storedTerms(customTerms)).map(({ source, target, note }) => ({ source, target, note }))).toEqual([
+      { source: 'Shared', target: '甲', note: '' },
+      ...numbered.slice(0, 49).map((term) => ({ ...term, note: '' })),
+      { source: 'Other', target: '其他', note: '' },
     ]);
   });
 
@@ -115,13 +121,15 @@ describe('Pre-analyzed Terms', () => {
     const deepSeek = createFakeDeepSeek(undefined, () => {
       throw deepSeekFailure('DeepSeek 认证失败（HTTP 401）', false);
     });
-    const customTerms = createFakeCustomTerms();
+    const customTerms = createTempCustomTermsStore();
 
     await expect(
       buildBilingualSubtitle(input({ sourceSubtitle: cueTexts('Lex Fridman joins us.'), deepSeek, customTerms })),
-    ).rejects.toThrow('全文预分析失败');
-    expect(customTerms.appended).toEqual([]);
-    expect(customTerms.entries).toEqual([]);
+    ).rejects.toMatchObject({
+      code: 'PRE_ANALYSIS_FAILED',
+      message: '全文预分析失败：DeepSeek 认证失败（HTTP 401）',
+    });
+    expect(await customTerms.list()).toEqual({ version: 0, entries: [] });
   });
 
   it('keeps the Pre-analyzed Terms when the translation fails afterwards', async () => {
@@ -131,11 +139,13 @@ describe('Pre-analyzed Terms', () => {
       },
       () => analysisReply([{ source: 'Lex Fridman', target: '' }]),
     );
-    const customTerms = createFakeCustomTerms();
+    const customTerms = createTempCustomTermsStore();
 
     await expect(
       buildBilingualSubtitle(input({ sourceSubtitle: cueTexts('Lex Fridman joins us.'), deepSeek, customTerms })),
     ).rejects.toThrow('认证失败');
-    expect(customTerms.entries).toEqual([expect.objectContaining({ source: 'Lex Fridman', origin: 'preAnalysis' })]);
+    expect(await storedTerms(customTerms)).toEqual([
+      expect.objectContaining({ source: 'Lex Fridman', origin: 'preAnalysis' }),
+    ]);
   });
 });

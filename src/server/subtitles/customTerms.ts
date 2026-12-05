@@ -1,16 +1,17 @@
 import type { CustomTerm, CustomTermInput } from '../../shared/types.js';
 import type { SubtitleCue } from './pipeline.js';
+import { collapseWhitespace } from './text.js';
 
-export interface CustomTermsAppend<T> {
-  result: T;
-  additions: readonly CustomTermInput[];
+export interface PreAnalysisLock {
+  jobId: string;
+  videoTitle: string;
 }
 
 export interface CustomTermsPort {
-  readThenAppend<T>(
-    originVideoTitle: string,
-    analyze: (entries: readonly CustomTerm[]) => Promise<CustomTermsAppend<T>>,
-  ): Promise<{ result: T; entries: readonly CustomTerm[] }>;
+  readThenAppend(
+    lock: PreAnalysisLock,
+    analyze: (entries: readonly CustomTerm[]) => Promise<readonly CustomTermInput[]>,
+  ): Promise<readonly CustomTerm[]>;
 }
 
 export const KEEP_SOURCE = '保留原文';
@@ -27,20 +28,12 @@ export function customTermLines(terms: readonly CustomTermInput[]): string[] {
   });
 }
 
-export function isSameCustomTerm(a: CustomTermInput, b: CustomTermInput): boolean {
-  return a.source.toLowerCase() === b.source.toLowerCase() && a.target === b.target;
-}
-
 type MatchableTerm = Pick<CustomTerm, 'source'>;
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const WORD_CHAR_BEFORE = '(?<![\\p{L}\\p{N}_])';
 const WORD_CHAR_AFTER = '(?![\\p{L}\\p{N}_])';
 const ENGLISH_SUFFIX = "(?:s|es|['’]s)?";
-
-function collapseWhitespace(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
-}
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -59,23 +52,11 @@ function matcherFor(source: string): ((text: string) => boolean) | null {
   const pattern = new RegExp(`${WORD_CHAR_BEFORE}${words}${ENGLISH_SUFFIX}${WORD_CHAR_AFTER}`, 'iu');
   return (text) => pattern.test(text);
 }
+
 export function customTermsAppearingIn<T extends MatchableTerm>(
   terms: readonly T[],
   cues: readonly Pick<SubtitleCue, 'text'>[],
 ): T[] {
   const text = collapseWhitespace(cues.map((cue) => cue.text).join(' '));
   return terms.filter((term) => matcherFor(term.source)?.(text) ?? false);
-}
-
-export function newPreAnalyzedTerms(
-  found: readonly CustomTermInput[],
-  existing: readonly CustomTermInput[],
-): CustomTermInput[] {
-  const additions: CustomTermInput[] = [];
-  for (const term of found) {
-    if (![...existing, ...additions].some((other) => isSameCustomTerm(other, term))) {
-      additions.push(term);
-    }
-  }
-  return additions;
 }

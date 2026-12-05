@@ -73,19 +73,23 @@ describe('DeepSeek adapter complete()', () => {
   });
 
   it('applies the timeout each caller passes, so a 120-second Pre-analysis request outlasts a reply a shorter limit cuts off', async () => {
+    const shortLimitExpired = Promise.withResolvers<void>();
     const slowReply = await adapterForRawServer((_req, res) => {
-      setTimeout(() => {
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '{"summary":"慢"}' } }] }));
-      }, 400);
+      shortLimitExpired.promise.then(
+        () => {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '{"summary":"慢"}' } }] }));
+        },
+        () => res.destroy(),
+      );
     });
 
-    await expect(slowReply.complete(messages, { timeoutMs: 120_000, signal: neverAborted })).resolves.toBe(
-      '{"summary":"慢"}',
-    );
+    const longRequest = slowReply.complete(messages, { timeoutMs: 120_000, signal: neverAborted });
     await expect(slowReply.complete(messages, { timeoutMs: 100, signal: neverAborted })).rejects.toMatchObject({
       retryable: true,
     });
+    shortLimitExpired.resolve();
+    await expect(longRequest).resolves.toBe('{"summary":"慢"}');
   });
 
   it('rejects with a retryable error instead of hanging when the response closes early', async () => {

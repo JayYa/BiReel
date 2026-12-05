@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
 import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
-import { createFakeCustomTerms, customTerm } from '../helpers/fakeCustomTerms.js';
+import { customTerm, customTermsStoreWith } from '../helpers/customTermsStore.js';
 import { createFakeDeepSeek } from '../helpers/fakeDeepSeek.js';
 import { required } from '../helpers/narrow.js';
 
@@ -22,7 +22,7 @@ describe('Custom Terms in translation', () => {
 
   it('sends each batch only the Custom Terms its target cues and context use, and never terms absent from the video', async () => {
     const deepSeek = createFakeDeepSeek();
-    const customTerms = createFakeCustomTerms([
+    const customTerms = await customTermsStoreWith([
       customTerm('Kubernetes', 'Kubernetes 集群编排'),
       customTerm('gradient descent', '梯度下降'),
       customTerm('Rust', '锈语言'),
@@ -52,7 +52,7 @@ describe('Custom Terms in translation', () => {
       input({
         sourceSubtitle: cueTexts(...texts),
         deepSeek,
-        customTerms: createFakeCustomTerms([customTerm(source, '指定译法')]),
+        customTerms: await customTermsStoreWith([customTerm(source, '指定译法')]),
       }),
     );
     return required(deepSeek.calls[0], 'batch').userMessage;
@@ -88,7 +88,7 @@ describe('Custom Terms in translation', () => {
       input({
         sourceSubtitle: cueTexts('The transformer hums.'),
         deepSeek,
-        customTerms: createFakeCustomTerms([
+        customTerms: await customTermsStoreWith([
           customTerm('Transformer', '变换器', '机器学习'),
           customTerm('Lex', ''),
           customTerm('transformer', '变压器', '电力'),
@@ -110,7 +110,7 @@ describe('Custom Terms in translation', () => {
       input({
         sourceSubtitle: cueTexts('Lex Fridman joins us.'),
         deepSeek,
-        customTerms: createFakeCustomTerms([customTerm('Lex Fridman', '')]),
+        customTerms: await customTermsStoreWith([customTerm('Lex Fridman', '')]),
       }),
     );
 
@@ -126,7 +126,7 @@ describe('Custom Terms in translation', () => {
       input({
         sourceSubtitle: cueTexts('Nothing special.'),
         deepSeek,
-        customTerms: createFakeCustomTerms([customTerm('Kubernetes', 'K8s')]),
+        customTerms: await customTermsStoreWith([customTerm('Kubernetes', 'K8s')]),
       }),
     );
 

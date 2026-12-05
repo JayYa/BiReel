@@ -36,6 +36,22 @@ _Avoid_: Raw subtitle, original caption
 The primary external playback subtitle file inside a **Video Folder**, pairing each cue of a non-Chinese **Source Subtitle** with its Simplified Chinese translation without re-encoding the video.
 _Avoid_: Dual subtitle, burned-in subtitle, embedded subtitle
 
+**Pre-analysis**:
+The read of a **Source Subtitle**'s full text that runs before each translation. It produces the **Video Summary** and adds any newly found names, domain words or phrases to **Custom Terms**. If it fails, the translation fails.
+_Avoid_: Preprocessing, first pass, analysis step
+
+**Video Summary**:
+A short description of a **Source Video**'s topic, field, speakers and tone, written by **Pre-analysis** from the subtitle text and title. It is sent with every part of that translation to give context, and is not kept afterwards.
+_Avoid_: Brief, abstract, translation context
+
+**Custom Terms**:
+The single list of source words or phrases with the Chinese rendering to use for each, applied to every translation whose **Source Subtitle** contains them. It holds both entries the user added and **Pre-analyzed Terms**. One source term may have several entries, each noting where it applies. **Pre-analysis** only adds entries and never changes or removes one.
+_Avoid_: Glossary, dictionary, term list, manual terms
+
+**Pre-analyzed Terms**:
+The **Custom Terms** entries that **Pre-analysis** added rather than the user. Each one records which video it came from.
+_Avoid_: Auto terms, extracted glossary, auto glossary
+
 **Job**:
 A persisted unit of work for one **Source Video** covering its selected **Video Quality** and optional **Subtitle Track**, separated into independently retryable download and translation stages.
 _Avoid_: Task, process, request

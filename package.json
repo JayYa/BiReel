@@ -21,9 +21,10 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit && tsc -p extension/tsconfig.json",
+    "knip": "knip",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "pnpm run format && pnpm run lint && pnpm run typecheck && pnpm run test"
+    "check": "pnpm run format && pnpm run lint && pnpm run typecheck && pnpm run knip && pnpm run test"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.23",
@@ -46,6 +47,7 @@
     "concurrently": "10.1.0",
     "eventsource": "5.1.7",
     "jsdom": "31.0.1",
+    "knip": "6.51.1",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",

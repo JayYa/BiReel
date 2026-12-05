@@ -18,8 +18,6 @@ export const BROWSERLESS_COOKIE_MODES = ['none', 'extension'] as const;
 
 export const COOKIE_MODES = [...BROWSERLESS_COOKIE_MODES, 'browser'] as const;
 
-export type CookieMode = (typeof COOKIE_MODES)[number];
-
 export type CookieSource =
   | { mode: (typeof BROWSERLESS_COOKIE_MODES)[number] }
   | { mode: 'browser'; browser: SupportedBrowser };
@@ -215,10 +213,6 @@ export interface SourceVideo {
   defaultQualityHeight: number | null;
   subtitleTracks: SubtitleTrack[];
   defaultSubtitleTrackId: string | null;
-}
-
-export interface InspectVideoRequest {
-  url: string;
 }
 
 export type InspectVideoResponse = SourceVideo;

@@ -30,10 +30,10 @@ export function resolveDefaultStaticDir(): string {
   return path.resolve(import.meta.dirname, '../client');
 }
 
-const COMPANION_PROBE_LAST_PORT = 3199;
+const COMPANION_PROBE_SPAN = 20;
 
-function isAddressInUse(err: unknown): boolean {
-  return err instanceof Error && 'code' in err && err.code === 'EADDRINUSE';
+function isPortUnavailable(err: unknown): boolean {
+  return err instanceof Error && 'code' in err && (err.code === 'EADDRINUSE' || err.code === 'EACCES');
 }
 
 async function startWithPortFallback(
@@ -43,16 +43,16 @@ async function startWithPortFallback(
   allowPortFallback: boolean,
 ): Promise<{ url: string; port: number }> {
   if (!allowPortFallback || requestedPort === 0) return app.start(requestedPort, host);
-  const lastPort = Math.max(requestedPort, COMPANION_PROBE_LAST_PORT);
+  const lastPort = Math.min(65535, requestedPort + COMPANION_PROBE_SPAN);
   for (let port = requestedPort; port <= lastPort; port += 1) {
     try {
       return await app.start(port, host);
     } catch (err) {
-      if (!isAddressInUse(err)) throw err;
+      if (!isPortUnavailable(err)) throw err;
     }
   }
   console.warn(
-    `[BiReel] 端口 ${requestedPort}–${COMPANION_PROBE_LAST_PORT} 均被占用，改用随机端口；配套扩展找不到这个端口，Cookie 无法同步。`,
+    `[BiReel] 端口 ${requestedPort}–${lastPort} 均不可用，改用随机端口；配套扩展找不到这个端口，Cookie 无法同步。`,
   );
   return app.start(0, host);
 }

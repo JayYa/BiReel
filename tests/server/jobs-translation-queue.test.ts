@@ -21,6 +21,7 @@ import {
   extractTargetCues,
   makeSourceVideo,
   waitForCondition,
+  answerPreAnalysis,
 } from '../helpers/translationJobs.js';
 
 describe('DeepSeek translation queue and retries (integration)', () => {
@@ -56,6 +57,10 @@ describe('DeepSeek translation queue and retries (integration)', () => {
         'end',
         () =>
           void (async () => {
+            if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) {
+              activeTranslations -= 1;
+              return;
+            }
             const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             const targetCues = extractTargetCues(body);
             const isVideoA = targetCues.some((c) => c.text.includes('VideoA'));

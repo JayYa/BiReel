@@ -14,6 +14,7 @@ import {
   makeSourceVideo,
   trackLifecycleResources,
   waitForCondition,
+  answerPreAnalysis,
 } from '../helpers/lifecycleJobs.js';
 import { readJson, required } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
@@ -40,6 +41,7 @@ describe('Translation Stage begin', () => {
         'end',
         () =>
           void (async () => {
+            if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
             const targetCues = extractTargetCues(JSON.parse(Buffer.concat(chunks).toString('utf8')));
             if (targetCues.some((cue) => cue.text.includes(BLOCKER_VIDEO_ID))) {
               blockerReachedDeepSeek.resolve();
@@ -152,7 +154,7 @@ describe('Translation Stage begin', () => {
     expect(completed.errorMessage).toBeNull();
   });
 
-  it('streams translating first, then 0/N progress, then completion', async () => {
+  it('streams translating first, then the preAnalyzing phase, then 0/N translating progress, then completion', async () => {
     const { harness, releaseBlocker } = await startTranslatingApp();
     releaseBlocker.resolve();
     const sse = connectSse(`${harness.baseUrl}/api/events`);
@@ -173,9 +175,10 @@ describe('Translation Stage begin', () => {
       );
       expect(states).toEqual([
         'translating null',
-        'translating {"completedCues":0,"totalCues":2}',
-        'translating {"completedCues":2,"totalCues":2}',
-        'completed {"completedCues":2,"totalCues":2}',
+        'translating {"phase":"preAnalyzing","completedCues":0,"totalCues":2}',
+        'translating {"phase":"translating","completedCues":0,"totalCues":2}',
+        'translating {"phase":"translating","completedCues":2,"totalCues":2}',
+        'completed {"phase":"translating","completedCues":2,"totalCues":2}',
       ]);
     } finally {
       sse.close();

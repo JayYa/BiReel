@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBilingualSubtitle, type BilingualSubtitleInput } from '../../src/server/subtitles/index.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
-import { createFakeDeepSeek, deepSeekFailure, translationsReply } from '../helpers/fakeDeepSeek.js';
+import { createFakeDeepSeek, deepSeekFailure, preAnalysisReply, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { createDeferred, makeEnglishTrack, waitForCondition } from '../helpers/lifecycleJobs.js';
 import { rejection, required } from '../helpers/narrow.js';
 
@@ -181,7 +181,7 @@ function manualCues(count: number): string {
 describe('Bilingual Subtitle translation through the DeepSeek port', () => {
   it('translates in batches of 20 with three cues of context on each side, reporting progress from 0/N', async () => {
     const deepSeek = createFakeDeepSeek();
-    const progress: Array<{ completedCues: number; totalCues: number }> = [];
+    const progress: Array<{ phase: string; completedCues: number; totalCues: number }> = [];
 
     const result = await buildBilingualSubtitle(
       input({
@@ -206,8 +206,11 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
     expect(secondBatch).not.toContain('[17] ');
     expect(secondBatch).not.toContain('[44] ');
     expect(deepSeek.calls.every((call) => call.timeoutMs === 45_000)).toBe(true);
-    expect(progress[0]).toEqual({ completedCues: 0, totalCues: 45 });
-    expect(progress.at(-1)).toEqual({ completedCues: 45, totalCues: 45 });
+    expect(progress.slice(0, 2)).toEqual([
+      { phase: 'preAnalyzing', completedCues: 0, totalCues: 45 },
+      { phase: 'translating', completedCues: 0, totalCues: 45 },
+    ]);
+    expect(progress.at(-1)).toEqual({ phase: 'translating', completedCues: 45, totalCues: 45 });
     expect(dialogues(result.assContent)[44]).toContain('中文 45\\N{\\rSourceSub}Sentence number 45.');
   });
 
@@ -306,6 +309,117 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
     await expect(
       buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, signal: controller.signal })),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('Pre-analysis before translation', () => {
+  it('reads the whole Source Subtitle without timings first, then sends the full Video Summary with every batch', async () => {
+    const summary = '一段关于可靠系统的技术讲座，讲者语气轻松。';
+    const deepSeek = createFakeDeepSeek(undefined, () => preAnalysisReply(summary));
+
+    await buildBilingualSubtitle(input({ sourceSubtitle: manualCues(45), deepSeek }));
+
+    expect(deepSeek.requestOrder).toEqual(['preAnalysis', 'translation', 'translation', 'translation']);
+    const preAnalysis = required(deepSeek.preAnalysisCalls[0], 'Pre-analysis request');
+    expect(preAnalysis.userMessage).toContain('视频标题：Demo Video');
+    expect(preAnalysis.subtitleText.split('\n')).toEqual(
+      Array.from({ length: 45 }, (_, idx) => `Sentence number ${idx + 1}.`),
+    );
+    expect(preAnalysis.userMessage).not.toContain('-->');
+    expect(preAnalysis.timeoutMs).toBe(120_000);
+    expect(deepSeek.calls).toHaveLength(3);
+    for (const call of deepSeek.calls) {
+      expect(call.userMessage).toContain(`视频摘要：${summary}`);
+      expect(call.timeoutMs).toBe(45_000);
+    }
+  });
+
+  it('splits subtitle text over 60,000 characters into segments analysed at once, taking the Video Summary from the first', async () => {
+    const longLine = (idx: number) => `Line ${idx} ${'x'.repeat(990)}.`;
+    const lineCount = 130;
+    const sourceSubtitle = srt(
+      ...Array.from({ length: lineCount }, (_, idx): [string, string, string] => {
+        const start = new Date(idx * 2000).toISOString().slice(11, 23).replace('.', ',');
+        const end = new Date(idx * 2000 + 1500).toISOString().slice(11, 23).replace('.', ',');
+        return [start, end, longLine(idx + 1)];
+      }),
+    );
+    const bothSegmentsAsked = createDeferred();
+    const deepSeek = createFakeDeepSeek(undefined, async (call) => {
+      if (call.subtitleText.startsWith('Line 1 ')) {
+        await bothSegmentsAsked.promise;
+        return preAnalysisReply('第一段摘要');
+      }
+      return preAnalysisReply('后续段摘要');
+    });
+
+    const translation = buildBilingualSubtitle(input({ sourceSubtitle, deepSeek }));
+    await waitForCondition(() => deepSeek.preAnalysisCalls.length === 3, 2000);
+    bothSegmentsAsked.resolve();
+    await translation;
+
+    const segments = deepSeek.preAnalysisCalls.map((call) => call.subtitleText);
+    for (const segment of segments) {
+      expect(segment.length).toBeLessThanOrEqual(60_000);
+    }
+    expect(segments.join('\n').split('\n')).toEqual(Array.from({ length: lineCount }, (_, idx) => longLine(idx + 1)));
+    expect(deepSeek.calls.length).toBeGreaterThan(0);
+    for (const call of deepSeek.calls) {
+      expect(call.userMessage).toContain('视频摘要：第一段摘要');
+      expect(call.userMessage).not.toContain('后续段摘要');
+    }
+  });
+
+  it('retries Pre-analysis like a batch, then fails the whole translation without translating anything', async () => {
+    const clock = createFakeClock();
+    let attempts = 0;
+    const deepSeek = createFakeDeepSeek(undefined, () => {
+      attempts += 1;
+      if (attempts === 1) return 'not json';
+      if (attempts === 2) return JSON.stringify({ summary: '' });
+      throw deepSeekFailure('DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败', true);
+    });
+
+    const outcome = rejection(buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, clock })));
+    for (const delay of [600, 1200, 2400]) {
+      await clock.waitForTimer(delay);
+      await clock.advance(delay);
+    }
+
+    expect(await outcome).toMatchObject({
+      message: '全文预分析失败：DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败',
+    });
+    expect(deepSeek.preAnalysisCalls).toHaveLength(4);
+    expect(deepSeek.calls).toHaveLength(0);
+  });
+
+  it('fails Pre-analysis at once on an error the port marks as not retryable', async () => {
+    const deepSeek = createFakeDeepSeek(undefined, () => {
+      throw deepSeekFailure('DeepSeek 认证失败（HTTP 401）', false);
+    });
+
+    await expect(buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek }))).rejects.toThrow(
+      '全文预分析失败：DeepSeek 认证失败（HTTP 401）',
+    );
+    expect(deepSeek.preAnalysisCalls).toHaveLength(1);
+    expect(deepSeek.calls).toHaveLength(0);
+  });
+
+  it('stops with an AbortError when the signal fires during Pre-analysis', async () => {
+    const controller = new AbortController();
+    const deepSeek = createFakeDeepSeek(
+      undefined,
+      (call) =>
+        new Promise<string>((_resolve, reject) => {
+          call.signal.addEventListener('abort', () => reject(deepSeekFailure('请求已取消', false)));
+          controller.abort();
+        }),
+    );
+
+    await expect(
+      buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, signal: controller.signal })),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(deepSeek.calls).toHaveLength(0);
   });
 });
 

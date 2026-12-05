@@ -244,7 +244,12 @@ export interface JobDownloadProgress {
   etaText: string | null;
 }
 
+export const TRANSLATION_PHASES = ['preAnalyzing', 'translating'] as const;
+
+export type TranslationPhase = (typeof TRANSLATION_PHASES)[number];
+
 export interface JobTranslationProgress {
+  phase: TranslationPhase;
   completedCues: number;
   totalCues: number;
 }

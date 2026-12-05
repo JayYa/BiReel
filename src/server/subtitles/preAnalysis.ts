@@ -10,7 +10,6 @@ import {
   parseJsonReply,
 } from './deepSeekRequest.js';
 import type { SubtitleCue } from './pipeline.js';
-import { collapseWhitespace } from './text.js';
 
 export class PreAnalysisFailedError extends CodedError<'PRE_ANALYSIS_FAILED'> {
   constructor(detail: string, options?: ErrorOptions) {
@@ -33,7 +32,7 @@ const REQUEST_TIMEOUT_MS = 120_000;
 function leadingSubtitleText(cues: readonly SubtitleCue[]): string {
   let text = '';
   for (const cue of cues) {
-    const line = collapseWhitespace(cue.text);
+    const line = cue.text.replace(/\s+/g, ' ').trim();
     if (!line) continue;
     const next = text ? `${text}\n${line}` : line;
     if (next.length > MAX_ANALYSED_CHARS) {

@@ -1,8 +1,34 @@
-import type { CustomTerm } from '../../shared/types.js';
+import type { CustomTerm, CustomTermInput } from '../../shared/types.js';
 import type { SubtitleCue } from './pipeline.js';
 
+export interface CustomTermsAppend<T> {
+  result: T;
+  additions: readonly CustomTermInput[];
+}
+
 export interface CustomTermsPort {
-  read(): Promise<readonly CustomTerm[]>;
+  readThenAppend<T>(
+    originVideoTitle: string,
+    analyze: (entries: readonly CustomTerm[]) => Promise<CustomTermsAppend<T>>,
+  ): Promise<{ result: T; entries: readonly CustomTerm[] }>;
+}
+
+export const KEEP_SOURCE = '保留原文';
+
+export function customTermLines(terms: readonly CustomTermInput[]): string[] {
+  const bySource = new Map<string, CustomTermInput[]>();
+  for (const term of terms) {
+    const key = term.source.toLowerCase();
+    bySource.set(key, [...(bySource.get(key) ?? []), term]);
+  }
+  return [...bySource.values()].flat().map((term) => {
+    const target = term.target || KEEP_SOURCE;
+    return term.note ? `- ${term.source} → ${target}（适用场景：${term.note}）` : `- ${term.source} → ${target}`;
+  });
+}
+
+export function isSameCustomTerm(a: CustomTermInput, b: CustomTermInput): boolean {
+  return a.source.toLowerCase() === b.source.toLowerCase() && a.target === b.target;
 }
 
 type MatchableTerm = Pick<CustomTerm, 'source'>;
@@ -39,4 +65,17 @@ export function customTermsAppearingIn<T extends MatchableTerm>(
 ): T[] {
   const text = collapseWhitespace(cues.map((cue) => cue.text).join(' '));
   return terms.filter((term) => matcherFor(term.source)?.(text) ?? false);
+}
+
+export function newPreAnalyzedTerms(
+  found: readonly CustomTermInput[],
+  existing: readonly CustomTermInput[],
+): CustomTermInput[] {
+  const additions: CustomTermInput[] = [];
+  for (const term of found) {
+    if (![...existing, ...additions].some((other) => isSameCustomTerm(other, term))) {
+      additions.push(term);
+    }
+  }
+  return additions;
 }

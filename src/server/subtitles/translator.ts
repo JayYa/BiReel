@@ -2,7 +2,7 @@ import type { BilingualCue, SubtitleCue } from './pipeline.js';
 import type { Clock } from '../clock.js';
 import { isRecord } from '../../shared/guards.js';
 import type { CustomTerm } from '../../shared/types.js';
-import { customTermsAppearingIn } from './customTerms.js';
+import { KEEP_SOURCE, customTermLines, customTermsAppearingIn } from './customTerms.js';
 import type { DeepSeekMessage, DeepSeekPort } from './deepSeekPort.js';
 import { MalformedReplyError, completeWithRetry, createAbortError } from './deepSeekRequest.js';
 
@@ -87,24 +87,13 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   return result;
 }
 
-const KEEP_SOURCE = '保留原文';
-
 function customTermsSection(terms: readonly CustomTerm[]): string | null {
   if (terms.length === 0) {
     return null;
   }
-  const bySource = new Map<string, CustomTerm[]>();
-  for (const term of terms) {
-    const key = term.source.toLowerCase();
-    bySource.set(key, [...(bySource.get(key) ?? []), term]);
-  }
-  const lines = [...bySource.values()].flat().map((term) => {
-    const target = term.target || KEEP_SOURCE;
-    return term.note ? `- ${term.source} → ${target}（适用场景：${term.note}）` : `- ${term.source} → ${target}`;
-  });
   return [
     `术语表（本批用到的 Custom Terms，翻译这些原文时使用给定译法；译法为“${KEEP_SOURCE}”表示原样保留、不翻译）：`,
-    ...lines,
+    ...customTermLines(terms),
   ].join('\n');
 }
 

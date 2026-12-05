@@ -281,4 +281,35 @@ describe('Job Ledger (persisted file)', () => {
       await fs.rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('keeps a saved orientation and reads Jobs saved before they carried one as landscape', async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-ledger-'));
+    try {
+      const portrait = makeSeedJob({
+        id: 'ledger-portrait',
+        videoId: 'ledgerTall1',
+        defaultDownloadDir: dataDir,
+        orientation: 'portrait',
+      });
+      const older = Object.fromEntries(
+        Object.entries(
+          makeSeedJob({ id: 'ledger-no-orientation', videoId: 'ledgerOld02', defaultDownloadDir: dataDir }),
+        ).filter(([key]) => key !== 'orientation'),
+      );
+      await fs.writeFile(
+        path.join(dataDir, 'jobs.json'),
+        JSON.stringify({ version: 1, revision: 0, jobs: [portrait, older] }),
+        'utf8',
+      );
+
+      const listed = await new JobLedger(dataDir, createFakeClock()).list();
+
+      expect(listed.map((job) => [job.id, job.orientation])).toEqual([
+        ['ledger-portrait', 'portrait'],
+        ['ledger-no-orientation', 'landscape'],
+      ]);
+    } finally {
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
+  });
 });

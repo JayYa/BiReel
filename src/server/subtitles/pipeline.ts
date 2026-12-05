@@ -1,4 +1,4 @@
-import type { SubtitleOrigin } from '../../shared/types.js';
+import type { SubtitleOrigin, VideoOrientation } from '../../shared/types.js';
 import { formatAssFontsSection, type AssEmbeddedFont } from './fontEmbedding.js';
 
 export interface SubtitleCue {
@@ -12,11 +12,9 @@ export interface BilingualCue extends SubtitleCue {
   translation: string;
 }
 
-export type SubtitleOrientation = 'landscape' | 'portrait';
-
 export interface RenderBilingualAssOptions {
   title: string;
-  orientation: SubtitleOrientation;
+  orientation: VideoOrientation;
   embeddedFonts: readonly AssEmbeddedFont[];
 }
 
@@ -403,7 +401,7 @@ interface AssLayoutProfile {
   sourceSub: AssStyleSpec;
 }
 
-const ASS_LAYOUT_PROFILES: Record<SubtitleOrientation, AssLayoutProfile> = {
+const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   landscape: {
     playResX: 1920,
     playResY: 1080,

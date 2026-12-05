@@ -21,6 +21,7 @@ function makeJob(status: JobStatus): Job {
     durationText: '03:00',
     qualityHeight: 1080,
     qualityLabel: '1080p',
+    orientation: 'landscape',
     subtitleTrack: {
       id: 'en',
       languageCode: 'en',

@@ -15,6 +15,7 @@ export function bilingualInput(overrides: Partial<BilingualSubtitleInput>): Bili
     sourceSubtitle: '',
     subtitleTrack: makeEnglishTrack('manual'),
     videoTitle: 'Demo Video',
+    orientation: 'landscape',
     fonts: subtitleFonts,
     deepSeek: createFakeDeepSeek(),
     clock: createFakeClock(),

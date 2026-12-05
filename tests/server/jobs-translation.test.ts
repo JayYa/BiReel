@@ -376,4 +376,80 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     expect(stub.preAnalysisRequests).toHaveLength(1);
     expect(stub.requests).toHaveLength(0);
   });
+
+  it.each([
+    ['portrait', 1080, 1920],
+    ['landscape', 1920, 1080],
+  ] as const)(
+    'lays the Bilingual Subtitle of a %s Job out on a %ix%i canvas',
+    async (orientation, playResX, playResY) => {
+      const stub = await createDeepSeekStubServer((req) => ({
+        status: 200,
+        body: {
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({
+                  translations: extractTargetCues(req.bodyJson).map((c) => ({ index: c.index, text: '你好。' })),
+                }),
+              },
+            },
+          ],
+        },
+      }));
+      stubs.push(stub);
+      const fakeYtDlp = createFakeYtDlp({
+        async download(call) {
+          const outputBase = extractOutputBase(call.argv);
+          await fs.writeFile(`${outputBase}.mp4`, 'mp4-video-bytes', 'utf8');
+          await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:02,000\nHello.\n', 'utf8');
+          return { exitCode: 0, stdout: 'ok', stderr: '' };
+        },
+      });
+      const harness = await createTestApp({ fakeYtDlp });
+      harnesses.push(harness);
+      await fetch(`${harness.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deepseek: { apiKey: 'sk-valid-key', baseUrl: stub.baseUrl } }),
+      });
+
+      const res = await fetch(`${harness.baseUrl}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: makeSourceVideo({
+            videoId: 'orient00001',
+            qualities: [
+              {
+                height: 1080,
+                orientation,
+                label: '1080p',
+                fps: 30,
+                estimatedSizeBytes: null,
+                estimatedSizeText: null,
+              },
+            ],
+          }),
+          qualityHeight: 1080,
+          subtitleTrack: {
+            id: 'manual:en',
+            languageCode: 'en',
+            languageName: 'English',
+            origin: 'manual',
+            isChinese: false,
+          },
+        }),
+      });
+      expect(res.status).toBe(201);
+      const created = await readJson(res, isJob);
+      expect(created.orientation).toBe(orientation);
+
+      const done = await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'completed');
+      const assContent = await fs.readFile(required(done.output.bilingualSubtitlePath, 'bilingual subtitle'), 'utf8');
+
+      expect(assContent).toContain(`PlayResX: ${playResX}\nPlayResY: ${playResY}\n`);
+    },
+  );
 });

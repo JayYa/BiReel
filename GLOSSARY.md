@@ -16,6 +16,10 @@ _Avoid_: Info JSON, inspection cache, metadata dump
 A user-facing resolution tier (such as 1080p or 2160p) available for a **Source Video**, abstracting over underlying separate video and audio streams.
 _Avoid_: Format ID, stream, resolution option
 
+**Video Orientation**:
+Whether a **Video Quality** is `portrait` (taller than wide) or `landscape` (anything else, including square or unknown width). A **Job** keeps the orientation of its selected Video Quality, and its **Bilingual Subtitle** is laid out on a matching canvas.
+_Avoid_: Aspect ratio, vertical video flag
+
 **Subtitle Track**:
 A subtitle stream available on a **Source Video**, distinguished by its language and **Subtitle Origin**. YouTube's on-the-fly machine translations of another track into other languages are not Subtitle Tracks.
 _Avoid_: Caption, CC, sub

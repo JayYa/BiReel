@@ -1,4 +1,4 @@
-import type { SourceVideo, SubtitleOrigin, SubtitleTrack, VideoQuality } from '../../shared/types.js';
+import type { SourceVideo, SubtitleOrigin, SubtitleTrack, VideoOrientation, VideoQuality } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
 import { isChineseSubtitleLanguage, type NormalizedYouTubeUrl } from '../sourceVideo.js';
 
@@ -181,6 +181,7 @@ function extractQualities(rawFormats: unknown, durationSeconds: number | null): 
 
   interface QualityCandidate {
     height: number;
+    orientation: VideoOrientation;
     fps: number | null;
     estimatedSizeBytes: number | null;
     bitrate: number;
@@ -200,6 +201,8 @@ function extractQualities(rawFormats: unknown, durationSeconds: number | null): 
       continue;
     }
     const height = Math.round(rawHeight);
+    const rawWidth = asPositiveNumber(format.width);
+    const orientation: VideoOrientation = rawWidth !== null && rawHeight > rawWidth ? 'portrait' : 'landscape';
     const rawFps = asPositiveNumber(format.fps);
     const fps = rawFps !== null ? Math.round(rawFps) : null;
     const isVideoOnly =
@@ -221,6 +224,7 @@ function extractQualities(rawFormats: unknown, durationSeconds: number | null): 
     if (shouldReplace) {
       byHeight.set(height, {
         height,
+        orientation,
         fps,
         estimatedSizeBytes,
         bitrate,
@@ -232,6 +236,7 @@ function extractQualities(rawFormats: unknown, durationSeconds: number | null): 
     .sort((a, b) => b.height - a.height)
     .map((candidate) => ({
       height: candidate.height,
+      orientation: candidate.orientation,
       label: `${candidate.height}p`,
       fps: candidate.fps,
       estimatedSizeBytes: candidate.estimatedSizeBytes,

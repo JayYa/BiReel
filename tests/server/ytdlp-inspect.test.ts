@@ -93,6 +93,25 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
     expect(video.defaultQualityHeight).toBe(expected);
   });
 
+  it('marks a Video Quality portrait only when its format is taller than wide', async () => {
+    const video = await inspectMetadata(URL, {
+      id: 'dQw4w9WgXcQ',
+      formats: [
+        { format_id: 'tall', vcodec: 'avc1', acodec: 'none', width: 1080, height: 1920, fps: 30 },
+        { format_id: 'wide', vcodec: 'avc1', acodec: 'none', width: 1920, height: 1080, fps: 30 },
+        { format_id: 'square', vcodec: 'avc1', acodec: 'none', width: 720, height: 720, fps: 30 },
+        { format_id: 'unknown', vcodec: 'avc1', acodec: 'none', height: 480, fps: 30 },
+      ],
+    });
+
+    expect(video.qualities.map((q) => [q.height, q.orientation])).toEqual([
+      [1920, 'portrait'],
+      [1080, 'landscape'],
+      [720, 'landscape'],
+      [480, 'landscape'],
+    ]);
+  });
+
   it('deduplicates formats by height, ignores audio-only/storyboards, combines DASH video + best audio estimated size, and picks highest fps', async () => {
     const video = await inspectMetadata(URL, {
       id: 'dQw4w9WgXcQ',

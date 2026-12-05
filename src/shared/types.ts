@@ -183,8 +183,11 @@ export const SUBTITLE_ORIGINS = ['manual', 'auto'] as const;
 
 export type SubtitleOrigin = (typeof SUBTITLE_ORIGINS)[number];
 
+export type VideoOrientation = 'landscape' | 'portrait';
+
 export interface VideoQuality {
   height: number;
+  orientation: VideoOrientation;
   label: string;
   fps: number | null;
   estimatedSizeBytes: number | null;
@@ -268,6 +271,7 @@ export interface Job {
   durationText: string;
   qualityHeight: number;
   qualityLabel: string;
+  orientation: VideoOrientation;
   subtitleTrack: SubtitleTrack | null;
   status: JobStatus;
   downloadProgress: JobDownloadProgress;

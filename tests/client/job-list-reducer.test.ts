@@ -14,6 +14,7 @@ function makeJob(id: string, status: JobStatus, revision: number, createdAt = '2
     durationText: '03:00',
     qualityHeight: 1080,
     qualityLabel: '1080p',
+    orientation: 'landscape',
     subtitleTrack: null,
     status,
     downloadProgress: {

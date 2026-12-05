@@ -45,11 +45,14 @@ import {
   type SourceVideo,
   type SubtitleTrack,
   type SyncedCookiesStatus,
+  type VideoOrientation,
   type VideoQuality,
   type YtDlpFailure,
 } from './types.js';
 
 const isCookieMode = literal(...COOKIE_MODES);
+
+export const isVideoOrientation: Guard<VideoOrientation> = literal('landscape', 'portrait');
 
 export const isCookieSource = oneOf<CookieSource>(
   objectOf<Exclude<CookieSource, { mode: 'browser' }>>({ mode: literal(...BROWSERLESS_COOKIE_MODES) }),
@@ -157,6 +160,7 @@ export const isSourceVideoDetails = objectOf<Omit<SourceVideo, keyof SourceVideo
   qualities: arrayOf(
     objectOf<VideoQuality>({
       height: isNumber,
+      orientation: isVideoOrientation,
       label: isString,
       fps: nullable(isNumber),
       estimatedSizeBytes: nullable(isNumber),
@@ -184,6 +188,7 @@ export const isJob = objectOf<Job>({
   durationText: isString,
   qualityHeight: isNumber,
   qualityLabel: isString,
+  orientation: isVideoOrientation,
   subtitleTrack: nullable(isSubtitleTrack),
   status: literal(...JOB_STATUSES),
   downloadProgress: objectOf<JobDownloadProgress>({

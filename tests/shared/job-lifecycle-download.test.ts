@@ -24,6 +24,7 @@ function makeJob(status: JobStatus = 'downloading'): Job {
     durationText: '01:00',
     qualityHeight: 720,
     qualityLabel: '720p',
+    orientation: 'landscape',
     subtitleTrack: null,
     status,
     downloadProgress: {

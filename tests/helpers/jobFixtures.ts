@@ -26,6 +26,7 @@ export function makeSeedJob(
     durationText: '00:30',
     qualityHeight: 1080,
     qualityLabel: '1080p',
+    orientation: 'landscape',
     subtitleTrack: null,
     status,
     downloadProgress: {

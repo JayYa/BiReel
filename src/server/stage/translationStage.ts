@@ -56,6 +56,7 @@ export function translationStageDefinition(
         sourceSubtitle: await folder.readSourceSubtitle(),
         subtitleTrack,
         videoTitle: job.title,
+        orientation: job.orientation,
         fonts,
         deepSeek: createDeepSeekAdapter(config.deepseek, { clock }),
         clock,

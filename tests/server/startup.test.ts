@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises';
-import { createServer, type Server } from 'node:net';
+import { createServer, Server } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatStartupHealthLines, startBiReelServer } from '../../src/server/bootstrap.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
-import { freeFetchSafePort } from '../helpers/ports.js';
+import { freeFetchSafePort, listenOnFetchSafePort } from '../helpers/ports.js';
 
 describe('BiReel server startup and static hosting', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -106,12 +106,9 @@ describe('BiReel server startup and static hosting', () => {
     }
     expect(text).not.toContain('winget');
   });
-  it('falls back to a port the Companion Extension probes when 3179 is taken', async () => {
+  it('falls back to the next available port within the probe span when the requested port is taken', async () => {
     const blocker = createServer();
-    await new Promise<void>((resolve) => {
-      blocker.once('error', () => resolve());
-      blocker.listen(3179, '127.0.0.1', () => resolve());
-    });
+    const takenPort = await listenOnFetchSafePort(blocker);
     cleanups.push(() => closeServer(blocker));
 
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
@@ -121,6 +118,51 @@ describe('BiReel server startup and static hosting', () => {
       staticDir: path.join(tmpRoot, 'client'),
       hostAdapter: adapter,
       hostPlatform: createFakeHostPlatform('linux'),
+      port: takenPort,
+      host: '127.0.0.1',
+      allowPortFallback: true,
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
+
+    expect(started.port).toBeGreaterThan(takenPort);
+    expect(started.port).toBeLessThanOrEqual(Math.min(65535, takenPort + 20));
+  });
+
+  it('probes 3179–3199 and falls back to a random port when Windows reserves that range with EACCES', async () => {
+    const attemptedPorts: number[] = [];
+    const listenSpy = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
+      this: Server,
+      ...args: readonly unknown[]
+    ) {
+      const first = args[0];
+      if (typeof first === 'number') {
+        attemptedPorts.push(first);
+        if (first >= 3179 && first <= 3199) {
+          queueMicrotask(() => {
+            this.emit('error', Object.assign(new Error(`listen EACCES 127.0.0.1:${first}`), { code: 'EACCES' }));
+          });
+          return this;
+        }
+      }
+      listenSpy.mockRestore();
+      return this.listen(0, '127.0.0.1');
+    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    cleanups.push(async () => {
+      listenSpy.mockRestore();
+      warnSpy.mockRestore();
+    });
+
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const { adapter } = createFakeHostAdapter();
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('win32'),
       port: 3179,
       host: '127.0.0.1',
       allowPortFallback: true,
@@ -130,8 +172,12 @@ describe('BiReel server startup and static hosting', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     });
 
-    expect(started.port).toBeGreaterThan(3179);
-    expect(started.port).toBeLessThanOrEqual(3199);
+    expect(attemptedPorts).toEqual([...Array.from({ length: 21 }, (_, idx) => 3179 + idx), 0]);
+    expect(started.port).toBeGreaterThan(0);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('3179–3199'));
+
+    const healthRes = await fetch(`${started.url}/api/health`);
+    expect(healthRes.status).toBe(200);
   });
 });
 

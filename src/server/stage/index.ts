@@ -1,1 +1,1 @@
-export { createJobPipeline, type DownloadEnqueueOptions, type JobPipeline } from './jobPipeline.js';
+export { createJobPipeline, type JobPipeline } from './jobPipeline.js';

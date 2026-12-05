@@ -14,6 +14,7 @@ The judgement calls no check makes. Everything mechanical is a check in `pnpm ch
 
 - **Fix without trading defects**: A fix leaves no new known defect behind. If the change adds a trap, caveat, or "known follow-up" of its own (an option that silently disables another, a workaround a later change must undo), treat that as evidence against the approach. Restate from first principles what the code must guarantee, then redesign until the new defect is gone. Report any such caveat in the diff or PR description and name what it breaks.
 - **Make parameters required by default**: Every new optional parameter or option field is a caller who can silently forget it. Make it required unless omitting it is correct for every caller, and choose correctness over backward compatibility when changing a signature.
+- **Collapse single-caller leftovers**: When a deletion or refactor leaves a shared helper file with only one caller, inline it into that caller and remove the file unless it marks an intentional module boundary.
 
 ## Types
 

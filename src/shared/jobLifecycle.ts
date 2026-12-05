@@ -44,8 +44,6 @@ export interface JobCommandFacts {
   videoFolderInUse: boolean;
 }
 
-export type TranslationFacts = Pick<JobCommandFacts, 'translationConfigured'>;
-
 export type DownloadFacts = Pick<JobCommandFacts, 'translationConfigured' | 'downloadDir'>;
 
 export type BeginDownloadFacts = Pick<JobCommandFacts, 'downloadDir'>;

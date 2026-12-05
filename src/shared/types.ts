@@ -84,6 +84,7 @@ export interface CustomTerm extends CustomTermInput {
 export interface CustomTermsResponse {
   version: number;
   entries: CustomTerm[];
+  lockedByVideoTitle?: string;
 }
 
 export interface SettingsUpdateInput {

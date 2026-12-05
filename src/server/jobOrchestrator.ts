@@ -13,7 +13,6 @@ import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { VideoFolders } from './videoFolder/index.js';
-import type { CustomTermsPort } from './subtitles/index.js';
 
 export interface JobOrchestratorOptions {
   jobLedger: JobLedger;
@@ -21,7 +20,6 @@ export interface JobOrchestratorOptions {
   hostAdapter: HostAdapter;
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
-  customTerms: CustomTermsPort;
   hostPlatform?: HostPlatform;
 }
 
@@ -75,7 +73,6 @@ export class JobOrchestrator {
       preconditions: this.preconditions,
       ytDlp: options.ytDlp,
       videoFolders: this.videoFolders,
-      customTerms: options.customTerms,
       clock: this.clock,
     });
   }

@@ -318,7 +318,7 @@ describe('Pre-analysis before translation', () => {
     }
   });
 
-  it('splits subtitle text over 60,000 characters into segments analysed at once, taking the Video Summary from the first', async () => {
+  it('reads only the first 60,000 characters of a long Source Subtitle in a single request', async () => {
     const longLine = (idx: number) => `Line ${idx} ${'x'.repeat(990)}.`;
     const lineCount = 130;
     const sourceSubtitle = srt(
@@ -328,30 +328,26 @@ describe('Pre-analysis before translation', () => {
         return [start, end, longLine(idx + 1)];
       }),
     );
-    const bothSegmentsAsked = createDeferred();
-    const deepSeek = createFakeDeepSeek(undefined, async (call) => {
-      if (call.subtitleText.startsWith('Line 1 ')) {
-        await bothSegmentsAsked.promise;
-        return preAnalysisReply('第一段摘要');
-      }
-      return preAnalysisReply('后续段摘要');
-    });
+    const deepSeek = createFakeDeepSeek(undefined, () => preAnalysisReply('长视频摘要'));
 
-    const translation = buildBilingualSubtitle(input({ sourceSubtitle, deepSeek }));
-    await waitForCondition(() => deepSeek.preAnalysisCalls.length === 3, 2000);
-    bothSegmentsAsked.resolve();
-    await translation;
+    await buildBilingualSubtitle(input({ sourceSubtitle, deepSeek }));
 
-    const segments = deepSeek.preAnalysisCalls.map((call) => call.subtitleText);
-    for (const segment of segments) {
-      expect(segment.length).toBeLessThanOrEqual(60_000);
-    }
-    expect(segments.join('\n').split('\n')).toEqual(Array.from({ length: lineCount }, (_, idx) => longLine(idx + 1)));
-    expect(deepSeek.calls.length).toBeGreaterThan(0);
+    expect(deepSeek.preAnalysisCalls).toHaveLength(1);
+    const analysedLines = required(deepSeek.preAnalysisCalls[0], 'Pre-analysis request').subtitleText.split('\n');
+    expect(analysedLines).toEqual(Array.from({ length: 60 }, (_, idx) => longLine(idx + 1)));
     for (const call of deepSeek.calls) {
-      expect(call.userMessage).toContain('视频摘要：第一段摘要');
-      expect(call.userMessage).not.toContain('后续段摘要');
+      expect(call.userMessage).toContain('视频摘要：长视频摘要');
     }
+  });
+
+  it('asks Pre-analysis for the Video Summary only, without terms', async () => {
+    const deepSeek = createFakeDeepSeek();
+
+    await buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek }));
+
+    const preAnalysis = required(deepSeek.preAnalysisCalls[0], 'Pre-analysis request');
+    expect(preAnalysis.systemMessage).toContain('{"summary":"视频摘要"}');
+    expect(preAnalysis.systemMessage).not.toContain('术语');
   });
 
   it('retries Pre-analysis like a batch, then fails the whole translation without translating anything', async () => {

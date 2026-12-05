@@ -20,6 +20,7 @@ export interface FakeDeepSeekCall {
 export interface FakePreAnalysisCall {
   subtitleText: string;
   userMessage: string;
+  systemMessage: string;
   timeoutMs: number;
   signal: AbortSignal;
 }
@@ -40,7 +41,7 @@ export function translationsReply(cues: readonly TargetCue[], translate = (cue: 
 }
 
 export function preAnalysisReply(summary = DEFAULT_VIDEO_SUMMARY) {
-  return JSON.stringify({ summary, terms: [] });
+  return JSON.stringify({ summary });
 }
 
 export function deepSeekFailure(message: string, retryable: boolean): DeepSeekPortFailure {
@@ -64,6 +65,7 @@ export function createFakeDeepSeek(
         const call: FakePreAnalysisCall = {
           subtitleText: extractSubtitleText(body),
           userMessage: extractUserMessage(body),
+          systemMessage: messages.find((message) => message.role === 'system')?.content ?? '',
           timeoutMs: options.timeoutMs,
           signal: options.signal,
         };

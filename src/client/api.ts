@@ -8,7 +8,6 @@ import {
 import { isRecord, type Guard } from '../shared/guards.js';
 import {
   isCookiesTestResponse,
-  isCustomTermsResponse,
   isDeepSeekTestResponse,
   isDeleteJobResponse,
   isHealthResponse,
@@ -25,8 +24,6 @@ import type {
   CookiesTestRequest,
   CookiesTestResponse,
   CreateJobRequest,
-  CustomTermInput,
-  CustomTermsResponse,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
@@ -73,10 +70,6 @@ export interface BiReelApiClient {
   inspectVideo(url: string): Promise<InspectVideoResponse>;
   markCookieMigrationNoticeSeen(): Promise<PublicSettings>;
   testCookies(payload: CookiesTestRequest): Promise<CookiesTestResponse>;
-  fetchCustomTerms(options?: { signal?: AbortSignal }): Promise<CustomTermsResponse>;
-  addCustomTerm(version: number, term: CustomTermInput): Promise<CustomTermsResponse>;
-  updateCustomTerm(version: number, id: string, term: CustomTermInput): Promise<CustomTermsResponse>;
-  deleteCustomTerm(version: number, id: string): Promise<CustomTermsResponse>;
   fetchJobs(): Promise<JobsListResponse>;
   createJob(payload: CreateJobRequest): Promise<Job>;
   cancelJob(jobId: string): Promise<Job>;
@@ -171,38 +164,6 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         body: JSON.stringify(payload),
       });
       return parseJsonResponse(res, isCookiesTestResponse);
-    },
-
-    async fetchCustomTerms(options) {
-      const res = await fetch(`${prefix}/api/custom-terms`, { signal: options?.signal });
-      return parseJsonResponse(res, isCustomTermsResponse);
-    },
-
-    async addCustomTerm(version, term) {
-      const res = await fetch(`${prefix}/api/custom-terms`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version, term }),
-      });
-      return parseJsonResponse(res, isCustomTermsResponse);
-    },
-
-    async updateCustomTerm(version, id, term) {
-      const res = await fetch(`${prefix}/api/custom-terms/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version, term }),
-      });
-      return parseJsonResponse(res, isCustomTermsResponse);
-    },
-
-    async deleteCustomTerm(version, id) {
-      const res = await fetch(`${prefix}/api/custom-terms/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version }),
-      });
-      return parseJsonResponse(res, isCustomTermsResponse);
     },
 
     async fetchJobs() {

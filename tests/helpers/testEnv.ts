@@ -230,7 +230,7 @@ export async function createDeepSeekStubServer(
   const requests: RecordedHttpRequest[] = [];
   const preAnalysisRequests: RecordedHttpRequest[] = [];
   const respondToPreAnalysis =
-    options.preAnalysis ?? (() => deepSeekCompletion(JSON.stringify({ summary: '测试视频摘要', terms: [] })));
+    options.preAnalysis ?? (() => deepSeekCompletion(JSON.stringify({ summary: '测试视频摘要' })));
 
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];

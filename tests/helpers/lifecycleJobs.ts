@@ -96,7 +96,7 @@ export function answerPreAnalysis(bodyText: string, res: http.ServerResponse, su
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(
     JSON.stringify({
-      choices: [{ message: { role: 'assistant', content: JSON.stringify({ summary, terms: [] }) } }],
+      choices: [{ message: { role: 'assistant', content: JSON.stringify({ summary }) } }],
     }),
   );
   return true;

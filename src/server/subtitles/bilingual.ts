@@ -1,18 +1,15 @@
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
-import { customTermsAppearingIn, type CustomTermsPort } from './customTerms.js';
 import type { DeepSeekPort } from './deepSeekPort.js';
 import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from './pipeline.js';
 import { preAnalyzeSubtitle } from './preAnalysis.js';
 import { translateSubtitleCues, type TranslationProgress } from './translator.js';
 
 export interface BilingualSubtitleInput {
-  jobId: string;
   sourceSubtitle: string;
   subtitleTrack: Pick<SubtitleTrack, 'languageName' | 'languageCode' | 'origin'>;
   videoTitle: string;
   deepSeek: DeepSeekPort;
-  customTerms: CustomTermsPort;
   clock: Clock;
   signal: AbortSignal;
   onProgress: (progress: TranslationProgress) => void;
@@ -30,21 +27,14 @@ export async function buildBilingualSubtitle(input: BilingualSubtitleInput): Pro
 
   input.onProgress({ phase: 'preAnalyzing', completedCues: 0, totalCues: cues.length });
 
-  let videoSummary = '';
-  const entries = await input.customTerms.readThenAppend({ jobId: input.jobId, videoTitle }, async (existing) => {
-    const analysis = await preAnalyzeSubtitle({
-      cues,
-      sourceLanguage,
-      videoTitle,
-      customTerms: customTermsAppearingIn(existing, cues),
-      deepSeek: input.deepSeek,
-      clock: input.clock,
-      signal: input.signal,
-    });
-    videoSummary = analysis.videoSummary;
-    return analysis.terms;
+  const videoSummary = await preAnalyzeSubtitle({
+    cues,
+    sourceLanguage,
+    videoTitle,
+    deepSeek: input.deepSeek,
+    clock: input.clock,
+    signal: input.signal,
   });
-  const videoCustomTerms = customTermsAppearingIn(entries, cues);
 
   input.onProgress({ phase: 'translating', completedCues: 0, totalCues: cues.length });
 
@@ -54,7 +44,6 @@ export async function buildBilingualSubtitle(input: BilingualSubtitleInput): Pro
     sourceLanguage,
     videoTitle,
     videoSummary,
-    customTerms: videoCustomTerms,
     deepSeek: input.deepSeek,
     signal: input.signal,
     onProgress: input.onProgress,

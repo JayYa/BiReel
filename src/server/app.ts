@@ -17,15 +17,12 @@ import type {
 } from '../shared/types.js';
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
-import { CustomTermsStore } from './customTermsStore.js';
-import { registerCustomTermsRoutes } from './customTermsRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { installGuidanceFor } from './installGuidance.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
 import { errorResponseOf } from './errorResponse.js';
-import { privateFileModes } from './filePermissions.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
@@ -47,7 +44,6 @@ export interface BiReelApp {
   server: http.Server;
   dataDir: string;
   settingsStore: SettingsStore;
-  customTermsStore: CustomTermsStore;
   jobLedger: JobLedger;
   jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
@@ -100,11 +96,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
   });
 
-  const customTermsStore = new CustomTermsStore({
-    dataDir: settingsStore.dataDir,
-    privateModes: privateFileModes(hostPlatform),
-  });
-
   const hostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
   const ytDlp = createYtDlp({ hostPlatform, settingsStore });
   const jobLedger = new JobLedger(settingsStore.dataDir, hostPlatform.clock);
@@ -117,7 +108,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       host: hostPlatform,
       dataDir: settingsStore.dataDir,
     }),
-    customTerms: customTermsStore,
     hostPlatform,
   });
 
@@ -223,7 +213,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   registerCookieRoutes(expressApp, { settingsStore, ytDlp });
   registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, hostAdapter);
-  registerCustomTermsRoutes(expressApp, customTermsStore);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
     res.json(await jobOrchestrator.listJobs());
@@ -344,7 +333,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     server,
     dataDir: settingsStore.dataDir,
     settingsStore,
-    customTermsStore,
     jobLedger,
     jobOrchestrator,
     hostAdapter,

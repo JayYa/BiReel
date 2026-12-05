@@ -27,10 +27,6 @@ import {
   type BinaryPathsConfig,
   type CookieSource,
   type CookiesTestResponse,
-  type CustomTerm,
-  type ManualCustomTerm,
-  type PreAnalyzedCustomTerm,
-  type CustomTermsResponse,
   type DeepSeekPublicConfig,
   type DeepSeekTestResponse,
   type DeleteJobResponse,
@@ -116,30 +112,6 @@ export const isPublicSettings = objectOf<PublicSettings>({
 export const isPickFolderResponse = objectOf<PickFolderResponse>({
   cancelled: isBoolean,
   path: nullable(isString),
-});
-
-export const isCustomTerm = oneOf<CustomTerm>(
-  objectOf<ManualCustomTerm>({
-    id: isString,
-    source: isString,
-    target: isString,
-    note: isString,
-    origin: literal('manual'),
-  }),
-  objectOf<PreAnalyzedCustomTerm>({
-    id: isString,
-    source: isString,
-    target: isString,
-    note: isString,
-    origin: literal('preAnalysis'),
-    originVideoTitle: isString,
-  }),
-);
-
-export const isCustomTermsResponse = objectOf<CustomTermsResponse>({
-  version: isNumber,
-  entries: arrayOf(isCustomTerm),
-  lockedByVideoTitle: optional(isString),
 });
 
 export const isDeepSeekTestResponse = objectOf<DeepSeekTestResponse>({

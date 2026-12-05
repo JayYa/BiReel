@@ -10,7 +10,6 @@ import {
   connectSse,
   createDeepSeekStubServer,
   createTestApp,
-  deepSeekCompletion,
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
@@ -376,73 +375,5 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     expect(failed.output.bilingualSubtitlePath).toBeNull();
     expect(stub.preAnalysisRequests).toHaveLength(1);
     expect(stub.requests).toHaveLength(0);
-  });
-
-  it('sends the Custom Terms stored in the settings with the translation batch that uses them', async () => {
-    const stub = await createDeepSeekStubServer((req) =>
-      deepSeekCompletion(
-        JSON.stringify({
-          translations: extractTargetCues(req.bodyJson).map((cue) => ({ index: cue.index, text: '译文' })),
-        }),
-      ),
-    );
-    stubs.push(stub);
-    const fakeYtDlp = createFakeYtDlp({
-      async download(call) {
-        const outputBase = extractOutputBase(call.argv);
-        await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
-        await fs.writeFile(
-          `${outputBase}.en.srt`,
-          '1\n00:00:01,000 --> 00:00:03,000\nTransformers are everywhere.\n',
-          'utf8',
-        );
-        return { exitCode: 0, stdout: 'ok', stderr: '' };
-      },
-    });
-    const harness = await createTestApp({ fakeYtDlp });
-    harnesses.push(harness);
-    await fetch(`${harness.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: 'sk-valid-key', baseUrl: stub.baseUrl } }),
-    });
-    let version = 0;
-    for (const term of [
-      { source: 'Transformer', target: '变换器', note: '机器学习' },
-      { source: 'Kubernetes', target: 'K8s 集群', note: '' },
-    ]) {
-      const res = await fetch(`${harness.baseUrl}/api/custom-terms`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version, term }),
-      });
-      expect(res.status).toBe(200);
-      version += 1;
-    }
-
-    const job = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'customTerm1', title: 'Custom Terms' }),
-          qualityHeight: 720,
-          subtitleTrack: {
-            id: 'manual:en',
-            languageCode: 'en',
-            languageName: '英语 (en)',
-            origin: 'manual',
-            isChinese: false,
-          },
-        }),
-      }),
-      isJob,
-    );
-
-    await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'completed');
-    expect(stub.requests).toHaveLength(1);
-    const userMessage = extractUserMessage(stub.requests[0]?.bodyJson);
-    expect(userMessage).toContain('- Transformer → 变换器（适用场景：机器学习）');
-    expect(userMessage).not.toContain('K8s 集群');
   });
 });

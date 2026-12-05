@@ -1,8 +1,6 @@
 import type { BilingualCue, SubtitleCue } from './pipeline.js';
 import type { Clock } from '../clock.js';
 import { isRecord } from '../../shared/guards.js';
-import type { CustomTerm } from '../../shared/types.js';
-import { KEEP_SOURCE, customTermLines, customTermsAppearingIn } from './customTerms.js';
 import type { DeepSeekMessage, DeepSeekPort } from './deepSeekPort.js';
 import {
   MalformedReplyError,
@@ -24,7 +22,6 @@ export interface TranslateSubtitleCuesParams {
   sourceLanguage: string;
   videoTitle: string;
   videoSummary: string;
-  customTerms: readonly CustomTerm[];
   deepSeek: DeepSeekPort;
   signal: AbortSignal;
   onProgress: (progress: TranslationProgress) => void;
@@ -81,21 +78,10 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
   return result;
 }
 
-function customTermsSection(terms: readonly CustomTerm[]): string | null {
-  if (terms.length === 0) {
-    return null;
-  }
-  return [
-    `术语表（本批用到的 Custom Terms，翻译这些原文时使用给定译法；译法为“${KEEP_SOURCE}”表示原样保留、不翻译）：`,
-    ...customTermLines(terms),
-  ].join('\n');
-}
-
 function buildTranslationMessages(params: {
   sourceLanguage: string;
   videoTitle: string;
   videoSummary: string;
-  customTerms: readonly CustomTerm[];
   prevContext: readonly SubtitleCue[];
   targetCues: readonly SubtitleCue[];
   nextContext: readonly SubtitleCue[];
@@ -106,13 +92,12 @@ function buildTranslationMessages(params: {
     '1. 仅翻译 TARGET_CUES_JSON 中的条目，前后文上下文仅用于理解语境与代词指代，切勿输出上下文条目。',
     '2. 严格保持每条字幕的 index 编号与输入完全一一对应，不可合并、拆分、遗漏或重复任何编号。',
     '3. 译文需符合口语与字幕阅读习惯，保留专有名词与技术术语的准确性，不要添加额外解释。',
-    '4. 术语表中的原文按给定译法翻译；同一原文有多个候选译法时，结合视频摘要和上下文选择其一。',
-    '5. 音效或画面标注译成中文并保留括号形式，例如 [Music] 译为 [音乐]、[Applause] 译为 [掌声]、(laughs) 译为 （笑）。',
-    '6. 纯人名、数字、URL、代码、♪、emoji 这类条目原样返回。',
-    '7. Yeah.、So— 这类短条目直接翻译，不要求补充上下文，也不与相邻条目合并。',
-    '8. 每条译文统一输出为一行，不要插入换行。',
-    '9. 每条译文都不得返回空字符串；无需翻译时返回原文，译文与原文相同是合法的。',
-    '10. 必须仅返回合法 JSON 对象，格式为：{"translations":[{"index":1,"text":"简体中文译文"}]}。',
+    '4. 音效或画面标注译成中文并保留括号形式，例如 [Music] 译为 [音乐]、[Applause] 译为 [掌声]、(laughs) 译为 （笑）。',
+    '5. 纯人名、数字、URL、代码、♪、emoji 这类条目原样返回。',
+    '6. Yeah.、So— 这类短条目直接翻译，不要求补充上下文，也不与相邻条目合并。',
+    '7. 每条译文统一输出为一行，不要插入换行。',
+    '8. 每条译文都不得返回空字符串；无需翻译时返回原文，译文与原文相同是合法的。',
+    '9. 必须仅返回合法 JSON 对象，格式为：{"translations":[{"index":1,"text":"简体中文译文"}]}。',
   ].join('\n');
 
   const sections: string[] = [];
@@ -122,10 +107,6 @@ function buildTranslationMessages(params: {
   sections.push(`源字幕语言：${params.sourceLanguage}`);
   if (params.videoSummary) {
     sections.push(`视频摘要：${params.videoSummary}`);
-  }
-  const termsSection = customTermsSection(params.customTerms);
-  if (termsSection) {
-    sections.push(termsSection);
   }
 
   if (params.prevContext.length > 0) {
@@ -155,7 +136,7 @@ function buildTranslationMessages(params: {
 }
 
 export async function translateSubtitleCues(params: TranslateSubtitleCuesParams): Promise<BilingualCue[]> {
-  const { cues, sourceLanguage, videoTitle, videoSummary, customTerms, deepSeek, signal, onProgress } = params;
+  const { cues, sourceLanguage, videoTitle, videoSummary, deepSeek, signal, onProgress } = params;
   if (cues.length === 0) {
     return [];
   }
@@ -196,11 +177,6 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
         sourceLanguage,
         videoTitle,
         videoSummary,
-        customTerms: customTermsAppearingIn(customTerms, [
-          ...batch.prevContext,
-          ...batch.targetCues,
-          ...batch.nextContext,
-        ]),
         prevContext: batch.prevContext,
         targetCues: batch.targetCues,
         nextContext: batch.nextContext,

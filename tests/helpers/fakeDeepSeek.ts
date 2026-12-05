@@ -6,6 +6,7 @@ type CompleteArgs = Parameters<DeepSeekPort['complete']>;
 export interface FakeDeepSeekCall {
   targetCues: TargetCue[];
   userMessage: string;
+  systemMessage: string;
   timeoutMs: number;
   signal: AbortSignal;
 }
@@ -35,6 +36,7 @@ export function createFakeDeepSeek(
       const call: FakeDeepSeekCall = {
         targetCues: extractTargetCues(body),
         userMessage: extractUserMessage(body),
+        systemMessage: messages.find((message) => message.role === 'system')?.content ?? '',
         timeoutMs: options.timeoutMs,
         signal: options.signal,
       };

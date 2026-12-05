@@ -1,26 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildBilingualSubtitle, type BilingualSubtitleInput } from '../../src/server/subtitles/index.js';
+import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
+import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeDeepSeek, deepSeekFailure, preAnalysisReply, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { createDeferred, makeEnglishTrack, waitForCondition } from '../helpers/lifecycleJobs.js';
 import { rejection, required } from '../helpers/narrow.js';
-
-function srt(...cues: Array<[start: string, end: string, text: string]>): string {
-  return cues.map(([start, end, text], idx) => `${idx + 1}\n${start} --> ${end}\n${text}\n`).join('\n');
-}
-
-function input(overrides: Partial<BilingualSubtitleInput>): BilingualSubtitleInput {
-  return {
-    sourceSubtitle: '',
-    subtitleTrack: makeEnglishTrack('manual'),
-    videoTitle: 'Demo Video',
-    deepSeek: createFakeDeepSeek(),
-    clock: createFakeClock(),
-    signal: new AbortController().signal,
-    onProgress: () => {},
-    ...overrides,
-  };
-}
 
 function dialogues(ass: string): string[] {
   return ass.split('\n').filter((line) => line.startsWith('Dialogue:'));

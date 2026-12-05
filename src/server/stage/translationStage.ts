@@ -9,7 +9,7 @@ import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { Clock } from '../clock.js';
 import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
-import { buildBilingualSubtitle } from '../subtitles/index.js';
+import { buildBilingualSubtitle, type CustomTermsPort } from '../subtitles/index.js';
 import { createDeepSeekAdapter } from '../deepseek.js';
 import type { StageDefinition } from './stage.js';
 
@@ -18,6 +18,7 @@ export interface TranslationStageDeps {
   preconditions: JobPreconditions;
   clock: Clock;
   videoFolders: VideoFolders;
+  customTerms: CustomTermsPort;
 }
 
 function translationFailureMessage(err: unknown): string {
@@ -33,7 +34,7 @@ function translationFailureMessage(err: unknown): string {
 export function translationStageDefinition(
   deps: TranslationStageDeps,
 ): StageDefinition<void, JobTranslationProgress, TranslationOutcome> {
-  const { settingsStore, preconditions, clock, videoFolders } = deps;
+  const { settingsStore, preconditions, clock, videoFolders, customTerms } = deps;
 
   return {
     name: '翻译',
@@ -55,6 +56,7 @@ export function translationStageDefinition(
         subtitleTrack,
         videoTitle: job.title,
         deepSeek: createDeepSeekAdapter(config.deepseek, { clock }),
+        customTerms,
         clock,
         signal: handle.signal,
         onProgress: (progress) => {

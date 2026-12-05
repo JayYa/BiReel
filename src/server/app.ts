@@ -117,6 +117,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       host: hostPlatform,
       dataDir: settingsStore.dataDir,
     }),
+    customTerms: { read: async () => (await customTermsStore.list()).entries },
     hostPlatform,
   });
 

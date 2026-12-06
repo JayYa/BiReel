@@ -36,7 +36,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
-    expect(await screen.findByText('环境就绪')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('YouTube 视频链接'), SOURCE_VIDEO_URL);
     await user.click(screen.getByRole('button', { name: '解析' }));
@@ -63,7 +63,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
-    expect(await screen.findByText('环境就绪')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('YouTube 视频链接'), SOURCE_VIDEO_URL);
     await user.click(screen.getByRole('button', { name: '解析' }));

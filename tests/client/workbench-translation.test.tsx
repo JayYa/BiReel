@@ -84,7 +84,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     render(<App apiBaseUrl={backend.baseUrl} />);
 
     await waitFor(() => {
-      expect(screen.getByText('环境就绪')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
       expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
     });
 

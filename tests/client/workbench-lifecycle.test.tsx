@@ -393,7 +393,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
     await waitFor(() => {
-      expect(screen.getByText('环境就绪')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
       expect(within(jobList).getByText('No Key Retry Guard')).toBeInTheDocument();
       expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
     });

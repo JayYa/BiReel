@@ -11,6 +11,7 @@
     --ui-primary-foreground: light-dark(oklch(1 0 0), oklch(0.2 0.03 60));
     --ui-ring: light-dark(oklch(0.88 0.07 80), oklch(0.38 0.07 70));
     --ui-ring-border: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
+    --ui-destructive: light-dark(oklch(0.552 0.224 25.5), oklch(0.712 0.181 22.8));
   }
 }
 

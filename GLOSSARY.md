@@ -13,7 +13,7 @@ The complete information YouTube returned when a **Source Video** was last inspe
 _Avoid_: Info JSON, inspection cache, metadata dump
 
 **Video Quality**:
-A user-facing resolution tier (such as 1080p or 2160p) available for a **Source Video**, abstracting over underlying separate video and audio streams. Its estimated size describes the streams that downloading this Video Quality would actually fetch, not any other stream at the same resolution.
+A user-facing resolution tier (such as 1080p or 2160p) available for a **Source Video**, abstracting over underlying separate video and audio streams. Its estimated size is the size of what downloading this Video Quality actually fetches.
 _Avoid_: Format ID, stream, resolution option
 
 **Video Orientation**:

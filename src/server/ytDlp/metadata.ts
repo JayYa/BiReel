@@ -173,10 +173,12 @@ function extractQualities(rawFormats: unknown, durationSeconds: number | null): 
   const audioSize = audio ? estimateStreamSize(audio, durationSeconds) : null;
 
   const videos = formats.flatMap((format) => {
-    const height = asPositiveNumber(format.height);
-    return format.vcodec === 'none' || isStoryboardFormat(format) || height === null ? [] : [{ format, height }];
+    const rawHeight = asPositiveNumber(format.height);
+    return format.vcodec === 'none' || isStoryboardFormat(format) || rawHeight === null
+      ? []
+      : [{ format, rawHeight, height: Math.round(rawHeight) }];
   });
-  const heights = [...new Set(videos.map((video) => Math.round(video.height)))].sort((a, b) => b - a);
+  const heights = [...new Set(videos.map((video) => video.height))].sort((a, b) => b - a);
 
   return heights.flatMap((height) => {
     const chosen = videos.findLast((video) => video.height <= height);
@@ -185,7 +187,7 @@ function extractQualities(rawFormats: unknown, durationSeconds: number | null): 
     }
     const { format } = chosen;
     const rawWidth = asPositiveNumber(format.width);
-    const orientation: VideoOrientation = rawWidth !== null && chosen.height > rawWidth ? 'portrait' : 'landscape';
+    const orientation: VideoOrientation = rawWidth !== null && chosen.rawHeight > rawWidth ? 'portrait' : 'landscape';
     const rawFps = asPositiveNumber(format.fps);
     const videoSize = estimateStreamSize(format, durationSeconds);
     const estimatedSizeBytes = videoSize === null ? null : videoSize + (audioSize ?? 0);

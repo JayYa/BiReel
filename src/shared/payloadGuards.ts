@@ -47,6 +47,7 @@ import {
   type SourceVideo,
   type SubtitleTrack,
   type SyncedCookiesStatus,
+  type ToolVersionBaseline,
   type VideoQuality,
   type YtDlpFailure,
 } from './types.js';
@@ -84,6 +85,20 @@ const isBinaryHealth = objectOf<BinaryHealth>({
   installCommand: nullable(isString),
   installInstruction: isString,
   installHint: isString,
+  outdated: isBoolean,
+  versionBaseline: nullable(
+    oneOf<ToolVersionBaseline>(
+      objectOf<Extract<ToolVersionBaseline, { kind: 'minimum' }>>({ kind: literal('minimum'), version: isString }),
+      objectOf<Extract<ToolVersionBaseline, { kind: 'latest' }>>({
+        kind: literal('latest'),
+        version: nullable(isString),
+        isEstimate: isBoolean,
+      }),
+    ),
+  ),
+  upgradeCommand: nullable(isString),
+  upgradeInstruction: isString,
+  upgradeNote: isString,
   error: optional(isString),
 });
 

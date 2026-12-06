@@ -14,7 +14,7 @@ On the settings page, the user can change the default download path, the YouTube
 ## How to get to it (user POV)
 
 - Choose `设置` in the `主导航` navigation.
-- Choose the Environment Check badge in the top bar (`环境就绪`, `翻译未配置` or `环境待配置`).
+- Choose the Environment Check badge in the top bar (`环境就绪`, `翻译未配置`, `工具可更新` or `环境待配置`).
 
 ## Driving it with bireel-verify
 

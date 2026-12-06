@@ -1,0 +1,124 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../../src/client/App.js';
+import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
+import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+
+function ffmpegReporting(version: () => string) {
+  return async (customPath?: string) => ({ available: true, version: version(), resolvedPath: customPath || 'ffmpeg' });
+}
+
+const outdatedFfmpeg = ffmpegReporting(() => '4.4.2');
+
+describe('Outdated Tool in the Environment Check', () => {
+  const harnesses: TestAppHarness[] = [];
+
+  afterEach(async () => {
+    cleanup();
+    while (harnesses.length > 0) {
+      await harnesses.pop()?.cleanup();
+    }
+  });
+
+  async function startBackend(options: Parameters<typeof createTestApp>[0]): Promise<TestAppHarness> {
+    const backend = await createTestApp(options);
+    harnesses.push(backend);
+    return backend;
+  }
+
+  function expectSettingsPageOpen() {
+    const settings = within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '设置' });
+    expect(settings).toHaveAttribute('aria-current', 'page');
+  }
+
+  it('shows 工具可更新 over 翻译未配置 for an outdated ffmpeg and opens settings on click', async () => {
+    const user = userEvent.setup();
+    const backend = await startBackend({ hostOverrides: { checkFfmpeg: outdatedFfmpeg } });
+    render(<App apiBaseUrl={backend.baseUrl} />);
+
+    await user.click(await screen.findByRole('button', { name: '工具可更新' }));
+
+    expectSettingsPageOpen();
+    expect(screen.queryByRole('button', { name: '翻译未配置' })).not.toBeInTheDocument();
+  });
+
+  it('keeps 环境待配置 when yt-dlp is missing even though ffmpeg is outdated', async () => {
+    const backend = await startBackend({
+      hostOverrides: {
+        checkFfmpeg: outdatedFfmpeg,
+        async checkYtDlp() {
+          return { available: false, version: null, resolvedPath: 'yt-dlp', error: 'not found' };
+        },
+      },
+    });
+    render(<App apiBaseUrl={backend.baseUrl} />);
+
+    expect(await screen.findByRole('button', { name: '环境待配置' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '工具可更新' })).not.toBeInTheDocument();
+  });
+
+  it('lists the outdated ffmpeg with its minimum version in the badge card', async () => {
+    const user = userEvent.setup();
+    const backend = await startBackend({ hostOverrides: { checkFfmpeg: outdatedFfmpeg } });
+    await saveDeepSeekKey(backend, 'sk-outdated-test-key');
+    render(<App apiBaseUrl={backend.baseUrl} />);
+
+    await user.hover(await screen.findByRole('button', { name: '工具可更新' }));
+    const card = await screen.findByRole('region', { name: '环境检查详情' });
+
+    const ffmpeg = within(card).getByRole('listitem', { name: 'ffmpeg' });
+    expect(within(ffmpeg).getByRole('img', { name: '可更新' })).toBeInTheDocument();
+    expect(ffmpeg).toHaveTextContent('4.4.2');
+    expect(ffmpeg).toHaveTextContent('最低版本 5.0');
+    const ytDlp = within(card).getByRole('listitem', { name: 'yt-dlp' });
+    expect(within(ytDlp).getByRole('img', { name: '通过' })).toBeInTheDocument();
+  });
+
+  it('shows the current and minimum version with a copyable upgrade command on the settings page', async () => {
+    const backend = await startBackend({
+      hostPlatform: createFakeHostPlatform('win32'),
+      hostOverrides: { checkFfmpeg: outdatedFfmpeg },
+    });
+    render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    const ffmpeg = await screen.findByRole('region', { name: 'ffmpeg' });
+    expect(await within(ffmpeg).findByText('可更新')).toBeInTheDocument();
+    expect(ffmpeg).toHaveTextContent('当前版本 4.4.2');
+    expect(ffmpeg).toHaveTextContent('最低版本 5.0');
+    expect(within(ffmpeg).getByText('winget upgrade Gyan.FFmpeg')).toBeInTheDocument();
+    expect(within(ffmpeg).getByRole('button', { name: '复制命令' })).toBeInTheDocument();
+    expect(ffmpeg).toHaveTextContent('如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级。');
+    const ytDlp = screen.getByRole('region', { name: 'yt-dlp' });
+    expect(within(ytDlp).queryByRole('button', { name: '复制命令' })).not.toBeInTheDocument();
+  });
+
+  it('gives only the distro package manager hint, without a copy button, for an outdated ffmpeg on linux', async () => {
+    const backend = await startBackend({
+      hostPlatform: createFakeHostPlatform('linux'),
+      hostOverrides: { checkFfmpeg: outdatedFfmpeg },
+    });
+    render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    const ffmpeg = await screen.findByRole('region', { name: 'ffmpeg' });
+    expect(await within(ffmpeg).findByText(/用发行版包管理器升级/)).toBeInTheDocument();
+    expect(within(ffmpeg).queryByRole('button')).toBeNull();
+  });
+
+  it('flips the badge to 环境就绪 after upgrading ffmpeg and pressing 重新检测', async () => {
+    const user = userEvent.setup();
+    let ffmpegVersion = '4.4.2';
+    const backend = await startBackend({ hostOverrides: { checkFfmpeg: ffmpegReporting(() => ffmpegVersion) } });
+    await saveDeepSeekKey(backend, 'sk-outdated-test-key');
+    render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    expect(await screen.findByRole('button', { name: '工具可更新' })).toBeInTheDocument();
+
+    ffmpegVersion = '7.1.1';
+    await user.click(screen.getByRole('button', { name: '重新检测' }));
+
+    expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
+    const ffmpeg = screen.getByRole('region', { name: 'ffmpeg' });
+    expect(within(ffmpeg).queryByText('可更新')).not.toBeInTheDocument();
+  });
+});

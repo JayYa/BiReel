@@ -272,6 +272,117 @@ describe('GET /api/health', () => {
     expect(body.ytDlp.customPath).toBe('C:\\Tools\\yt-dlp.exe');
     expect(body.ffmpeg.customPath).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
   });
+  describe('Outdated Tool: ffmpeg below the minimum version', () => {
+    function ffmpegReporting(version: string) {
+      return async (customPath?: string) => ({ available: true, version, resolvedPath: customPath || 'ffmpeg' });
+    }
+
+    it.each([
+      { version: '4.4.2', outdated: true },
+      { version: '5.0', outdated: false },
+      { version: '7.1.1-full_build-www.gyan.dev', outdated: false },
+      { version: '6.1.1-3ubuntu5', outdated: false },
+      { version: '2021-12-31-git-4f3c9f2f03-full_build-www.gyan.dev', outdated: true },
+      { version: '2025-01-15-git-4f3c9f2f03-full_build-www.gyan.dev', outdated: false },
+      { version: 'N-118250-g2d8b3d9c1a', outdated: false },
+    ])('reports ffmpeg $version as outdated=$outdated against minimum 5.0', async ({ version, outdated }) => {
+      const app = await createTestApp({ hostOverrides: { checkFfmpeg: ffmpegReporting(version) } });
+      harnesses.push(app);
+      await saveDeepSeekKey(app, 'sk-test-key');
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe(outdated ? 'tools_outdated' : 'ready');
+      expect(body.ffmpeg).toMatchObject({
+        available: true,
+        version,
+        outdated,
+        versionBaseline: { kind: 'minimum', version: '5.0' },
+      });
+      expect(body.ytDlp.outdated).toBe(false);
+    });
+
+    it('does not report a missing ffmpeg as outdated', async () => {
+      const app = await createTestApp({
+        hostOverrides: {
+          async checkFfmpeg() {
+            return { available: false, version: null, resolvedPath: 'ffmpeg', error: 'not found' };
+          },
+        },
+      });
+      harnesses.push(app);
+      await saveDeepSeekKey(app, 'sk-test-key');
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe('missing_dependencies');
+      expect(body.ffmpeg.outdated).toBe(false);
+    });
+
+    it('stays missing_dependencies when ffmpeg is outdated but yt-dlp is missing', async () => {
+      const app = await createTestApp({
+        hostOverrides: {
+          checkFfmpeg: ffmpegReporting('4.4.2'),
+          async checkYtDlp() {
+            return { available: false, version: null, resolvedPath: 'yt-dlp', error: 'not found' };
+          },
+        },
+      });
+      harnesses.push(app);
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe('missing_dependencies');
+      expect(body.ffmpeg.outdated).toBe(true);
+    });
+
+    it('ranks tools_outdated above translation_unconfigured', async () => {
+      const app = await createTestApp({ hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2') } });
+      harnesses.push(app);
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe('tools_outdated');
+      expect(body.deepseek.configured).toBe(false);
+    });
+
+    it.each([
+      {
+        platform: 'win32',
+        upgradeCommand: 'winget upgrade Gyan.FFmpeg',
+        upgradeInstruction: '在终端运行 `winget upgrade Gyan.FFmpeg` 升级',
+      },
+      {
+        platform: 'darwin',
+        upgradeCommand: 'brew upgrade ffmpeg',
+        upgradeInstruction: '在终端运行 `brew upgrade ffmpeg` 升级',
+      },
+      {
+        platform: 'linux',
+        upgradeCommand: null,
+        upgradeInstruction: '用发行版包管理器升级（如 `sudo apt upgrade ffmpeg`）',
+      },
+    ] as const)(
+      'gives $platform upgrade guidance for an outdated ffmpeg',
+      async ({ platform, upgradeCommand, upgradeInstruction }) => {
+        const app = await createTestApp({
+          hostPlatform: createFakeHostPlatform(platform),
+          hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2') },
+        });
+        harnesses.push(app);
+
+        const body = await fetchHealth(app);
+
+        expect(body.ffmpeg).toMatchObject({
+          outdated: true,
+          upgradeCommand,
+          upgradeInstruction,
+          upgradeNote: '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级。',
+        });
+      },
+    );
+  });
+
   describe('Environment Check status', () => {
     it('is translation_unconfigured when the binaries are usable but no DeepSeek API Key is saved', async () => {
       const app = await createTestApp();

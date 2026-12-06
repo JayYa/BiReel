@@ -3,14 +3,17 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
+  BinaryHealth,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
   FolderPickerHealth,
   HealthResponse,
+  HealthStatus,
   InspectVideoResponse,
   Job,
   JobsListResponse,
+  ManagedBinaryName,
   OpenVideoFolderResponse,
   PickFolderResponse,
   PublicSettings,
@@ -20,7 +23,7 @@ import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js'
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { installGuidanceFor } from './installGuidance.js';
+import { toolGuidanceFor } from './installGuidance.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
 import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
@@ -30,6 +33,7 @@ import { isDeepSeekConfigured, SettingsSaveError, SettingsStore, settingsUpdateI
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
+import { assessFfmpegVersion, type ToolVersionAssessment } from './toolVersions.js';
 import { createYtDlp } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
@@ -75,6 +79,31 @@ async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Prom
     console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
     return { available: false, tool: null };
   }
+}
+
+function binaryHealthOf(
+  hostPlatform: HostPlatform,
+  binary: ManagedBinaryName,
+  check: BinaryVersionResult,
+  customPath: string,
+  assessment: ToolVersionAssessment,
+): BinaryHealth {
+  return {
+    available: check.available,
+    version: check.version,
+    resolvedPath: check.resolvedPath,
+    customPath,
+    ...toolGuidanceFor(hostPlatform.platform, binary),
+    outdated: check.available && assessment.outdated,
+    versionBaseline: assessment.versionBaseline,
+    ...(check.error ? { error: check.error } : {}),
+  };
+}
+
+function environmentStatusOf(binaries: BinaryHealth[], deepseekConfigured: boolean): HealthStatus {
+  if (binaries.some((binary) => !binary.available)) return 'missing_dependencies';
+  if (binaries.some((binary) => binary.outdated)) return 'tools_outdated';
+  return deepseekConfigured ? 'ready' : 'translation_unconfigured';
 }
 
 function jobIdParamOf(req: Request): string {
@@ -123,37 +152,23 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
     ]);
 
-    const requiredToolsAvailable = ytDlpCheck.available && ffmpegCheck.available;
     const deepseekConfigured = isDeepSeekConfigured(config);
-    const ytDlpGuidance = installGuidanceFor(hostPlatform.platform, 'yt-dlp');
-    const ffmpegGuidance = installGuidanceFor(hostPlatform.platform, 'ffmpeg');
+    const ytDlp = binaryHealthOf(hostPlatform, 'yt-dlp', ytDlpCheck, config.binaries.ytDlpPath, {
+      outdated: false,
+      versionBaseline: null,
+    });
+    const ffmpeg = binaryHealthOf(
+      hostPlatform,
+      'ffmpeg',
+      ffmpegCheck,
+      config.binaries.ffmpegPath,
+      assessFfmpegVersion(ffmpegCheck.available, ffmpegCheck.version),
+    );
     return {
-      status: !requiredToolsAvailable
-        ? 'missing_dependencies'
-        : deepseekConfigured
-          ? 'ready'
-          : 'translation_unconfigured',
+      status: environmentStatusOf([ytDlp, ffmpeg], deepseekConfigured),
       platform: hostPlatform.platform,
-      ytDlp: {
-        available: ytDlpCheck.available,
-        version: ytDlpCheck.version,
-        resolvedPath: ytDlpCheck.resolvedPath,
-        customPath: config.binaries.ytDlpPath,
-        installCommand: ytDlpGuidance.installCommand,
-        installInstruction: ytDlpGuidance.instruction,
-        installHint: ytDlpGuidance.installHint,
-        ...(ytDlpCheck.error ? { error: ytDlpCheck.error } : {}),
-      },
-      ffmpeg: {
-        available: ffmpegCheck.available,
-        version: ffmpegCheck.version,
-        resolvedPath: ffmpegCheck.resolvedPath,
-        customPath: config.binaries.ffmpegPath,
-        installCommand: ffmpegGuidance.installCommand,
-        installInstruction: ffmpegGuidance.instruction,
-        installHint: ffmpegGuidance.installHint,
-        ...(ffmpegCheck.error ? { error: ffmpegCheck.error } : {}),
-      },
+      ytDlp,
+      ffmpeg,
       folderPicker,
       deepseek: { configured: deepseekConfigured, model: config.deepseek.model },
     };

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { HealthResponse } from '../shared/types.js';
+import type { BinaryHealth, HealthResponse, ManagedBinaryName, ToolVersionBaseline } from '../shared/types.js';
 import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
 
 export interface StartBiReelServerOptions extends CreateAppOptions {
@@ -16,14 +16,21 @@ export interface StartedBiReelServer {
   health: HealthResponse;
 }
 
+function outdatedBaselineText(baseline: ToolVersionBaseline | null): string {
+  if (baseline === null) return '版本过旧';
+  if (baseline.kind === 'minimum') return `低于最低版本 ${baseline.version}`;
+  return baseline.version === null ? '按发布日期估算已过期' : `最新版本 ${baseline.version}`;
+}
+
+function startupToolLine(name: ManagedBinaryName, binary: BinaryHealth): string {
+  if (!binary.available) return `  ${name}：未检测到（可${binary.installInstruction}，或在设置页配置自定义路径）`;
+  const version = binary.version ?? '未知版本';
+  if (!binary.outdated) return `  ${name}：已就绪（${version}）`;
+  return `  ${name}：可更新（${version}，${outdatedBaselineText(binary.versionBaseline)}；可${binary.upgradeInstruction}）`;
+}
+
 export function formatStartupHealthLines(health: HealthResponse): string[] {
-  const ytDlpLine = health.ytDlp.available
-    ? `  yt-dlp：已就绪（${health.ytDlp.version ?? '未知版本'}）`
-    : `  yt-dlp：未检测到（可${health.ytDlp.installInstruction}，或在设置页配置自定义路径）`;
-  const ffmpegLine = health.ffmpeg.available
-    ? `  ffmpeg：已就绪（${health.ffmpeg.version ?? '未知版本'}）`
-    : `  ffmpeg：未检测到（可${health.ffmpeg.installInstruction}，或在设置页配置自定义路径）`;
-  return [ytDlpLine, ffmpegLine];
+  return [startupToolLine('yt-dlp', health.ytDlp), startupToolLine('ffmpeg', health.ffmpeg)];
 }
 
 export function resolveDefaultStaticDir(): string {

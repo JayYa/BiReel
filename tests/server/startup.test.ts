@@ -106,6 +106,31 @@ describe('BiReel server startup and static hosting', () => {
     }
     expect(text).not.toContain('winget');
   });
+
+  it('flags an outdated ffmpeg with the minimum version and upgrade guidance in the startup console summary', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const { adapter } = createFakeHostAdapter({
+      checkFfmpeg: async () => ({ available: true, version: '4.4.2', resolvedPath: 'ffmpeg' }),
+    });
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('win32'),
+      port: await freeFetchSafePort(),
+      host: '127.0.0.1',
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
+
+    const [ytDlpLine, ffmpegLine] = formatStartupHealthLines(started.health);
+    expect(ffmpegLine).toContain('4.4.2');
+    expect(ffmpegLine).toContain('最低版本 5.0');
+    expect(ffmpegLine).toContain('winget upgrade Gyan.FFmpeg');
+    expect(ytDlpLine).not.toContain('升级');
+  });
   it('falls back to the next available port within the probe span when the requested port is taken', async () => {
     const blocker = createServer();
     const takenPort = await listenOnFetchSafePort(blocker);

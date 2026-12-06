@@ -1,14 +1,15 @@
 # App shell and health badge
 
-Every page shares a top bar with the BiReel brand, a `主导航` navigation that switches between `工作台` and `设置`, and an environment badge. The badge is the Environment Check result and is a button in all three states: `环境就绪` (yt-dlp, ffmpeg and DeepSeek ready), `翻译未配置` (tools found, DeepSeek not configured), and `环境待配置` (a tool is missing; this wins over DeepSeek). Clicking it opens settings. Hovering or focusing it opens a card, `region "环境检查详情"`, listing 检测项, 其他检测 and 当前配置. If the initial data load fails, an alert with `重试` appears above the page.
+Every page shares a top bar with the BiReel brand, a `主导航` navigation that switches between `工作台` and `设置`, and an environment badge. The badge is the Environment Check result and is a button in all four states: `环境就绪` (yt-dlp, ffmpeg and DeepSeek ready), `翻译未配置` (tools found, DeepSeek not configured), `工具可更新` (an Outdated Tool, such as ffmpeg below the minimum version 5.0; this wins over `翻译未配置` and only warns), and `环境待配置` (a tool is missing; this wins over everything). Clicking it opens settings. Hovering or focusing it opens a card, `region "环境检查详情"`, listing 检测项, 其他检测 and 当前配置. If the initial data load fails, an alert with `重试` appears above the page.
 
 ## Sub-features
 
 - `shell-nav` switches between `工作台` and `设置`. The active button carries `aria-current="page"`.
 - `shell-badge-ready` shows the `环境就绪` button when both tools are available and DeepSeek is configured. Needs a DeepSeek key, so it is manual-only here.
 - `shell-badge-translation` shows the `翻译未配置` button when both tools are available and no DeepSeek key is saved. This is the baseline state of a verify run.
+- `shell-badge-outdated` shows a `工具可更新` button when a tool is usable but outdated. Choosing it opens settings. Only reachable when the local ffmpeg is older than 5.0, so it is usually manual-only here.
 - `shell-badge-missing` shows a `环境待配置` button when a tool is missing. Choosing it opens settings.
-- `shell-badge-card` opens `region "环境检查详情"` on hover or keyboard focus. It lists yt-dlp, ffmpeg and DeepSeek (✓/✗ with version, path or model), the folder picker, the default download path and the Cookie Source.
+- `shell-badge-card` opens `region "环境检查详情"` on hover or keyboard focus. It lists yt-dlp, ffmpeg and DeepSeek (✓/✗, or `!` named `可更新` for an Outdated Tool together with its minimum version, plus version, path or model), the folder picker, the default download path and the Cookie Source.
 - `shell-load-error` shows an alert with `重试` when settings, health, or the jobs request fails.
 
 ## How to get to it (user POV)

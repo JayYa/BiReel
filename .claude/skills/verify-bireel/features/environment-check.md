@@ -1,10 +1,10 @@
 # Environment check
 
-The `环境体检` section on the settings page shows whether yt-dlp and ffmpeg were found, with version and resolved path. It accepts optional custom executable paths and offers `重新检测`. When a tool is missing, the section shows install guidance with `复制命令`, the top bar badge switches to `环境待配置`, and the workbench shows an alert that lists the missing tools.
+The `环境体检` section on the settings page shows whether yt-dlp and ffmpeg were found, with version and resolved path. It accepts optional custom executable paths and offers `重新检测`. When a tool is missing, the section shows install guidance with `复制命令`, the top bar badge switches to `环境待配置`, and the workbench shows an alert that lists the missing tools. When a tool is an Outdated Tool (ffmpeg below 5.0), its region shows `可更新`, the current and minimum version, the platform upgrade command with `复制命令` (Linux ffmpeg gets a distro package manager hint instead) and a note for other install methods, and the badge switches to `工具可更新`.
 
 ## Sub-features
 
-- `env-status` shows `region "yt-dlp"` and `region "ffmpeg"`, each with `已就绪` plus version and `路径：…`, or `未检测到` plus an install hint.
+- `env-status` shows `region "yt-dlp"` and `region "ffmpeg"`, each with `已就绪` plus version and `路径：…`, `可更新` plus upgrade guidance, or `未检测到` plus an install hint.
 - `env-custom-path` uses a saved custom path instead of `PATH`. A bad custom path makes that tool `未检测到`.
 - `env-recheck` refreshes the status with `重新检测`.
 - `env-copy-command` copies the install command with `复制命令` and shows the toast `已复制` or `复制失败`.

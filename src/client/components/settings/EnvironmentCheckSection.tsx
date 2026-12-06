@@ -5,6 +5,7 @@ import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, CheckCircle2, Copy, RefreshCw, Terminal } from 'lucide-react';
 import { useRef } from 'react';
 import type { BinaryHealth, HealthResponse } from '../../../shared/types.js';
+import { versionBaselineLabel } from '../toolVersion.js';
 
 const BINARY_PATH_EXAMPLES: Record<HealthResponse['platform'], { ytDlp: string; ffmpeg: string }> = {
   win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
@@ -65,10 +66,17 @@ function BinaryStatusRow({ name, data }: { name: string; data: BinaryHealth | un
         <span>{name}</span>{' '}
         {data ? (
           data.available ? (
-            <span>
-              <CheckCircle2 />
-              已就绪
-            </span>
+            data.outdated ? (
+              <span>
+                <AlertCircle />
+                可更新
+              </span>
+            ) : (
+              <span>
+                <CheckCircle2 />
+                已就绪
+              </span>
+            )
           ) : (
             <span>
               <AlertCircle />
@@ -89,7 +97,24 @@ function BinaryStatusRow({ name, data }: { name: string; data: BinaryHealth | un
           {data.installCommand && <InstallCommandBox command={data.installCommand} />}
         </div>
       )}
+
+      {data?.available && data.outdated && <UpgradeGuidance data={data} />}
     </section>
+  );
+}
+
+function UpgradeGuidance({ data }: { data: BinaryHealth }) {
+  const versions = [`当前版本 ${data.version ?? '未知'}`, versionBaselineLabel(data.versionBaseline)]
+    .filter((part) => part !== null)
+    .join('，');
+  return (
+    <div className="stack-tight">
+      <p>
+        {versions}。{data.upgradeCommand ? '在终端运行以下命令升级：' : `可${data.upgradeInstruction}。`}
+      </p>
+      {data.upgradeCommand && <InstallCommandBox command={data.upgradeCommand} />}
+      <p>{data.upgradeNote}</p>
+    </div>
   );
 }
 

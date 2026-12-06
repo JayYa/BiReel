@@ -2,7 +2,7 @@
 
 This directory is the maintained source for verifying the user-facing behavior of BiReel. Read the index before you drive the app, then use the matching feature file as the recipe.
 
-Source reviewed at: aea128b
+Source reviewed at: 1c6cad6
 
 ## Baseline preconditions
 
@@ -21,7 +21,7 @@ Only local behavior is in this map. YouTube inspect and download, jobs, DeepSeek
 - Start every recipe from the baseline state unless its preconditions say otherwise. Run `$B goto` to reset the page.
 - Use ARIA roles and exact accessible names with `--role`, `--name`, and `--within role:name`. Names are Chinese and must match exactly, including full-width punctuation such as `（` and `）`.
 - Use `wait` with a timeout instead of `sleep`.
-- Switching between `工作台` and `设置` remounts the page and discards unsaved form input.
+- Leaving `设置` discards its unsaved form input, because the settings page remounts on return. `工作台` stays mounted but hidden while `设置` is open, so its link field and other state survive the round trip. Its handles are absent from snapshots until you switch back.
 - Read stored state from the run's data dir (`paths --run $RUN`) or with a read-only `GET /api/settings` or `GET /api/health`. Never cause a change through the API.
 
 ## Evidence and skip reporting

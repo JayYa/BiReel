@@ -10,22 +10,10 @@ import {
 } from '../helpers/testEnv.js';
 import { instanceOf } from '../helpers/narrow.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { createFakeYtDlp, NO_SUBTITLE_VIDEO_JSON } from '../helpers/fakeYtDlp.js';
 import { createDeferred } from '../helpers/lifecycleJobs.js';
 
-const INSPECTED_VIDEO_JSON = JSON.stringify({
-  id: 'jNQXAC9IVRw',
-  title: 'Silent Nature Footage',
-  channel: 'Nature 4K',
-  thumbnail: 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg',
-  duration: 95,
-  formats: [
-    { format_id: '22', ext: 'mp4', vcodec: 'avc1', acodec: 'mp4a', height: 720, fps: 30, filesize: 20_000_000 },
-  ],
-  subtitles: {},
-  automatic_captions: {},
-});
-const VIDEO_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+const SOURCE_VIDEO_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 
 describe('BiReel React UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
@@ -41,15 +29,16 @@ describe('BiReel React UI integration (against real backend)', () => {
     }
   });
 
-  it('keeps the typed link and the inspected video on 工作台 after visiting 设置', async () => {
+  it('keeps the typed link and the inspected Source Video on 工作台 after visiting 设置', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
-      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: INSPECTED_VIDEO_JSON }) }),
+      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: NO_SUBTITLE_VIDEO_JSON }) }),
     });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
+    expect(await screen.findByText('环境就绪')).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('YouTube 视频链接'), VIDEO_URL);
+    await user.type(screen.getByLabelText('YouTube 视频链接'), SOURCE_VIDEO_URL);
     await user.click(screen.getByRole('button', { name: '解析' }));
     expect(await screen.findByText('Silent Nature Footage')).toBeInTheDocument();
 
@@ -57,33 +46,35 @@ describe('BiReel React UI integration (against real backend)', () => {
     expect(await screen.findByRole('button', { name: '保存设置' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '工作台' }));
 
-    expect(instanceOf(screen.getByLabelText('YouTube 视频链接'), HTMLInputElement).value).toBe(VIDEO_URL);
-    expect(screen.getByText('Silent Nature Footage')).toBeInTheDocument();
+    expect(instanceOf(screen.getByLabelText('YouTube 视频链接'), HTMLInputElement).value).toBe(SOURCE_VIDEO_URL);
+    expect(screen.getByText('Silent Nature Footage')).toBeVisible();
   });
 
-  it('shows an inspection that finished while 设置 was open once the user returns to 工作台', async () => {
+  it('shows a Source Video whose inspection finished while 设置 was open once the user returns to 工作台', async () => {
     const user = userEvent.setup();
     const inspectGate = createDeferred();
     const backend = await createTestApp({
       fakeYtDlp: createFakeYtDlp({
         inspect: async () => {
           await inspectGate.promise;
-          return { stdout: INSPECTED_VIDEO_JSON };
+          return { stdout: NO_SUBTITLE_VIDEO_JSON };
         },
       }),
     });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
+    expect(await screen.findByText('环境就绪')).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('YouTube 视频链接'), VIDEO_URL);
+    await user.type(screen.getByLabelText('YouTube 视频链接'), SOURCE_VIDEO_URL);
     await user.click(screen.getByRole('button', { name: '解析' }));
     await user.click(screen.getByRole('button', { name: '设置' }));
     expect(await screen.findByRole('button', { name: '保存设置' })).toBeInTheDocument();
 
     inspectGate.resolve();
+    expect(await screen.findByText('Silent Nature Footage')).not.toBeVisible();
     await user.click(screen.getByRole('button', { name: '工作台' }));
 
-    expect(await screen.findByText('Silent Nature Footage')).toBeInTheDocument();
+    expect(screen.getByText('Silent Nature Footage')).toBeVisible();
   });
 
   it('switches between 工作台 and 设置, shows missing ffmpeg guidance, picks folder, tests DeepSeek, and persists settings across reload', async () => {

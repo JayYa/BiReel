@@ -337,3 +337,16 @@ function parseTaskkillPid(command: string, args: readonly string[]): number | un
   const pid = Number(args[pidIndex + 1]);
   return Number.isFinite(pid) ? pid : undefined;
 }
+
+export const NO_SUBTITLE_VIDEO_JSON = JSON.stringify({
+  id: 'jNQXAC9IVRw',
+  title: 'Silent Nature Footage',
+  channel: 'Nature 4K',
+  thumbnail: 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg',
+  duration: 95,
+  formats: [
+    { format_id: '22', ext: 'mp4', vcodec: 'avc1', acodec: 'mp4a', height: 720, fps: 30, filesize: 20_000_000 },
+  ],
+  subtitles: {},
+  automatic_captions: {},
+});

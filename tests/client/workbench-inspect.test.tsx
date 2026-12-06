@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { createFakeYtDlp, NO_SUBTITLE_VIDEO_JSON } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { instanceOf } from '../helpers/narrow.js';
 import { createDeferred } from '../helpers/lifecycleJobs.js';
@@ -48,19 +48,6 @@ const RICH_VIDEO_JSON = JSON.stringify({
     'zh-Hans': [{ ext: 'vtt', name: 'Chinese (Simplified)' }],
     ja: [{ ext: 'vtt', name: 'Japanese' }],
   },
-});
-
-const NO_SUBTITLE_VIDEO_JSON = JSON.stringify({
-  id: 'jNQXAC9IVRw',
-  title: 'Silent Nature Footage',
-  channel: 'Nature 4K',
-  thumbnail: 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg',
-  duration: 95,
-  formats: [
-    { format_id: '22', ext: 'mp4', vcodec: 'avc1', acodec: 'mp4a', height: 720, fps: 30, filesize: 20_000_000 },
-  ],
-  subtitles: {},
-  automatic_captions: {},
 });
 
 describe('Workbench video inspect & preview card UI', () => {

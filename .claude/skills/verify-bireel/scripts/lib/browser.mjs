@@ -33,6 +33,14 @@ export function evidencePath(id, file) {
   return out;
 }
 
+function assertNotMsysPath(value, flag) {
+  if (/^[A-Za-z]:[\\/]/.test(value)) {
+    die(
+      `${flag} received Windows path ${JSON.stringify(value)} (likely rewritten by Git Bash from a leading "/"); pass it without a leading slash (e.g. "api/health" or "settings")`,
+    );
+  }
+}
+
 export async function browserCmd() {
   const id = runId();
   const s = readState(id);
@@ -41,6 +49,7 @@ export async function browserCmd() {
   await withPage(s, async (page) => {
     switch (sub) {
       case 'goto': {
+        if (positional[1]) assertNotMsysPath(positional[1], 'goto');
         const target = positional[1] ? new URL(positional[1], s.url).href : s.url;
         await page.goto(target);
         log(`at ${target}`);
@@ -121,6 +130,7 @@ export async function browserCmd() {
           log('cleared network log');
           break;
         }
+        if (opts.url && opts.url !== true) assertNotMsysPath(opts.url, '--url');
         const { result } = await page.send('Runtime.evaluate', {
           expression: 'Promise.resolve().then(() => window.__bireelVerifyNetwork ?? [])',
           awaitPromise: true,

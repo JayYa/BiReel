@@ -14,7 +14,7 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 ### Verification
 
-After code-review fixes and before marking a PR ready for review (or claiming a local feature works), run `verify-bireel` (`.claude/skills/verify-bireel/SKILL.md`) whenever the change touches `src/client` or `src/server`. Run it once on the integration branch rather than inside per-ticket subagents. Record the text evidence (verified local flows, `browser network` responses, and manual-only items for YouTube inspect/`解析`, downloads, jobs, DeepSeek, or cookies) in the PR `## Evidence` section or a PR comment, and show local screenshots in chat only.
+After code-review fixes and before marking a PR ready for review (or claiming a local feature works), run the `verify-bireel` skill whenever the change touches `src/client` or `src/server`. Run it once on the integration branch rather than inside per-ticket subagents. Record the text evidence (verified local flows, `browser network` responses, and manual-only items for YouTube inspect/`解析`, downloads, jobs, DeepSeek, or cookies) in the PR `## Evidence` section or a PR comment, and show local screenshots in chat only.
 
 ## ui-sdk
 

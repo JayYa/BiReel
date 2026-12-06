@@ -62,6 +62,32 @@ body {
   gap: 0.5rem;
 }
 
+/* Environment Check 悬浮卡：三组检测项上下排列，每项「标记 名称 值」一行，长路径可换行 */
+.environment-check-card {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 28rem;
+}
+
+.environment-check-card ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.environment-check-card li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+}
+
+.environment-check-card h3:not(:first-child) {
+  margin-top: 0.5rem;
+}
+
 /* 页面与区块：区块之间留大间距，区块内部用小间距 */
 .stack {
   display: flex;

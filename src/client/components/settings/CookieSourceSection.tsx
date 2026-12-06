@@ -14,7 +14,7 @@ import {
 import type { BiReelApiClient } from '../../api.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
-import { buildSelectedCookieSource, getBrowserLabel } from './cookieSource.js';
+import { buildSelectedCookieSource, describeCookieSource } from './cookieSource.js';
 
 export interface CookieSourceSectionProps {
   api: BiReelApiClient;
@@ -94,13 +94,7 @@ export function CookieSourceSection({
           <p>用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径</p>
         </div>
         <div className="row">
-          <span>
-            {settings?.cookieSource.mode === 'browser'
-              ? `浏览器：${getBrowserLabel(settings.cookieSource.browser)}`
-              : settings?.cookieSource.mode === 'extension'
-                ? '扩展同步'
-                : '未使用'}
-          </span>
+          <span>{describeCookieSource(settings?.cookieSource)}</span>
           <Button onClick={handleTestCookies} pendingAnnouncement="检测中">
             <ShieldCheck />
             检测 Cookies

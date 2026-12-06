@@ -77,6 +77,90 @@ describe('App shell', () => {
     expect(await screen.findByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
   });
 
+  async function openEnvironmentCheckCard(badge: HTMLElement): Promise<HTMLElement> {
+    const user = userEvent.setup();
+    await user.hover(badge);
+    return screen.findByRole('region', { name: 'Environment Check 详情' }, { timeout: 3000 });
+  }
+
+  it('shows the checked tools, folder picker and current configuration when hovering the 环境就绪 badge', async () => {
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    await saveDeepSeekKey(backend.baseUrl);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+
+    const card = await openEnvironmentCheckCard(await screen.findByRole('button', { name: '环境就绪' }));
+
+    const ytDlp = within(card).getByRole('listitem', { name: 'yt-dlp' });
+    expect(ytDlp).toHaveTextContent('✓');
+    expect(ytDlp).toHaveTextContent('2026.08.19');
+    expect(ytDlp).toHaveTextContent('yt-dlp');
+    const ffmpeg = within(card).getByRole('listitem', { name: 'ffmpeg' });
+    expect(ffmpeg).toHaveTextContent('✓');
+    expect(ffmpeg).toHaveTextContent('7.1.1');
+    const deepseek = within(card).getByRole('listitem', { name: 'DeepSeek' });
+    expect(deepseek).toHaveTextContent('✓');
+    expect(deepseek).toHaveTextContent('deepseek-flash');
+    expect(within(card).getByRole('listitem', { name: '文件夹选择器' })).toHaveTextContent('powershell');
+    expect(within(card).getByRole('listitem', { name: '默认下载路径' })).toHaveTextContent(backend.defaultDownloadDir);
+    expect(within(card).getByRole('listitem', { name: 'Cookie Source' })).toHaveTextContent('未使用');
+  });
+
+  it('opens the card when the 翻译未配置 badge gets keyboard focus, explaining that only non-Chinese translation is affected', async () => {
+    const user = userEvent.setup();
+    await renderApp({ withDeepSeekKey: false });
+    const badge = await screen.findByRole('button', { name: '翻译未配置' });
+
+    for (let presses = 0; presses < 10 && document.activeElement !== badge; presses += 1) {
+      await user.tab();
+    }
+    expect(badge).toHaveFocus();
+
+    const card = await screen.findByRole('region', { name: 'Environment Check 详情' }, { timeout: 3000 });
+    const deepseek = within(card).getByRole('listitem', { name: 'DeepSeek' });
+    expect(deepseek).toHaveTextContent('✗');
+    expect(deepseek).toHaveTextContent('仅影响非中文字幕翻译');
+    expect(within(card).getByRole('listitem', { name: 'yt-dlp' })).toHaveTextContent('✓');
+  });
+
+  it('marks a missing yt-dlp with ✗ and points to the settings page in the 环境待配置 card', async () => {
+    const backend = await createTestApp({
+      hostPlatform: createFakeHostPlatform('linux'),
+      hostOverrides: { checkYtDlp: ytDlpNotFound },
+    });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+
+    const card = await openEnvironmentCheckCard(await screen.findByRole('button', { name: '环境待配置' }));
+
+    const ytDlp = within(card).getByRole('listitem', { name: 'yt-dlp' });
+    expect(ytDlp).toHaveTextContent('✗');
+    expect(ytDlp).toHaveTextContent('前往设置查看安装方法');
+    expect(within(card).getByRole('listitem', { name: 'ffmpeg' })).toHaveTextContent('✓');
+  });
+
+  it('opens no card while the environment check is still running', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    const healthGate = createDeferred<void>();
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
+      if (req.method !== 'GET' || req.url !== '/api/health') return false;
+      holdUntil(healthGate.promise, res, forward);
+      return true;
+    });
+    render(<App apiBaseUrl={proxyUrl} />);
+
+    const pending = await screen.findByText('体检中…');
+    await user.hover(pending);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(screen.queryByRole('region', { name: 'Environment Check 详情' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '体检中…' })).not.toBeInTheDocument();
+
+    healthGate.resolve();
+    expect(await screen.findByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
+  });
+
   it('marks the current page in the main navigation and switches pages from the keyboard', async () => {
     const user = userEvent.setup();
     await renderApp();

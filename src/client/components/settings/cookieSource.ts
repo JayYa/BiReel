@@ -4,6 +4,13 @@ export function getBrowserLabel(browser: SupportedBrowser): string {
   return SUPPORTED_BROWSER_OPTIONS.find((item) => item.value === browser)?.label ?? browser;
 }
 
+export function describeCookieSource(source: CookieSource | undefined): string {
+  if (source?.mode === 'browser') {
+    return `浏览器：${getBrowserLabel(source.browser)}`;
+  }
+  return source?.mode === 'extension' ? '扩展同步' : '未使用';
+}
+
 export function formatSyncedAt(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {

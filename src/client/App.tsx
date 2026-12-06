@@ -132,7 +132,11 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
         <div>
           {health ? (
-            <EnvironmentCheckBadge status={health.status} onClick={() => setActiveTab('settings')} />
+            <EnvironmentCheckBadge
+              health={health}
+              settings={settings}
+              onOpenSettings={() => setActiveTab('settings')}
+            />
           ) : (
             <span>体检中…</span>
           )}

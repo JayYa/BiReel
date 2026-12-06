@@ -38,6 +38,11 @@ export function isTranslationConfigured(config: AppConfig): boolean {
   return config.deepseek.apiKey.trim().length > 0;
 }
 
+export function isDeepSeekConfigured(config: AppConfig): boolean {
+  const { apiKey, baseUrl, model } = config.deepseek;
+  return [apiKey, baseUrl, model].every((value) => value.trim().length > 0);
+}
+
 export function resolveDefaultDataDir(host: HostPlatform = currentHostPlatform()): string {
   const override = host.env.BIREEL_DATA_DIR?.trim();
   if (override) {

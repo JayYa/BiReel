@@ -22,11 +22,60 @@ describe('App shell', () => {
     cleanup();
   });
 
-  async function renderApp() {
+  async function saveDeepSeekKey(baseUrl: string): Promise<void> {
+    const res = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey: 'sk-shell-test-key' } }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  async function renderApp({ withDeepSeekKey = true }: { withDeepSeekKey?: boolean } = {}) {
     const backend = await createTestApp();
     harnesses.push(backend);
+    if (withDeepSeekKey) await saveDeepSeekKey(backend.baseUrl);
     render(<App apiBaseUrl={backend.baseUrl} />);
   }
+
+  function expectSettingsPageOpen() {
+    const settings = within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '设置' });
+    expect(settings).toHaveAttribute('aria-current', 'page');
+  }
+
+  it('opens the settings page from the 环境就绪 status when yt-dlp, ffmpeg and DeepSeek are ready', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+
+    await user.click(await screen.findByRole('button', { name: '环境就绪' }));
+
+    expectSettingsPageOpen();
+    expect(await screen.findByRole('button', { name: '保存设置' })).toBeInTheDocument();
+  });
+
+  it('shows 翻译未配置 instead of 环境就绪 when no DeepSeek API Key is saved, and opens settings on click', async () => {
+    const user = userEvent.setup();
+    await renderApp({ withDeepSeekKey: false });
+
+    await user.click(await screen.findByRole('button', { name: '翻译未配置' }));
+
+    expectSettingsPageOpen();
+    expect(screen.queryByRole('button', { name: '环境就绪' })).not.toBeInTheDocument();
+  });
+
+  it('flips the badge to 环境就绪 after saving a DeepSeek API Key and back to 翻译未配置 after clearing it', async () => {
+    const user = userEvent.setup();
+    await renderApp({ withDeepSeekKey: false });
+    await user.click(await screen.findByRole('button', { name: '翻译未配置' }));
+
+    await user.type(await screen.findByLabelText('DeepSeek API Key'), 'sk-saved-from-settings');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '保存设置' }));
+    expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
+
+    await clickWhenEnabled(user, await screen.findByRole('button', { name: '清除' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '保存设置' }));
+    expect(await screen.findByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
+  });
 
   it('marks the current page in the main navigation and switches pages from the keyboard', async () => {
     const user = userEvent.setup();
@@ -66,13 +115,14 @@ describe('App shell', () => {
     expect(within(main).queryByRole('button', { name: '调整配置' })).not.toBeInTheDocument();
   });
 
-  it('opens the settings page from the 环境待配置 status when a binary is missing', async () => {
+  it('opens the settings page from the 环境待配置 status when a binary is missing, even with DeepSeek configured', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
       hostOverrides: { checkYtDlp: ytDlpNotFound },
     });
     harnesses.push(backend);
+    await saveDeepSeekKey(backend.baseUrl);
     render(<App apiBaseUrl={backend.baseUrl} />);
 
     await user.click(await screen.findByRole('button', { name: '环境待配置' }));

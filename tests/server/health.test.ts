@@ -24,6 +24,21 @@ describe('GET /api/health', () => {
     }
   });
 
+  async function saveDeepSeekKey(app: TestAppHarness, apiKey: string): Promise<void> {
+    const res = await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deepseek: { apiKey } }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  async function fetchHealth(app: TestAppHarness) {
+    const res = await fetch(`${app.baseUrl}/api/health`);
+    expect(res.status).toBe(200);
+    return readJson(res, isHealthResponse);
+  }
+
   async function placeStub(filePath: string): Promise<void> {
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, 'stub', 'utf8');
@@ -63,6 +78,7 @@ describe('GET /api/health', () => {
       baseHostAdapter: createSystemHostAdapter({ hostPlatform }),
     });
     harnesses.push(app);
+    await saveDeepSeekKey(app, 'sk-test-key');
 
     const res = await fetch(`${app.baseUrl}/api/health`);
     expect(res.status).toBe(200);
@@ -177,6 +193,7 @@ describe('GET /api/health', () => {
       },
     });
     harnesses.push(app);
+    await saveDeepSeekKey(app, 'sk-test-key');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const res = await fetch(`${app.baseUrl}/api/health`);
@@ -262,5 +279,55 @@ describe('GET /api/health', () => {
     expect(app.hostCalls.checkFfmpegPaths.at(-1)).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
     expect(body.ytDlp.customPath).toBe('C:\\Tools\\yt-dlp.exe');
     expect(body.ffmpeg.customPath).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
+  });
+  describe('Environment Check status', () => {
+    it('is translation_unconfigured when the binaries are usable but no DeepSeek API Key is saved', async () => {
+      const app = await createTestApp();
+      harnesses.push(app);
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe('translation_unconfigured');
+      expect(body.deepseek).toEqual({ configured: false, model: 'deepseek-flash' });
+    });
+
+    it('is ready once a DeepSeek API Key is saved alongside usable binaries', async () => {
+      const app = await createTestApp();
+      harnesses.push(app);
+      await saveDeepSeekKey(app, 'sk-test-key');
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe('ready');
+      expect(body.deepseek).toEqual({ configured: true, model: 'deepseek-flash' });
+    });
+
+    it('is missing_dependencies when a binary is unavailable even with DeepSeek configured', async () => {
+      const app = await createTestApp({
+        hostOverrides: {
+          async checkFfmpeg() {
+            return { available: false, version: null, resolvedPath: 'ffmpeg', error: 'not found' };
+          },
+        },
+      });
+      harnesses.push(app);
+      await saveDeepSeekKey(app, 'sk-test-key');
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe('missing_dependencies');
+      expect(body.deepseek.configured).toBe(true);
+    });
+
+    it('treats a whitespace-only API Key as not configured', async () => {
+      const app = await createTestApp();
+      harnesses.push(app);
+      await saveDeepSeekKey(app, '   ');
+
+      const body = await fetchHealth(app);
+
+      expect(body.status).toBe('translation_unconfigured');
+      expect(body.deepseek.configured).toBe(false);
+    });
   });
 });

@@ -1,10 +1,11 @@
-import { AlertTriangle, CheckCircle2, Clapperboard, LayoutDashboard, Settings } from 'lucide-react';
+import { AlertTriangle, Clapperboard, LayoutDashboard, Settings } from 'lucide-react';
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { HealthResponse, JobSseEvent, PublicSettings } from '../shared/types.js';
 import { type BiReelApiClient, createApiClient } from './api.js';
 import { initialJobListState, type JobListInput, reduceJobList, selectJobs } from './jobList.js';
+import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
 import { SettingsPage } from './components/SettingsPage.js';
 import { type StartDownloadSelection, WorkbenchPage } from './components/WorkbenchPage.js';
 import { subscribeToJobEvents } from './sse.js';
@@ -131,17 +132,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
 
         <div>
           {health ? (
-            health.status === 'ready' ? (
-              <span>
-                <CheckCircle2 aria-hidden="true" />
-                环境就绪
-              </span>
-            ) : (
-              <Button onClick={() => setActiveTab('settings')}>
-                <AlertTriangle aria-hidden="true" />
-                环境待配置
-              </Button>
-            )
+            <EnvironmentCheckBadge status={health.status} onClick={() => setActiveTab('settings')} />
           ) : (
             <span>体检中…</span>
           )}

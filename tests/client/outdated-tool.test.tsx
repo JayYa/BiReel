@@ -121,4 +121,94 @@ describe('Outdated Tool in the Environment Check', () => {
     const ffmpeg = screen.getByRole('region', { name: 'ffmpeg' });
     expect(within(ffmpeg).queryByText('可更新')).not.toBeInTheDocument();
   });
+
+  describe('yt-dlp behind the latest release', () => {
+    function ytDlpReporting(version: () => string) {
+      return async (customPath?: string) => ({
+        available: true,
+        version: version(),
+        resolvedPath: customPath || 'yt-dlp',
+      });
+    }
+
+    it('lists the outdated yt-dlp with the latest release in the badge card', async () => {
+      const user = userEvent.setup();
+      const backend = await startBackend({
+        hostOverrides: {
+          checkYtDlp: ytDlpReporting(() => '2025.06.30'),
+          fetchLatestYtDlpRelease: async () => '2025.11.12',
+        },
+      });
+      await saveDeepSeekKey(backend, 'sk-outdated-test-key');
+      render(<App apiBaseUrl={backend.baseUrl} />);
+
+      await user.hover(await screen.findByRole('button', { name: '工具可更新' }));
+      const card = await screen.findByRole('region', { name: '环境检查详情' });
+
+      const ytDlp = within(card).getByRole('listitem', { name: 'yt-dlp' });
+      expect(within(ytDlp).getByRole('img', { name: '可更新' })).toBeInTheDocument();
+      expect(ytDlp).toHaveTextContent('2025.06.30');
+      expect(ytDlp).toHaveTextContent('最新版本 2025.11.12');
+    });
+
+    it('shows the current and latest version with the upgrade command and yt-dlp -U hint on the settings page', async () => {
+      const backend = await startBackend({
+        hostPlatform: createFakeHostPlatform('darwin'),
+        hostOverrides: {
+          checkYtDlp: ytDlpReporting(() => '2025.06.30'),
+          fetchLatestYtDlpRelease: async () => '2025.11.12',
+        },
+      });
+      render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+      const ytDlp = await screen.findByRole('region', { name: 'yt-dlp' });
+      expect(await within(ytDlp).findByText('可更新')).toBeInTheDocument();
+      expect(ytDlp).toHaveTextContent('当前版本 2025.06.30');
+      expect(ytDlp).toHaveTextContent('最新版本 2025.11.12');
+      expect(within(ytDlp).getByText('brew upgrade yt-dlp')).toBeInTheDocument();
+      expect(within(ytDlp).getByRole('button', { name: '复制命令' })).toBeInTheDocument();
+      expect(ytDlp).toHaveTextContent('yt-dlp -U');
+    });
+
+    it('flips the badge to 环境就绪 after upgrading yt-dlp and pressing 重新检测', async () => {
+      const user = userEvent.setup();
+      let ytDlpVersion = '2025.06.30';
+      const backend = await startBackend({
+        hostOverrides: {
+          checkYtDlp: ytDlpReporting(() => ytDlpVersion),
+          fetchLatestYtDlpRelease: async () => '2025.11.12',
+        },
+      });
+      await saveDeepSeekKey(backend, 'sk-outdated-test-key');
+      render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+      expect(await screen.findByRole('button', { name: '工具可更新' })).toBeInTheDocument();
+
+      ytDlpVersion = '2025.11.12';
+      await user.click(screen.getByRole('button', { name: '重新检测' }));
+
+      expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
+    });
+
+    it('queries the latest release again when 重新检测 is pressed, but not on the initial load', async () => {
+      const user = userEvent.setup();
+      let latest = '2025.11.12';
+      const backend = await startBackend({
+        hostOverrides: {
+          checkYtDlp: ytDlpReporting(() => '2025.11.12'),
+          fetchLatestYtDlpRelease: async () => latest,
+        },
+      });
+      await saveDeepSeekKey(backend, 'sk-outdated-test-key');
+      await fetch(`${backend.baseUrl}/api/health`);
+      render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+      expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
+      expect(backend.hostCalls.latestYtDlpReleaseFetches).toBe(1);
+
+      latest = '2025.12.01';
+      await user.click(screen.getByRole('button', { name: '重新检测' }));
+
+      expect(await screen.findByRole('button', { name: '工具可更新' })).toBeInTheDocument();
+      expect(backend.hostCalls.latestYtDlpReleaseFetches).toBe(2);
+    });
+  });
 });

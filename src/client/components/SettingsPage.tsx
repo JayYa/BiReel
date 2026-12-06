@@ -22,10 +22,18 @@ interface SettingsPageProps {
   health: HealthResponse | null;
   settings: PublicSettings | null;
   onRefreshHealth: () => Promise<void>;
+  onRecheckHealth: () => Promise<void>;
   onSettingsSaved: (updated: PublicSettings) => void;
 }
 
-export function SettingsPage({ api, health, settings, onRefreshHealth, onSettingsSaved }: SettingsPageProps) {
+export function SettingsPage({
+  api,
+  health,
+  settings,
+  onRefreshHealth,
+  onRecheckHealth,
+  onSettingsSaved,
+}: SettingsPageProps) {
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
@@ -98,7 +106,7 @@ export function SettingsPage({ api, health, settings, onRefreshHealth, onSetting
     <form className="stack" onSubmit={(event) => event.preventDefault()}>
       <EnvironmentCheckSection
         health={health}
-        onRefreshHealth={onRefreshHealth}
+        onRecheckHealth={onRecheckHealth}
         ytDlpPath={ytDlpPath}
         onYtDlpPathChange={setYtDlpPath}
         ffmpegPath={ffmpegPath}

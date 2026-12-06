@@ -33,7 +33,8 @@ import { isDeepSeekConfigured, SettingsSaveError, SettingsStore, settingsUpdateI
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
-import { assessFfmpegVersion, type ToolVersionAssessment } from './toolVersions.js';
+import { assessFfmpegVersion, assessYtDlpVersion, type ToolVersionAssessment } from './toolVersions.js';
+import { createYtDlpLatestRelease } from './ytDlpLatestRelease.js';
 import { createYtDlp } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
@@ -44,6 +45,10 @@ export interface CreateAppOptions {
   staticDir?: string;
 }
 
+export interface HealthCheckOptions {
+  refreshLatestRelease?: boolean;
+}
+
 export interface BiReelApp {
   expressApp: Express;
   server: http.Server;
@@ -52,7 +57,7 @@ export interface BiReelApp {
   jobLedger: JobLedger;
   jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
-  checkHealth: () => Promise<HealthResponse>;
+  checkHealth: (options?: HealthCheckOptions) => Promise<HealthResponse>;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
 }
@@ -142,21 +147,27 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
   });
 
-  const checkHealth = async (): Promise<HealthResponse> => {
+  const ytDlpLatestRelease = createYtDlpLatestRelease({ hostAdapter, clock: hostPlatform.clock });
+
+  const checkHealth = async (options: HealthCheckOptions = {}): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
     const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
     const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
-    const [ytDlpCheck, ffmpegCheck, folderPicker] = await Promise.all([
+    const [ytDlpCheck, ffmpegCheck, folderPicker, latestYtDlp] = await Promise.all([
       settleBinaryCheck(hostAdapter.checkYtDlp(ytDlpPath), ytDlpPath || 'yt-dlp'),
       settleBinaryCheck(hostAdapter.checkFfmpeg(ffmpegPath), ffmpegPath || 'ffmpeg'),
       settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
+      ytDlpLatestRelease.lookup({ refresh: options.refreshLatestRelease === true }),
     ]);
 
     const deepseekConfigured = isDeepSeekConfigured(config);
-    const ytDlp = binaryHealthOf(hostPlatform, 'yt-dlp', ytDlpCheck, config.binaries.ytDlpPath, {
-      outdated: false,
-      versionBaseline: null,
-    });
+    const ytDlp = binaryHealthOf(
+      hostPlatform,
+      'yt-dlp',
+      ytDlpCheck,
+      config.binaries.ytDlpPath,
+      assessYtDlpVersion(ytDlpCheck.available, ytDlpCheck.version, latestYtDlp),
+    );
     const ffmpeg = binaryHealthOf(
       hostPlatform,
       'ffmpeg',
@@ -178,8 +189,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.use(loopbackGuard);
   expressApp.use(express.json({ limit: '2mb' }));
 
-  expressApp.get('/api/health', async (_req: Request, res: Response<HealthResponse>) => {
-    const health = await checkHealth();
+  expressApp.get('/api/health', async (req: Request, res: Response<HealthResponse>) => {
+    const health = await checkHealth({ refreshLatestRelease: req.query.refresh === '1' });
     res.json(health);
   });
 

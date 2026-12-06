@@ -47,17 +47,22 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     };
   }, []);
 
-  const refreshHealth = useCallback(async () => {
-    if (!mountedRef.current) return;
-    try {
-      const nextHealth = await api.fetchHealth();
+  const fetchHealthInto = useCallback(
+    async (options: { refresh: boolean }) => {
       if (!mountedRef.current) return;
-      setHealth(nextHealth);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
-    }
-  }, [api]);
+      try {
+        const nextHealth = await api.fetchHealth(options);
+        if (!mountedRef.current) return;
+        setHealth(nextHealth);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
+      }
+    },
+    [api],
+  );
+  const refreshHealth = useCallback(() => fetchHealthInto({ refresh: false }), [fetchHealthInto]);
+  const recheckHealth = useCallback(() => fetchHealthInto({ refresh: true }), [fetchHealthInto]);
 
   const loadInitialData = useCallback((): Promise<void> => {
     const isActive = () => activeApiRef.current === api;
@@ -172,6 +177,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             health={health}
             settings={settings}
             onRefreshHealth={refreshHealth}
+            onRecheckHealth={recheckHealth}
             onSettingsSaved={(updated) => {
               settingsRevisionRef.current += 1;
               setSettings(updated);

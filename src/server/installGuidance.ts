@@ -32,7 +32,10 @@ const PACKAGE_METHODS: Record<HostPlatformName, Record<ManagedBinaryName, Packag
   },
 };
 
-const UPGRADE_NOTE = '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级。';
+const UPGRADE_NOTE: Record<ManagedBinaryName, string> = {
+  'yt-dlp': '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级；独立 exe 版可运行 `yt-dlp -U` 自更新。',
+  ffmpeg: '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级。',
+};
 
 export function toolGuidanceFor(platform: HostPlatformName, binary: ManagedBinaryName): ToolGuidance {
   const method = PACKAGE_METHODS[platform][binary];
@@ -50,6 +53,6 @@ export function toolGuidanceFor(platform: HostPlatformName, binary: ManagedBinar
     installHint: `未检测到 ${binary}。可${installInstruction}（安装后重开终端/重启 BiReel），或在下方填写自定义 ${binary} 路径。`,
     upgradeCommand: method.kind === 'command' ? method.upgrade : null,
     upgradeInstruction,
-    upgradeNote: UPGRADE_NOTE,
+    upgradeNote: UPGRADE_NOTE[binary],
   };
 }

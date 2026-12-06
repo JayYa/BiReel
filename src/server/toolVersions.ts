@@ -25,6 +25,28 @@ function isBelowFfmpegMinimum(version: string): boolean {
   return false;
 }
 
+const YT_DLP_RELEASE_DATE = /^(\d{4})\.(\d{1,2})\.(\d{1,2})/;
+
+function ytDlpReleaseDateOf(version: string): string | null {
+  const match = YT_DLP_RELEASE_DATE.exec(version.trim());
+  if (!match) return null;
+  const [, year = '', month = '', day = ''] = match;
+  return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+}
+
+export function assessYtDlpVersion(
+  available: boolean,
+  version: string | null,
+  latestRelease: string | null,
+): ToolVersionAssessment {
+  const localDate = version === null ? null : ytDlpReleaseDateOf(version);
+  const latestDate = latestRelease === null ? null : ytDlpReleaseDateOf(latestRelease);
+  return {
+    outdated: available && localDate !== null && latestDate !== null && localDate < latestDate,
+    versionBaseline: { kind: 'latest', version: latestRelease, isEstimate: false },
+  };
+}
+
 export function assessFfmpegVersion(available: boolean, version: string | null): ToolVersionAssessment {
   return {
     outdated: available && version !== null && isBelowFfmpegMinimum(version),

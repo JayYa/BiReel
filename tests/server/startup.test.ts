@@ -131,6 +131,31 @@ describe('BiReel server startup and static hosting', () => {
     expect(ffmpegLine).toContain('winget upgrade Gyan.FFmpeg');
     expect(ytDlpLine).not.toContain('升级');
   });
+
+  it('flags an outdated yt-dlp with the latest release and upgrade command in the startup console summary', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const { adapter } = createFakeHostAdapter({
+      checkYtDlp: async () => ({ available: true, version: '2025.06.30', resolvedPath: 'yt-dlp' }),
+      fetchLatestYtDlpRelease: async () => '2025.11.12',
+    });
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('darwin'),
+      port: await freeFetchSafePort(),
+      host: '127.0.0.1',
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
+
+    const [ytDlpLine] = formatStartupHealthLines(started.health);
+    expect(ytDlpLine).toContain('2025.06.30');
+    expect(ytDlpLine).toContain('最新版本 2025.11.12');
+    expect(ytDlpLine).toContain('brew upgrade yt-dlp');
+  });
   it('falls back to the next available port within the probe span when the requested port is taken', async () => {
     const blocker = createServer();
     const takenPort = await listenOnFetchSafePort(blocker);

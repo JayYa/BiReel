@@ -17,6 +17,7 @@ export interface BinaryVersionResult {
 export interface HostAdapter {
   checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
   checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
+  fetchLatestYtDlpRelease(): Promise<string | null>;
   pickFolder(initialDir?: string): Promise<string | null>;
   checkFolderPicker(): Promise<FolderPickerHealth>;
   openFolder(folderPath: string): Promise<void>;
@@ -200,6 +201,21 @@ async function probeManagedBinary(
   }
 }
 
+const YT_DLP_LATEST_RELEASE_URL = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest';
+
+async function fetchLatestYtDlpRelease(): Promise<string | null> {
+  try {
+    const response = await fetch(YT_DLP_LATEST_RELEASE_URL, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'BiReel' },
+    });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    return isRecord(body) && typeof body.tag_name === 'string' && body.tag_name.trim() ? body.tag_name.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 function formatExecError(err: unknown): string {
   if (isRecord(err)) {
     if (err.code === 'ENOENT') {
@@ -258,6 +274,8 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
     checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
       return probeManagedBinary(host, 'ffmpeg', customPath, ['-version'], parseFfmpegVersion);
     },
+
+    fetchLatestYtDlpRelease,
 
     pickFolder(initialDir?: string): Promise<string | null> {
       return pickFolder(host, initialDir);

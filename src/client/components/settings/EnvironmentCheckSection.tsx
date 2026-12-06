@@ -120,7 +120,7 @@ function UpgradeGuidance({ data }: { data: BinaryHealth }) {
 
 export interface EnvironmentCheckSectionProps {
   health: HealthResponse | null;
-  onRefreshHealth: () => Promise<void>;
+  onRecheckHealth: () => Promise<void>;
   ytDlpPath: string;
   onYtDlpPathChange: (value: string) => void;
   ffmpegPath: string;
@@ -129,7 +129,7 @@ export interface EnvironmentCheckSectionProps {
 
 export function EnvironmentCheckSection({
   health,
-  onRefreshHealth,
+  onRecheckHealth,
   ytDlpPath,
   onYtDlpPathChange,
   ffmpegPath,
@@ -144,7 +144,7 @@ export function EnvironmentCheckSection({
         环境体检
       </h2>
       <p>检测本机 yt-dlp 与 ffmpeg 可用状态；如未加入 PATH，可在下方填写自定义可执行文件路径</p>
-      <Button onClick={onRefreshHealth}>
+      <Button onClick={onRecheckHealth}>
         <RefreshCw />
         重新检测
       </Button>

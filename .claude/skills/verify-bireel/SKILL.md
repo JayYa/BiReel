@@ -108,6 +108,7 @@ Matching rules:
 - More than one match is an error. Scope with `--within role:name`, for example `--within "region:yt-dlp"`, or pick one with `--nth N`.
 - `click` and `fill` scroll the element into view, then dispatch real mouse and keyboard input at its center. `fill` clicks, selects all, deletes, and inserts text, so React sees genuine input events.
 - `wait` polls the ARIA tree with a 10-second default timeout. Use it instead of `sleep`.
+- `network --url` is a plain substring filter. Write it without a leading slash, as in `--url api/health`. Git Bash on Windows rewrites an argument like `/api/health` into `C:/Program Files/Git/api/health` before node sees it, so the filter silently matches nothing. The same applies to `goto [path]`.
 
 Stable handles in this app (all Chinese UI, `zh-CN`):
 

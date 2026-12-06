@@ -154,7 +154,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           </div>
         )}
 
-        {activeTab === 'workbench' ? (
+        <div hidden={activeTab !== 'workbench'}>
           <WorkbenchPage
             api={api}
             health={health}
@@ -164,7 +164,9 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             onStartDownload={handleStartDownload}
             onNavigateSettings={() => setActiveTab('settings')}
           />
-        ) : (
+        </div>
+
+        {activeTab === 'settings' && (
           <SettingsPage
             api={api}
             health={health}

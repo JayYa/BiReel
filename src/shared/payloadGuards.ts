@@ -31,6 +31,7 @@ import {
   type DeepSeekPublicConfig,
   type DeepSeekTestResponse,
   type DeleteJobResponse,
+  type DeepSeekCheck,
   type FolderPickerHealth,
   type HealthResponse,
   type Job,
@@ -95,6 +96,7 @@ export const isHealthResponse = objectOf<HealthResponse>({
     available: isBoolean,
     tool: nullable(literal(...FOLDER_PICKER_TOOLS)),
   }),
+  deepseek: objectOf<DeepSeekCheck>({ configured: isBoolean, model: isString }),
 });
 
 export const isPublicSettings = objectOf<PublicSettings>({

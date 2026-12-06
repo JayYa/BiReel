@@ -26,7 +26,7 @@ import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
+import { isDeepSeekConfigured, SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
@@ -123,11 +123,16 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
     ]);
 
-    const ready = ytDlpCheck.available && ffmpegCheck.available;
+    const requiredToolsAvailable = ytDlpCheck.available && ffmpegCheck.available;
+    const deepseekConfigured = isDeepSeekConfigured(config);
     const ytDlpGuidance = installGuidanceFor(hostPlatform.platform, 'yt-dlp');
     const ffmpegGuidance = installGuidanceFor(hostPlatform.platform, 'ffmpeg');
     return {
-      status: ready ? 'ready' : 'missing_dependencies',
+      status: !requiredToolsAvailable
+        ? 'missing_dependencies'
+        : deepseekConfigured
+          ? 'ready'
+          : 'translation_unconfigured',
       platform: hostPlatform.platform,
       ytDlp: {
         available: ytDlpCheck.available,
@@ -150,6 +155,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         ...(ffmpegCheck.error ? { error: ffmpegCheck.error } : {}),
       },
       folderPicker,
+      deepseek: { configured: deepseekConfigured, model: config.deepseek.model },
     };
   };
 

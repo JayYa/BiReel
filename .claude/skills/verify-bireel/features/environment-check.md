@@ -27,7 +27,7 @@ Preconditions:
 - **Bad custom path.** Run `$B fill --role textbox --name "自定义 yt-dlp 路径（可选）" --value "$BAD"`, `$B click --role button --name 保存设置`, and `$B wait --name-contains 设置已保存`. The snapshot shows `未检测到` under `region "yt-dlp"`, because save triggers a recheck.
 - **Side effect.** `<scratch>/data/settings.json` has `binaries.ytDlpPath` equal to `$BAD`.
 - **Badge and alert.** Run `$B wait --role button --name 环境待配置`, `$B click --role button --name 工作台`, and `$B wait --name-contains 本机缺少必要依赖`. An alert shows `本机缺少必要依赖：yt-dlp` and a `前往设置` button. Capture it with `$B screenshot --out env/02-missing.png`.
-- **Recheck.** Go back to settings and clear the field with `$B fill --role textbox --name "自定义 yt-dlp 路径（可选）" --value ""`, then save. Then run `$B click --role button --name 重新检测`. `region "yt-dlp"` shows `已就绪` again, and the badge shows `环境就绪`.
+- **Recheck.** Go back to settings and clear the field with `$B fill --role textbox --name "自定义 yt-dlp 路径（可选）" --value ""`, then save. Then run `$B click --role button --name 重新检测`. `region "yt-dlp"` shows `已就绪` again, and the badge shows `翻译未配置` (no DeepSeek key in a verify run).
 
 ## Gotchas
 

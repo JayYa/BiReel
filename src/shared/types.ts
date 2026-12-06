@@ -107,9 +107,14 @@ export interface FolderPickerHealth {
   tool: FolderPickerTool | null;
 }
 
-export const HEALTH_STATUSES = ['ready', 'missing_dependencies'] as const;
+export const HEALTH_STATUSES = ['ready', 'translation_unconfigured', 'missing_dependencies'] as const;
 
 export type HealthStatus = (typeof HEALTH_STATUSES)[number];
+
+export interface DeepSeekCheck {
+  configured: boolean;
+  model: string;
+}
 
 export interface HealthResponse {
   status: HealthStatus;
@@ -117,6 +122,7 @@ export interface HealthResponse {
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;
   folderPicker: FolderPickerHealth;
+  deepseek: DeepSeekCheck;
 }
 
 export interface PickFolderResponse {

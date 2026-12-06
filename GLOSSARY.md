@@ -83,3 +83,7 @@ _Avoid_: Plugin, cookie exporter, third-party extension
 **Synced Cookies**:
 The youtube.com cookies most recently pushed by the **Companion Extension**, mirroring the browser's current YouTube login.
 _Avoid_: Uploaded cookies, cookies.txt, imported cookies
+
+**Environment Check**:
+A check of whether BiReel can work on this machine: whether the required tools (yt-dlp and ffmpeg) are usable, and whether the translation service (DeepSeek) is configured. Missing tools block all downloads. A missing translation configuration blocks only translating non-Chinese **Subtitle Tracks**. The default download path and **Cookie Source** are shown alongside it but are not part of it.
+_Avoid_: Health, status, runtime status, readiness

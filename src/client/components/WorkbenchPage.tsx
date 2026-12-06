@@ -1,7 +1,7 @@
 import { Button } from '@ui-sdk/react/button';
 import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
-import { AlertTriangle, ArrowRight, CheckCircle2, FolderOpen, KeyRound, Search } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
 import { type Dispatch, useMemo, useState } from 'react';
 import {
   DEFAULT_DEEPSEEK_MODEL,
@@ -218,37 +218,6 @@ export function WorkbenchPage({
         onRequestDelete={setDeleteTargetJob}
         onNavigateSettings={onNavigateSettings}
       />
-
-      <section>
-        <h2>当前运行状态</h2>
-        <p>快速确认本地保存目录、环境工具与翻译配置是否就绪</p>
-        <Button onClick={onNavigateSettings}>调整配置</Button>
-
-        <div className="columns">
-          <div>
-            <p>
-              <FolderOpen aria-hidden="true" />
-              默认下载路径
-            </p>
-            <p title={settings?.defaultDownloadDir ?? ''}>{settings?.defaultDownloadDir ?? '加载中…'}</p>
-          </div>
-
-          <div>
-            <p>
-              <KeyRound aria-hidden="true" />
-              DeepSeek 翻译配置
-            </p>
-            {settings?.deepseek.hasApiKey ? (
-              <p>
-                <CheckCircle2 aria-hidden="true" />
-                已配置（{settings.deepseek.model}）
-              </p>
-            ) : (
-              <p>未配置 API Key（仅影响非中文字幕翻译）</p>
-            )}
-          </div>
-        </div>
-      </section>
 
       <DeleteJobDialog job={deleteTargetJob} onClose={() => setDeleteTargetJob(null)} onConfirm={handleConfirmDelete} />
     </div>

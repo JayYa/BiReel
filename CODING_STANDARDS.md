@@ -18,7 +18,7 @@ The judgement calls no check makes. Everything mechanical is a check in `pnpm ch
 
 ## Types
 
-- **Narrow instead of asserting**: An `as` or `!` assertion is a hidden `any`. Narrow with a type guard, `in`, or `instanceof`, and validate outside input (`req.body`, `JSON.parse`, subprocess output) once, at the edge where it enters. `as const` and `satisfies` are fine. `pnpm lint` rejects both, including the definite assignment `let x!: T` (`typescript/consistent-type-assertions`, `typescript/no-non-null-assertion`, `bireel/no-definite-assignment`); capture resolvers with `Promise.withResolvers()`. The `any` that `res.json()`, `JSON.parse`, and `Reflect.apply` return is the same hole: annotating it (`const x: T = JSON.parse(text)`) asserts without saying so. Narrow it too; `pnpm lint` rejects any `any` that flows into a typed value, a property access, a call, an argument, or a return (`typescript/no-unsafe-*`). These rules cover `.ts`/`.tsx` only: `scripts/*.mjs` and `extension/*.js` are not type-checked yet, so lint cannot see their `any`.
+- **Narrow instead of asserting**: Narrow with a type guard, `in`, or `instanceof`, and validate outside input (`req.body`, `res.json()`, `JSON.parse`, subprocess output) once at the edge where it enters. `as const` and `satisfies` are fine; capture deferred resolvers with `Promise.withResolvers()`. Type-aware lint covers `.ts`/`.tsx` only — `scripts/*.mjs` and `extension/*.js` are not type-checked, so inspect them by hand.
 
 ## Async State & Concurrency
 

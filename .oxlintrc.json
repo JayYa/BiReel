@@ -315,7 +315,47 @@
             "property": "doMock",
             "message": "Mock only at a system boundary: fake yt-dlp with createFakeYtDlp (tests/helpers/fakeYtDlp.ts) and the host with createFakeHostPlatform (tests/helpers/fakeHostPlatform.ts)."
           }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "setTimeout",
+            "message": "Wait on state instead of time (use createDeferred, expect.poll, waitFor, or createFakeClock). See TESTING_STANDARDS.md."
+          },
+          {
+            "name": "setInterval",
+            "message": "Wait on state instead of time (use createDeferred, expect.poll, waitFor, or createFakeClock). See TESTING_STANDARDS.md."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:timers",
+                "message": "Wait on state instead of time (use createDeferred, expect.poll, waitFor, or createFakeClock). See TESTING_STANDARDS.md."
+              },
+              {
+                "name": "node:timers/promises",
+                "message": "Wait on state instead of time (use createDeferred, expect.poll, waitFor, or createFakeClock). See TESTING_STANDARDS.md."
+              },
+              {
+                "name": "timers",
+                "message": "Wait on state instead of time (use createDeferred, expect.poll, waitFor, or createFakeClock). See TESTING_STANDARDS.md."
+              },
+              {
+                "name": "timers/promises",
+                "message": "Wait on state instead of time (use createDeferred, expect.poll, waitFor, or createFakeClock). See TESTING_STANDARDS.md."
+              }
+            ]
+          }
         ]
+      }
+    },
+    {
+      "files": ["tests/helpers/lifecycleJobs.ts", "tests/server/deepseek-adapter.test.ts"],
+      "rules": {
+        "no-restricted-globals": "off"
       }
     }
   ]

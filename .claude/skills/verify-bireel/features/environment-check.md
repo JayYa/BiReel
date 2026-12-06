@@ -1,12 +1,13 @@
 # Environment check
 
-The `环境体检` section on the settings page shows whether yt-dlp and ffmpeg were found, with version and resolved path. It accepts optional custom executable paths and offers `重新检测`. When a tool is missing, the section shows install guidance with `复制命令`, the top bar badge switches to `环境待配置`, and the workbench shows an alert that lists the missing tools. When a tool is an Outdated Tool (ffmpeg below 5.0), its region shows `可更新`, the current and minimum version, the platform upgrade command with `复制命令` (Linux ffmpeg gets a distro package manager hint instead) and a note for other install methods, and the badge switches to `工具可更新`.
+The `环境体检` section on the settings page shows whether yt-dlp and ffmpeg were found, with version and resolved path. It accepts optional custom executable paths and offers `重新检测`. When a tool is missing, the section shows install guidance with `复制命令`, the top bar badge switches to `环境待配置`, and the workbench shows an alert that lists the missing tools. When a tool is an Outdated Tool, its region shows `可更新`, `当前版本 <version>` with its baseline, the platform upgrade command with `复制命令` (Linux ffmpeg gets the hint `sudo apt install --only-upgrade ffmpeg` instead) and a note for other install methods, and the badge switches to `工具可更新`. For yt-dlp the baseline is `最新版本 <tag>` from GitHub, or `无法获取最新版本，按发布日期估算` when GitHub is unreachable (then a yt-dlp dated more than 60 days ago counts as outdated), and the note adds that a standalone exe can run `yt-dlp -U`. For ffmpeg the baseline is `最低版本 5.0`.
 
 ## Sub-features
 
 - `env-status` shows `region "yt-dlp"` and `region "ffmpeg"`, each with `已就绪` plus version and `路径：…`, `可更新` plus upgrade guidance, or `未检测到` plus an install hint.
 - `env-custom-path` uses a saved custom path instead of `PATH`. A bad custom path makes that tool `未检测到`.
-- `env-recheck` refreshes the status with `重新检测`.
+- `env-recheck` refreshes the status with `重新检测`, which sends `GET /api/health?refresh=1` so the server asks GitHub again instead of reusing its cached latest yt-dlp release. Loading the app and saving settings send plain `GET /api/health`.
+- `env-outdated` shows `可更新` with versions, the upgrade command and the note when a tool is outdated. Only reachable when the machine's own yt-dlp or ffmpeg is outdated.
 - `env-copy-command` copies the install command with `复制命令` and shows the toast `已复制` or `复制失败`.
 - `env-workbench-alert` shows an alert on the workbench: `本机缺少必要依赖：<tools>` with `前往设置`.
 
@@ -27,11 +28,12 @@ Preconditions:
 - **Bad custom path.** Run `$B fill --role textbox --name "自定义 yt-dlp 路径（可选）" --value "$BAD"`, `$B click --role button --name 保存设置`, and `$B wait --name-contains 设置已保存`. The snapshot shows `未检测到` under `region "yt-dlp"`, because save triggers a recheck.
 - **Side effect.** `<scratch>/data/settings.json` has `binaries.ytDlpPath` equal to `$BAD`.
 - **Badge and alert.** Run `$B wait --role button --name 环境待配置`, `$B click --role button --name 工作台`, and `$B wait --name-contains 本机缺少必要依赖`. An alert shows `本机缺少必要依赖：yt-dlp` and a `前往设置` button. Capture it with `$B screenshot --out env/02-missing.png`.
-- **Recheck.** Go back to settings and clear the field with `$B fill --role textbox --name "自定义 yt-dlp 路径（可选）" --value ""`, then save. Then run `$B click --role button --name 重新检测`. `region "yt-dlp"` shows `已就绪` again, and the badge shows `翻译未配置` (no DeepSeek key in a verify run).
+- **Recheck.** Go back to settings and clear the field with `$B fill --role textbox --name "自定义 yt-dlp 路径（可选）" --value ""`, then save. Then run `$B click --role button --name 重新检测`. `region "yt-dlp"` shows `已就绪` (or `可更新`) again, and the badge shows the run's baseline: `翻译未配置` (no DeepSeek key in a verify run), or `工具可更新` if a local tool is outdated. Run `$B network --last 1 --url /api/health --out env/03-recheck.network.json`; the request URL ends in `?refresh=1`.
+- **Outdated (only when a local tool is outdated).** Run `$B snapshot --out env/04-outdated.aria.txt`. The outdated tool's region shows `可更新`, `当前版本`, `最新版本 <tag>` or `无法获取最新版本，按发布日期估算` for yt-dlp (`最低版本 5.0` for ffmpeg), the upgrade command with `复制命令`, and the note. The `/api/health` JSON for that tool has `outdated: true` and its `versionBaseline`. If neither tool is outdated, report `env-outdated` as not reachable on this machine.
 
 ## Gotchas
 
 - A custom path fully replaces the `PATH` lookup for that tool. It does not fall back.
 - Health is computed when the app loads and when the user saves or rechecks. Changing `PATH` behind a running server shows nothing until `重新检测`.
-- `复制命令` appears only when a tool is missing, and it writes to the user's real clipboard. Headless clipboard access can fail and show `复制失败`. Report that result as the observed state, not as a pass.
-- The health check runs only `--version` locally. It never contacts YouTube. Do not go further on the workbench, because `解析` is manual-only.
+- `复制命令` appears only when a tool is missing or outdated, and it writes to the user's real clipboard. Headless clipboard access can fail and show `复制失败`. Report that result as the observed state, not as a pass.
+- The health check runs only `--version` locally, plus a read-only GitHub lookup of the latest yt-dlp release (cached 6 hours, a failure cached 30 minutes, skipped while yt-dlp is missing). It never contacts YouTube. Do not go further on the workbench, because `解析` is manual-only.

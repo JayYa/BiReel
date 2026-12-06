@@ -21,7 +21,7 @@ Agents verify only behavior that stays on this machine. **Everything that talks 
 
 If a task asks you to verify one of these, stop. Report that the feature is manual-only under this skill, and name the change a human should test. Do not report it as verified. Do not substitute API calls, the vitest fakes in `tests/helpers/`, or a fake yt-dlp.
 
-The headless browser also blocks every host except `127.0.0.1` and `localhost` (`--host-resolver-rules`), so a stray click cannot reach YouTube from the browser. Server-side yt-dlp and DeepSeek calls are not blocked. Avoiding the controls above is what keeps a run off the network.
+The headless browser also blocks every host except `127.0.0.1` and `localhost` (`--host-resolver-rules`), so a stray click cannot reach YouTube from the browser. Server-side yt-dlp and DeepSeek calls are not blocked, and every Environment Check may ask GitHub for the latest yt-dlp release (a read-only metadata lookup). Avoiding the controls above is what keeps a run off YouTube and DeepSeek.
 
 ## Helper
 
@@ -111,7 +111,7 @@ Matching rules:
 
 Stable handles in this app (all Chinese UI, `zh-CN`):
 
-- Shell: `navigation "主导航"` with buttons `工作台` and `设置`. The Environment Check badge is a button in every state: `环境就绪`, `翻译未配置` (tools found but no DeepSeek key, which is the baseline here), `工具可更新` (an Outdated Tool, such as ffmpeg below 5.0; wins over `翻译未配置`), or `环境待配置` (a tool is missing; wins over everything). It reads `体检中…` while loading. Clicking it opens settings. Focusing it (Tab from `设置`) opens `region "环境检查详情"`.
+- Shell: `navigation "主导航"` with buttons `工作台` and `设置`. The Environment Check badge is a button in every state: `环境就绪`, `翻译未配置` (tools found but no DeepSeek key, which is the usual baseline here), `工具可更新` (an Outdated Tool: a yt-dlp behind its latest GitHub release or, when GitHub is unreachable, dated more than 60 days ago, or an ffmpeg below 5.0; wins over `翻译未配置`, so it is the baseline instead whenever the local yt-dlp or ffmpeg is outdated), or `环境待配置` (a tool is missing; wins over everything). It reads `体检中…` while loading. Clicking it opens settings. Focusing it (Tab from `设置`) opens `region "环境检查详情"`.
 - Workbench: `textbox "YouTube 视频链接"`, `button "解析"` (manual-only), and `region "任务列表"`.
 - Settings: `button "保存设置"` and the toast `listitem "设置已保存"`. Textboxes `默认下载路径`, `自定义 yt-dlp 路径（可选）`, and `自定义 ffmpeg 路径（可选）`. `button "重新检测"`, `region "yt-dlp"`, and `region "ffmpeg"`. `radiogroup "YouTube Cookie Source 模式"` with radios `不使用`, `扩展同步（推荐）`, and `从 Firefox 读取`.
 

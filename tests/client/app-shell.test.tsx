@@ -2,10 +2,11 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
+import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
-import { createTestApp } from '../helpers/testEnv.js';
+import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 const ytDlpNotFound = async (customPath?: string) => ({
@@ -22,20 +23,15 @@ describe('App shell', () => {
     cleanup();
   });
 
-  async function saveDeepSeekKey(baseUrl: string): Promise<void> {
-    const res = await fetch(`${baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: 'sk-shell-test-key' } }),
-    });
-    expect(res.status).toBe(200);
-  }
-
-  async function renderApp({ withDeepSeekKey = true }: { withDeepSeekKey?: boolean } = {}) {
-    const backend = await createTestApp();
+  async function renderApp({
+    withDeepSeekKey = true,
+    ...options
+  }: { withDeepSeekKey?: boolean } & Parameters<typeof createTestApp>[0] = {}): Promise<TestAppHarness> {
+    const backend = await createTestApp(options);
     harnesses.push(backend);
-    if (withDeepSeekKey) await saveDeepSeekKey(backend.baseUrl);
+    if (withDeepSeekKey) await saveDeepSeekKey(backend, 'sk-shell-test-key');
     render(<App apiBaseUrl={backend.baseUrl} />);
+    return backend;
   }
 
   function expectSettingsPageOpen() {
@@ -80,14 +76,11 @@ describe('App shell', () => {
   async function openEnvironmentCheckCard(badge: HTMLElement): Promise<HTMLElement> {
     const user = userEvent.setup();
     await user.hover(badge);
-    return screen.findByRole('region', { name: 'Environment Check 详情' }, { timeout: 3000 });
+    return screen.findByRole('region', { name: 'Environment Check 详情' });
   }
 
   it('shows the checked tools, folder picker and current configuration when hovering the 环境就绪 badge', async () => {
-    const backend = await createTestApp();
-    harnesses.push(backend);
-    await saveDeepSeekKey(backend.baseUrl);
-    render(<App apiBaseUrl={backend.baseUrl} />);
+    const backend = await renderApp();
 
     const card = await openEnvironmentCheckCard(await screen.findByRole('button', { name: '环境就绪' }));
 
@@ -116,7 +109,7 @@ describe('App shell', () => {
     }
     expect(badge).toHaveFocus();
 
-    const card = await screen.findByRole('region', { name: 'Environment Check 详情' }, { timeout: 3000 });
+    const card = await screen.findByRole('region', { name: 'Environment Check 详情' });
     const deepseek = within(card).getByRole('listitem', { name: 'DeepSeek' });
     expect(deepseek).toHaveTextContent('✗');
     expect(deepseek).toHaveTextContent('仅影响非中文字幕翻译');
@@ -153,12 +146,13 @@ describe('App shell', () => {
 
     const pending = await screen.findByText('体检中…');
     await user.hover(pending);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    expect(screen.queryByRole('region', { name: 'Environment Check 详情' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '体检中…' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Environment Check 详情' })).not.toBeInTheDocument();
 
     healthGate.resolve();
-    expect(await screen.findByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
+    const badge = await screen.findByRole('button', { name: '翻译未配置' });
+    expect(screen.queryByRole('region', { name: 'Environment Check 详情' })).not.toBeInTheDocument();
+    await openEnvironmentCheckCard(badge);
   });
 
   it('marks the current page in the main navigation and switches pages from the keyboard', async () => {
@@ -201,13 +195,10 @@ describe('App shell', () => {
 
   it('opens the settings page from the 环境待配置 status when a binary is missing, even with DeepSeek configured', async () => {
     const user = userEvent.setup();
-    const backend = await createTestApp({
+    await renderApp({
       hostPlatform: createFakeHostPlatform('linux'),
       hostOverrides: { checkYtDlp: ytDlpNotFound },
     });
-    harnesses.push(backend);
-    await saveDeepSeekKey(backend.baseUrl);
-    render(<App apiBaseUrl={backend.baseUrl} />);
 
     await user.click(await screen.findByRole('button', { name: '环境待配置' }));
 

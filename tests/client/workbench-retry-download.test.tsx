@@ -2,20 +2,12 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { isJob } from '../../src/shared/payloadGuards.js';
+import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { readJson } from '../helpers/narrow.js';
 import { waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { makeEnglishTrack, makeSourceVideo, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
-import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-
-async function saveDeepSeekKey(harness: TestAppHarness, apiKey: string): Promise<void> {
-  const res = await fetch(`${harness.baseUrl}/api/settings`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ deepseek: { apiKey } }),
-  });
-  expect(res.status).toBe(200);
-}
+import { createTestApp } from '../helpers/testEnv.js';
 
 describe('Workbench: retry download', () => {
   const { harnesses } = trackLifecycleResources();

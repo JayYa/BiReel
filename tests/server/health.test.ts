@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
 import { isHealthResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -23,15 +24,6 @@ describe('GET /api/health', () => {
       await fs.rm(tempRoot, { recursive: true, force: true });
     }
   });
-
-  async function saveDeepSeekKey(app: TestAppHarness, apiKey: string): Promise<void> {
-    const res = await fetch(`${app.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey } }),
-    });
-    expect(res.status).toBe(200);
-  }
 
   async function fetchHealth(app: TestAppHarness) {
     const res = await fetch(`${app.baseUrl}/api/health`);

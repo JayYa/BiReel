@@ -221,6 +221,8 @@ export function createJobTransition(input: NewJobInput): JobTransition {
       durationText: video.durationText || '未知时长',
       qualityHeight: request.qualityHeight,
       qualityLabel: `${request.qualityHeight}p`,
+      orientation:
+        video.qualities.find((quality) => quality.height === request.qualityHeight)?.orientation ?? 'landscape',
       subtitleTrack: request.subtitleTrack,
       status: 'queued_download',
       downloadProgress: emptyDownloadProgress(),

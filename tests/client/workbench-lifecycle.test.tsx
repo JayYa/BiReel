@@ -351,6 +351,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
             qualities: [
               {
                 height: 1080,
+                orientation: 'landscape',
                 label: '1080p',
                 fps: 30,
                 estimatedSizeBytes: null,

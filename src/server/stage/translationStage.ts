@@ -9,7 +9,7 @@ import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { Clock } from '../clock.js';
 import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
-import { buildBilingualSubtitle } from '../subtitles/index.js';
+import { buildBilingualSubtitle, type SubtitleFontFiles } from '../subtitles/index.js';
 import { createDeepSeekAdapter } from '../deepseek.js';
 import type { StageDefinition } from './stage.js';
 
@@ -18,6 +18,7 @@ export interface TranslationStageDeps {
   preconditions: JobPreconditions;
   clock: Clock;
   videoFolders: VideoFolders;
+  loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
 }
 
 function translationFailureMessage(err: unknown): string {
@@ -33,7 +34,7 @@ function translationFailureMessage(err: unknown): string {
 export function translationStageDefinition(
   deps: TranslationStageDeps,
 ): StageDefinition<void, JobTranslationProgress, TranslationOutcome> {
-  const { settingsStore, preconditions, clock, videoFolders } = deps;
+  const { settingsStore, preconditions, clock, videoFolders, loadSubtitleFonts } = deps;
 
   return {
     name: '翻译',
@@ -50,10 +51,13 @@ export function translationStageDefinition(
       }
       const folder = videoFolders.at(job.output);
       const config = await settingsStore.getConfig();
+      const fonts = await loadSubtitleFonts();
       const bilingual = await buildBilingualSubtitle({
         sourceSubtitle: await folder.readSourceSubtitle(),
         subtitleTrack,
         videoTitle: job.title,
+        orientation: job.orientation,
+        fonts,
         deepSeek: createDeepSeekAdapter(config.deepseek, { clock }),
         clock,
         signal: handle.signal,

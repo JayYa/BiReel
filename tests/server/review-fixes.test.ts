@@ -22,6 +22,7 @@ function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
     qualities: overrides.qualities ?? [
       {
         height: 1080,
+        orientation: 'landscape',
         label: '1080p',
         fps: 60,
         estimatedSizeBytes: 50_000_000,

@@ -39,6 +39,7 @@ function storedJob(item: unknown): Job | null {
     ...item,
     revision: revisionOrZero(item.revision),
     translationProgress: translationProgressWithPhase(item.translationProgress),
+    orientation: item.orientation ?? 'landscape',
   };
   return isJob(candidate) ? candidate : null;
 }

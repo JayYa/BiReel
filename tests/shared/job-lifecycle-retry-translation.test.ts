@@ -30,6 +30,7 @@ function makeJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Job {
     durationText: '03:00',
     qualityHeight: 1080,
     qualityLabel: '1080p',
+    orientation: 'landscape',
     subtitleTrack,
     status,
     downloadProgress: {

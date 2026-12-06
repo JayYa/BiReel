@@ -12,6 +12,7 @@ import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
 import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import type { SettingsStore } from './settingsStore.js';
+import type { SubtitleFontFiles } from './subtitles/index.js';
 import type { VideoFolders } from './videoFolder/index.js';
 
 export interface JobOrchestratorOptions {
@@ -20,6 +21,7 @@ export interface JobOrchestratorOptions {
   hostAdapter: HostAdapter;
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
+  loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
   hostPlatform?: HostPlatform;
 }
 
@@ -74,6 +76,7 @@ export class JobOrchestrator {
       ytDlp: options.ytDlp,
       videoFolders: this.videoFolders,
       clock: this.clock,
+      loadSubtitleFonts: options.loadSubtitleFonts,
     });
   }
 

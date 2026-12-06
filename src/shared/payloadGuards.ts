@@ -20,6 +20,7 @@ import {
   JOB_STATUSES,
   TRANSLATION_PHASES,
   SUBTITLE_ORIGINS,
+  VIDEO_ORIENTATIONS,
   SUPPORTED_BROWSERS,
   YT_DLP_FAILURE_KINDS,
   type ApiErrorResponse,
@@ -50,6 +51,8 @@ import {
 } from './types.js';
 
 const isCookieMode = literal(...COOKIE_MODES);
+
+const isVideoOrientation = literal(...VIDEO_ORIENTATIONS);
 
 export const isCookieSource = oneOf<CookieSource>(
   objectOf<Exclude<CookieSource, { mode: 'browser' }>>({ mode: literal(...BROWSERLESS_COOKIE_MODES) }),
@@ -157,6 +160,7 @@ export const isSourceVideoDetails = objectOf<Omit<SourceVideo, keyof SourceVideo
   qualities: arrayOf(
     objectOf<VideoQuality>({
       height: isNumber,
+      orientation: isVideoOrientation,
       label: isString,
       fps: nullable(isNumber),
       estimatedSizeBytes: nullable(isNumber),
@@ -184,6 +188,7 @@ export const isJob = objectOf<Job>({
   durationText: isString,
   qualityHeight: isNumber,
   qualityLabel: isString,
+  orientation: isVideoOrientation,
   subtitleTrack: nullable(isSubtitleTrack),
   status: literal(...JOB_STATUSES),
   downloadProgress: objectOf<JobDownloadProgress>({

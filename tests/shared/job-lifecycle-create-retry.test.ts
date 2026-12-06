@@ -5,7 +5,7 @@ import {
   type DownloadDirCheck,
   type DownloadFacts,
 } from '../../src/shared/jobLifecycle.js';
-import type { CreateJobRequest, Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
+import type { CreateJobRequest, Job, JobStatus, SubtitleTrack, VideoQuality } from '../../src/shared/types.js';
 
 const MISSING_KEY = {
   ok: false,
@@ -72,7 +72,7 @@ const EMPTY_PROGRESS = {
   etaText: null,
 };
 
-function request(subtitleTrack: SubtitleTrack | null): CreateJobRequest {
+function request(subtitleTrack: SubtitleTrack | null, qualities: VideoQuality[] = []): CreateJobRequest {
   return {
     video: {
       videoId: 'lcVid000001',
@@ -84,7 +84,7 @@ function request(subtitleTrack: SubtitleTrack | null): CreateJobRequest {
       thumbnailUrl: null,
       durationSeconds: null,
       durationText: '',
-      qualities: [],
+      qualities,
       defaultQualityHeight: null,
       subtitleTracks: [],
       defaultSubtitleTrackId: null,
@@ -106,6 +106,7 @@ function existingJob(status: JobStatus, subtitleTrack: SubtitleTrack | null): Jo
     durationText: '03:00',
     qualityHeight: 1080,
     qualityLabel: '1080p',
+    orientation: 'landscape',
     subtitleTrack,
     status,
     downloadProgress: { ...EMPTY_PROGRESS, percent: 42, speedText: '1 MiB/s' },
@@ -158,6 +159,7 @@ function queuedNewJob(subtitleTrack: SubtitleTrack | null): Job {
     durationText: '未知时长',
     qualityHeight: 720,
     qualityLabel: '720p',
+    orientation: 'landscape',
     subtitleTrack,
     status: 'queued_download',
     downloadProgress: EMPTY_PROGRESS,
@@ -186,6 +188,30 @@ describe('Creating a Job', () => {
 
   it('with a non-Chinese subtitle is queued for download once DeepSeek is configured', () => {
     expect(newJob(NON_CHINESE, true)).toEqual({ ok: true, job: queuedNewJob(NON_CHINESE) });
+  });
+
+  it.each([
+    ['portrait', 'portrait', 720],
+    ['landscape', 'landscape', 720],
+    ['landscape', 'portrait', 1080],
+  ] as const)('is %s when the 720p Job is offered a %s Video Quality at %ip', (expected, orientation, height) => {
+    const quality = (h: number, o: VideoQuality['orientation']): VideoQuality => ({
+      height: h,
+      orientation: o,
+      label: `${h}p`,
+      fps: 30,
+      estimatedSizeBytes: null,
+      estimatedSizeText: null,
+    });
+    const created = createJobTransition({
+      id: 'new-job',
+      now: '2026-02-02T00:00:00.000Z',
+      request: request(null, [quality(height, orientation), quality(480, 'portrait')]),
+      facts: facts(true),
+      resolveLayout,
+    });
+
+    expect(created).toMatchObject({ ok: true, job: { orientation: expected } });
   });
 
   it('with a non-Chinese subtitle is refused while no DeepSeek key is configured', () => {

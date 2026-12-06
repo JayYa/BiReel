@@ -3,6 +3,7 @@ import type { Clock } from '../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
 import type { SettingsStore } from '../settingsStore.js';
+import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import { downloadStageDefinition, type DownloadEnqueueOptions } from './downloadStage.js';
@@ -18,6 +19,7 @@ export interface JobPipelineOptions {
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   clock: Clock;
+  loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
 }
 
 export interface JobPipeline {
@@ -28,12 +30,12 @@ export interface JobPipeline {
 }
 
 export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
-  const { jobLedger, settingsStore, preconditions, ytDlp, videoFolders, clock } = options;
+  const { jobLedger, settingsStore, preconditions, ytDlp, videoFolders, clock, loadSubtitleFonts } = options;
   const cancelling = new Map<string, number>();
   const heldHandOffs = new Set<string>();
 
   const translationStage = createStage(
-    translationStageDefinition({ settingsStore, preconditions, clock, videoFolders }),
+    translationStageDefinition({ settingsStore, preconditions, clock, videoFolders, loadSubtitleFonts }),
     { jobLedger, clock, onSettled: () => {} },
   );
   const downloadStage = createStage(downloadStageDefinition({ preconditions, ytDlp, videoFolders, clock }), {

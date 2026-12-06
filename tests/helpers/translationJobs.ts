@@ -13,7 +13,14 @@ export function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVid
     durationSeconds: overrides.durationSeconds ?? 180,
     durationText: overrides.durationText ?? '03:00',
     qualities: overrides.qualities ?? [
-      { height: 1080, label: '1080p', fps: 60, estimatedSizeBytes: 50_000_000, estimatedSizeText: '约 47.7 MB' },
+      {
+        height: 1080,
+        orientation: 'landscape',
+        label: '1080p',
+        fps: 60,
+        estimatedSizeBytes: 50_000_000,
+        estimatedSizeText: '约 47.7 MB',
+      },
     ],
     defaultQualityHeight: overrides.defaultQualityHeight ?? 1080,
     subtitleTracks: overrides.subtitleTracks ?? [],

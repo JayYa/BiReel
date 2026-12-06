@@ -1,6 +1,7 @@
-import type { SubtitleTrack } from '../../shared/types.js';
+import type { SubtitleTrack, VideoOrientation } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import type { DeepSeekPort } from './deepSeekPort.js';
+import { subsetSubtitleFonts, type SubtitleFontFiles } from './fontEmbedding.js';
 import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from './pipeline.js';
 import { preAnalyzeSubtitle } from './preAnalysis.js';
 import { translateSubtitleCues, type TranslationProgress } from './translator.js';
@@ -9,6 +10,8 @@ export interface BilingualSubtitleInput {
   sourceSubtitle: string;
   subtitleTrack: Pick<SubtitleTrack, 'languageName' | 'languageCode' | 'origin'>;
   videoTitle: string;
+  orientation: VideoOrientation;
+  fonts: SubtitleFontFiles;
   deepSeek: DeepSeekPort;
   clock: Clock;
   signal: AbortSignal;
@@ -49,8 +52,14 @@ export async function buildBilingualSubtitle(input: BilingualSubtitleInput): Pro
     onProgress: input.onProgress,
   });
 
+  const embeddedFonts = await subsetSubtitleFonts(input.fonts, bilingualCues);
+
   return {
-    assContent: renderBilingualAss(bilingualCues, { title: videoTitle }),
+    assContent: renderBilingualAss(bilingualCues, {
+      title: videoTitle,
+      orientation: input.orientation,
+      embeddedFonts,
+    }),
     totalCues: cues.length,
   };
 }

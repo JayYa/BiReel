@@ -111,8 +111,8 @@ Matching rules:
 
 Stable handles in this app (all Chinese UI, `zh-CN`):
 
-- Shell: `navigation "主导航"` with buttons `工作台` and `设置`. The health badge shows the text `环境就绪`, the button `环境待配置` when a tool is missing, or `体检中…` while loading.
-- Workbench, read-only: the `当前运行状态` heading with `默认下载路径` and `DeepSeek 翻译配置` status text, and `button "调整配置"`.
+- Shell: `navigation "主导航"` with buttons `工作台` and `设置`. The Environment Check badge is a button in every state: `环境就绪`, `翻译未配置` (tools found but no DeepSeek key, which is the baseline here), or `环境待配置` (a tool is missing). It reads `体检中…` while loading. Clicking it opens settings. Focusing it (Tab from `设置`) opens `region "环境检查详情"`.
+- Workbench: `textbox "YouTube 视频链接"`, `button "解析"` (manual-only), and `region "任务列表"`.
 - Settings: `button "保存设置"` and the toast `listitem "设置已保存"`. Textboxes `默认下载路径`, `自定义 yt-dlp 路径（可选）`, and `自定义 ffmpeg 路径（可选）`. `button "重新检测"`, `region "yt-dlp"`, and `region "ffmpeg"`. `radiogroup "YouTube Cookie Source 模式"` with radios `不使用`, `扩展同步（推荐）`, and `从 Firefox 读取`.
 
 The feature map in [`features/README.md`](features/README.md) has the full per-feature recipes. Read its index before driving.

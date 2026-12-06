@@ -1,19 +1,21 @@
 # App shell and health badge
 
-Every page shares a top bar with the BiReel brand, a `主导航` navigation that switches between `工作台` and `设置`, and an environment badge. The badge shows `环境就绪` when yt-dlp and ffmpeg are found. Otherwise, it shows a `环境待配置` button that opens settings. If the initial data load fails, an alert with `重试` appears above the page.
+Every page shares a top bar with the BiReel brand, a `主导航` navigation that switches between `工作台` and `设置`, and an environment badge. The badge is the Environment Check result and is a button in all three states: `环境就绪` (yt-dlp, ffmpeg and DeepSeek ready), `翻译未配置` (tools found, DeepSeek not configured), and `环境待配置` (a tool is missing; this wins over DeepSeek). Clicking it opens settings. Hovering or focusing it opens a card, `region "环境检查详情"`, listing 检测项, 其他检测 and 当前配置. If the initial data load fails, an alert with `重试` appears above the page.
 
 ## Sub-features
 
 - `shell-nav` switches between `工作台` and `设置`. The active button carries `aria-current="page"`.
-- `shell-badge-ready` shows the `环境就绪` text when both tools are available.
+- `shell-badge-ready` shows the `环境就绪` button when both tools are available and DeepSeek is configured. Needs a DeepSeek key, so it is manual-only here.
+- `shell-badge-translation` shows the `翻译未配置` button when both tools are available and no DeepSeek key is saved. This is the baseline state of a verify run.
 - `shell-badge-missing` shows a `环境待配置` button when a tool is missing. Choosing it opens settings.
+- `shell-badge-card` opens `region "环境检查详情"` on hover or keyboard focus. It lists yt-dlp, ffmpeg and DeepSeek (✓/✗ with version, path or model), the folder picker, the default download path and the Cookie Source.
 - `shell-load-error` shows an alert with `重试` when settings, health, or the jobs request fails.
 
 ## How to get to it (user POV)
 
 - Open the app URL. The workbench is the default page.
 - Choose `工作台` or `设置` in the top bar.
-- Choose the `环境待配置` badge.
+- Choose the Environment Check badge in any state.
 
 ## Driving it with bireel-verify
 
@@ -23,15 +25,17 @@ Preconditions:
 - For `shell-badge-missing`, a missing tool is needed. Create it through settings as described in [environment-check](./environment-check.md), not by editing `PATH`.
 
 - **Initial page.** Run `$B goto` and then `$B wait --role navigation --name 主导航`. The snapshot shows the `banner` with `BiReel`, buttons `工作台` and `设置`, and the heading `粘贴 YouTube 链接，解析清晰度与双语字幕`.
-- **Badge ready.** Run `$B wait --role StaticText --name 环境就绪`. The text is present, and `$B count --role button --name 环境待配置` prints `0`.
+- **Badge baseline.** Run `$B wait --role button --name 翻译未配置`. `$B count --role button --name 环境待配置` prints `0`.
+- **Card.** Run `$B click --role button --name 设置`, `$B click --role button --name 工作台`, then `$B press --key Tab` twice to focus the badge. Run `$B wait --name-contains 仅影响非中文字幕翻译`, then capture `$B snapshot --out shell/card.aria.txt`. `region "环境检查详情"` lists yt-dlp and ffmpeg with ✓, DeepSeek with ✗, `文件夹选择器`, `默认下载路径` with the run's download dir, and `Cookie Source` `未使用`. Pressing Enter on the focused badge opens settings.
 - **To settings.** Run `$B click --role button --name 设置` and then `$B wait --role heading --name 环境体检`. The workbench heading is gone, and the settings sections appear.
-- **Back.** Run `$B click --role button --name 工作台` and then `$B wait --role heading --name 当前运行状态`. Do not use the link field or `解析`; inspect is manual-only.
+- **Back.** Run `$B click --role button --name 工作台` and then `$B wait --role region --name 任务列表`. `$B count --role heading --name 当前运行状态` prints `0`. Do not use the link field or `解析`; inspect is manual-only.
 - **Active tab.** Run `$B text --out shell/active.txt`, and capture `$B screenshot --out shell/active.png`. The ARIA snapshot does not print `aria-current`, so prove the active tab with the screenshot, where the active button is highlighted.
 - **Badge missing.** After a bad custom yt-dlp path is saved, run `$B wait --role button --name 环境待配置`, then `$B click --role button --name 环境待配置`. The settings page opens, and `region "yt-dlp"` shows `未检测到`.
 
 ## Gotchas
 
-- `环境就绪` is plain text, not a button. Match it with `--role StaticText`.
+- The badge is a button in every state. `体检中…` is plain text and opens no card.
+- The card opens after a short hover delay. Use `wait`, not an immediate `snapshot`.
 - While health is loading, the badge reads `体检中…`. Wait for the final state.
 - No safe user path triggers `shell-load-error` against a live server. Stopping the server mid-run triggers it, but that also breaks `doctor`. Report this sub-feature as not exercised unless the task is specifically about it.
 - The window title is `BiReel — YouTube 双语字幕视频下载工具`. It appears as the `RootWebArea` name in snapshots and identifies the app in evidence.

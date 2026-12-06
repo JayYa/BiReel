@@ -68,8 +68,12 @@ _Avoid_: Step, phase, pass
 The module that hands each **Job** to the download **Stage** and then the translation **Stage**; it owns enqueueing, the hand-off between them, cancelling and shutdown.
 _Avoid_: Job runner, stage manager, scheduler
 
+**Download Root**:
+The user-configured parent directory under which every **Video Folder** is created.
+_Avoid_: Default download directory, download path, output root
+
 **Video Folder**:
-The per-video subdirectory inside the configured default download path that stores a **Source Video**'s downloaded video, **Source Subtitle**, and **Bilingual Subtitle**; re-running a **Job** for the same **Source Video** overwrites files in place.
+The per-video subdirectory inside the **Download Root** that stores a **Source Video**'s downloaded video, **Source Subtitle**, and **Bilingual Subtitle**; re-running a **Job** for the same **Source Video** overwrites files in place.
 _Avoid_: Output path, download dir, task folder
 
 **Cookie Source**:

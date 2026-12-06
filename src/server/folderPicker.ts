@@ -14,7 +14,13 @@ export class FolderPickerUnavailableError extends CodedError<typeof FOLDER_PICKE
   }
 }
 
+const WINDOWS_DPI_AWARENESS =
+  'try { Add-Type -Namespace BiReel -Name Dpi -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();\'; ' +
+  'if (-not [BiReel.Dpi]::SetProcessDpiAwarenessContext([IntPtr]-4)) { [void][BiReel.Dpi]::SetProcessDPIAware() } } ' +
+  'catch { try { [void][BiReel.Dpi]::SetProcessDPIAware() } catch {} }';
+
 const WINDOWS_FOLDER_PICKER_SCRIPT = [
+  WINDOWS_DPI_AWARENESS,
   'Add-Type -AssemblyName System.Windows.Forms',
   'Add-Type -AssemblyName System.Drawing',
   '[System.Windows.Forms.Application]::EnableVisualStyles()',

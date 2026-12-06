@@ -77,6 +77,29 @@ describe('Folder picker on macOS', () => {
   });
 });
 
+describe('Folder picker on Windows', () => {
+  it('declares per-monitor DPI awareness before creating any window so the dialog renders crisply', async () => {
+    const commands = createFakeCommandRunner({
+      async execFile() {
+        return { stdout: 'D:\\Videos', stderr: '' };
+      },
+    });
+    const host = createFakeHostPlatform('win32', { commands });
+    const adapter = createSystemHostAdapter({ hostPlatform: host });
+
+    await adapter.pickFolder();
+
+    const { args } = required(commands.commands[0], 'picker command');
+    const script = required(args[args.length - 1], 'powershell script');
+    const perMonitorV2 = script.indexOf('SetProcessDpiAwarenessContext([IntPtr]-4)');
+    const systemAwareFallback = script.lastIndexOf('SetProcessDPIAware()');
+    const firstWindow = script.indexOf('EnableVisualStyles');
+    expect(perMonitorV2).toBeGreaterThanOrEqual(0);
+    expect(systemAwareFallback).toBeGreaterThanOrEqual(0);
+    expect(firstWindow).toBeGreaterThan(Math.max(perMonitorV2, systemAwareFallback));
+  });
+});
+
 describe('Folder picker on Linux', () => {
   it('runs zenity directory selection with the Chinese title and initial directory', async () => {
     const commands = createFakeCommandRunner({

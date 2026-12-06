@@ -70,7 +70,7 @@ _Avoid_: Job runner, stage manager, scheduler
 
 **Download Root**:
 The user-configured parent directory under which every **Video Folder** is created.
-_Avoid_: Default download directory, download path, output root
+_Avoid_: Output root, base directory
 
 **Video Folder**:
 The per-video subdirectory inside the **Download Root** that stores a **Source Video**'s downloaded video, **Source Subtitle**, and **Bilingual Subtitle**; re-running a **Job** for the same **Source Video** overwrites files in place.
@@ -89,5 +89,5 @@ The youtube.com cookies most recently pushed by the **Companion Extension**, mir
 _Avoid_: Uploaded cookies, cookies.txt, imported cookies
 
 **Environment Check**:
-A check of whether BiReel can work on this machine: whether the required tools (yt-dlp and ffmpeg) are usable, and whether the translation service (DeepSeek) is configured. Missing tools block all downloads. A missing translation configuration blocks only translating non-Chinese **Subtitle Tracks**. The default download path and **Cookie Source** are shown alongside it but are not part of it.
+A check of whether BiReel can work on this machine: whether the required tools (yt-dlp and ffmpeg) are usable, and whether the translation service (DeepSeek) is configured. Missing tools block all downloads. A missing translation configuration blocks only translating non-Chinese **Subtitle Tracks**. The **Download Root** and **Cookie Source** are shown alongside it but are not part of it.
 _Avoid_: Health, status, runtime status, readiness

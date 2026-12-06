@@ -14,6 +14,7 @@ import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
 interface RecordedHostCalls {
   checkYtDlpPaths: Array<string | undefined>;
   checkFfmpegPaths: Array<string | undefined>;
+  latestYtDlpReleaseFetches: number;
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
@@ -28,6 +29,7 @@ export function createFakeHostAdapter(overrides: Partial<HostAdapter> = {}, base
   const calls: RecordedHostCalls = {
     checkYtDlpPaths: [],
     checkFfmpegPaths: [],
+    latestYtDlpReleaseFetches: 0,
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
@@ -61,6 +63,13 @@ export function createFakeHostAdapter(overrides: Partial<HostAdapter> = {}, base
         version: '7.1.1',
         resolvedPath: customPath || 'ffmpeg',
       };
+    },
+    async fetchLatestYtDlpRelease() {
+      calls.latestYtDlpReleaseFetches += 1;
+      if (overrides.fetchLatestYtDlpRelease) {
+        return overrides.fetchLatestYtDlpRelease();
+      }
+      return '2026.08.19';
     },
     async pickFolder(initialDir) {
       calls.pickFolderInitialDirs.push(initialDir);

@@ -14,7 +14,7 @@ On the settings page, the user can change the default download path, the YouTube
 ## How to get to it (user POV)
 
 - Choose `设置` in the `主导航` navigation.
-- Choose the Environment Check badge in the top bar (`环境就绪`, `翻译未配置` or `环境待配置`).
+- Choose the Environment Check badge in the top bar (`环境就绪`, `翻译未配置`, `工具可更新` or `环境待配置`).
 
 ## Driving it with bireel-verify
 
@@ -39,3 +39,4 @@ Preconditions:
 - Do not choose `选择文件夹`. It opens a native OS folder dialog on the user's desktop, and headless verification cannot dismiss it.
 - The `设置已保存` toast disappears after a few seconds. Wait for it right after `保存设置`, then capture the snapshot immediately.
 - If you navigate to `工作台` before saving, your edits are discarded without a warning.
+- `保存设置` reloads the Environment Check with a plain `GET /api/health` (the cached latest yt-dlp release is reused); only `重新检测` sends `?refresh=1`. After saving, the badge returns to the run's baseline, which is `工具可更新` rather than `翻译未配置` when a local tool is outdated.

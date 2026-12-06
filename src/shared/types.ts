@@ -92,8 +92,17 @@ export interface BinaryHealth {
   installCommand: string | null;
   installInstruction: string;
   installHint: string;
+  outdated: boolean;
+  versionBaseline: ToolVersionBaseline | null;
+  upgradeCommand: string | null;
+  upgradeInstruction: string;
+  upgradeNote: string;
   error?: string;
 }
+
+export type ToolVersionBaseline =
+  | { kind: 'minimum'; version: string }
+  | { kind: 'latest'; version: string | null; isEstimate: boolean };
 
 export const FOLDER_PICKER_UNAVAILABLE_MESSAGE =
   '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
@@ -107,7 +116,7 @@ export interface FolderPickerHealth {
   tool: FolderPickerTool | null;
 }
 
-export const HEALTH_STATUSES = ['ready', 'translation_unconfigured', 'missing_dependencies'] as const;
+export const HEALTH_STATUSES = ['ready', 'translation_unconfigured', 'tools_outdated', 'missing_dependencies'] as const;
 
 export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 

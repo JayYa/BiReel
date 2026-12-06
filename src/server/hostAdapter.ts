@@ -17,6 +17,7 @@ export interface BinaryVersionResult {
 export interface HostAdapter {
   checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
   checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
+  fetchLatestYtDlpRelease(): Promise<string | null>;
   pickFolder(initialDir?: string): Promise<string | null>;
   checkFolderPicker(): Promise<FolderPickerHealth>;
   openFolder(folderPath: string): Promise<void>;
@@ -200,6 +201,28 @@ async function probeManagedBinary(
   }
 }
 
+const YT_DLP_LATEST_RELEASE_URL = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest';
+const YT_DLP_LATEST_RELEASE_TIMEOUT_MS = 3000;
+
+export interface YtDlpLatestReleaseSource {
+  url?: string;
+  timeoutMs?: number;
+}
+
+async function fetchLatestYtDlpRelease(source: YtDlpLatestReleaseSource): Promise<string | null> {
+  try {
+    const response = await fetch(source.url ?? YT_DLP_LATEST_RELEASE_URL, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'BiReel' },
+      signal: AbortSignal.timeout(source.timeoutMs ?? YT_DLP_LATEST_RELEASE_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    return isRecord(body) && typeof body.tag_name === 'string' && body.tag_name.trim() ? body.tag_name.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 function formatExecError(err: unknown): string {
   if (isRecord(err)) {
     if (err.code === 'ENOENT') {
@@ -246,6 +269,7 @@ function spawnDetached(
 
 export interface SystemHostAdapterOptions {
   hostPlatform?: HostPlatform;
+  ytDlpLatestRelease?: YtDlpLatestReleaseSource;
 }
 
 export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}): HostAdapter {
@@ -257,6 +281,10 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
 
     checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
       return probeManagedBinary(host, 'ffmpeg', customPath, ['-version'], parseFfmpegVersion);
+    },
+
+    fetchLatestYtDlpRelease(): Promise<string | null> {
+      return fetchLatestYtDlpRelease(options.ytDlpLatestRelease ?? {});
     },
 
     pickFolder(initialDir?: string): Promise<string | null> {

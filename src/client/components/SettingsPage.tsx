@@ -21,11 +21,19 @@ interface SettingsPageProps {
   api: BiReelApiClient;
   health: HealthResponse | null;
   settings: PublicSettings | null;
-  onRefreshHealth: () => Promise<void>;
+  onReloadHealth: () => Promise<void>;
+  onRecheckHealthUncached: () => Promise<void>;
   onSettingsSaved: (updated: PublicSettings) => void;
 }
 
-export function SettingsPage({ api, health, settings, onRefreshHealth, onSettingsSaved }: SettingsPageProps) {
+export function SettingsPage({
+  api,
+  health,
+  settings,
+  onReloadHealth,
+  onRecheckHealthUncached,
+  onSettingsSaved,
+}: SettingsPageProps) {
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
@@ -88,7 +96,7 @@ export function SettingsPage({ api, health, settings, onRefreshHealth, onSetting
       setApiKeyInput('');
       setClearSavedApiKey(false);
       toast.success('设置已保存');
-      await onRefreshHealth();
+      await onReloadHealth();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : '保存设置失败');
     }
@@ -98,7 +106,7 @@ export function SettingsPage({ api, health, settings, onRefreshHealth, onSetting
     <form className="stack" onSubmit={(event) => event.preventDefault()}>
       <EnvironmentCheckSection
         health={health}
-        onRefreshHealth={onRefreshHealth}
+        onRecheckHealthUncached={onRecheckHealthUncached}
         ytDlpPath={ytDlpPath}
         onYtDlpPathChange={setYtDlpPath}
         ffmpegPath={ffmpegPath}

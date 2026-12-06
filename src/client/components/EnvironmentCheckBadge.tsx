@@ -1,13 +1,15 @@
-import { AlertTriangle, CheckCircle2, type LucideIcon } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, type LucideIcon } from 'lucide-react';
 import { Button } from '@ui-sdk/react/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@ui-sdk/react/hover-card';
 import { type ReactNode, useId } from 'react';
 import type { BinaryHealth, HealthResponse, HealthStatus, PublicSettings } from '../../shared/types.js';
 import { describeCookieSource } from './settings/cookieSource.js';
+import { versionBaselineLabel } from '../../shared/toolVersionBaseline.js';
 
 const BADGE_BY_STATUS: Record<HealthStatus, { label: string; Icon: LucideIcon }> = {
   ready: { label: '环境就绪', Icon: CheckCircle2 },
   translation_unconfigured: { label: '翻译未配置', Icon: AlertTriangle },
+  tools_outdated: { label: '工具可更新', Icon: AlertCircle },
   missing_dependencies: { label: '环境待配置', Icon: AlertTriangle },
 };
 
@@ -55,11 +57,13 @@ export function EnvironmentCheckBadge({ health, settings, onOpenSettings }: Envi
 }
 
 function BinaryItem({ name, binary }: { name: string; binary: BinaryHealth }) {
+  const baseline = binary.outdated ? versionBaselineLabel(binary.versionBaseline) : null;
   return (
-    <CheckItem name={name} ok={binary.available}>
+    <CheckItem name={name} ok={binary.available} outdated={binary.outdated}>
       {binary.available ? (
         <>
           <span>{binary.version ?? '版本未知'}</span>
+          {baseline && <span>（{baseline}）</span>}
           <code>{binary.resolvedPath}</code>
         </>
       ) : (
@@ -69,13 +73,30 @@ function BinaryItem({ name, binary }: { name: string; binary: BinaryHealth }) {
   );
 }
 
-function CheckItem({ name, ok, children }: { name: string; ok: boolean; children: ReactNode }) {
+const CHECK_MARKS = {
+  passed: { label: '通过', symbol: '✓' },
+  outdated: { label: '可更新', symbol: '!' },
+  failed: { label: '未通过', symbol: '✗' },
+} as const;
+
+function CheckItem({
+  name,
+  ok,
+  outdated = false,
+  children,
+}: {
+  name: string;
+  ok: boolean;
+  outdated?: boolean;
+  children: ReactNode;
+}) {
+  const mark = CHECK_MARKS[!ok ? 'failed' : outdated ? 'outdated' : 'passed'];
   return (
     <ConfigItem
       name={name}
       mark={
-        <span role="img" aria-label={ok ? '通过' : '未通过'}>
-          {ok ? '✓' : '✗'}
+        <span role="img" aria-label={mark.label}>
+          {mark.symbol}
         </span>
       }
     >

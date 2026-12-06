@@ -3,14 +3,18 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
+  BinaryHealth,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
   FolderPickerHealth,
   HealthResponse,
+  HealthStatus,
+  HostPlatformName,
   InspectVideoResponse,
   Job,
   JobsListResponse,
+  ManagedBinaryName,
   OpenVideoFolderResponse,
   PickFolderResponse,
   PublicSettings,
@@ -20,7 +24,7 @@ import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js'
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { installGuidanceFor } from './installGuidance.js';
+import { toolGuidanceFor } from './toolGuidance.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
 import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
@@ -30,6 +34,8 @@ import { isDeepSeekConfigured, SettingsSaveError, SettingsStore, settingsUpdateI
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
+import { assessFfmpegVersion, assessYtDlpVersion, type ToolVersionAssessment } from './toolVersions.js';
+import { createYtDlpLatestRelease } from './ytDlpLatestRelease.js';
 import { createYtDlp } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
@@ -40,6 +46,10 @@ export interface CreateAppOptions {
   staticDir?: string;
 }
 
+export interface HealthCheckOptions {
+  refreshLatestRelease: boolean;
+}
+
 export interface BiReelApp {
   expressApp: Express;
   server: http.Server;
@@ -48,7 +58,7 @@ export interface BiReelApp {
   jobLedger: JobLedger;
   jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
-  checkHealth: () => Promise<HealthResponse>;
+  checkHealth: (options: HealthCheckOptions) => Promise<HealthResponse>;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
 }
@@ -75,6 +85,31 @@ async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Prom
     console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
     return { available: false, tool: null };
   }
+}
+
+function binaryHealthOf(
+  platform: HostPlatformName,
+  binary: ManagedBinaryName,
+  check: BinaryVersionResult,
+  customPath: string,
+  assessment: ToolVersionAssessment,
+): BinaryHealth {
+  return {
+    available: check.available,
+    version: check.version,
+    resolvedPath: check.resolvedPath,
+    customPath,
+    ...toolGuidanceFor(platform, binary),
+    outdated: assessment.outdated,
+    versionBaseline: assessment.versionBaseline,
+    ...(check.error ? { error: check.error } : {}),
+  };
+}
+
+function environmentStatusOf(binaries: BinaryHealth[], deepseekConfigured: boolean): HealthStatus {
+  if (binaries.some((binary) => !binary.available)) return 'missing_dependencies';
+  if (binaries.some((binary) => binary.outdated)) return 'tools_outdated';
+  return deepseekConfigured ? 'ready' : 'translation_unconfigured';
 }
 
 function jobIdParamOf(req: Request): string {
@@ -113,7 +148,14 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
   });
 
-  const checkHealth = async (): Promise<HealthResponse> => {
+  const ytDlpLatestRelease = createYtDlpLatestRelease({ hostAdapter, clock: hostPlatform.clock });
+
+  const assessYtDlp = async (check: BinaryVersionResult, refresh: boolean): Promise<ToolVersionAssessment> => {
+    const latest = check.available ? await ytDlpLatestRelease.lookup({ refresh }) : null;
+    return assessYtDlpVersion(check, latest, hostPlatform.clock.now());
+  };
+
+  const checkHealth = async ({ refreshLatestRelease }: HealthCheckOptions): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
     const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
     const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
@@ -123,37 +165,26 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
     ]);
 
-    const requiredToolsAvailable = ytDlpCheck.available && ffmpegCheck.available;
     const deepseekConfigured = isDeepSeekConfigured(config);
-    const ytDlpGuidance = installGuidanceFor(hostPlatform.platform, 'yt-dlp');
-    const ffmpegGuidance = installGuidanceFor(hostPlatform.platform, 'ffmpeg');
+    const ytDlp = binaryHealthOf(
+      hostPlatform.platform,
+      'yt-dlp',
+      ytDlpCheck,
+      config.binaries.ytDlpPath,
+      await assessYtDlp(ytDlpCheck, refreshLatestRelease),
+    );
+    const ffmpeg = binaryHealthOf(
+      hostPlatform.platform,
+      'ffmpeg',
+      ffmpegCheck,
+      config.binaries.ffmpegPath,
+      assessFfmpegVersion(ffmpegCheck),
+    );
     return {
-      status: !requiredToolsAvailable
-        ? 'missing_dependencies'
-        : deepseekConfigured
-          ? 'ready'
-          : 'translation_unconfigured',
+      status: environmentStatusOf([ytDlp, ffmpeg], deepseekConfigured),
       platform: hostPlatform.platform,
-      ytDlp: {
-        available: ytDlpCheck.available,
-        version: ytDlpCheck.version,
-        resolvedPath: ytDlpCheck.resolvedPath,
-        customPath: config.binaries.ytDlpPath,
-        installCommand: ytDlpGuidance.installCommand,
-        installInstruction: ytDlpGuidance.instruction,
-        installHint: ytDlpGuidance.installHint,
-        ...(ytDlpCheck.error ? { error: ytDlpCheck.error } : {}),
-      },
-      ffmpeg: {
-        available: ffmpegCheck.available,
-        version: ffmpegCheck.version,
-        resolvedPath: ffmpegCheck.resolvedPath,
-        customPath: config.binaries.ffmpegPath,
-        installCommand: ffmpegGuidance.installCommand,
-        installInstruction: ffmpegGuidance.instruction,
-        installHint: ffmpegGuidance.installHint,
-        ...(ffmpegCheck.error ? { error: ffmpegCheck.error } : {}),
-      },
+      ytDlp,
+      ffmpeg,
       folderPicker,
       deepseek: { configured: deepseekConfigured, model: config.deepseek.model },
     };
@@ -163,8 +194,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.use(loopbackGuard);
   expressApp.use(express.json({ limit: '2mb' }));
 
-  expressApp.get('/api/health', async (_req: Request, res: Response<HealthResponse>) => {
-    const health = await checkHealth();
+  expressApp.get('/api/health', async (req: Request, res: Response<HealthResponse>) => {
+    const health = await checkHealth({ refreshLatestRelease: req.query.refresh === '1' });
     res.json(health);
   });
 

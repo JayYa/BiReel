@@ -47,23 +47,28 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     };
   }, []);
 
-  const refreshHealth = useCallback(async () => {
-    if (!mountedRef.current) return;
-    try {
-      const nextHealth = await api.fetchHealth();
+  const fetchHealthInto = useCallback(
+    async (options: { refresh: boolean }) => {
       if (!mountedRef.current) return;
-      setHealth(nextHealth);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
-    }
-  }, [api]);
+      try {
+        const nextHealth = await api.fetchHealth(options);
+        if (!mountedRef.current) return;
+        setHealth(nextHealth);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
+      }
+    },
+    [api],
+  );
+  const reloadHealth = useCallback(() => fetchHealthInto({ refresh: false }), [fetchHealthInto]);
+  const recheckHealthUncached = useCallback(() => fetchHealthInto({ refresh: true }), [fetchHealthInto]);
 
   const loadInitialData = useCallback((): Promise<void> => {
     const isActive = () => activeApiRef.current === api;
     if (!isActive()) return Promise.resolve();
     const settingsRevision = settingsRevisionRef.current;
-    return Promise.all([api.fetchSettings(), api.fetchHealth(), api.fetchJobs()])
+    return Promise.all([api.fetchSettings(), api.fetchHealth({ refresh: false }), api.fetchJobs()])
       .then(([nextSettings, nextHealth, nextJobs]) => {
         if (!isActive()) return;
         setLoadError(null);
@@ -171,7 +176,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             api={api}
             health={health}
             settings={settings}
-            onRefreshHealth={refreshHealth}
+            onReloadHealth={reloadHealth}
+            onRecheckHealthUncached={recheckHealthUncached}
             onSettingsSaved={(updated) => {
               settingsRevisionRef.current += 1;
               setSettings(updated);

@@ -38,11 +38,13 @@ body {
   background: color-mix(in oklch, var(--ui-primary) 12%, transparent);
 }
 
-/* 翻译未配置：琥珀细描边 + 琥珀图标，提示「仍可下载，但翻译需要配置」，不用实心琥珀 */
-[data-environment-check='translation_unconfigured'] {
+/* 翻译未配置 / 工具可更新：琥珀细描边 + 琥珀图标，提示「仍可使用，但有一项需要处理」，不用实心琥珀 */
+[data-environment-check='translation_unconfigured'],
+[data-environment-check='tools_outdated'] {
   border-color: var(--ui-primary);
 }
 
-[data-environment-check='translation_unconfigured'] svg.lucide {
+[data-environment-check='translation_unconfigured'] svg.lucide,
+[data-environment-check='tools_outdated'] svg.lucide {
   color: var(--ui-primary);
 }

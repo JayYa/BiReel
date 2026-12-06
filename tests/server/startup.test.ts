@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatStartupHealthLines, startBiReelServer } from '../../src/server/bootstrap.js';
+import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
 import { freeFetchSafePort, listenOnFetchSafePort } from '../helpers/ports.js';
@@ -77,7 +78,7 @@ describe('BiReel server startup and static hosting', () => {
 
   it.each([
     ['darwin', ['brew install yt-dlp', 'brew install ffmpeg']],
-    ['linux', ['pipx install yt-dlp', '用发行版包管理器安装（如 `sudo apt install ffmpeg`）']],
+    ['linux', ['pipx install yt-dlp', '用发行版包管理器安装（如 sudo apt install ffmpeg）']],
   ] as const)('prints %s install guidance in the startup console summary', async (platform, expectedGuidance) => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
     const missing = async () => ({
@@ -105,6 +106,83 @@ describe('BiReel server startup and static hosting', () => {
       expect(text).toContain(guidance);
     }
     expect(text).not.toContain('winget');
+  });
+
+  it('flags an outdated ffmpeg with the minimum version and upgrade guidance in the startup console summary', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const { adapter } = createFakeHostAdapter({
+      checkFfmpeg: async () => ({ available: true, version: '4.4.2', resolvedPath: 'ffmpeg' }),
+    });
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('win32'),
+      port: await freeFetchSafePort(),
+      host: '127.0.0.1',
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
+
+    const [ytDlpLine, ffmpegLine] = formatStartupHealthLines(started.health);
+    expect(ffmpegLine).toContain('4.4.2');
+    expect(ffmpegLine).toContain('最低版本 5.0');
+    expect(ffmpegLine).toContain('winget upgrade Gyan.FFmpeg');
+    expect(ffmpegLine).toContain('如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级');
+    expect(ytDlpLine).not.toContain('升级');
+  });
+
+  it('flags an outdated yt-dlp with the latest release and upgrade command in the startup console summary', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const { adapter } = createFakeHostAdapter({
+      checkYtDlp: async () => ({ available: true, version: '2025.06.30', resolvedPath: 'yt-dlp' }),
+      fetchLatestYtDlpRelease: async () => '2025.11.12',
+    });
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('darwin'),
+      port: await freeFetchSafePort(),
+      host: '127.0.0.1',
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
+
+    const [ytDlpLine] = formatStartupHealthLines(started.health);
+    expect(ytDlpLine).toContain('2025.06.30');
+    expect(ytDlpLine).toContain('最新版本 2025.11.12');
+    expect(ytDlpLine).toContain('brew upgrade yt-dlp');
+    expect(ytDlpLine).toContain('独立 exe 版可运行 yt-dlp -U 自更新');
+  });
+
+  it('says the yt-dlp verdict is a release date estimate in the startup console summary when GitHub is unreachable', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
+    const { adapter } = createFakeHostAdapter({
+      checkYtDlp: async () => ({ available: true, version: '2025.06.30', resolvedPath: 'yt-dlp' }),
+      fetchLatestYtDlpRelease: async () => null,
+    });
+    const started = await startBiReelServer({
+      dataDir: path.join(tmpRoot, 'appdata'),
+      staticDir: path.join(tmpRoot, 'client'),
+      hostAdapter: adapter,
+      hostPlatform: createFakeHostPlatform('darwin', { clock: createFakeClock() }),
+      port: await freeFetchSafePort(),
+      host: '127.0.0.1',
+    });
+    cleanups.push(async () => {
+      await started.app.stop();
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    });
+
+    const [ytDlpLine] = formatStartupHealthLines(started.health);
+    expect(ytDlpLine).toContain('2025.06.30');
+    expect(ytDlpLine).toContain('无法获取最新版本，按发布日期估算');
+    expect(ytDlpLine).toContain('brew upgrade yt-dlp');
   });
   it('falls back to the next available port within the probe span when the requested port is taken', async () => {
     const blocker = createServer();

@@ -154,94 +154,52 @@ function isStoryboardFormat(format: RawYtDlpFormat): boolean {
   return ext === 'mhtml' || protocol === 'mhtml' || note.includes('storyboard');
 }
 
+function isAudioOnlyFormat(format: RawYtDlpFormat): boolean {
+  return (
+    format.vcodec === 'none' &&
+    typeof format.acodec === 'string' &&
+    format.acodec.trim().length > 0 &&
+    format.acodec !== 'none'
+  );
+}
+
 function extractQualities(rawFormats: unknown, durationSeconds: number | null): VideoQuality[] {
   if (!Array.isArray(rawFormats)) {
     return [];
   }
   const formats = rawFormats.filter((entry): entry is RawYtDlpFormat => Boolean(entry) && typeof entry === 'object');
 
-  let bestAudioBitrate = -1;
-  let bestAudioSize: number | null = null;
-  for (const format of formats) {
-    const isAudioOnly =
-      format.vcodec === 'none' &&
-      typeof format.acodec === 'string' &&
-      format.acodec.trim().length > 0 &&
-      format.acodec !== 'none';
-    if (!isAudioOnly) {
-      continue;
-    }
-    const bitrate = asPositiveNumber(format.abr) ?? asPositiveNumber(format.tbr) ?? 0;
-    const size = estimateStreamSize(format, durationSeconds);
-    if (bitrate > bestAudioBitrate || (bitrate === bestAudioBitrate && (size ?? 0) > (bestAudioSize ?? 0))) {
-      bestAudioBitrate = bitrate;
-      bestAudioSize = size;
-    }
-  }
+  const audio = formats.findLast(isAudioOnlyFormat);
+  const audioSize = audio ? estimateStreamSize(audio, durationSeconds) : null;
 
-  interface QualityCandidate {
-    height: number;
-    orientation: VideoOrientation;
-    fps: number | null;
-    estimatedSizeBytes: number | null;
-    bitrate: number;
-  }
+  const videos = formats.flatMap((format) => {
+    const height = asPositiveNumber(format.height);
+    return format.vcodec === 'none' || isStoryboardFormat(format) || height === null ? [] : [{ format, height }];
+  });
+  const heights = [...new Set(videos.map((video) => Math.round(video.height)))].sort((a, b) => b - a);
 
-  const byHeight = new Map<number, QualityCandidate>();
-
-  for (const format of formats) {
-    if (isStoryboardFormat(format)) {
-      continue;
+  return heights.flatMap((height) => {
+    const chosen = videos.findLast((video) => video.height <= height);
+    if (!chosen) {
+      return [];
     }
-    if (format.vcodec === 'none') {
-      continue;
-    }
-    const rawHeight = asPositiveNumber(format.height);
-    if (rawHeight === null) {
-      continue;
-    }
-    const height = Math.round(rawHeight);
+    const { format } = chosen;
     const rawWidth = asPositiveNumber(format.width);
-    const orientation: VideoOrientation = rawWidth !== null && rawHeight > rawWidth ? 'portrait' : 'landscape';
+    const orientation: VideoOrientation = rawWidth !== null && chosen.height > rawWidth ? 'portrait' : 'landscape';
     const rawFps = asPositiveNumber(format.fps);
-    const fps = rawFps !== null ? Math.round(rawFps) : null;
-    const isVideoOnly =
-      typeof format.acodec !== 'string' || format.acodec.trim().length === 0 || format.acodec === 'none';
     const videoSize = estimateStreamSize(format, durationSeconds);
-    const estimatedSizeBytes =
-      videoSize !== null ? (isVideoOnly && bestAudioSize !== null ? videoSize + bestAudioSize : videoSize) : null;
-    const bitrate = asPositiveNumber(format.tbr) ?? asPositiveNumber(format.vbr) ?? 0;
-
-    const existing = byHeight.get(height);
-    const shouldReplace =
-      !existing ||
-      (fps ?? 0) > (existing.fps ?? 0) ||
-      ((fps ?? 0) === (existing.fps ?? 0) &&
-        ((estimatedSizeBytes !== null && existing.estimatedSizeBytes === null) ||
-          bitrate > existing.bitrate ||
-          (bitrate === existing.bitrate && (estimatedSizeBytes ?? 0) > (existing.estimatedSizeBytes ?? 0))));
-
-    if (shouldReplace) {
-      byHeight.set(height, {
+    const estimatedSizeBytes = videoSize === null ? null : videoSize + (audioSize ?? 0);
+    return [
+      {
         height,
         orientation,
-        fps,
+        label: `${height}p`,
+        fps: rawFps !== null ? Math.round(rawFps) : null,
         estimatedSizeBytes,
-        bitrate,
-      });
-    }
-  }
-
-  return Array.from(byHeight.values())
-    .sort((a, b) => b.height - a.height)
-    .map((candidate) => ({
-      height: candidate.height,
-      orientation: candidate.orientation,
-      label: `${candidate.height}p`,
-      fps: candidate.fps,
-      estimatedSizeBytes: candidate.estimatedSizeBytes,
-      estimatedSizeText: formatFileSize(candidate.estimatedSizeBytes),
-    }));
+        estimatedSizeText: formatFileSize(estimatedSizeBytes),
+      },
+    ];
+  });
 }
 
 function formatSubtitleLanguageName(languageCode: string, rawName?: string): string {

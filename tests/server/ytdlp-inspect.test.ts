@@ -97,10 +97,10 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
     const video = await inspectMetadata(URL, {
       id: 'dQw4w9WgXcQ',
       formats: [
-        { format_id: 'tall', vcodec: 'avc1', acodec: 'none', width: 1080, height: 1920, fps: 30 },
-        { format_id: 'wide', vcodec: 'avc1', acodec: 'none', width: 1920, height: 1080, fps: 30 },
-        { format_id: 'square', vcodec: 'avc1', acodec: 'none', width: 720, height: 720, fps: 30 },
         { format_id: 'unknown', vcodec: 'avc1', acodec: 'none', height: 480, fps: 30 },
+        { format_id: 'square', vcodec: 'avc1', acodec: 'none', width: 720, height: 720, fps: 30 },
+        { format_id: 'wide', vcodec: 'avc1', acodec: 'none', width: 1920, height: 1080, fps: 30 },
+        { format_id: 'tall', vcodec: 'avc1', acodec: 'none', width: 1080, height: 1920, fps: 30 },
       ],
     });
 
@@ -112,7 +112,7 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
     ]);
   });
 
-  it('deduplicates formats by height, ignores audio-only/storyboards, combines DASH video + best audio estimated size, and picks highest fps', async () => {
+  it('deduplicates formats by height, ignores audio-only/storyboards, and adds the best audio to the best video yt-dlp lists for each height', async () => {
     const video = await inspectMetadata(URL, {
       id: 'dQw4w9WgXcQ',
       title: 'Deep Dive into TypeScript Compiler',
@@ -124,6 +124,15 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
         { format_id: '140', ext: 'm4a', vcodec: 'none', acodec: 'mp4a.40.2', abr: 128, filesize: 10_000_000 },
         { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 12_000_000 },
         {
+          format_id: '22',
+          ext: 'mp4',
+          vcodec: 'avc1.64001F',
+          acodec: 'mp4a.40.2',
+          height: 720,
+          fps: 30,
+          filesize: 52_428_800,
+        },
+        {
           format_id: '137',
           ext: 'mp4',
           vcodec: 'avc1.640028',
@@ -132,6 +141,7 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
           fps: 30,
           filesize: 80_000_000,
         },
+        { format_id: '248', ext: 'webm', vcodec: 'vp9', acodec: 'none', height: 1080, fps: 30, filesize: 70_000_000 },
         {
           format_id: '299',
           ext: 'mp4',
@@ -140,16 +150,6 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
           height: 1080,
           fps: 59.94,
           filesize: 140_000_000,
-        },
-        { format_id: '248', ext: 'webm', vcodec: 'vp9', acodec: 'none', height: 1080, fps: 30, filesize: 70_000_000 },
-        {
-          format_id: '22',
-          ext: 'mp4',
-          vcodec: 'avc1.64001F',
-          acodec: 'mp4a.40.2',
-          height: 720,
-          fps: 30,
-          filesize: 52_428_800,
         },
         {
           format_id: '313',
@@ -187,8 +187,44 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
       video.qualities.find((q) => q.height === 720),
       '720p quality',
     );
-    expect(q720.estimatedSizeBytes).toBe(52_428_800);
+    expect(q720.estimatedSizeBytes).toBe(64_428_800);
     expect(q720.fps).toBe(30);
+  });
+
+  it('estimates a Video Quality from the streams yt-dlp would download, not the highest-bitrate ones', async () => {
+    const video = await inspectMetadata(URL, {
+      id: 'dQw4w9WgXcQ',
+      duration: 600,
+      formats: [
+        { format_id: '140', vcodec: 'none', acodec: 'mp4a.40.2', abr: 129, filesize: 10_000_000 },
+        { format_id: '251', vcodec: 'none', acodec: 'opus', abr: 120, filesize: 9_000_000 },
+        {
+          format_id: '137',
+          vcodec: 'avc1.640028',
+          acodec: 'none',
+          height: 1080,
+          fps: 30,
+          tbr: 4000,
+          filesize: 300_000_000,
+        },
+        { format_id: '248', vcodec: 'vp9', acodec: 'none', height: 1080, fps: 30, tbr: 2500, filesize: 190_000_000 },
+        {
+          format_id: '399',
+          vcodec: 'av01.0.08M.08',
+          acodec: 'none',
+          height: 1080,
+          fps: 30,
+          tbr: 2000,
+          filesize: 150_000_000,
+        },
+      ],
+    });
+
+    const q1080 = required(
+      video.qualities.find((q) => q.height === 1080),
+      '1080p quality',
+    );
+    expect(q1080.estimatedSizeBytes).toBe(159_000_000);
   });
 
   it('combines manual and auto SubtitleOrigin, excludes live_chat, keeps xx-orig over xx, prioritizes manual over auto, and marks Chinese tracks', async () => {

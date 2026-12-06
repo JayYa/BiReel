@@ -34,13 +34,26 @@ function ytDlpReleaseDateOf(version: string): string | null {
   return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 
+const YT_DLP_ESTIMATE_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
+
+function isOlderThanEstimateMaxAge(releaseDate: string, nowMs: number): boolean {
+  return nowMs - Date.parse(`${releaseDate}T00:00:00Z`) > YT_DLP_ESTIMATE_MAX_AGE_MS;
+}
+
 export function assessYtDlpVersion(
   available: boolean,
   version: string | null,
   latestRelease: string | null,
+  nowMs: number,
 ): ToolVersionAssessment {
   const localDate = version === null ? null : ytDlpReleaseDateOf(version);
-  const latestDate = latestRelease === null ? null : ytDlpReleaseDateOf(latestRelease);
+  if (latestRelease === null) {
+    return {
+      outdated: available && localDate !== null && isOlderThanEstimateMaxAge(localDate, nowMs),
+      versionBaseline: { kind: 'latest', version: null, isEstimate: true },
+    };
+  }
+  const latestDate = ytDlpReleaseDateOf(latestRelease);
   return {
     outdated: available && localDate !== null && latestDate !== null && localDate < latestDate,
     versionBaseline: { kind: 'latest', version: latestRelease, isEstimate: false },

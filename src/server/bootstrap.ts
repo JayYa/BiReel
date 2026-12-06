@@ -19,7 +19,8 @@ export interface StartedBiReelServer {
 function outdatedBaselineText(baseline: ToolVersionBaseline | null): string {
   if (baseline === null) return '版本过旧';
   if (baseline.kind === 'minimum') return `低于最低版本 ${baseline.version}`;
-  return baseline.version === null ? '按发布日期估算已过期' : `最新版本 ${baseline.version}`;
+  if (baseline.isEstimate || baseline.version === null) return '无法获取最新版本，按发布日期估算已过期';
+  return `最新版本 ${baseline.version}`;
 }
 
 function startupToolLine(name: ManagedBinaryName, binary: BinaryHealth): string {

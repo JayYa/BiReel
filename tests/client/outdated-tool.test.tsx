@@ -3,6 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
+import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -185,6 +186,57 @@ describe('Outdated Tool in the Environment Check', () => {
 
       ytDlpVersion = '2025.11.12';
       await user.click(screen.getByRole('button', { name: '重新检测' }));
+
+      expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
+    });
+
+    it('explains the release date estimate in the badge card when the latest release is unknown', async () => {
+      const user = userEvent.setup();
+      const backend = await startBackend({
+        hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+        hostOverrides: {
+          checkYtDlp: ytDlpReporting(() => '2025.06.30'),
+          fetchLatestYtDlpRelease: async () => null,
+        },
+      });
+      await saveDeepSeekKey(backend, 'sk-outdated-test-key');
+      render(<App apiBaseUrl={backend.baseUrl} />);
+
+      await user.hover(await screen.findByRole('button', { name: '工具可更新' }));
+      const card = await screen.findByRole('region', { name: '环境检查详情' });
+
+      const ytDlp = within(card).getByRole('listitem', { name: 'yt-dlp' });
+      expect(within(ytDlp).getByRole('img', { name: '可更新' })).toBeInTheDocument();
+      expect(ytDlp).toHaveTextContent('2025.06.30');
+      expect(ytDlp).toHaveTextContent('无法获取最新版本，按发布日期估算');
+    });
+
+    it('explains the release date estimate on the settings page when the latest release is unknown', async () => {
+      const backend = await startBackend({
+        hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+        hostOverrides: {
+          checkYtDlp: ytDlpReporting(() => '2025.06.30'),
+          fetchLatestYtDlpRelease: async () => null,
+        },
+      });
+      render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+      const ytDlp = await screen.findByRole('region', { name: 'yt-dlp' });
+      expect(await within(ytDlp).findByText('可更新')).toBeInTheDocument();
+      expect(ytDlp).toHaveTextContent('当前版本 2025.06.30');
+      expect(ytDlp).toHaveTextContent('无法获取最新版本，按发布日期估算');
+    });
+
+    it('keeps 环境就绪 for a recent yt-dlp when the latest release is unknown', async () => {
+      const backend = await startBackend({
+        hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+        hostOverrides: {
+          checkYtDlp: ytDlpReporting(() => '2025.12.20'),
+          fetchLatestYtDlpRelease: async () => null,
+        },
+      });
+      await saveDeepSeekKey(backend, 'sk-outdated-test-key');
+      render(<App apiBaseUrl={backend.baseUrl} />);
 
       expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
     });

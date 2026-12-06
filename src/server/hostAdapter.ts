@@ -202,11 +202,18 @@ async function probeManagedBinary(
 }
 
 const YT_DLP_LATEST_RELEASE_URL = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest';
+const YT_DLP_LATEST_RELEASE_TIMEOUT_MS = 3000;
 
-async function fetchLatestYtDlpRelease(): Promise<string | null> {
+export interface YtDlpLatestReleaseSource {
+  url?: string;
+  timeoutMs?: number;
+}
+
+async function fetchLatestYtDlpRelease(source: YtDlpLatestReleaseSource): Promise<string | null> {
   try {
-    const response = await fetch(YT_DLP_LATEST_RELEASE_URL, {
+    const response = await fetch(source.url ?? YT_DLP_LATEST_RELEASE_URL, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'BiReel' },
+      signal: AbortSignal.timeout(source.timeoutMs ?? YT_DLP_LATEST_RELEASE_TIMEOUT_MS),
     });
     if (!response.ok) return null;
     const body: unknown = await response.json();
@@ -262,6 +269,7 @@ function spawnDetached(
 
 export interface SystemHostAdapterOptions {
   hostPlatform?: HostPlatform;
+  ytDlpLatestRelease?: YtDlpLatestReleaseSource;
 }
 
 export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}): HostAdapter {
@@ -275,7 +283,9 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       return probeManagedBinary(host, 'ffmpeg', customPath, ['-version'], parseFfmpegVersion);
     },
 
-    fetchLatestYtDlpRelease,
+    fetchLatestYtDlpRelease(): Promise<string | null> {
+      return fetchLatestYtDlpRelease(options.ytDlpLatestRelease ?? {});
+    },
 
     pickFolder(initialDir?: string): Promise<string | null> {
       return pickFolder(host, initialDir);

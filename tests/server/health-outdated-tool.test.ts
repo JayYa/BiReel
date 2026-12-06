@@ -5,7 +5,8 @@ import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { fetchHealth } from '../helpers/health.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 describe('GET /api/health reports Outdated Tools', () => {
   const harnesses: TestAppHarness[] = [];
@@ -177,21 +178,44 @@ describe('GET /api/health reports Outdated Tools', () => {
       });
     });
 
-    it('does not report yt-dlp as outdated when the latest release query fails', async () => {
-      const app = await createTestApp({
-        hostOverrides: {
-          checkYtDlp: ytDlpReporting('2025.06.30'),
-          async fetchLatestYtDlpRelease() {
-            throw new Error('network down');
+    it.each([
+      { local: '2025.11.01', outdated: true },
+      { local: '2025.11.02', outdated: false },
+      { local: '2025.12.20.181143', outdated: false },
+    ])(
+      'estimates yt-dlp $local as outdated=$outdated from its release date when the latest release query fails',
+      async ({ local, outdated }) => {
+        const app = await createTestApp({
+          hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+          hostOverrides: {
+            checkYtDlp: ytDlpReporting(local),
+            async fetchLatestYtDlpRelease() {
+              throw new Error('network down');
+            },
           },
-        },
+        });
+        harnesses.push(app);
+        await saveDeepSeekKey(app, 'sk-test-key');
+
+        const body = await fetchHealth(app);
+
+        expect(body.status).toBe(outdated ? 'tools_outdated' : 'ready');
+        expect(body.ytDlp).toMatchObject({
+          outdated,
+          versionBaseline: { kind: 'latest', version: null, isEstimate: true },
+        });
+      },
+    );
+
+    it('does not estimate an unparseable yt-dlp version as outdated when the latest release query fails', async () => {
+      const app = await createTestApp({
+        hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+        hostOverrides: { checkYtDlp: ytDlpReporting('nightly-unknown'), fetchLatestYtDlpRelease: latestRelease(null) },
       });
       harnesses.push(app);
-      await saveDeepSeekKey(app, 'sk-test-key');
 
       const body = await fetchHealth(app);
 
-      expect(body.status).toBe('ready');
       expect(body.ytDlp.outdated).toBe(false);
     });
 
@@ -232,6 +256,47 @@ describe('GET /api/health reports Outdated Tools', () => {
       await clock.advance(1);
       await fetchHealth(app);
       expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(2);
+    });
+
+    it('remembers a failed latest release query for 30 minutes and queries again afterwards', async () => {
+      const clock = createFakeClock();
+      const app = await createTestApp({
+        hostPlatform: createFakeHostPlatform('linux', { clock }),
+        hostOverrides: { checkYtDlp: ytDlpReporting('2025.06.30'), fetchLatestYtDlpRelease: latestRelease(null) },
+      });
+      harnesses.push(app);
+
+      await fetchHealth(app);
+      await clock.advance(30 * MINUTE_MS - 1);
+      const cached = await fetchHealth(app);
+      expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(1);
+      expect(cached.ytDlp).toMatchObject({ outdated: true, versionBaseline: { isEstimate: true } });
+
+      await clock.advance(1);
+      await fetchHealth(app);
+      expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(2);
+    });
+
+    it('skips a remembered failed query when asked to refresh', async () => {
+      let latest: string | null = null;
+      const app = await createTestApp({
+        hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+        hostOverrides: { checkYtDlp: ytDlpReporting('2025.11.12'), fetchLatestYtDlpRelease: async () => latest },
+      });
+      harnesses.push(app);
+      await fetchHealth(app);
+      latest = '2025.12.01';
+
+      const cached = await fetchHealth(app);
+      expect(cached.ytDlp.versionBaseline).toMatchObject({ isEstimate: true });
+      expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(1);
+
+      const refreshed = await fetchHealth(app, '?refresh=1');
+      expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(2);
+      expect(refreshed.ytDlp).toMatchObject({
+        outdated: true,
+        versionBaseline: { kind: 'latest', version: '2025.12.01', isEstimate: false },
+      });
     });
 
     it('skips the cached latest release when asked to refresh', async () => {

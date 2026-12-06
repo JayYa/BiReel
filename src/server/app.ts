@@ -166,7 +166,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       'yt-dlp',
       ytDlpCheck,
       config.binaries.ytDlpPath,
-      assessYtDlpVersion(ytDlpCheck.available, ytDlpCheck.version, latestYtDlp),
+      assessYtDlpVersion(ytDlpCheck.available, ytDlpCheck.version, latestYtDlp, hostPlatform.clock.now()),
     );
     const ffmpeg = binaryHealthOf(
       hostPlatform,

@@ -1,5 +1,6 @@
 import path from 'node:path';
-import type { BinaryHealth, HealthResponse, ManagedBinaryName, ToolVersionBaseline } from '../shared/types.js';
+import { outdatedVersionsText } from '../shared/toolVersionBaseline.js';
+import type { BinaryHealth, HealthResponse, ManagedBinaryName } from '../shared/types.js';
 import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
 
 export interface StartBiReelServerOptions extends CreateAppOptions {
@@ -16,18 +17,11 @@ export interface StartedBiReelServer {
   health: HealthResponse;
 }
 
-function outdatedBaselineText(baseline: ToolVersionBaseline | null): string {
-  if (baseline === null) return '版本过旧';
-  if (baseline.kind === 'minimum') return `低于最低版本 ${baseline.version}`;
-  if (baseline.isEstimate || baseline.version === null) return '无法获取最新版本，按发布日期估算已过期';
-  return `最新版本 ${baseline.version}`;
-}
-
 function startupToolLine(name: ManagedBinaryName, binary: BinaryHealth): string {
   if (!binary.available) return `  ${name}：未检测到（可${binary.installInstruction}，或在设置页配置自定义路径）`;
-  const version = binary.version ?? '未知版本';
-  if (!binary.outdated) return `  ${name}：已就绪（${version}）`;
-  return `  ${name}：可更新（${version}，${outdatedBaselineText(binary.versionBaseline)}；可${binary.upgradeInstruction}）`;
+  if (!binary.outdated) return `  ${name}：已就绪（${binary.version ?? '未知版本'}）`;
+  const versions = outdatedVersionsText(binary.version, binary.versionBaseline);
+  return `  ${name}：可更新（${versions}；可${binary.upgradeInstruction}。${binary.upgradeNote}）`;
 }
 
 export function formatStartupHealthLines(health: HealthResponse): string[] {
@@ -80,7 +74,7 @@ export async function startBiReelServer(options: StartBiReelServerOptions = {}):
 
   const bound = await startWithPortFallback(app, requestedPort, host, options.allowPortFallback ?? false);
 
-  const health = await app.checkHealth();
+  const health = await app.checkHealth({ refreshLatestRelease: false });
 
   if (options.openBrowser) {
     try {

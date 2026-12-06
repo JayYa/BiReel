@@ -61,14 +61,14 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     },
     [api],
   );
-  const refreshHealth = useCallback(() => fetchHealthInto({ refresh: false }), [fetchHealthInto]);
-  const recheckHealth = useCallback(() => fetchHealthInto({ refresh: true }), [fetchHealthInto]);
+  const reloadHealth = useCallback(() => fetchHealthInto({ refresh: false }), [fetchHealthInto]);
+  const recheckHealthUncached = useCallback(() => fetchHealthInto({ refresh: true }), [fetchHealthInto]);
 
   const loadInitialData = useCallback((): Promise<void> => {
     const isActive = () => activeApiRef.current === api;
     if (!isActive()) return Promise.resolve();
     const settingsRevision = settingsRevisionRef.current;
-    return Promise.all([api.fetchSettings(), api.fetchHealth(), api.fetchJobs()])
+    return Promise.all([api.fetchSettings(), api.fetchHealth({ refresh: false }), api.fetchJobs()])
       .then(([nextSettings, nextHealth, nextJobs]) => {
         if (!isActive()) return;
         setLoadError(null);
@@ -176,8 +176,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
             api={api}
             health={health}
             settings={settings}
-            onRefreshHealth={refreshHealth}
-            onRecheckHealth={recheckHealth}
+            onReloadHealth={reloadHealth}
+            onRecheckHealthUncached={recheckHealthUncached}
             onSettingsSaved={(updated) => {
               settingsRevisionRef.current += 1;
               setSettings(updated);

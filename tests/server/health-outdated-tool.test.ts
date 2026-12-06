@@ -95,17 +95,17 @@ describe('GET /api/health reports Outdated Tools', () => {
       {
         platform: 'win32',
         upgradeCommand: 'winget upgrade Gyan.FFmpeg',
-        upgradeInstruction: '在终端运行 `winget upgrade Gyan.FFmpeg` 升级',
+        upgradeInstruction: '在终端运行 winget upgrade Gyan.FFmpeg 升级',
       },
       {
         platform: 'darwin',
         upgradeCommand: 'brew upgrade ffmpeg',
-        upgradeInstruction: '在终端运行 `brew upgrade ffmpeg` 升级',
+        upgradeInstruction: '在终端运行 brew upgrade ffmpeg 升级',
       },
       {
         platform: 'linux',
         upgradeCommand: null,
-        upgradeInstruction: '用发行版包管理器升级（如 `sudo apt upgrade ffmpeg`）',
+        upgradeInstruction: '用发行版包管理器升级（如 sudo apt install --only-upgrade ffmpeg）',
       },
     ] as const)(
       'gives $platform upgrade guidance for an outdated ffmpeg',
@@ -126,6 +126,43 @@ describe('GET /api/health reports Outdated Tools', () => {
         });
       },
     );
+  });
+
+  it('assesses tools found at custom paths the same way as tools found on PATH', async () => {
+    const reporting = (version: string) => async (customPath?: string) => ({
+      available: customPath !== undefined,
+      version: customPath === undefined ? null : version,
+      resolvedPath: customPath ?? 'missing',
+    });
+    const app = await createTestApp({
+      hostOverrides: {
+        checkYtDlp: reporting('2025.06.30'),
+        checkFfmpeg: reporting('4.4.2'),
+        fetchLatestYtDlpRelease: async () => '2025.11.12',
+      },
+    });
+    harnesses.push(app);
+    await saveDeepSeekKey(app, 'sk-test-key');
+    const saved = await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ binaries: { ytDlpPath: '/opt/tools/yt-dlp', ffmpegPath: '/opt/tools/ffmpeg' } }),
+    });
+    expect(saved.status).toBe(200);
+
+    const body = await fetchHealth(app);
+
+    expect(body.status).toBe('tools_outdated');
+    expect(body.ytDlp).toMatchObject({
+      resolvedPath: '/opt/tools/yt-dlp',
+      outdated: true,
+      versionBaseline: { kind: 'latest', version: '2025.11.12', isEstimate: false },
+    });
+    expect(body.ffmpeg).toMatchObject({
+      resolvedPath: '/opt/tools/ffmpeg',
+      outdated: true,
+      versionBaseline: { kind: 'minimum', version: '5.0' },
+    });
   });
 
   describe('Outdated Tool: yt-dlp behind the latest release', () => {
@@ -236,6 +273,22 @@ describe('GET /api/health reports Outdated Tools', () => {
       expect(body.ytDlp.outdated).toBe(false);
     });
 
+    it('does not ask GitHub for the latest release while yt-dlp is unavailable', async () => {
+      const app = await createTestApp({
+        hostOverrides: {
+          async checkYtDlp() {
+            return { available: false, version: null, resolvedPath: 'yt-dlp', error: 'not found' };
+          },
+        },
+      });
+      harnesses.push(app);
+
+      const body = await fetchHealth(app);
+
+      expect(body.ytDlp.outdated).toBe(false);
+      expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(0);
+    });
+
     it('reuses the latest release for 6 hours and queries again afterwards', async () => {
       const clock = createFakeClock();
       const app = await createTestApp({
@@ -324,17 +377,17 @@ describe('GET /api/health reports Outdated Tools', () => {
       {
         platform: 'win32',
         upgradeCommand: 'winget upgrade yt-dlp.yt-dlp',
-        upgradeInstruction: '在终端运行 `winget upgrade yt-dlp.yt-dlp` 升级',
+        upgradeInstruction: '在终端运行 winget upgrade yt-dlp.yt-dlp 升级',
       },
       {
         platform: 'darwin',
         upgradeCommand: 'brew upgrade yt-dlp',
-        upgradeInstruction: '在终端运行 `brew upgrade yt-dlp` 升级',
+        upgradeInstruction: '在终端运行 brew upgrade yt-dlp 升级',
       },
       {
         platform: 'linux',
         upgradeCommand: 'pipx upgrade yt-dlp',
-        upgradeInstruction: '在终端运行 `pipx upgrade yt-dlp` 升级',
+        upgradeInstruction: '在终端运行 pipx upgrade yt-dlp 升级',
       },
     ] as const)(
       'gives $platform upgrade guidance with the yt-dlp -U hint for an outdated yt-dlp',
@@ -355,7 +408,7 @@ describe('GET /api/health reports Outdated Tools', () => {
           upgradeCommand,
           upgradeInstruction,
           upgradeNote:
-            '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级；独立 exe 版可运行 `yt-dlp -U` 自更新。',
+            '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级；独立 exe 版可运行 yt-dlp -U 自更新。',
         });
       },
     );

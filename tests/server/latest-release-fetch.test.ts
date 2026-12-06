@@ -56,10 +56,12 @@ describe('system HostAdapter fetchLatestYtDlpRelease', () => {
   });
 
   it('gives up on a release server that never answers and treats it as a failed query', async () => {
-    const url = await releaseServer(() => {});
+    const abandoned = Promise.withResolvers<'closed'>();
+    const url = await releaseServer((_req, res) => {
+      res.on('close', () => abandoned.resolve('closed'));
+    });
 
-    const startedAt = Date.now();
     await expect(adapterFor(url, 50).fetchLatestYtDlpRelease()).resolves.toBeNull();
-    expect(Date.now() - startedAt).toBeLessThan(2000);
+    await expect(abandoned.promise).resolves.toBe('closed');
   });
 });

@@ -197,19 +197,19 @@ describe('GET /api/health', () => {
       platform: 'win32',
       ytDlpCommand: 'winget install yt-dlp.yt-dlp',
       ffmpegCommand: 'winget install Gyan.FFmpeg',
-      ffmpegHint: '`winget install Gyan.FFmpeg`',
+      ffmpegHint: '在终端运行 winget install Gyan.FFmpeg 安装',
     },
     {
       platform: 'darwin',
       ytDlpCommand: 'brew install yt-dlp',
       ffmpegCommand: 'brew install ffmpeg',
-      ffmpegHint: '`brew install ffmpeg`',
+      ffmpegHint: '在终端运行 brew install ffmpeg 安装',
     },
     {
       platform: 'linux',
       ytDlpCommand: 'pipx install yt-dlp',
       ffmpegCommand: null,
-      ffmpegHint: '用发行版包管理器安装（如 `sudo apt install ffmpeg`）',
+      ffmpegHint: '用发行版包管理器安装（如 sudo apt install ffmpeg）',
     },
   ] as const)(
     'reports $platform host platform and its install guidance when both binaries are missing',
@@ -231,7 +231,8 @@ describe('GET /api/health', () => {
 
       expect(body.platform).toBe(platform);
       expect(body.ytDlp.installCommand).toBe(ytDlpCommand);
-      expect(body.ytDlp.installHint).toContain(`\`${ytDlpCommand}\``);
+      expect(body.ytDlp.installHint).toContain(`在终端运行 ${ytDlpCommand} 安装`);
+      expect(body.ytDlp.installHint).not.toContain('`');
       expect(body.ffmpeg.installCommand).toBe(ffmpegCommand);
       expect(body.ffmpeg.installHint).toContain(ffmpegHint);
       if (platform !== 'win32') {

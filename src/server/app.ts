@@ -10,6 +10,7 @@ import type {
   FolderPickerHealth,
   HealthResponse,
   HealthStatus,
+  HostPlatformName,
   InspectVideoResponse,
   Job,
   JobsListResponse,
@@ -23,7 +24,7 @@ import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js'
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { toolGuidanceFor } from './installGuidance.js';
+import { toolGuidanceFor } from './toolGuidance.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
 import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
@@ -46,7 +47,7 @@ export interface CreateAppOptions {
 }
 
 export interface HealthCheckOptions {
-  refreshLatestRelease?: boolean;
+  refreshLatestRelease: boolean;
 }
 
 export interface BiReelApp {
@@ -57,7 +58,7 @@ export interface BiReelApp {
   jobLedger: JobLedger;
   jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
-  checkHealth: (options?: HealthCheckOptions) => Promise<HealthResponse>;
+  checkHealth: (options: HealthCheckOptions) => Promise<HealthResponse>;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
 }
@@ -87,7 +88,7 @@ async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Prom
 }
 
 function binaryHealthOf(
-  hostPlatform: HostPlatform,
+  platform: HostPlatformName,
   binary: ManagedBinaryName,
   check: BinaryVersionResult,
   customPath: string,
@@ -98,8 +99,8 @@ function binaryHealthOf(
     version: check.version,
     resolvedPath: check.resolvedPath,
     customPath,
-    ...toolGuidanceFor(hostPlatform.platform, binary),
-    outdated: check.available && assessment.outdated,
+    ...toolGuidanceFor(platform, binary),
+    outdated: assessment.outdated,
     versionBaseline: assessment.versionBaseline,
     ...(check.error ? { error: check.error } : {}),
   };
@@ -149,31 +150,35 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const ytDlpLatestRelease = createYtDlpLatestRelease({ hostAdapter, clock: hostPlatform.clock });
 
-  const checkHealth = async (options: HealthCheckOptions = {}): Promise<HealthResponse> => {
+  const assessYtDlp = async (check: BinaryVersionResult, refresh: boolean): Promise<ToolVersionAssessment> => {
+    const latest = check.available ? await ytDlpLatestRelease.lookup({ refresh }) : null;
+    return assessYtDlpVersion(check, latest, hostPlatform.clock.now());
+  };
+
+  const checkHealth = async ({ refreshLatestRelease }: HealthCheckOptions): Promise<HealthResponse> => {
     const config = await settingsStore.getConfig();
     const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
     const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
-    const [ytDlpCheck, ffmpegCheck, folderPicker, latestYtDlp] = await Promise.all([
+    const [ytDlpCheck, ffmpegCheck, folderPicker] = await Promise.all([
       settleBinaryCheck(hostAdapter.checkYtDlp(ytDlpPath), ytDlpPath || 'yt-dlp'),
       settleBinaryCheck(hostAdapter.checkFfmpeg(ffmpegPath), ffmpegPath || 'ffmpeg'),
       settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
-      ytDlpLatestRelease.lookup({ refresh: options.refreshLatestRelease === true }),
     ]);
 
     const deepseekConfigured = isDeepSeekConfigured(config);
     const ytDlp = binaryHealthOf(
-      hostPlatform,
+      hostPlatform.platform,
       'yt-dlp',
       ytDlpCheck,
       config.binaries.ytDlpPath,
-      assessYtDlpVersion(ytDlpCheck.available, ytDlpCheck.version, latestYtDlp, hostPlatform.clock.now()),
+      await assessYtDlp(ytDlpCheck, refreshLatestRelease),
     );
     const ffmpeg = binaryHealthOf(
-      hostPlatform,
+      hostPlatform.platform,
       'ffmpeg',
       ffmpegCheck,
       config.binaries.ffmpegPath,
-      assessFfmpegVersion(ffmpegCheck.available, ffmpegCheck.version),
+      assessFfmpegVersion(ffmpegCheck),
     );
     return {
       status: environmentStatusOf([ytDlp, ffmpeg], deepseekConfigured),

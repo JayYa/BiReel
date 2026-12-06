@@ -78,7 +78,7 @@ describe('BiReel server startup and static hosting', () => {
 
   it.each([
     ['darwin', ['brew install yt-dlp', 'brew install ffmpeg']],
-    ['linux', ['pipx install yt-dlp', '用发行版包管理器安装（如 `sudo apt install ffmpeg`）']],
+    ['linux', ['pipx install yt-dlp', '用发行版包管理器安装（如 sudo apt install ffmpeg）']],
   ] as const)('prints %s install guidance in the startup console summary', async (platform, expectedGuidance) => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
     const missing = async () => ({
@@ -130,6 +130,7 @@ describe('BiReel server startup and static hosting', () => {
     expect(ffmpegLine).toContain('4.4.2');
     expect(ffmpegLine).toContain('最低版本 5.0');
     expect(ffmpegLine).toContain('winget upgrade Gyan.FFmpeg');
+    expect(ffmpegLine).toContain('如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级');
     expect(ytDlpLine).not.toContain('升级');
   });
 
@@ -156,6 +157,7 @@ describe('BiReel server startup and static hosting', () => {
     expect(ytDlpLine).toContain('2025.06.30');
     expect(ytDlpLine).toContain('最新版本 2025.11.12');
     expect(ytDlpLine).toContain('brew upgrade yt-dlp');
+    expect(ytDlpLine).toContain('独立 exe 版可运行 yt-dlp -U 自更新');
   });
 
   it('says the yt-dlp verdict is a release date estimate in the startup console summary when GitHub is unreachable', async () => {
@@ -179,7 +181,7 @@ describe('BiReel server startup and static hosting', () => {
 
     const [ytDlpLine] = formatStartupHealthLines(started.health);
     expect(ytDlpLine).toContain('2025.06.30');
-    expect(ytDlpLine).toContain('无法获取最新版本，按发布日期估算已过期');
+    expect(ytDlpLine).toContain('无法获取最新版本，按发布日期估算');
     expect(ytDlpLine).toContain('brew upgrade yt-dlp');
   });
   it('falls back to the next available port within the probe span when the requested port is taken', async () => {

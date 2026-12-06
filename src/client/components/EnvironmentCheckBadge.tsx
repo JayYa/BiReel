@@ -4,7 +4,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@ui-sdk/react/hov
 import { type ReactNode, useId } from 'react';
 import type { BinaryHealth, HealthResponse, HealthStatus, PublicSettings } from '../../shared/types.js';
 import { describeCookieSource } from './settings/cookieSource.js';
-import { versionBaselineLabel } from './toolVersion.js';
+import { versionBaselineLabel } from '../../shared/toolVersionBaseline.js';
 
 const BADGE_BY_STATUS: Record<HealthStatus, { label: string; Icon: LucideIcon }> = {
   ready: { label: '环境就绪', Icon: CheckCircle2 },

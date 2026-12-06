@@ -62,7 +62,7 @@ export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice 
 }
 
 export interface BiReelApiClient {
-  fetchHealth(options?: { refresh?: boolean }): Promise<HealthResponse>;
+  fetchHealth(options: { refresh: boolean }): Promise<HealthResponse>;
   fetchSettings(): Promise<PublicSettings>;
   updateSettings(patch: SettingsUpdateInput): Promise<PublicSettings>;
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
@@ -104,8 +104,8 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
   const prefix = baseUrl.replace(/\/+$/, '');
 
   return {
-    async fetchHealth(options) {
-      const res = await fetch(`${prefix}/api/health${options?.refresh ? '?refresh=1' : ''}`);
+    async fetchHealth({ refresh }) {
+      const res = await fetch(`${prefix}/api/health${refresh ? '?refresh=1' : ''}`);
       return parseJsonResponse(res, isHealthResponse);
     },
 

@@ -1,4 +1,5 @@
 import type { ToolVersionBaseline } from '../shared/types.js';
+import type { BinaryVersionResult } from './hostAdapter.js';
 
 export interface ToolVersionAssessment {
   outdated: boolean;
@@ -40,29 +41,30 @@ function isOlderThanEstimateMaxAge(releaseDate: string, nowMs: number): boolean 
   return nowMs - Date.parse(`${releaseDate}T00:00:00Z`) > YT_DLP_ESTIMATE_MAX_AGE_MS;
 }
 
+type ProbedVersion = Pick<BinaryVersionResult, 'available' | 'version'>;
+
 export function assessYtDlpVersion(
-  available: boolean,
-  version: string | null,
+  check: ProbedVersion,
   latestRelease: string | null,
   nowMs: number,
 ): ToolVersionAssessment {
-  const localDate = version === null ? null : ytDlpReleaseDateOf(version);
+  const localDate = check.version === null ? null : ytDlpReleaseDateOf(check.version);
   if (latestRelease === null) {
     return {
-      outdated: available && localDate !== null && isOlderThanEstimateMaxAge(localDate, nowMs),
+      outdated: check.available && localDate !== null && isOlderThanEstimateMaxAge(localDate, nowMs),
       versionBaseline: { kind: 'latest', version: null, isEstimate: true },
     };
   }
   const latestDate = ytDlpReleaseDateOf(latestRelease);
   return {
-    outdated: available && localDate !== null && latestDate !== null && localDate < latestDate,
+    outdated: check.available && localDate !== null && latestDate !== null && localDate < latestDate,
     versionBaseline: { kind: 'latest', version: latestRelease, isEstimate: false },
   };
 }
 
-export function assessFfmpegVersion(available: boolean, version: string | null): ToolVersionAssessment {
+export function assessFfmpegVersion(check: ProbedVersion): ToolVersionAssessment {
   return {
-    outdated: available && version !== null && isBelowFfmpegMinimum(version),
+    outdated: check.available && check.version !== null && isBelowFfmpegMinimum(check.version),
     versionBaseline: { kind: 'minimum', version: FFMPEG_MINIMUM_LABEL },
   };
 }

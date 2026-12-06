@@ -26,7 +26,7 @@ export function EnvironmentCheckBadge({ health, settings, onOpenSettings }: Envi
         {label}
       </HoverCardTrigger>
       <HoverCardContent side="bottom" align="end" sideOffset={8}>
-        <section aria-label="Environment Check 详情" className="environment-check-card">
+        <section aria-label="环境检查详情" className="environment-check-card">
           <h3>检测项</h3>
           <ul>
             <BinaryItem name="yt-dlp" binary={health.ytDlp} />

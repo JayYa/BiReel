@@ -76,7 +76,7 @@ describe('App shell', () => {
   async function openEnvironmentCheckCard(badge: HTMLElement): Promise<HTMLElement> {
     const user = userEvent.setup();
     await user.hover(badge);
-    return screen.findByRole('region', { name: 'Environment Check 详情' });
+    return screen.findByRole('region', { name: '环境检查详情' });
   }
 
   it('shows the checked tools, folder picker and current configuration when hovering the 环境就绪 badge', async () => {
@@ -109,7 +109,7 @@ describe('App shell', () => {
     }
     expect(badge).toHaveFocus();
 
-    const card = await screen.findByRole('region', { name: 'Environment Check 详情' });
+    const card = await screen.findByRole('region', { name: '环境检查详情' });
     const deepseek = within(card).getByRole('listitem', { name: 'DeepSeek' });
     expect(deepseek).toHaveTextContent('✗');
     expect(deepseek).toHaveTextContent('仅影响非中文字幕翻译');
@@ -147,11 +147,11 @@ describe('App shell', () => {
     const pending = await screen.findByText('体检中…');
     await user.hover(pending);
     expect(screen.queryByRole('button', { name: '体检中…' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Environment Check 详情' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '环境检查详情' })).not.toBeInTheDocument();
 
     healthGate.resolve();
     const badge = await screen.findByRole('button', { name: '翻译未配置' });
-    expect(screen.queryByRole('region', { name: 'Environment Check 详情' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '环境检查详情' })).not.toBeInTheDocument();
     await openEnvironmentCheckCard(badge);
   });
 

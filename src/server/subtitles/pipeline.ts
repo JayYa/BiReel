@@ -1,4 +1,5 @@
 import type { SubtitleOrigin, VideoOrientation } from '../../shared/types.js';
+import { breakChineseLines } from './chineseLineBreaks.js';
 import { formatAssFontsSection, type AssEmbeddedFont } from './fontEmbedding.js';
 
 export interface SubtitleCue {
@@ -459,6 +460,10 @@ function bilingualSeparator(profile: AssLayoutProfile): string {
   return `\\N{\\fs${profile.separatorFontSize}}\\h\\N{\\rSourceSub${SOFT_EDGE}}`;
 }
 
+function lineWidthInEms(profile: AssLayoutProfile, spec: AssStyleSpec): number {
+  return (profile.playResX - 2 * spec.marginLR) / spec.fontSize;
+}
+
 function formatAssStyle(name: string, spec: AssStyleSpec): string {
   return [
     `Style: ${name}`,
@@ -485,6 +490,7 @@ function formatAssStyle(name: string, spec: AssStyleSpec): string {
 export function renderBilingualAss(cues: readonly BilingualCue[], options: RenderBilingualAssOptions): string {
   const title = sanitizeAssHeaderValue(options.title);
   const profile = ASS_LAYOUT_PROFILES[options.orientation];
+  const chineseLineEms = lineWidthInEms(profile, profile.zhMain);
 
   const lines: string[] = [
     '[Script Info]',
@@ -512,7 +518,7 @@ export function renderBilingualAss(cues: readonly BilingualCue[], options: Rende
   for (const cue of cues) {
     const start = formatAssTimestamp(cue.startMs);
     const end = formatAssTimestamp(cue.endMs);
-    const zhText = escapeAssText(cue.translation);
+    const zhText = escapeAssText(breakChineseLines(cue.translation, chineseLineEms));
     const sourceText = escapeAssText(cue.text);
     const dialogueText = `{${SOFT_EDGE}}${zhText}${bilingualSeparator(profile)}${sourceText}`;
     lines.push(`Dialogue: 0,${start},${end},ZhMain,,0,0,0,,${dialogueText}`);

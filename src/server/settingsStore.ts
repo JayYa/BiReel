@@ -34,10 +34,6 @@ function toRecord(input: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input));
 }
 
-export function isTranslationConfigured(config: AppConfig): boolean {
-  return config.deepseek.apiKey.trim().length > 0;
-}
-
 export function isDeepSeekConfigured(config: AppConfig): boolean {
   const { apiKey, baseUrl, model } = config.deepseek;
   return [apiKey, baseUrl, model].every((value) => value.trim().length > 0);
@@ -320,7 +316,7 @@ export class SettingsStore {
       defaultDownloadDir: cfg.defaultDownloadDir,
       dataDir: this.dataDir,
       deepseek: {
-        hasApiKey: isTranslationConfigured(cfg),
+        hasApiKey: cfg.deepseek.apiKey.trim().length > 0,
         apiKeyMasked: maskApiKey(cfg.deepseek.apiKey),
         baseUrl: cfg.deepseek.baseUrl,
         model: cfg.deepseek.model,

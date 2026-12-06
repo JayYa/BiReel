@@ -123,12 +123,16 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
     ]);
 
-    const binariesReady = ytDlpCheck.available && ffmpegCheck.available;
+    const requiredToolsAvailable = ytDlpCheck.available && ffmpegCheck.available;
     const deepseekConfigured = isDeepSeekConfigured(config);
     const ytDlpGuidance = installGuidanceFor(hostPlatform.platform, 'yt-dlp');
     const ffmpegGuidance = installGuidanceFor(hostPlatform.platform, 'ffmpeg');
     return {
-      status: !binariesReady ? 'missing_dependencies' : deepseekConfigured ? 'ready' : 'translation_unconfigured',
+      status: !requiredToolsAvailable
+        ? 'missing_dependencies'
+        : deepseekConfigured
+          ? 'ready'
+          : 'translation_unconfigured',
       platform: hostPlatform.platform,
       ytDlp: {
         available: ytDlpCheck.available,

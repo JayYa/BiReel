@@ -111,7 +111,7 @@ export const HEALTH_STATUSES = ['ready', 'translation_unconfigured', 'missing_de
 
 export type HealthStatus = (typeof HEALTH_STATUSES)[number];
 
-export interface DeepSeekHealth {
+export interface DeepSeekCheck {
   configured: boolean;
   model: string;
 }
@@ -122,7 +122,7 @@ export interface HealthResponse {
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;
   folderPicker: FolderPickerHealth;
-  deepseek: DeepSeekHealth;
+  deepseek: DeepSeekCheck;
 }
 
 export interface PickFolderResponse {

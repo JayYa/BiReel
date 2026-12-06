@@ -55,6 +55,17 @@ describe('App shell', () => {
     expect(settings).not.toHaveAttribute('aria-current');
   });
 
+  it('keeps the workbench focused on inspecting videos and Jobs, without a runtime status block', async () => {
+    await renderApp();
+    expect(await screen.findByRole('button', { name: '解析' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('YouTube 视频链接')).toBeInTheDocument();
+
+    const main = screen.getByRole('main');
+    expect(within(main).queryByText('当前运行状态')).not.toBeInTheDocument();
+    expect(within(main).queryByText('DeepSeek 翻译配置')).not.toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: '调整配置' })).not.toBeInTheDocument();
+  });
+
   it('opens the settings page from the 环境待配置 status when a binary is missing', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
@@ -98,7 +109,8 @@ describe('App shell', () => {
 
     retryGate.resolve();
     await waitFor(() => expect(within(main).queryByRole('alert')).not.toBeInTheDocument());
-    expect(await within(main).findByText(backend.defaultDownloadDir)).toBeInTheDocument();
+    await user.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '设置' }));
+    expect(await screen.findByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
   });
 
   it('keeps settings saved while a retried initial load is in flight instead of overwriting them with the stale response', async () => {

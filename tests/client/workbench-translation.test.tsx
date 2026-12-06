@@ -85,7 +85,6 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     await waitFor(() => {
       expect(screen.getByText('环境就绪')).toBeInTheDocument();
-      expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
     });
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
@@ -226,7 +225,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
 
     try {
       await waitFor(() => {
-        expect(screen.getByText(/已配置/)).toBeInTheDocument();
+        expect(screen.getByText('环境就绪')).toBeInTheDocument();
       });
 
       await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://www.youtube.com/watch?v=progUI00001');

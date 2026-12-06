@@ -214,7 +214,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     render(<App apiBaseUrl={backend.baseUrl} />);
 
     await waitFor(() => {
-      expect(screen.getByText(/已配置/)).toBeInTheDocument();
+      expect(screen.getByText('环境就绪')).toBeInTheDocument();
     });
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
@@ -395,7 +395,6 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     await waitFor(() => {
       expect(screen.getByText('环境就绪')).toBeInTheDocument();
       expect(within(jobList).getByText('No Key Retry Guard')).toBeInTheDocument();
-      expect(screen.getByText(/未配置 API Key/)).toBeInTheDocument();
     });
 
     await user.click(within(jobList).getByRole('button', { name: '删除' }));

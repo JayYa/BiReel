@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
 import { cached, environmentCheckWith, stubConfig } from '../helpers/environmentCheck.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
@@ -19,16 +18,16 @@ describe('Environment Check probing the tools', () => {
 
     const result = await environmentCheck.run(cached);
 
-    expect(calls.checkYtDlpPaths).toEqual(['C:\\Tools\\yt-dlp.exe']);
-    expect(calls.checkFfmpegPaths).toEqual(['C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe']);
+    expect(calls.probes.ytDlpPaths).toEqual(['C:\\Tools\\yt-dlp.exe']);
+    expect(calls.probes.ffmpegPaths).toEqual(['C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe']);
     expect(result.ytDlp.customPath).toBe('C:\\Tools\\yt-dlp.exe');
     expect(result.ffmpeg.customPath).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
   });
 
   it('reports a rejecting probe as unavailable with its error and keeps the other result', async () => {
     const { environmentCheck } = environmentCheckWith({
-      hostOverrides: {
-        async checkFfmpeg() {
+      binaries: {
+        async ffmpeg() {
           throw new Error('EACCES: lookup failed');
         },
       },
@@ -50,8 +49,8 @@ describe('Environment Check probing the tools', () => {
   it('falls back to the custom path when a probe of a custom path rejects', async () => {
     const { environmentCheck } = environmentCheckWith({
       config: stubConfig({ ytDlpPath: '/opt/tools/yt-dlp' }),
-      hostOverrides: {
-        async checkYtDlp() {
+      binaries: {
+        async ytDlp() {
           throw new Error('EPERM');
         },
       },
@@ -63,15 +62,13 @@ describe('Environment Check probing the tools', () => {
   });
 
   it('reports both tools unavailable when the real lookup throws', async () => {
-    const adapterHost = createFakeHostPlatform('linux');
-    Object.defineProperty(adapterHost, 'homedir', {
+    const hostPlatform = createFakeHostPlatform('linux');
+    Object.defineProperty(hostPlatform, 'homedir', {
       get() {
         throw new Error('homedir unavailable');
       },
     });
-    const { environmentCheck } = environmentCheckWith({
-      baseHostAdapter: createSystemHostAdapter({ hostPlatform: adapterHost }),
-    });
+    const { environmentCheck } = environmentCheckWith({ hostPlatform });
 
     const result = await environmentCheck.run(cached);
 
@@ -137,10 +134,7 @@ describe('Environment Check probing the tools', () => {
         },
       });
       const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
-      const { environmentCheck } = environmentCheckWith({
-        platform: 'win32',
-        baseHostAdapter: createSystemHostAdapter({ hostPlatform }),
-      });
+      const { environmentCheck } = environmentCheckWith({ hostPlatform });
 
       const result = await environmentCheck.run(cached);
 
@@ -164,10 +158,7 @@ describe('Environment Check probing the tools', () => {
         },
       });
       const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
-      const { environmentCheck } = environmentCheckWith({
-        platform: 'win32',
-        baseHostAdapter: createSystemHostAdapter({ hostPlatform }),
-      });
+      const { environmentCheck } = environmentCheckWith({ hostPlatform });
 
       const result = await environmentCheck.run(cached);
 

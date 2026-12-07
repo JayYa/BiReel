@@ -69,6 +69,7 @@ export async function startBiReelServer(options: StartBiReelServerOptions = {}):
     defaultDownloadDir: options.defaultDownloadDir,
     hostAdapter: options.hostAdapter,
     hostPlatform: options.hostPlatform,
+    fetchLatestYtDlpRelease: options.fetchLatestYtDlpRelease,
     staticDir,
   });
 

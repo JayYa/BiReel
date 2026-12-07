@@ -3,18 +3,17 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
+import type { FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
+import { withFakeManagedBinaries, type FakeManagedBinaries, type ManagedBinaryProbes } from './fakeManagedBinaries.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';
 import { isPreAnalysisRequest } from './lifecycleJobs.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
 
 interface RecordedHostCalls {
-  checkYtDlpPaths: Array<string | undefined>;
-  checkFfmpegPaths: Array<string | undefined>;
-  latestYtDlpReleaseFetches: number;
   pickFolderInitialDirs: Array<string | undefined>;
   openedFolders: string[];
   openedBrowsers: string[];
@@ -27,50 +26,12 @@ interface FakeHostAdapterBundle {
 
 export function createFakeHostAdapter(overrides: Partial<HostAdapter> = {}, base?: HostAdapter): FakeHostAdapterBundle {
   const calls: RecordedHostCalls = {
-    checkYtDlpPaths: [],
-    checkFfmpegPaths: [],
-    latestYtDlpReleaseFetches: 0,
     pickFolderInitialDirs: [],
     openedFolders: [],
     openedBrowsers: [],
   };
 
   const adapter: HostAdapter = {
-    async checkYtDlp(customPath) {
-      calls.checkYtDlpPaths.push(customPath);
-      if (overrides.checkYtDlp) {
-        return overrides.checkYtDlp(customPath);
-      }
-      if (base) {
-        return base.checkYtDlp(customPath);
-      }
-      return {
-        available: true,
-        version: '2026.08.19',
-        resolvedPath: customPath || 'yt-dlp',
-      };
-    },
-    async checkFfmpeg(customPath) {
-      calls.checkFfmpegPaths.push(customPath);
-      if (overrides.checkFfmpeg) {
-        return overrides.checkFfmpeg(customPath);
-      }
-      if (base) {
-        return base.checkFfmpeg(customPath);
-      }
-      return {
-        available: true,
-        version: '7.1.1',
-        resolvedPath: customPath || 'ffmpeg',
-      };
-    },
-    async fetchLatestYtDlpRelease() {
-      calls.latestYtDlpReleaseFetches += 1;
-      if (overrides.fetchLatestYtDlpRelease) {
-        return overrides.fetchLatestYtDlpRelease();
-      }
-      return '2026.08.19';
-    },
     async pickFolder(initialDir) {
       calls.pickFolderInitialDirs.push(initialDir);
       if (overrides.pickFolder) {
@@ -104,8 +65,8 @@ export function createFakeHostAdapter(overrides: Partial<HostAdapter> = {}, base
   return { adapter, calls };
 }
 
-function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp): HostPlatform {
-  return { ...host, commands: fakeYtDlp.wrap(host.commands) };
+function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp | undefined): HostPlatform {
+  return fakeYtDlp ? { ...host, commands: fakeYtDlp.wrap(host.commands) } : host;
 }
 
 export interface TestAppHarness {
@@ -113,6 +74,8 @@ export interface TestAppHarness {
   dataDir: string;
   defaultDownloadDir: string;
   hostCalls: RecordedHostCalls;
+  binaryProbes: ManagedBinaryProbes;
+  readonly latestYtDlpReleaseFetches: number;
   fakeYtDlp: FakeYtDlp | undefined;
   app: BiReelApp;
   restart: (overrides?: Partial<HostAdapter>) => Promise<void>;
@@ -122,6 +85,8 @@ export interface TestAppHarness {
 export async function createTestApp(options?: {
   hostOverrides?: Partial<HostAdapter>;
   baseHostAdapter?: HostAdapter;
+  binaries?: FakeManagedBinaries;
+  fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
   staticDir?: string;
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
@@ -132,9 +97,15 @@ export async function createTestApp(options?: {
   const dataDir = path.join(rootTempDir, 'appdata');
   const defaultDownloadDir = path.join(rootTempDir, 'downloads');
   const fakeYtDlp = options?.fakeYtDlp;
-  const hostPlatform = fakeYtDlp
-    ? withFakeYtDlp(options?.hostPlatform ?? createFakeHostPlatform('linux'), fakeYtDlp)
-    : (options?.hostPlatform ?? createHostPlatform({ platform: 'linux' }));
+  const baseHost =
+    options?.hostPlatform ?? (fakeYtDlp ? createFakeHostPlatform('linux') : createHostPlatform({ platform: 'linux' }));
+  const { hostPlatform, probes } = withFakeManagedBinaries(withFakeYtDlp(baseHost, fakeYtDlp), options?.binaries);
+  let latestYtDlpReleaseFetches = 0;
+  const fetchLatest = options?.fetchLatestYtDlpRelease ?? (async () => '2026.08.19');
+  const fetchLatestYtDlpRelease: FetchLatestYtDlpRelease = () => {
+    latestYtDlpReleaseFetches += 1;
+    return fetchLatest();
+  };
   const makeHostBundle = (overrides?: Partial<HostAdapter>) =>
     createFakeHostAdapter(overrides, options?.baseHostAdapter);
   let hostBundle = makeHostBundle(options?.hostOverrides);
@@ -148,6 +119,7 @@ export async function createTestApp(options?: {
     hostAdapter: hostBundle.adapter,
     staticDir: options?.staticDir,
     hostPlatform,
+    fetchLatestYtDlpRelease,
   });
   if (!options?.freshInstall) {
     await instance.settingsStore.update({ cookieSource: { mode: 'none' } });
@@ -163,6 +135,10 @@ export async function createTestApp(options?: {
     get hostCalls() {
       return hostBundle.calls;
     },
+    binaryProbes: probes,
+    get latestYtDlpReleaseFetches() {
+      return latestYtDlpReleaseFetches;
+    },
     fakeYtDlp,
     get app() {
       return instance;
@@ -176,6 +152,7 @@ export async function createTestApp(options?: {
         hostAdapter: hostBundle.adapter,
         staticDir: options?.staticDir,
         hostPlatform,
+        fetchLatestYtDlpRelease,
       });
       started = await startAppOnFetchSafePort(instance);
     },

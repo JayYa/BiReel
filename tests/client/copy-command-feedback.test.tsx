@@ -2,14 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { binaryNotFound } from '../helpers/fakeManagedBinaries.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-
-const binaryNotFound = async (customPath?: string) => ({
-  available: false,
-  version: null,
-  resolvedPath: customPath || 'missing',
-  error: '未找到可执行文件（ENOENT）',
-});
 
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
@@ -40,7 +34,7 @@ describe('SettingsPage copy-command feedback', () => {
   async function renderSettingsWithMissingBinaries() {
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('darwin'),
-      hostOverrides: { checkYtDlp: binaryNotFound, checkFfmpeg: binaryNotFound },
+      binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
     });
     harnesses.push(backend);
 

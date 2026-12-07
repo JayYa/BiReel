@@ -2,14 +2,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { binaryNotFound } from '../helpers/fakeManagedBinaries.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-
-const binaryNotFound = async (customPath?: string) => ({
-  available: false,
-  version: null,
-  resolvedPath: customPath || 'missing',
-  error: '未找到可执行文件（ENOENT）',
-});
 
 describe('SettingsPage install guidance for missing binaries', () => {
   const harnesses: TestAppHarness[] = [];
@@ -24,7 +18,7 @@ describe('SettingsPage install guidance for missing binaries', () => {
   it('offers a copyable command for yt-dlp but only the distro hint for ffmpeg on linux', async () => {
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: { checkYtDlp: binaryNotFound, checkFfmpeg: binaryNotFound },
+      binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
     });
     harnesses.push(backend);
 

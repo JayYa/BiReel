@@ -4,17 +4,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { binaryNotFound, ytDlpReporting } from '../helpers/fakeManagedBinaries.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { clickWhenEnabled } from '../helpers/uiActions.js';
-
-const ytDlpNotFound = async (customPath?: string) => ({
-  available: false,
-  version: null,
-  resolvedPath: customPath || 'missing',
-  error: '未找到可执行文件（ENOENT）',
-});
 
 describe('App shell', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
@@ -119,7 +113,7 @@ describe('App shell', () => {
   it('marks a missing yt-dlp with ✗ and points to the settings page in the 环境待配置 card', async () => {
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: { checkYtDlp: ytDlpNotFound },
+      binaries: { ytDlp: binaryNotFound },
     });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
@@ -197,7 +191,7 @@ describe('App shell', () => {
     const user = userEvent.setup();
     await renderApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: { checkYtDlp: ytDlpNotFound },
+      binaries: { ytDlp: binaryNotFound },
     });
 
     await user.click(await screen.findByRole('button', { name: '环境待配置' }));
@@ -287,10 +281,10 @@ describe('App shell', () => {
     let ytDlpAvailable = false;
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: {
-        async checkYtDlp(customPath) {
-          if (!ytDlpAvailable) return ytDlpNotFound(customPath);
-          return { available: true, version: '2026.08.19', resolvedPath: customPath || 'yt-dlp' };
+      binaries: {
+        async ytDlp(command) {
+          if (!ytDlpAvailable) return binaryNotFound(command);
+          return ytDlpReporting('2026.08.19')(command);
         },
       },
     });
@@ -315,7 +309,7 @@ describe('App shell', () => {
     render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
     await waitFor(() => {
       expect(initialEnvHeld).toBe(true);
-      expect(backend.hostCalls.checkYtDlpPaths).toHaveLength(1);
+      expect(backend.binaryProbes.ytDlpPaths).toHaveLength(1);
     });
 
     ytDlpAvailable = true;
@@ -333,15 +327,11 @@ describe('App shell', () => {
     const user = userEvent.setup();
     const backend1 = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: { checkYtDlp: ytDlpNotFound },
+      binaries: { ytDlp: binaryNotFound },
     });
     const backend2 = await createTestApp({
       hostPlatform: createFakeHostPlatform('linux'),
-      hostOverrides: {
-        async checkYtDlp(customPath) {
-          return { available: true, version: '2026.09.15', resolvedPath: customPath || 'yt-dlp' };
-        },
-      },
+      binaries: { ytDlp: ytDlpReporting('2026.09.15') },
     });
     harnesses.push(backend1, backend2);
 

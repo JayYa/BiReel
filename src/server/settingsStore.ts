@@ -14,6 +14,7 @@ import {
 } from '../shared/types.js';
 import { CodedError } from './codedError.js';
 import { deepSeekBaseUrlProblem, deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
+import { isTranslationConfigured } from './environmentCheck/index.js';
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
@@ -325,6 +326,7 @@ export class SettingsStore {
         baseUrl: cfg.deepseek.baseUrl,
         model: cfg.deepseek.model,
       },
+      translationConfigured: isTranslationConfigured(cfg),
       binaries: {
         ytDlpPath: cfg.binaries.ytDlpPath,
         ffmpegPath: cfg.binaries.ffmpegPath,

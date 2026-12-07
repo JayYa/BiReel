@@ -9,7 +9,7 @@ import {
   retryTranslationTransition,
 } from '../shared/jobLifecycle.js';
 import type { ErrorNotice } from '../shared/apiErrors.js';
-import type { Job, PublicSettings } from '../shared/types.js';
+import type { Job } from '../shared/types.js';
 import { type Dispatch, useCallback, useState } from 'react';
 import { type BiReelApiClient, errorNotice } from './api.js';
 import type { JobListInput } from './jobList.js';
@@ -24,10 +24,6 @@ export interface JobCommandDisabledReason {
 export type JobCommandAvailability = { disabled: false } | { disabled: true; reason: JobCommandDisabledReason };
 
 export type OfferedJobCommands = Partial<Record<JobCommand, JobCommandAvailability>>;
-
-export function isTranslationConfigured(settings: PublicSettings | null): boolean {
-  return settings?.deepseek.hasApiKey ?? true;
-}
 
 const ENABLED: JobCommandAvailability = { disabled: false };
 

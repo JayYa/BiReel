@@ -1,4 +1,4 @@
-import type { HostPlatformName, ManagedBinaryName } from '../shared/types.js';
+import type { HostPlatformName, ManagedBinaryName } from '../../shared/types.js';
 
 export interface ToolGuidance {
   installCommand: string | null;

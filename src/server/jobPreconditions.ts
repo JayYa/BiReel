@@ -19,7 +19,8 @@ import {
 } from '../shared/jobLifecycle.js';
 import type { CreateJobRequest, Job } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
-import { isDeepSeekConfigured, type SettingsStore } from './settingsStore.js';
+import { isTranslationConfigured } from './environmentCheck/index.js';
+import type { SettingsStore } from './settingsStore.js';
 import { isSameVideoFolderPath, type VideoFolders } from './videoFolder/index.js';
 
 export type GatheredTransition = (current: Job) => JobTransition;
@@ -72,7 +73,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   const gatherDownloadFacts = async (): Promise<DownloadFacts> => {
     const config = await settingsStore.getConfig();
     return {
-      translationConfigured: isDeepSeekConfigured(config),
+      translationConfigured: isTranslationConfigured(config),
       downloadDir: await createDefaultDownloadDirIfMissing(config.defaultDownloadDir),
     };
   };
@@ -80,7 +81,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   const gatherBeginTranslationFacts = async (job: Job): Promise<BeginTranslationFacts> => {
     const config = await settingsStore.getConfig();
     return {
-      translationConfigured: isDeepSeekConfigured(config),
+      translationConfigured: isTranslationConfigured(config),
       sourceSubtitleOnDisk: await videoFolders.at(job.output).hasSourceSubtitle(),
     };
   };

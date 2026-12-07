@@ -1,4 +1,4 @@
-import { formatStartupHealthLines, startBiReelServer } from './bootstrap.js';
+import { formatStartupEnvironmentCheckLines, startBiReelServer } from './bootstrap.js';
 import { currentHostPlatform } from './hostPlatform.js';
 
 function parsePort(raw: string | undefined): number {
@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   console.log('========================================');
   console.log(`  BiReel 本地服务已启动：${started.url}`);
   console.log(`  数据目录：${started.app.dataDir}`);
-  for (const line of formatStartupHealthLines(started.health)) {
+  for (const line of formatStartupEnvironmentCheckLines(started.environmentCheck)) {
     console.log(line);
   }
   console.log('  按 Ctrl+C 可停止服务');

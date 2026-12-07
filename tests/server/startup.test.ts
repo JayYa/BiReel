@@ -3,7 +3,7 @@ import { createServer, Server } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatStartupHealthLines, startBiReelServer } from '../../src/server/bootstrap.js';
+import { formatStartupEnvironmentCheckLines, startBiReelServer } from '../../src/server/bootstrap.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
@@ -18,7 +18,7 @@ describe('BiReel server startup and static hosting', () => {
     }
   });
 
-  it('serves built frontend static files, runs startup yt-dlp/ffmpeg health check, and opens the default browser on startup', async () => {
+  it('serves built frontend static files, runs startup yt-dlp/ffmpeg Environment Check, and opens the default browser on startup', async () => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
     const staticDir = path.join(tmpRoot, 'client');
     const dataDir = path.join(tmpRoot, 'appdata');
@@ -58,11 +58,11 @@ describe('BiReel server startup and static hosting', () => {
     expect(calls.openedBrowsers).toEqual([started.url]);
     expect(calls.checkYtDlpPaths).toHaveLength(1);
     expect(calls.checkFfmpegPaths).toHaveLength(1);
-    expect(started.health.status).toBe('missing_dependencies');
-    expect(started.health.ytDlp.available).toBe(true);
-    expect(started.health.ffmpeg.available).toBe(false);
+    expect(started.environmentCheck.status).toBe('tools_missing');
+    expect(started.environmentCheck.ytDlp.available).toBe(true);
+    expect(started.environmentCheck.ffmpeg.available).toBe(false);
 
-    const lines = formatStartupHealthLines(started.health);
+    const lines = formatStartupEnvironmentCheckLines(started.environmentCheck);
     expect(lines.join('\n')).toContain('yt-dlp');
     expect(lines.join('\n')).toContain('2026.08.19');
     expect(lines.join('\n')).toContain('ffmpeg');
@@ -72,8 +72,8 @@ describe('BiReel server startup and static hosting', () => {
     expect(htmlRes.status).toBe(200);
     expect(await htmlRes.text()).toContain('BiReel Static');
 
-    const healthRes = await fetch(`${started.url}/api/health`);
-    expect(healthRes.status).toBe(200);
+    const environmentCheckRes = await fetch(`${started.url}/api/environment-check`);
+    expect(environmentCheckRes.status).toBe(200);
   });
 
   it.each([
@@ -101,7 +101,7 @@ describe('BiReel server startup and static hosting', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     });
 
-    const text = formatStartupHealthLines(started.health).join('\n');
+    const text = formatStartupEnvironmentCheckLines(started.environmentCheck).join('\n');
     for (const guidance of expectedGuidance) {
       expect(text).toContain(guidance);
     }
@@ -126,7 +126,7 @@ describe('BiReel server startup and static hosting', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     });
 
-    const [ytDlpLine, ffmpegLine] = formatStartupHealthLines(started.health);
+    const [ytDlpLine, ffmpegLine] = formatStartupEnvironmentCheckLines(started.environmentCheck);
     expect(ffmpegLine).toContain('4.4.2');
     expect(ffmpegLine).toContain('最低版本 5.0');
     expect(ffmpegLine).toContain('winget upgrade Gyan.FFmpeg');
@@ -153,7 +153,7 @@ describe('BiReel server startup and static hosting', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     });
 
-    const [ytDlpLine] = formatStartupHealthLines(started.health);
+    const [ytDlpLine] = formatStartupEnvironmentCheckLines(started.environmentCheck);
     expect(ytDlpLine).toContain('2025.06.30');
     expect(ytDlpLine).toContain('最新版本 2025.11.12');
     expect(ytDlpLine).toContain('brew upgrade yt-dlp');
@@ -179,7 +179,7 @@ describe('BiReel server startup and static hosting', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     });
 
-    const [ytDlpLine] = formatStartupHealthLines(started.health);
+    const [ytDlpLine] = formatStartupEnvironmentCheckLines(started.environmentCheck);
     expect(ytDlpLine).toContain('2025.06.30');
     expect(ytDlpLine).toContain('无法获取最新版本，按发布日期估算');
     expect(ytDlpLine).toContain('brew upgrade yt-dlp');
@@ -254,8 +254,8 @@ describe('BiReel server startup and static hosting', () => {
     expect(started.port).toBeGreaterThan(0);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('3179–3199'));
 
-    const healthRes = await fetch(`${started.url}/api/health`);
-    expect(healthRes.status).toBe(200);
+    const environmentCheckRes = await fetch(`${started.url}/api/environment-check`);
+    expect(environmentCheckRes.status).toBe(200);
   });
 });
 

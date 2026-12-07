@@ -34,11 +34,6 @@ function toRecord(input: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input));
 }
 
-export function isDeepSeekConfigured(config: AppConfig): boolean {
-  const { apiKey, baseUrl, model } = config.deepseek;
-  return [apiKey, baseUrl, model].every((value) => value.trim().length > 0);
-}
-
 export function resolveDefaultDataDir(host: HostPlatform = currentHostPlatform()): string {
   const override = host.env.BIREEL_DATA_DIR?.trim();
   if (override) {

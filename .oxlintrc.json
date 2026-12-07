@@ -118,6 +118,10 @@
                 "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
               },
               {
+                "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
+                "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
+              },
+              {
                 "group": ["**/subtitles/*", "!**/subtitles/index.js"],
                 "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
               }
@@ -195,6 +199,10 @@
                 "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
               },
               {
+                "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
+                "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
+              },
+              {
                 "group": ["**/subtitles/*", "!**/subtitles/index.js"],
                 "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
               }
@@ -255,6 +263,10 @@
               {
                 "group": ["**/stage/*", "!**/stage/index.js"],
                 "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
+              },
+              {
+                "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
+                "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
               }
             ]
           }

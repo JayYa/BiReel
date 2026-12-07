@@ -2,12 +2,16 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { FolderOpen } from 'lucide-react';
-import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type HealthResponse, type PublicSettings } from '../../../shared/types.js';
+import {
+  FOLDER_PICKER_UNAVAILABLE_MESSAGE,
+  type FolderPickerAvailability,
+  type PublicSettings,
+} from '../../../shared/types.js';
 import type { BiReelApiClient } from '../../api.js';
 
 export interface DownloadDirSectionProps {
   api: BiReelApiClient;
-  health: HealthResponse | null;
+  folderPicker: FolderPickerAvailability | null;
   settings: PublicSettings | null;
   defaultDownloadDir: string;
   onDefaultDownloadDirChange: (value: string) => void;
@@ -16,13 +20,13 @@ export interface DownloadDirSectionProps {
 
 export function DownloadDirSection({
   api,
-  health,
+  folderPicker,
   settings,
   defaultDownloadDir,
   onDefaultDownloadDirChange,
   onError,
 }: DownloadDirSectionProps) {
-  const folderPickerUnavailable = health?.folderPicker?.available === false;
+  const folderPickerUnavailable = folderPicker?.available === false;
 
   const handlePickFolder = async () => {
     onError(null);

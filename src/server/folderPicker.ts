@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type FolderPickerHealth } from '../shared/types.js';
+import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type FolderPickerAvailability } from '../shared/types.js';
 import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
@@ -101,7 +101,7 @@ async function commandExists(host: HostPlatform, command: string): Promise<boole
   }
 }
 
-export async function checkFolderPicker(host: HostPlatform): Promise<FolderPickerHealth> {
+export async function checkFolderPicker(host: HostPlatform): Promise<FolderPickerAvailability> {
   if (host.platform === 'win32') return { available: true, tool: 'powershell' };
   if (host.platform === 'darwin') return { available: true, tool: 'osascript' };
   for (const tool of LINUX_PICKER_TOOLS) {

@@ -36,7 +36,7 @@ export function evidencePath(id, file) {
 function assertNotMsysPath(value, flag) {
   if (/^[A-Za-z]:[\\/]/.test(value)) {
     die(
-      `${flag} received Windows path ${JSON.stringify(value)} (likely rewritten by Git Bash from a leading "/"); pass it without a leading slash (e.g. "api/health" or "settings")`,
+      `${flag} received Windows path ${JSON.stringify(value)} (likely rewritten by Git Bash from a leading "/"); pass it without a leading slash (e.g. "api/environment-check" or "settings")`,
     );
   }
 }

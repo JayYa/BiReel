@@ -136,10 +136,10 @@ describe('App shell', () => {
     const user = userEvent.setup();
     const backend = await createTestApp();
     harnesses.push(backend);
-    const healthGate = createDeferred<void>();
+    const environmentCheckGate = createDeferred<void>();
     const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
-      if (req.method !== 'GET' || req.url !== '/api/health') return false;
-      holdUntil(healthGate.promise, res, forward);
+      if (req.method !== 'GET' || req.url !== '/api/environment-check') return false;
+      holdUntil(environmentCheckGate.promise, res, forward);
       return true;
     });
     render(<App apiBaseUrl={proxyUrl} />);
@@ -149,7 +149,7 @@ describe('App shell', () => {
     expect(screen.queryByRole('button', { name: '体检中…' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '环境检查详情' })).not.toBeInTheDocument();
 
-    healthGate.resolve();
+    environmentCheckGate.resolve();
     const badge = await screen.findByRole('button', { name: '翻译未配置' });
     expect(screen.queryByRole('region', { name: '环境检查详情' })).not.toBeInTheDocument();
     await openEnvironmentCheckCard(badge);
@@ -280,5 +280,145 @@ describe('App shell', () => {
     staleResponseGate.resolve();
     await waitFor(() => expect(within(main).queryByRole('alert')).not.toBeInTheDocument());
     expect(screen.getByLabelText('默认下载路径')).toHaveValue(savedDir);
+  });
+
+  it('keeps environment check and folder picker refreshed by 重新检测 while an initial load is in flight', async () => {
+    const user = userEvent.setup();
+    let ytDlpAvailable = false;
+    let folderPickerAvailable = false;
+    const backend = await createTestApp({
+      hostPlatform: createFakeHostPlatform('linux'),
+      hostOverrides: {
+        async checkYtDlp(customPath) {
+          if (!ytDlpAvailable) return ytDlpNotFound(customPath);
+          return { available: true, version: '2026.08.19', resolvedPath: customPath || 'yt-dlp' };
+        },
+        async checkFolderPicker() {
+          return folderPickerAvailable ? { available: true, tool: 'zenity' } : { available: false, tool: null };
+        },
+      },
+    });
+    harnesses.push(backend);
+
+    const staleInitialGate = createDeferred();
+    let initialEnvHeld = false;
+    let initialPickerHeld = false;
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
+      if (req.method !== 'GET') return false;
+      const isInitialEnv = req.url === '/api/environment-check' && !initialEnvHeld;
+      const isInitialPicker = req.url === '/api/settings/folder-picker' && !initialPickerHeld;
+      if (!isInitialEnv && !isInitialPicker) return false;
+      if (isInitialEnv) initialEnvHeld = true;
+      if (isInitialPicker) initialPickerHeld = true;
+      void fetch(`${backend.baseUrl}${req.url}`)
+        .then(async (upstream) => {
+          const body = await upstream.text();
+          await staleInitialGate.promise;
+          res.writeHead(upstream.status, { 'content-type': 'application/json' });
+          res.end(body);
+        })
+        .catch(() => res.destroy());
+      return true;
+    });
+
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await waitFor(() => {
+      expect(initialEnvHeld).toBe(true);
+      expect(initialPickerHeld).toBe(true);
+      expect(backend.hostCalls.checkYtDlpPaths).toHaveLength(1);
+    });
+
+    ytDlpAvailable = true;
+    folderPickerAvailable = true;
+    await user.click(screen.getByRole('button', { name: '重新检测' }));
+    await waitFor(() => {
+      expect(screen.getByText('2026.08.19')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled();
+    });
+
+    staleInitialGate.resolve();
+    await waitFor(() => expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir));
+
+    expect(screen.getByText('2026.08.19')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '环境待配置' })).not.toBeInTheDocument();
+  });
+
+  it('ignores in-flight 重新检测 responses from a superseded apiBaseUrl', async () => {
+    const user = userEvent.setup();
+    const backend1 = await createTestApp({
+      hostPlatform: createFakeHostPlatform('linux'),
+      hostOverrides: {
+        checkYtDlp: ytDlpNotFound,
+        async checkFolderPicker() {
+          return { available: false, tool: null };
+        },
+      },
+    });
+    const backend2 = await createTestApp({
+      hostPlatform: createFakeHostPlatform('linux'),
+      hostOverrides: {
+        async checkYtDlp(customPath) {
+          return { available: true, version: '2026.09.15', resolvedPath: customPath || 'yt-dlp' };
+        },
+        async checkFolderPicker() {
+          return { available: true, tool: 'zenity' };
+        },
+      },
+    });
+    harnesses.push(backend1, backend2);
+
+    const staleRefreshGate = createDeferred();
+    let heldRefreshEnv = false;
+    let heldRefreshPicker = false;
+    let pickerRequests = 0;
+    const staleEnvSent = createDeferred();
+    const stalePickerSent = createDeferred();
+    const proxy1Url = await startGatedProxy(rawServers, backend1.baseUrl, (req, res, forward) => {
+      if (req.method !== 'GET') return false;
+      if (req.url === '/api/environment-check?refresh=1') {
+        heldRefreshEnv = true;
+        res.on('finish', () => staleEnvSent.resolve());
+        holdUntil(staleRefreshGate.promise, res, forward);
+        return true;
+      }
+      if (req.url === '/api/settings/folder-picker') {
+        pickerRequests += 1;
+        if (pickerRequests === 2) {
+          heldRefreshPicker = true;
+          res.on('finish', () => stalePickerSent.resolve());
+          holdUntil(staleRefreshGate.promise, res, forward);
+          return true;
+        }
+      }
+      return false;
+    });
+
+    const { rerender } = render(<App apiBaseUrl={proxy1Url} initialTab="settings" />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend1.defaultDownloadDir);
+      expect(screen.getByRole('button', { name: '选择文件夹' })).toBeDisabled();
+    });
+
+    await user.click(screen.getByRole('button', { name: '重新检测' }));
+    await waitFor(() => {
+      expect(heldRefreshEnv).toBe(true);
+      expect(heldRefreshPicker).toBe(true);
+    });
+
+    rerender(<App apiBaseUrl={backend2.baseUrl} initialTab="settings" />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend2.defaultDownloadDir);
+      expect(screen.getByText('2026.09.15')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled();
+    });
+
+    staleRefreshGate.resolve();
+    await Promise.all([staleEnvSent.promise, stalePickerSent.promise]);
+    await fetch(`${backend2.baseUrl}/api/settings`);
+
+    expect(screen.getByText('2026.09.15')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '环境待配置' })).not.toBeInTheDocument();
   });
 });

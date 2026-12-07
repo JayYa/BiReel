@@ -58,7 +58,7 @@ What it does, in order:
    - `/api/extension/identity` answers `{"app":"BiReel"}`.
    - The browser page shows the `主导航` navigation.
 
-   Startup also prints `health.status` and whether yt-dlp and ffmpeg were found. Finding them only runs `--version` locally.
+   Startup also prints `environmentCheck.status` and whether yt-dlp and ffmpeg were found. Finding them only runs `--version` locally.
 
 5. Starts Edge on Windows, or Chrome or Chromium elsewhere, with `--headless=new`, a throwaway `--user-data-dir`, `--remote-debugging-port=0`, and the host-resolver block. Then it opens the app URL. Override the executable with `BIREEL_VERIFY_BROWSER=<path>`. Add `--headed` to watch the run.
 
@@ -79,7 +79,7 @@ Doctor exits 0 only if every line is `OK`:
 - The server pid is alive.
 - The port answers as BiReel.
 - `/api/settings` reports this run's download dir. This proves the port is _ours_, not the user's instance.
-- The health summary loads.
+- The Environment Check summary loads.
 - `server.log` names this run's data dir.
 - `dist` is not stale compared with `src`. A stale build means you are testing old code. Run `cleanup`, then `launch --rebuild` with a new run id.
 - The browser pid is alive.
@@ -108,7 +108,7 @@ Matching rules:
 - More than one match is an error. Scope with `--within role:name`, for example `--within "region:yt-dlp"`, or pick one with `--nth N`.
 - `click` and `fill` scroll the element into view, then dispatch real mouse and keyboard input at its center. `fill` clicks, selects all, deletes, and inserts text, so React sees genuine input events.
 - `wait` polls the ARIA tree with a 10-second default timeout. Use it instead of `sleep`.
-- `network --url` is a plain substring filter. Pass `--url` and `goto [path]` without a leading slash (for example `--url api/health`) to avoid Git Bash path rewriting on Windows.
+- `network --url` is a plain substring filter. Pass `--url` and `goto [path]` without a leading slash (for example `--url api/environment-check`) to avoid Git Bash path rewriting on Windows.
 
 Stable handles in this app (all Chinese UI, `zh-CN`):
 

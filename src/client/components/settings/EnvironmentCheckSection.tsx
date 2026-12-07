@@ -4,10 +4,10 @@ import { Input } from '@ui-sdk/react/input';
 import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, CheckCircle2, Copy, RefreshCw, Terminal } from 'lucide-react';
 import { useRef } from 'react';
-import type { BinaryHealth, HealthResponse } from '../../../shared/types.js';
+import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
 
-const BINARY_PATH_EXAMPLES: Record<HealthResponse['platform'], { ytDlp: string; ffmpeg: string }> = {
+const BINARY_PATH_EXAMPLES: Record<EnvironmentCheckResult['platform'], { ytDlp: string; ffmpeg: string }> = {
   win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
   darwin: { ytDlp: '/opt/homebrew/bin/yt-dlp', ffmpeg: '/opt/homebrew/bin/ffmpeg' },
   linux: { ytDlp: '/usr/local/bin/yt-dlp', ffmpeg: '/usr/bin/ffmpeg' },
@@ -59,7 +59,7 @@ function InstallCommandBox({ command }: { command: string }) {
   );
 }
 
-function BinaryStatusRow({ name, data }: { name: string; data: BinaryHealth | undefined }) {
+function BinaryStatusRow({ name, data }: { name: string; data: ToolCheck | undefined }) {
   return (
     <section aria-label={name}>
       <p>
@@ -103,7 +103,7 @@ function BinaryStatusRow({ name, data }: { name: string; data: BinaryHealth | un
   );
 }
 
-function UpgradeGuidance({ data }: { data: BinaryHealth }) {
+function UpgradeGuidance({ data }: { data: ToolCheck }) {
   const versions = outdatedVersionsText(data.version, data.versionBaseline);
   return (
     <div className="stack-tight">
@@ -117,8 +117,8 @@ function UpgradeGuidance({ data }: { data: BinaryHealth }) {
 }
 
 export interface EnvironmentCheckSectionProps {
-  health: HealthResponse | null;
-  onRecheckHealthUncached: () => Promise<void>;
+  environmentCheck: EnvironmentCheckResult | null;
+  onRecheckEnvironmentCheckUncached: () => Promise<void>;
   ytDlpPath: string;
   onYtDlpPathChange: (value: string) => void;
   ffmpegPath: string;
@@ -126,14 +126,14 @@ export interface EnvironmentCheckSectionProps {
 }
 
 export function EnvironmentCheckSection({
-  health,
-  onRecheckHealthUncached,
+  environmentCheck,
+  onRecheckEnvironmentCheckUncached,
   ytDlpPath,
   onYtDlpPathChange,
   ffmpegPath,
   onFfmpegPathChange,
 }: EnvironmentCheckSectionProps) {
-  const pathExamples = health ? BINARY_PATH_EXAMPLES[health.platform] : undefined;
+  const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
 
   return (
     <section>
@@ -142,13 +142,13 @@ export function EnvironmentCheckSection({
         环境体检
       </h2>
       <p>检测本机 yt-dlp 与 ffmpeg 可用状态；如未加入 PATH，可在下方填写自定义可执行文件路径</p>
-      <Button onClick={onRecheckHealthUncached}>
+      <Button onClick={onRecheckEnvironmentCheckUncached}>
         <RefreshCw />
         重新检测
       </Button>
 
-      <BinaryStatusRow name="yt-dlp" data={health?.ytDlp} />
-      <BinaryStatusRow name="ffmpeg" data={health?.ffmpeg} />
+      <BinaryStatusRow name="yt-dlp" data={environmentCheck?.ytDlp} />
+      <BinaryStatusRow name="ffmpeg" data={environmentCheck?.ffmpeg} />
 
       <Field>
         <FieldLabel>自定义 yt-dlp 路径（可选）</FieldLabel>

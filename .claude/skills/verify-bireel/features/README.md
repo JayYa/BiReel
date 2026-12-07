@@ -22,7 +22,7 @@ Only local behavior is in this map. YouTube inspect and download, jobs, DeepSeek
 - Use ARIA roles and exact accessible names with `--role`, `--name`, and `--within role:name`. Names are Chinese and must match exactly, including full-width punctuation such as `（` and `）`.
 - Use `wait` with a timeout instead of `sleep`.
 - Leaving `设置` discards its unsaved form input, because the settings page remounts on return. `工作台` stays mounted but hidden while `设置` is open, so its link field and other state survive the round trip. Its handles are absent from snapshots until you switch back.
-- Read stored state from the run's data dir (`paths --run $RUN`) or with a read-only `GET /api/settings` or `GET /api/health`. Never cause a change through the API.
+- Read stored state from the run's data dir (`paths --run $RUN`) or with a read-only `GET /api/settings` or `GET /api/environment-check`. Never cause a change through the API.
 
 ## Evidence and skip reporting
 
@@ -46,6 +46,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 ## Features
 
-- [App shell and health badge](./app-shell.md) covers the main navigation, the environment badge, and the load-error retry.
+- [App shell and Environment Check badge](./app-shell.md) covers the main navigation, the environment badge, and the load-error retry.
 - [Settings](./settings.md) covers editing, saving, and persisting the download path and cookie source mode, and the required-field check. This feature was proven end to end when the map was written.
 - [Environment check](./environment-check.md) covers yt-dlp and ffmpeg detection, custom binary paths, re-checking, and the missing-tool warnings.

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { outdatedVersionsText } from '../shared/toolVersionBaseline.js';
-import type { BinaryHealth, HealthResponse, ManagedBinaryName } from '../shared/types.js';
+import type { EnvironmentCheckResult, ManagedBinaryName, ToolCheck } from '../shared/types.js';
 import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
 
 export interface StartBiReelServerOptions extends CreateAppOptions {
@@ -14,18 +14,18 @@ export interface StartedBiReelServer {
   app: BiReelApp;
   url: string;
   port: number;
-  health: HealthResponse;
+  environmentCheck: EnvironmentCheckResult;
 }
 
-function startupToolLine(name: ManagedBinaryName, binary: BinaryHealth): string {
+function startupToolLine(name: ManagedBinaryName, binary: ToolCheck): string {
   if (!binary.available) return `  ${name}：未检测到（可${binary.installInstruction}，或在设置页配置自定义路径）`;
   if (!binary.outdated) return `  ${name}：已就绪（${binary.version ?? '未知版本'}）`;
   const versions = outdatedVersionsText(binary.version, binary.versionBaseline);
   return `  ${name}：可更新（${versions}；可${binary.upgradeInstruction}。${binary.upgradeNote}）`;
 }
 
-export function formatStartupHealthLines(health: HealthResponse): string[] {
-  return [startupToolLine('yt-dlp', health.ytDlp), startupToolLine('ffmpeg', health.ffmpeg)];
+export function formatStartupEnvironmentCheckLines(environmentCheck: EnvironmentCheckResult): string[] {
+  return [startupToolLine('yt-dlp', environmentCheck.ytDlp), startupToolLine('ffmpeg', environmentCheck.ffmpeg)];
 }
 
 export function resolveDefaultStaticDir(): string {
@@ -74,7 +74,7 @@ export async function startBiReelServer(options: StartBiReelServerOptions = {}):
 
   const bound = await startWithPortFallback(app, requestedPort, host, options.allowPortFallback ?? false);
 
-  const health = await app.checkHealth({ refreshLatestRelease: false });
+  const environmentCheck = await app.environmentCheck.run({ refreshLatestRelease: false });
 
   if (options.openBrowser) {
     try {
@@ -89,6 +89,6 @@ export async function startBiReelServer(options: StartBiReelServerOptions = {}):
     app,
     url: bound.url,
     port: bound.port,
-    health,
+    environmentCheck,
   };
 }

@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
 import {
   isApiErrorResponse,
   isDeepSeekTestResponse,
-  isHealthResponse,
+  isFolderPickerAvailability,
   isPickFolderResponse,
 } from '../../src/shared/payloadGuards.js';
 import { readJson, required } from '../helpers/narrow.js';
@@ -90,8 +90,38 @@ describe('POST /api/settings/pick-folder', () => {
 
     expect((await readJson(res, isApiErrorResponse)).error).toContain('请手动输入路径');
   });
+});
 
-  it('reports folder picker availability in the health check', async () => {
+describe('GET /api/settings/folder-picker', () => {
+  const harnesses: TestAppHarness[] = [];
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    while (harnesses.length > 0) {
+      await harnesses.pop()?.cleanup();
+    }
+  });
+
+  async function fetchFolderPicker(app: TestAppHarness) {
+    const res = await fetch(`${app.baseUrl}/api/settings/folder-picker`);
+    expect(res.status).toBe(200);
+    return readJson(res, isFolderPickerAvailability);
+  }
+
+  it('reports the folder picker tool when one is available', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async checkFolderPicker() {
+          return { available: true, tool: 'zenity' };
+        },
+      },
+    });
+    harnesses.push(app);
+
+    expect(await fetchFolderPicker(app)).toEqual({ available: true, tool: 'zenity' });
+  });
+
+  it('reports the folder picker unavailable when no tool exists', async () => {
     const app = await createTestApp({
       hostOverrides: {
         async checkFolderPicker() {
@@ -101,9 +131,37 @@ describe('POST /api/settings/pick-folder', () => {
     });
     harnesses.push(app);
 
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    const body = await readJson(res, isHealthResponse);
-    expect(body.folderPicker).toEqual({ available: false, tool: null });
+    expect(await fetchFolderPicker(app)).toEqual({ available: false, tool: null });
+  });
+
+  it('reports the folder picker unavailable when its check rejects', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        async checkFolderPicker() {
+          throw new Error('spawn which EACCES');
+        },
+      },
+    });
+    harnesses.push(app);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await fetchFolderPicker(app)).toEqual({ available: false, tool: null });
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*spawn which EACCES/);
+  });
+
+  it('reports the folder picker unavailable when its check throws synchronously', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        checkFolderPicker() {
+          throw new Error('sync folder picker failure');
+        },
+      },
+    });
+    harnesses.push(app);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await fetchFolderPicker(app)).toEqual({ available: false, tool: null });
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*sync folder picker failure/);
   });
 });
 

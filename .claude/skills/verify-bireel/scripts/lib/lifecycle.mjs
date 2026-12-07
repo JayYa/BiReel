@@ -69,7 +69,7 @@ export async function launch() {
   if (!url) die(`server did not print its ready line within 30s; see ${p.serverLog}`);
   state.url = url;
   writeState(id, state);
-  const health = await fetchJson(`${url}/api/health`);
+  const environmentCheck = await fetchJson(`${url}/api/environment-check`);
   const identity = await fetchJson(`${url}/api/extension/identity`);
   if (identity.body.app !== 'BiReel') die(`unexpected identity at ${url}: ${JSON.stringify(identity.body)}`);
 
@@ -109,7 +109,7 @@ export async function launch() {
   });
   log(`ready: ${url}`);
   log(
-    `health.status=${health.body.status} ytDlp=${health.body.ytDlp.available} ffmpeg=${health.body.ffmpeg.available}`,
+    `environmentCheck.status=${environmentCheck.body.status} ytDlp=${environmentCheck.body.ytDlp.available} ffmpeg=${environmentCheck.body.ffmpeg.available}`,
   );
   log(`data dir:     ${p.data}`);
   log(`download dir: ${p.downloads}`);
@@ -131,11 +131,11 @@ export async function doctor() {
       path.resolve(settings.body.defaultDownloadDir) === path.resolve(s.downloadDir),
       settings.body.defaultDownloadDir,
     );
-    const health = await fetchJson(`${s.url}/api/health`);
+    const environmentCheck = await fetchJson(`${s.url}/api/environment-check`);
     add(
-      'health',
+      'environment check',
       true,
-      `status=${health.body.status} ytDlp=${health.body.ytDlp.available} ffmpeg=${health.body.ffmpeg.available}`,
+      `status=${environmentCheck.body.status} ytDlp=${environmentCheck.body.ytDlp.available} ffmpeg=${environmentCheck.body.ffmpeg.available}`,
     );
   } catch (err) {
     add('port answers as BiReel', false, `${s.url}: ${err.message}`);

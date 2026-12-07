@@ -39,4 +39,4 @@ Preconditions:
 - Do not choose `选择文件夹`. It opens a native OS folder dialog on the user's desktop, and headless verification cannot dismiss it.
 - The `设置已保存` toast disappears after a few seconds. Wait for it right after `保存设置`, then capture the snapshot immediately.
 - If you navigate to `工作台` before saving, your edits are discarded without a warning.
-- `保存设置` reloads the Environment Check with a plain `GET /api/health` (the cached latest yt-dlp release is reused); only `重新检测` sends `?refresh=1`. After saving, the badge returns to the run's baseline, which is `工具可更新` rather than `翻译未配置` when a local tool is outdated.
+- `保存设置` reloads the Environment Check with a plain `GET /api/environment-check` (the cached latest yt-dlp release is reused); only `重新检测` sends `?refresh=1`. After saving, the badge returns to the run's baseline, which is `工具可更新` rather than `翻译未配置` when a local tool is outdated.

@@ -3,18 +3,14 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
-  BinaryHealth,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
-  FolderPickerHealth,
-  HealthResponse,
-  HealthStatus,
-  HostPlatformName,
+  FolderPickerAvailability,
+  EnvironmentCheckResult,
   InspectVideoResponse,
   Job,
   JobsListResponse,
-  ManagedBinaryName,
   OpenVideoFolderResponse,
   PickFolderResponse,
   PublicSettings,
@@ -22,20 +18,18 @@ import type {
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
-import { createSystemHostAdapter, type BinaryVersionResult, type HostAdapter } from './hostAdapter.js';
+import { createEnvironmentCheck, type EnvironmentCheck } from './environmentCheck/index.js';
+import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { toolGuidanceFor } from './toolGuidance.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
 import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { isDeepSeekConfigured, SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
+import { SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
-import { assessFfmpegVersion, assessYtDlpVersion, type ToolVersionAssessment } from './toolVersions.js';
-import { createYtDlpLatestRelease } from './ytDlpLatestRelease.js';
 import { createYtDlp } from './ytDlp/index.js';
 
 export interface CreateAppOptions {
@@ -46,10 +40,6 @@ export interface CreateAppOptions {
   staticDir?: string;
 }
 
-export interface HealthCheckOptions {
-  refreshLatestRelease: boolean;
-}
-
 export interface BiReelApp {
   expressApp: Express;
   server: http.Server;
@@ -58,7 +48,7 @@ export interface BiReelApp {
   jobLedger: JobLedger;
   jobOrchestrator: JobOrchestrator;
   hostAdapter: HostAdapter;
-  checkHealth: (options: HealthCheckOptions) => Promise<HealthResponse>;
+  environmentCheck: EnvironmentCheck;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
 }
@@ -67,49 +57,15 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function settleBinaryCheck(
-  check: Promise<BinaryVersionResult>,
-  fallbackPath: string,
-): Promise<BinaryVersionResult> {
+async function settleFolderPickerCheck(
+  check: () => Promise<FolderPickerAvailability>,
+): Promise<FolderPickerAvailability> {
   try {
-    return await check;
-  } catch (err) {
-    return { available: false, version: null, resolvedPath: fallbackPath, error: errorMessage(err) };
-  }
-}
-
-async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Promise<FolderPickerHealth> {
-  try {
-    return await check;
+    return await check();
   } catch (err) {
     console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
     return { available: false, tool: null };
   }
-}
-
-function binaryHealthOf(
-  platform: HostPlatformName,
-  binary: ManagedBinaryName,
-  check: BinaryVersionResult,
-  customPath: string,
-  assessment: ToolVersionAssessment,
-): BinaryHealth {
-  return {
-    available: check.available,
-    version: check.version,
-    resolvedPath: check.resolvedPath,
-    customPath,
-    ...toolGuidanceFor(platform, binary),
-    outdated: assessment.outdated,
-    versionBaseline: assessment.versionBaseline,
-    ...(check.error ? { error: check.error } : {}),
-  };
-}
-
-function environmentStatusOf(binaries: BinaryHealth[], deepseekConfigured: boolean): HealthStatus {
-  if (binaries.some((binary) => !binary.available)) return 'missing_dependencies';
-  if (binaries.some((binary) => binary.outdated)) return 'tools_outdated';
-  return deepseekConfigured ? 'ready' : 'translation_unconfigured';
 }
 
 function jobIdParamOf(req: Request): string {
@@ -148,55 +104,18 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
   });
 
-  const ytDlpLatestRelease = createYtDlpLatestRelease({ hostAdapter, clock: hostPlatform.clock });
-
-  const assessYtDlp = async (check: BinaryVersionResult, refresh: boolean): Promise<ToolVersionAssessment> => {
-    const latest = check.available ? await ytDlpLatestRelease.lookup({ refresh }) : null;
-    return assessYtDlpVersion(check, latest, hostPlatform.clock.now());
-  };
-
-  const checkHealth = async ({ refreshLatestRelease }: HealthCheckOptions): Promise<HealthResponse> => {
-    const config = await settingsStore.getConfig();
-    const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
-    const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
-    const [ytDlpCheck, ffmpegCheck, folderPicker] = await Promise.all([
-      settleBinaryCheck(hostAdapter.checkYtDlp(ytDlpPath), ytDlpPath || 'yt-dlp'),
-      settleBinaryCheck(hostAdapter.checkFfmpeg(ffmpegPath), ffmpegPath || 'ffmpeg'),
-      settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
-    ]);
-
-    const deepseekConfigured = isDeepSeekConfigured(config);
-    const ytDlp = binaryHealthOf(
-      hostPlatform.platform,
-      'yt-dlp',
-      ytDlpCheck,
-      config.binaries.ytDlpPath,
-      await assessYtDlp(ytDlpCheck, refreshLatestRelease),
-    );
-    const ffmpeg = binaryHealthOf(
-      hostPlatform.platform,
-      'ffmpeg',
-      ffmpegCheck,
-      config.binaries.ffmpegPath,
-      assessFfmpegVersion(ffmpegCheck),
-    );
-    return {
-      status: environmentStatusOf([ytDlp, ffmpeg], deepseekConfigured),
-      platform: hostPlatform.platform,
-      ytDlp,
-      ffmpeg,
-      folderPicker,
-      deepseek: { configured: deepseekConfigured, model: config.deepseek.model },
-    };
-  };
+  const environmentCheck = createEnvironmentCheck({
+    hostAdapter,
+    readConfig: () => settingsStore.getConfig(),
+    hostPlatform,
+  });
 
   const expressApp = express();
   expressApp.use(loopbackGuard);
   expressApp.use(express.json({ limit: '2mb' }));
 
-  expressApp.get('/api/health', async (req: Request, res: Response<HealthResponse>) => {
-    const health = await checkHealth({ refreshLatestRelease: req.query.refresh === '1' });
-    res.json(health);
+  expressApp.get('/api/environment-check', async (req: Request, res: Response<EnvironmentCheckResult>) => {
+    res.json(await environmentCheck.run({ refreshLatestRelease: req.query.refresh === '1' }));
   });
 
   expressApp.get('/api/settings', async (_req: Request, res: Response) => {
@@ -212,6 +131,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
     }
     res.json(settings);
+  });
+
+  expressApp.get('/api/settings/folder-picker', async (_req: Request, res: Response<FolderPickerAvailability>) => {
+    res.json(await settleFolderPickerCheck(() => hostAdapter.checkFolderPicker()));
   });
 
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {
@@ -375,7 +298,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     jobLedger,
     jobOrchestrator,
     hostAdapter,
-    checkHealth,
+    environmentCheck,
     start,
     stop,
   };

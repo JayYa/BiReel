@@ -1,5 +1,5 @@
-import type { Clock } from './clock.js';
-import type { HostAdapter } from './hostAdapter.js';
+import type { Clock } from '../clock.js';
+import type { HostAdapter } from '../hostAdapter.js';
 
 const SUCCESS_CACHE_MS = 6 * 60 * 60 * 1000;
 const FAILURE_CACHE_MS = 30 * 60 * 1000;

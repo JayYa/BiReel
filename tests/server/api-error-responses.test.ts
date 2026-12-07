@@ -239,7 +239,7 @@ const cases: ApiErrorCase[] = [
     code: 'FOLDER_PICKER_UNAVAILABLE',
     async request() {
       const harness = await plainApp({
-        hostOverrides: {
+        desktopShell: {
           async pickFolder() {
             throw new FolderPickerUnavailableError();
           },
@@ -281,7 +281,7 @@ const cases: ApiErrorCase[] = [
     body: { error: 'picker crashed' },
     async request() {
       const harness = await plainApp({
-        hostOverrides: {
+        desktopShell: {
           async pickFolder() {
             throw new Error('picker crashed');
           },

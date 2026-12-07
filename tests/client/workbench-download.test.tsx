@@ -135,7 +135,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
       const expectedAlphaFolder = path.join(backend.defaultDownloadDir, 'Alpha Video Live Progress [vidA1111111]');
       await waitFor(() => {
-        expect(backend.hostCalls.openedFolders).toContain(expectedAlphaFolder);
+        expect(backend.desktopShellCalls.openedFolders).toContain(expectedAlphaFolder);
       });
     } finally {
       firstGate.resolve();

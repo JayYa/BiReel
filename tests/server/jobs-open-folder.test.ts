@@ -32,14 +32,14 @@ describe('Job lifecycle: open Video Folder (integration)', () => {
 
     const openRes = await fetch(`${harness.baseUrl}/api/jobs/${failed.id}/open-folder`, { method: 'POST' });
     expect(openRes.status).toBe(200);
-    expect(harness.hostCalls.openedFolders).toEqual([folder]);
+    expect(harness.desktopShellCalls.openedFolders).toEqual([folder]);
 
     await fs.rm(folder, { recursive: true, force: true });
 
     const goneRes = await fetch(`${harness.baseUrl}/api/jobs/${failed.id}/open-folder`, { method: 'POST' });
     expect(goneRes.status).toBe(404);
     expect(await readJson(goneRes, isApiErrorResponse)).toMatchObject({ code: 'VIDEO_FOLDER_NOT_FOUND' });
-    expect(harness.hostCalls.openedFolders).toEqual([folder]);
+    expect(harness.desktopShellCalls.openedFolders).toEqual([folder]);
   });
 
   it('refuses to open the Video Folder with 409 JOB_CHANGED when the Job changed while the folder was checked', async () => {
@@ -75,7 +75,7 @@ describe('Job lifecycle: open Video Folder (integration)', () => {
       error: '任务状态已变化，请刷新后重试',
       code: 'JOB_CHANGED',
     });
-    expect(harness.hostCalls.openedFolders).toEqual([]);
+    expect(harness.desktopShellCalls.openedFolders).toEqual([]);
     const after = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
     expect(after.jobs.find((job) => job.id === failed.id)).toEqual(changed);
   });

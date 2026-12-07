@@ -181,12 +181,12 @@ describe('设置页表单', () => {
   it('ignores repeated 选择文件夹 presses while the picker is open', async () => {
     const user = userEvent.setup();
     const gate = createDeferred<string | null>();
-    const backend = await renderSettings({ hostOverrides: { pickFolder: () => gate.promise } });
+    const backend = await renderSettings({ desktopShell: { pickFolder: () => gate.promise } });
 
     const pick = screen.getByRole('button', { name: '选择文件夹' });
     await clickWhenEnabled(user, pick);
     await waitFor(() => {
-      expect(backend.hostCalls.pickFolderInitialDirs).toHaveLength(1);
+      expect(backend.desktopShellCalls.pickFolderInitialDirs).toHaveLength(1);
     });
     await user.click(pick);
     gate.resolve('E:\\Picked');
@@ -195,7 +195,7 @@ describe('设置页表单', () => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue('E:\\Picked');
       expect(pick).not.toHaveAttribute('aria-busy');
     });
-    expect(backend.hostCalls.pickFolderInitialDirs).toHaveLength(1);
+    expect(backend.desktopShellCalls.pickFolderInitialDirs).toHaveLength(1);
   });
 
   it('sends the DeepSeek draft as typed, leaving blank fields for the server to default', async () => {

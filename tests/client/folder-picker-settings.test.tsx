@@ -23,7 +23,7 @@ describe('设置页选择文件夹失败', () => {
   });
 
   async function startBackend(pickFolder: () => Promise<string | null>) {
-    const backend = await createTestApp({ hostOverrides: { pickFolder } });
+    const backend = await createTestApp({ desktopShell: { pickFolder } });
     harnesses.push(backend);
     return backend;
   }

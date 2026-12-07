@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import type { DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
 import { type JobLifecycleRejection, type JobTransition } from '../shared/jobLifecycle.js';
 import { isoNow, type Clock } from './clock.js';
-import type { HostAdapter } from './hostAdapter.js';
+import type { DesktopShell } from './desktopShell.js';
 import type { YtDlp } from './ytDlp/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
@@ -18,7 +18,7 @@ import type { VideoFolders } from './videoFolder/index.js';
 export interface JobOrchestratorOptions {
   jobLedger: JobLedger;
   settingsStore: SettingsStore;
-  hostAdapter: HostAdapter;
+  openFolder: DesktopShell['openFolder'];
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
@@ -50,7 +50,7 @@ type JobCommit =
 export class JobOrchestrator {
   private readonly jobLedger: JobLedger;
   private readonly settingsStore: SettingsStore;
-  private readonly hostAdapter: HostAdapter;
+  private readonly openFolder: DesktopShell['openFolder'];
   private readonly videoFolders: VideoFolders;
   private readonly hostPlatform: HostPlatform;
   private readonly clock: Clock;
@@ -60,7 +60,7 @@ export class JobOrchestrator {
   constructor(options: JobOrchestratorOptions) {
     this.jobLedger = options.jobLedger;
     this.settingsStore = options.settingsStore;
-    this.hostAdapter = options.hostAdapter;
+    this.openFolder = options.openFolder;
     this.videoFolders = options.videoFolders;
     this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
     this.clock = this.hostPlatform.clock;
@@ -193,7 +193,7 @@ export class JobOrchestrator {
     });
     const folderPath = opened.output.videoFolder;
 
-    await this.hostAdapter.openFolder(folderPath);
+    await this.openFolder(folderPath);
     return folderPath;
   }
 

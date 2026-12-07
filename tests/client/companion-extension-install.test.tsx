@@ -35,7 +35,7 @@ describe('Settings page Companion Extension install guidance (against real backe
     await user.click(screen.getByRole('button', { name: '打开扩展文件夹' }));
 
     await waitFor(() => {
-      expect(backend.hostCalls.openedFolders).toEqual([path.resolve('extension')]);
+      expect(backend.desktopShellCalls.openedFolders).toEqual([path.resolve('extension')]);
     });
   });
 

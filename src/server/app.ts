@@ -17,12 +17,12 @@ import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
+import { createSystemDesktopShell, type DesktopShell } from './desktopShell.js';
 import {
   createEnvironmentCheck,
   type EnvironmentCheck,
   type FetchLatestYtDlpRelease,
 } from './environmentCheck/index.js';
-import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
 import { errorResponseOf } from './errorResponse.js';
@@ -38,7 +38,7 @@ import { createYtDlp } from './ytDlp/index.js';
 export interface CreateAppOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
-  hostAdapter?: HostAdapter;
+  desktopShell?: DesktopShell;
   hostPlatform?: HostPlatform;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
   staticDir?: string;
@@ -51,7 +51,7 @@ export interface BiReelApp {
   settingsStore: SettingsStore;
   jobLedger: JobLedger;
   jobOrchestrator: JobOrchestrator;
-  hostAdapter: HostAdapter;
+  desktopShell: DesktopShell;
   environmentCheck: EnvironmentCheck;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
@@ -69,13 +69,13 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
   });
 
-  const hostAdapter = options.hostAdapter ?? createSystemHostAdapter({ hostPlatform });
+  const desktopShell = options.desktopShell ?? createSystemDesktopShell(hostPlatform);
   const ytDlp = createYtDlp({ hostPlatform, settingsStore });
   const jobLedger = new JobLedger(settingsStore.dataDir, hostPlatform.clock);
   const jobOrchestrator = new JobOrchestrator({
     jobLedger,
     settingsStore,
-    hostAdapter,
+    openFolder: (folderPath) => desktopShell.openFolder(folderPath),
     ytDlp,
     videoFolders: createVideoFolders({
       host: hostPlatform,
@@ -122,7 +122,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
         : '';
     const config = await settingsStore.getConfig();
     const initialDir = requestedDir.length > 0 ? requestedDir : config.defaultDownloadDir;
-    const selected = await hostAdapter.pickFolder(initialDir);
+    const selected = await desktopShell.pickFolder(initialDir);
     res.json({
       cancelled: selected === null,
       path: selected,
@@ -147,7 +147,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/videos/inspect', handleInspectVideo);
 
   registerCookieRoutes(expressApp, { settingsStore, ytDlp });
-  registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, hostAdapter);
+  registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, desktopShell);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
     res.json(await jobOrchestrator.listJobs());
@@ -270,7 +270,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     settingsStore,
     jobLedger,
     jobOrchestrator,
-    hostAdapter,
+    desktopShell,
     environmentCheck,
     start,
     stop,

@@ -4,66 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type { FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
-import type { HostAdapter } from '../../src/server/hostAdapter.js';
+import type { DesktopShell } from '../../src/server/desktopShell.js';
 import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
+import { createFakeDesktopShell, type DesktopShellCalls, type FakeDesktopShell } from './fakeDesktopShell.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import { withFakeManagedBinaries, type FakeManagedBinaries, type ManagedBinaryProbes } from './fakeManagedBinaries.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';
 import { isPreAnalysisRequest } from './lifecycleJobs.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
-
-interface RecordedHostCalls {
-  pickFolderInitialDirs: Array<string | undefined>;
-  openedFolders: string[];
-  openedBrowsers: string[];
-}
-
-interface FakeHostAdapterBundle {
-  adapter: HostAdapter;
-  calls: RecordedHostCalls;
-}
-
-export function createFakeHostAdapter(overrides: Partial<HostAdapter> = {}, base?: HostAdapter): FakeHostAdapterBundle {
-  const calls: RecordedHostCalls = {
-    pickFolderInitialDirs: [],
-    openedFolders: [],
-    openedBrowsers: [],
-  };
-
-  const adapter: HostAdapter = {
-    async pickFolder(initialDir) {
-      calls.pickFolderInitialDirs.push(initialDir);
-      if (overrides.pickFolder) {
-        return overrides.pickFolder(initialDir);
-      }
-      if (base) {
-        return base.pickFolder(initialDir);
-      }
-      return null;
-    },
-    async openFolder(folderPath) {
-      calls.openedFolders.push(folderPath);
-      if (overrides.openFolder) {
-        return overrides.openFolder(folderPath);
-      }
-      if (base) {
-        return base.openFolder(folderPath);
-      }
-    },
-    async openBrowser(url) {
-      calls.openedBrowsers.push(url);
-      if (overrides.openBrowser) {
-        return overrides.openBrowser(url);
-      }
-      if (base) {
-        return base.openBrowser(url);
-      }
-    },
-  };
-
-  return { adapter, calls };
-}
 
 function withFakeYtDlp(host: HostPlatform, fakeYtDlp: FakeYtDlp | undefined): HostPlatform {
   return fakeYtDlp ? { ...host, commands: fakeYtDlp.wrap(host.commands) } : host;
@@ -73,18 +22,17 @@ export interface TestAppHarness {
   baseUrl: string;
   dataDir: string;
   defaultDownloadDir: string;
-  hostCalls: RecordedHostCalls;
+  desktopShellCalls: DesktopShellCalls;
   binaryProbes: ManagedBinaryProbes;
   readonly latestYtDlpReleaseFetches: number;
   fakeYtDlp: FakeYtDlp | undefined;
   app: BiReelApp;
-  restart: (overrides?: Partial<HostAdapter>) => Promise<void>;
+  restart: (desktopShell?: Partial<DesktopShell>) => Promise<void>;
   cleanup: () => Promise<void>;
 }
 
 export async function createTestApp(options?: {
-  hostOverrides?: Partial<HostAdapter>;
-  baseHostAdapter?: HostAdapter;
+  desktopShell?: Partial<DesktopShell>;
   binaries?: FakeManagedBinaries;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
   staticDir?: string;
@@ -106,9 +54,7 @@ export async function createTestApp(options?: {
     latestYtDlpReleaseFetches += 1;
     return fetchLatest();
   };
-  const makeHostBundle = (overrides?: Partial<HostAdapter>) =>
-    createFakeHostAdapter(overrides, options?.baseHostAdapter);
-  let hostBundle = makeHostBundle(options?.hostOverrides);
+  let desktopShell: FakeDesktopShell = createFakeDesktopShell(options?.desktopShell);
   if (options?.jobs) {
     await seedJobsFile(dataDir, options.jobs({ defaultDownloadDir }));
   }
@@ -116,7 +62,7 @@ export async function createTestApp(options?: {
   let instance = createApp({
     dataDir,
     defaultDownloadDir,
-    hostAdapter: hostBundle.adapter,
+    desktopShell,
     staticDir: options?.staticDir,
     hostPlatform,
     fetchLatestYtDlpRelease,
@@ -132,8 +78,8 @@ export async function createTestApp(options?: {
     },
     dataDir,
     defaultDownloadDir,
-    get hostCalls() {
-      return hostBundle.calls;
+    get desktopShellCalls() {
+      return desktopShell.calls;
     },
     binaryProbes: probes,
     get latestYtDlpReleaseFetches() {
@@ -145,11 +91,11 @@ export async function createTestApp(options?: {
     },
     async restart(overrides) {
       await instance.stop();
-      hostBundle = makeHostBundle(overrides ?? options?.hostOverrides);
+      desktopShell = createFakeDesktopShell(overrides ?? options?.desktopShell);
       instance = createApp({
         dataDir,
         defaultDownloadDir,
-        hostAdapter: hostBundle.adapter,
+        desktopShell,
         staticDir: options?.staticDir,
         hostPlatform,
         fetchLatestYtDlpRelease,

@@ -86,7 +86,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('win32'),
       binaries: { ffmpeg: binaryNotFound },
-      hostOverrides: {
+      desktopShell: {
         async pickFolder() {
           return 'E:\\YouTube\\BiReel';
         },

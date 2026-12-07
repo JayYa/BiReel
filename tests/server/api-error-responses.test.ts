@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
+import { FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
 import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
 import type { ApiErrorCode } from '../../src/shared/apiErrors.js';
 import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';

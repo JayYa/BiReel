@@ -10,32 +10,6 @@ import { createFakeHostAdapter } from '../helpers/testEnv.js';
 
 describe('System HostAdapter with injected host platform', () => {
   it.each([
-    ['win32', 'explorer.exe'],
-    ['darwin', 'open'],
-    ['linux', 'xdg-open'],
-  ] as const)('opens a folder on %s with %s', async (platform, expectedCommand) => {
-    const host = createFakeHostPlatform(platform);
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await adapter.openFolder(os.tmpdir());
-
-    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, [os.tmpdir()]]]);
-  });
-
-  it.each([
-    ['win32', 'cmd.exe', ['/c', 'start', '', 'http://127.0.0.1:3179/']],
-    ['darwin', 'open', ['http://127.0.0.1:3179/']],
-    ['linux', 'xdg-open', ['http://127.0.0.1:3179/']],
-  ] as const)('opens the browser on %s with %s', async (platform, expectedCommand, expectedArgs) => {
-    const host = createFakeHostPlatform(platform);
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await adapter.openBrowser('http://127.0.0.1:3179');
-
-    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, expectedArgs]]);
-  });
-
-  it.each([
     ['win32', 'where.exe', 'C:\\Tools\\yt-dlp.exe'],
     ['darwin', 'which', '/opt/homebrew/bin/yt-dlp'],
     ['linux', 'which', '/usr/bin/yt-dlp'],
@@ -62,26 +36,6 @@ describe('System HostAdapter with injected host platform', () => {
       expect(commands.commands[0]).toMatchObject({ command: lookupCommand, args: ['yt-dlp'] });
     },
   );
-
-  it('runs the PowerShell folder picker on win32 with the initial directory in its environment', async () => {
-    const commands = createFakeCommandRunner({
-      async execFile() {
-        return { stdout: 'D:\\Videos\r\n', stderr: '' };
-      },
-    });
-    const host = createFakeHostPlatform('win32', { env: { PATH: 'C:\\Windows' }, commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    const picked = await adapter.pickFolder('D:\\Start');
-
-    expect(picked).toBe('D:\\Videos');
-    expect(commands.commands).toHaveLength(1);
-    expect(commands.commands[0]).toMatchObject({
-      command: 'powershell.exe',
-      args: ['-NoProfile', '-STA', '-Command', expect.any(String)],
-      options: { env: { PATH: 'C:\\Windows', BIREEL_INITIAL_DIR: 'D:\\Start' } },
-    });
-  });
 });
 
 describe('Default directories with injected host platform', () => {

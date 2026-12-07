@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
-import type { HostPlatform } from './hostPlatform.js';
+import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
+
+export interface DesktopShell {
+  pickFolder(initialDir?: string): Promise<string | null>;
+  openFolder(folderPath: string): Promise<void>;
+  openBrowser(url: string): Promise<void>;
+}
 
 export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
 
@@ -158,8 +164,71 @@ async function pickFolderLinux(host: HostPlatform, initialDir?: string): Promise
   throw new FolderPickerUnavailableError();
 }
 
-export function pickFolder(host: HostPlatform, initialDir?: string): Promise<string | null> {
+function pickFolder(host: HostPlatform, initialDir?: string): Promise<string | null> {
   if (host.platform === 'win32') return pickFolderWindows(host, initialDir);
   if (host.platform === 'darwin') return pickFolderMacOS(host, initialDir);
   return pickFolderLinux(host, initialDir);
+}
+
+function spawnDetached(
+  host: HostPlatform,
+  command: string,
+  args: string[],
+  options: { windowsHide?: boolean } = {},
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const child = host.commands.spawn(command, args, {
+      detached: true,
+      stdio: 'ignore',
+      ...options,
+    });
+    child.on('error', (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    child.once('spawn', () => {
+      if (!settled) {
+        settled = true;
+        child.unref();
+        resolve();
+      }
+    });
+  });
+}
+
+async function openFolder(host: HostPlatform, folderPath: string): Promise<void> {
+  const trimmed = folderPath.trim();
+  await fs.access(trimmed);
+  if (host.platform === 'win32') {
+    await spawnDetached(host, 'explorer.exe', [trimmed]);
+    return;
+  }
+  const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
+  await spawnDetached(host, cmd, [trimmed]);
+}
+
+async function openBrowser(host: HostPlatform, url: string): Promise<void> {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Unsupported browser URL protocol: ${parsed.protocol}`);
+  }
+  if (host.platform === 'win32') {
+    await spawnDetached(host, 'cmd.exe', ['/c', 'start', '', parsed.toString()], {
+      windowsHide: true,
+    });
+    return;
+  }
+  const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
+  await spawnDetached(host, cmd, [parsed.toString()]);
+}
+
+export function createSystemDesktopShell(host: HostPlatform = currentHostPlatform()): DesktopShell {
+  return {
+    pickFolder: (initialDir) => pickFolder(host, initialDir),
+    openFolder: (folderPath) => openFolder(host, folderPath),
+    openBrowser: (url) => openBrowser(host, url),
+  };
 }

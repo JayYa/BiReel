@@ -1,27 +1,34 @@
-import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isRecord } from '../../shared/guards.js';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
-  SUPPORTED_BROWSER_OPTIONS,
   type AppConfig,
-  type CookieSource,
   type DeepSeekConfig,
   type PublicSettings,
   type SettingsUpdateInput,
-  type SupportedBrowser,
-} from '../shared/types.js';
-import { CodedError } from './codedError.js';
-import { deepSeekBaseUrlProblem, deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
-import { isTranslationConfigured } from './environmentCheck/index.js';
-import { isErrnoCode } from './errno.js';
-import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
-import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { atomicWriteText } from './atomicWrite.js';
-import { readRecord } from './record.js';
+} from '../../shared/types.js';
+import { atomicWriteText } from '../atomicWrite.js';
+import type { Clock } from '../clock.js';
+import { CodedError } from '../codedError.js';
+import { isErrnoCode } from '../errno.js';
+import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from '../filePermissions.js';
+import { currentHostPlatform, type HostPlatform } from '../hostPlatform.js';
+import {
+  isRetiredCookieSource,
+  RETIRED_UPLOADED_COOKIES_FILE,
+  sanitizeCookieSource,
+  validateCookieSourceInput,
+} from './cookieSource.js';
+import {
+  deepSeekBaseUrlProblem,
+  deepSeekDraftOf,
+  isTranslationConfigured,
+  resolveDeepSeekDraft,
+} from './deepSeekDraft.js';
+import { resolveDefaultDataDir, resolveDefaultDownloadDir } from './platformDirs.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
-import type { Clock } from './clock.js';
 
 const DEFAULT_DEEPSEEK_CONFIG: DeepSeekConfig = {
   apiKey: '',
@@ -34,63 +41,11 @@ function loadDeepSeekConfig(stored: unknown): DeepSeekConfig {
   return deepSeekBaseUrlProblem(config.baseUrl) ? { ...config, baseUrl: DEFAULT_DEEPSEEK_BASE_URL } : config;
 }
 
-function isSupportedBrowser(value: unknown): value is SupportedBrowser {
-  return SUPPORTED_BROWSER_OPTIONS.some((item) => item.value === value);
+function recordOf(input: unknown): Record<string, unknown> {
+  return isRecord(input) ? input : {};
 }
 
-function toRecord(input: object): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input));
-}
-
-export function resolveDefaultDataDir(host: HostPlatform = currentHostPlatform()): string {
-  const override = host.env.BIREEL_DATA_DIR?.trim();
-  if (override) {
-    return path.resolve(override);
-  }
-  if (host.platform === 'win32') {
-    const appData = host.env.APPDATA?.trim() || path.join(host.homedir, 'AppData', 'Roaming');
-    return path.join(appData, 'BiReel');
-  }
-  if (host.platform === 'darwin') {
-    return path.join(host.homedir, 'Library', 'Application Support', 'BiReel');
-  }
-  return path.join(resolveXdgConfigHome(host), 'BiReel');
-}
-
-function resolveXdgConfigHome(host: HostPlatform): string {
-  const configHome = host.env.XDG_CONFIG_HOME?.trim();
-  if (configHome && path.isAbsolute(configHome)) {
-    return configHome;
-  }
-  return path.join(host.homedir, '.config');
-}
-
-export function resolveDefaultDownloadDir(host: HostPlatform = currentHostPlatform()): string {
-  const downloads =
-    (host.platform === 'linux' ? readXdgDownloadDir(host) : undefined) ?? path.join(host.homedir, 'Downloads');
-  return path.join(downloads, 'BiReel');
-}
-
-function readXdgDownloadDir(host: HostPlatform): string | undefined {
-  let content: string;
-  try {
-    content = readFileSync(path.join(resolveXdgConfigHome(host), 'user-dirs.dirs'), 'utf8');
-  } catch {
-    return undefined;
-  }
-  const match = /^[ \t]*XDG_DOWNLOAD_DIR="([^"]*)"[ \t]*$/m.exec(content);
-  const value = match?.[1];
-  if (!value) {
-    return undefined;
-  }
-  if (value.startsWith('$HOME/')) {
-    const relative = value.slice('$HOME/'.length);
-    return relative ? path.join(host.homedir, relative) : undefined;
-  }
-  return path.isAbsolute(value) ? value : undefined;
-}
-
-export function maskApiKey(apiKey: string): string {
+function maskApiKey(apiKey: string): string {
   const trimmed = apiKey.trim();
   if (!trimmed) {
     return '';
@@ -101,87 +56,25 @@ export function maskApiKey(apiKey: string): string {
   return `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
 }
 
-function sanitizeCookieSource(input: unknown): CookieSource {
-  if (!input || typeof input !== 'object') {
-    return { mode: 'none' };
-  }
-  const candidate = toRecord(input);
-  if (candidate.mode === 'extension') {
-    return { mode: 'extension' };
-  }
-  if (candidate.mode === 'browser' && isSupportedBrowser(candidate.browser)) {
-    return {
-      mode: 'browser',
-      browser: candidate.browser,
-    };
-  }
-  return { mode: 'none' };
-}
-
-const RETIRED_UPLOADED_COOKIES_FILE = 'cookies.txt';
-
-function isRetiredCookieSource(input: unknown): boolean {
-  if (!input || typeof input !== 'object') {
-    return false;
-  }
-  const candidate = toRecord(input);
-  return candidate.mode === 'file' || (candidate.mode === 'browser' && !isSupportedBrowser(candidate.browser));
-}
-
-export class CookieSourceInputError extends CodedError<'INVALID_COOKIE_SOURCE'> {
-  constructor(message: string) {
-    super('INVALID_COOKIE_SOURCE', message);
-  }
-}
-
 export class SettingsSaveError extends CodedError<'SETTINGS_SAVE_FAILED'> {
   constructor(message: string, options?: ErrorOptions) {
     super('SETTINGS_SAVE_FAILED', message, options);
   }
 }
 
-export function validateCookieSourceInput(input: unknown): CookieSource {
-  if (!input || typeof input !== 'object') {
-    throw new CookieSourceInputError('Cookie Source 配置格式无效');
-  }
-  const candidate = toRecord(input);
-  if (candidate.mode === 'none') {
-    return { mode: 'none' };
-  }
-  if (candidate.mode === 'extension') {
-    return { mode: 'extension' };
-  }
-  if (candidate.mode === 'browser') {
-    if (!isSupportedBrowser(candidate.browser)) {
-      throw new CookieSourceInputError('仅支持从 Firefox 读取 Cookies；Chromium 内核浏览器请改用扩展同步');
-    }
-    return {
-      mode: 'browser',
-      browser: candidate.browser,
-    };
-  }
-  throw new CookieSourceInputError('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
-}
-
 function stringFields<K extends string>(input: unknown, keys: readonly K[]): Partial<Record<K, string>> | undefined {
-  if (!input || typeof input !== 'object') return undefined;
-  const record = readRecord(input);
+  if (!isRecord(input)) return undefined;
   const fields: Partial<Record<K, string>> = {};
   for (const key of keys) {
-    const value = record[key];
+    const value = input[key];
     if (typeof value === 'string') fields[key] = value;
   }
   return fields;
 }
 
-function deepSeekPatchOf(input: unknown): SettingsUpdateInput['deepseek'] {
-  if (!input || typeof input !== 'object') return undefined;
-  return deepSeekDraftOf(input);
-}
-
 export function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
-  const raw = readRecord(body);
-  const deepseek = deepSeekPatchOf(raw.deepseek);
+  const raw = recordOf(body);
+  const deepseek = isRecord(raw.deepseek) ? deepSeekDraftOf(raw.deepseek) : undefined;
   const binaries = stringFields(raw.binaries, ['ytDlpPath', 'ffmpegPath']);
   return {
     ...(typeof raw.defaultDownloadDir === 'string' ? { defaultDownloadDir: raw.defaultDownloadDir } : {}),
@@ -270,8 +163,8 @@ export class SettingsStore {
       try {
         const raw = await fs.readFile(this.settingsFilePath, 'utf8');
         const parsedJson: unknown = JSON.parse(raw);
-        const parsed = readRecord(parsedJson);
-        const storedBinaries = readRecord(parsed.binaries);
+        const parsed = recordOf(parsedJson);
+        const storedBinaries = recordOf(parsed.binaries);
         this.config = {
           version: 1,
           defaultDownloadDir:
@@ -334,6 +227,11 @@ export class SettingsStore {
       syncedCookies: await this.syncedCookies.status(),
       cookieMigrationNotice: cfg.cookieMigrationNotice,
     };
+  }
+
+  async resolveDeepSeekDraft(input: unknown): Promise<DeepSeekConfig> {
+    const saved = (await this.ensureLoaded()).deepseek;
+    return resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
   }
 
   async update(patch: SettingsUpdateInput): Promise<PublicSettings> {

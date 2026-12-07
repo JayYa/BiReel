@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { isApiErrorResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
-import { SettingsStore } from '../../src/server/settingsStore.js';
+import { SettingsStore } from '../../src/server/settings/index.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -258,6 +258,23 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       expect(settings.deepseek.model).toBe('deepseek-chat');
       expect(settings.deepseek.hasApiKey).toBe(true);
     }
+  });
+
+  it('masks blank, short and long DeepSeek API Keys in public settings', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-settings-mask-'));
+    onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
+    const store = new SettingsStore({ dataDir: dir });
+
+    expect((await store.update({ deepseek: { apiKey: '   ' } })).deepseek).toMatchObject({
+      hasApiKey: false,
+      apiKeyMasked: '',
+    });
+    expect((await store.update({ deepseek: { apiKey: ' sk-1234 ' } })).deepseek.apiKeyMasked).toBe('sk****');
+    expect((await store.update({ deepseek: { apiKey: 'sk-12345' } })).deepseek.apiKeyMasked).toBe('sk****');
+    expect((await store.update({ deepseek: { apiKey: 'sk-1234567890abcd' } })).deepseek.apiKeyMasked).toBe(
+      'sk-1****abcd',
+    );
+    expect((await store.getPublicSettings()).deepseek.apiKeyMasked).toBe('sk-1****abcd');
   });
 
   it('serializes concurrent SettingsStore updates cleanly without losing fields or leaking .tmp files', async () => {

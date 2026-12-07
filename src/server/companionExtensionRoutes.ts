@@ -10,7 +10,7 @@ import {
   CookiePushOriginError,
   parseCookiePush,
   type SyncedCookiesStore,
-} from './syncedCookies.js';
+} from './settings/index.js';
 import type { DesktopShell } from './desktopShell.js';
 
 export function resolveCompanionExtensionDir(): string {

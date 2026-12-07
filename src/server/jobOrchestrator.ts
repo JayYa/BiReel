@@ -11,7 +11,7 @@ import { createJobPreconditions, type GatheredTransition, type JobPreconditions 
 import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
 import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
-import type { SettingsStore } from './settingsStore.js';
+import type { SettingsStore } from './settings/index.js';
 import type { SubtitleFontFiles } from './subtitles/index.js';
 import type { VideoFolders } from './videoFolder/index.js';
 

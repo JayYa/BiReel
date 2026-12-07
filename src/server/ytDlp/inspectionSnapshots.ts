@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { CookieSource } from '../../shared/types.js';
 import { atomicWriteJson, atomicWriteText } from '../atomicWrite.js';
 import type { Clock } from '../clock.js';
-import { readRecord } from '../record.js';
+import { isRecord } from '../../shared/guards.js';
 
 type CookieSourceMode = CookieSource['mode'];
 
@@ -35,7 +35,9 @@ function isCookieSourceMode(value: unknown): value is CookieSourceMode {
 }
 
 async function readMeta(filePath: string): Promise<SnapshotMeta | null> {
-  const { takenAt, cookieMode } = readRecord(parseJson(await fs.readFile(filePath, 'utf8').catch(() => '')));
+  const meta = parseJson(await fs.readFile(filePath, 'utf8').catch(() => ''));
+  if (!isRecord(meta)) return null;
+  const { takenAt, cookieMode } = meta;
   return typeof takenAt === 'number' && isCookieSourceMode(cookieMode) ? { takenAt, cookieMode } : null;
 }
 

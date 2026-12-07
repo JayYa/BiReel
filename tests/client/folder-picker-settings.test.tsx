@@ -74,13 +74,18 @@ describe('设置页文件夹选择器可用性', () => {
 
     folderPicker = { available: true, tool: 'zenity' };
     await user.click(screen.getByRole('button', { name: '重新检测' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled());
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled();
+      expect(backend.hostCalls.checkYtDlpPaths).toHaveLength(2);
+    });
     expect(checks.count).toBe(2);
 
-    const environmentChecksBeforeSave = backend.hostCalls.checkYtDlpPaths.length;
     await clickWhenEnabled(user, screen.getByRole('button', { name: '保存设置' }));
     expect(await screen.findByText('设置已保存')).toBeInTheDocument();
-    await waitFor(() => expect(backend.hostCalls.checkYtDlpPaths.length).toBeGreaterThan(environmentChecksBeforeSave));
+    await waitFor(() => {
+      expect(backend.hostCalls.checkYtDlpPaths).toHaveLength(3);
+      expect(screen.getByRole('button', { name: '保存设置' })).not.toHaveAttribute('aria-busy', 'true');
+    });
     expect(checks.count).toBe(2);
   });
 });

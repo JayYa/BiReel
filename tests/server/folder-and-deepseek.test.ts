@@ -148,6 +148,21 @@ describe('GET /api/settings/folder-picker', () => {
     expect(await fetchFolderPicker(app)).toEqual({ available: false, tool: null });
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*spawn which EACCES/);
   });
+
+  it('reports the folder picker unavailable when its check throws synchronously', async () => {
+    const app = await createTestApp({
+      hostOverrides: {
+        checkFolderPicker() {
+          throw new Error('sync folder picker failure');
+        },
+      },
+    });
+    harnesses.push(app);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await fetchFolderPicker(app)).toEqual({ available: false, tool: null });
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*sync folder picker failure/);
+  });
 });
 
 describe('POST /api/settings/deepseek/test', () => {

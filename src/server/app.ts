@@ -57,9 +57,11 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function settleFolderPickerCheck(check: Promise<FolderPickerAvailability>): Promise<FolderPickerAvailability> {
+async function settleFolderPickerCheck(
+  check: () => Promise<FolderPickerAvailability>,
+): Promise<FolderPickerAvailability> {
   try {
-    return await check;
+    return await check();
   } catch (err) {
     console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
     return { available: false, tool: null };
@@ -132,7 +134,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.get('/api/settings/folder-picker', async (_req: Request, res: Response<FolderPickerAvailability>) => {
-    res.json(await settleFolderPickerCheck(hostAdapter.checkFolderPicker()));
+    res.json(await settleFolderPickerCheck(() => hostAdapter.checkFolderPicker()));
   });
 
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {

@@ -37,46 +37,52 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [jobList, dispatchJobList] = useReducer(reduceJobList, initialJobListState);
   const jobs = useMemo(() => selectJobs(jobList), [jobList]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const mountedRef = useRef(true);
   const activeApiRef = useRef<BiReelApiClient | null>(null);
   const settingsRevisionRef = useRef(0);
+  const environmentCheckRevisionRef = useRef(0);
+  const folderPickerRevisionRef = useRef(0);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const fetchEnvironmentCheckInto = useCallback(
-    async (options: { refresh: boolean }) => {
-      if (!mountedRef.current) return;
+  const runGuardedFetch = useCallback(
+    async <T,>(
+      revisionRef: { current: number },
+      task: () => Promise<T>,
+      apply: (value: T) => void,
+      fallbackMessage: string,
+    ): Promise<void> => {
+      if (activeApiRef.current !== api) return;
+      const revision = revisionRef.current + 1;
+      revisionRef.current = revision;
       try {
-        const nextEnvironmentCheck = await api.fetchEnvironmentCheck(options);
-        if (!mountedRef.current) return;
-        setEnvironmentCheck(nextEnvironmentCheck);
+        const next = await task();
+        if (activeApiRef.current !== api || revisionRef.current !== revision) return;
+        apply(next);
       } catch (err) {
-        if (!mountedRef.current) return;
-        setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
+        if (activeApiRef.current !== api || revisionRef.current !== revision) return;
+        setLoadError(err instanceof Error ? err.message : fallbackMessage);
       }
     },
     [api],
+  );
+
+  const fetchEnvironmentCheckInto = useCallback(
+    (options: { refresh: boolean }) =>
+      runGuardedFetch(
+        environmentCheckRevisionRef,
+        () => api.fetchEnvironmentCheck(options),
+        setEnvironmentCheck,
+        '环境体检请求失败',
+      ),
+    [api, runGuardedFetch],
   );
   const reloadEnvironmentCheck = useCallback(
     () => fetchEnvironmentCheckInto({ refresh: false }),
     [fetchEnvironmentCheckInto],
   );
-  const recheckFolderPicker = useCallback(async () => {
-    if (!mountedRef.current) return;
-    try {
-      const nextFolderPicker = await api.fetchFolderPicker();
-      if (!mountedRef.current) return;
-      setFolderPicker(nextFolderPicker);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setLoadError(err instanceof Error ? err.message : '文件夹选择器检测失败');
-    }
-  }, [api]);
+  const recheckFolderPicker = useCallback(
+    () =>
+      runGuardedFetch(folderPickerRevisionRef, () => api.fetchFolderPicker(), setFolderPicker, '文件夹选择器检测失败'),
+    [api, runGuardedFetch],
+  );
   const recheckEnvironmentCheckUncached = useCallback(async () => {
     await Promise.all([fetchEnvironmentCheckInto({ refresh: true }), recheckFolderPicker()]);
   }, [fetchEnvironmentCheckInto, recheckFolderPicker]);
@@ -85,6 +91,10 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     const isActive = () => activeApiRef.current === api;
     if (!isActive()) return Promise.resolve();
     const settingsRevision = settingsRevisionRef.current;
+    const environmentCheckRevision = environmentCheckRevisionRef.current + 1;
+    environmentCheckRevisionRef.current = environmentCheckRevision;
+    const folderPickerRevision = folderPickerRevisionRef.current + 1;
+    folderPickerRevisionRef.current = folderPickerRevision;
     return Promise.all([
       api.fetchSettings(),
       api.fetchEnvironmentCheck({ refresh: false }),
@@ -97,8 +107,12 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
         if (settingsRevisionRef.current === settingsRevision) {
           setSettings(nextSettings);
         }
-        setEnvironmentCheck(nextEnvironmentCheck);
-        setFolderPicker(nextFolderPicker);
+        if (environmentCheckRevisionRef.current === environmentCheckRevision) {
+          setEnvironmentCheck(nextEnvironmentCheck);
+        }
+        if (folderPickerRevisionRef.current === folderPickerRevision) {
+          setFolderPicker(nextFolderPicker);
+        }
         dispatchJobList({ type: 'snapshot', ...nextJobs });
       })
       .catch((err: unknown) => {

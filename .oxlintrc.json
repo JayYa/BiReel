@@ -263,6 +263,10 @@
               {
                 "group": ["**/stage/*", "!**/stage/index.js"],
                 "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
+              },
+              {
+                "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
+                "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
               }
             ]
           }

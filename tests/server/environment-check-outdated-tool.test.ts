@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  cached,
-  environmentCheckWith,
-  ffmpegReporting,
-  latestRelease,
-  missingTool,
-  refreshed,
-  stubConfig,
-  ytDlpReporting,
-} from '../helpers/environmentCheck.js';
+import { cached, environmentCheckWith, latestRelease, refreshed, stubConfig } from '../helpers/environmentCheck.js';
+import { binaryNotFound, ffmpegReporting, ytDlpReporting } from '../helpers/fakeManagedBinaries.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 
 const MINUTE_MS = 60 * 1000;
@@ -21,11 +13,19 @@ describe('Environment Check reports Outdated Tools', () => {
       { version: '5.0', outdated: false },
       { version: '7.1.1-full_build-www.gyan.dev', outdated: false },
       { version: '6.1.1-3ubuntu5', outdated: false },
-      { version: '2021-12-31-git-4f3c9f2f03-full_build-www.gyan.dev', outdated: true },
-      { version: '2025-01-15-git-4f3c9f2f03-full_build-www.gyan.dev', outdated: false },
+      {
+        version: '2021-12-31-git-4f3c9f2f03-full_build-www.gyan.dev',
+        outdated: true,
+      },
+      {
+        version: '2025-01-15-git-4f3c9f2f03-full_build-www.gyan.dev',
+        outdated: false,
+      },
       { version: 'N-118250-g2d8b3d9c1a', outdated: false },
     ])('reports ffmpeg $version as outdated=$outdated against minimum 5.0', async ({ version, outdated }) => {
-      const { environmentCheck } = environmentCheckWith({ hostOverrides: { checkFfmpeg: ffmpegReporting(version) } });
+      const { environmentCheck } = environmentCheckWith({
+        binaries: { ffmpeg: ffmpegReporting(version) },
+      });
 
       const result = await environmentCheck.run(cached);
 
@@ -60,7 +60,7 @@ describe('Environment Check reports Outdated Tools', () => {
       async ({ platform, upgradeCommand, upgradeInstruction }) => {
         const { environmentCheck } = environmentCheckWith({
           platform,
-          hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2') },
+          binaries: { ffmpeg: ffmpegReporting('4.4.2') },
         });
 
         const result = await environmentCheck.run(cached);
@@ -78,10 +78,8 @@ describe('Environment Check reports Outdated Tools', () => {
   describe('Outdated Tool: yt-dlp behind the latest release', () => {
     it('reports yt-dlp 2025.06.30 as outdated when the latest release is 2025.11.12', async () => {
       const { environmentCheck } = environmentCheckWith({
-        hostOverrides: {
-          checkYtDlp: ytDlpReporting('2025.06.30'),
-          fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
-        },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
+        fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
       });
 
       const result = await environmentCheck.run(cached);
@@ -91,7 +89,11 @@ describe('Environment Check reports Outdated Tools', () => {
         available: true,
         version: '2025.06.30',
         outdated: true,
-        versionBaseline: { kind: 'latest', version: '2025.11.12', isEstimate: false },
+        versionBaseline: {
+          kind: 'latest',
+          version: '2025.11.12',
+          isEstimate: false,
+        },
       });
     });
 
@@ -101,7 +103,8 @@ describe('Environment Check reports Outdated Tools', () => {
       { local: 'nightly-unknown', latest: '2025.11.12' },
     ])('does not report yt-dlp $local as outdated against latest $latest', async ({ local, latest }) => {
       const { environmentCheck } = environmentCheckWith({
-        hostOverrides: { checkYtDlp: ytDlpReporting(local), fetchLatestYtDlpRelease: latestRelease(latest) },
+        binaries: { ytDlp: ytDlpReporting(local) },
+        fetchLatestYtDlpRelease: latestRelease(latest),
       });
 
       const result = await environmentCheck.run(cached);
@@ -109,7 +112,11 @@ describe('Environment Check reports Outdated Tools', () => {
       expect(result.status).toBe('ready');
       expect(result.ytDlp).toMatchObject({
         outdated: false,
-        versionBaseline: { kind: 'latest', version: latest, isEstimate: false },
+        versionBaseline: {
+          kind: 'latest',
+          version: latest,
+          isEstimate: false,
+        },
       });
     });
 
@@ -121,11 +128,9 @@ describe('Environment Check reports Outdated Tools', () => {
       'estimates yt-dlp $local as outdated=$outdated from its release date when the latest release query fails',
       async ({ local, outdated }) => {
         const { environmentCheck } = environmentCheckWith({
-          hostOverrides: {
-            checkYtDlp: ytDlpReporting(local),
-            async fetchLatestYtDlpRelease() {
-              throw new Error('network down');
-            },
+          binaries: { ytDlp: ytDlpReporting(local) },
+          async fetchLatestYtDlpRelease() {
+            throw new Error('network down');
           },
         });
 
@@ -141,7 +146,8 @@ describe('Environment Check reports Outdated Tools', () => {
 
     it('does not estimate an unparseable yt-dlp version as outdated when the latest release query fails', async () => {
       const { environmentCheck } = environmentCheckWith({
-        hostOverrides: { checkYtDlp: ytDlpReporting('nightly-unknown'), fetchLatestYtDlpRelease: latestRelease(null) },
+        binaries: { ytDlp: ytDlpReporting('nightly-unknown') },
+        fetchLatestYtDlpRelease: latestRelease(null),
       });
 
       const result = await environmentCheck.run(cached);
@@ -151,7 +157,8 @@ describe('Environment Check reports Outdated Tools', () => {
 
     it('does not ask GitHub for the latest release while yt-dlp is unavailable', async () => {
       const { environmentCheck, calls } = environmentCheckWith({
-        hostOverrides: { checkYtDlp: missingTool('yt-dlp'), fetchLatestYtDlpRelease: latestRelease('2025.11.12') },
+        binaries: { ytDlp: binaryNotFound },
+        fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
       });
 
       const result = await environmentCheck.run(refreshed);
@@ -164,25 +171,24 @@ describe('Environment Check reports Outdated Tools', () => {
     it('assesses a yt-dlp found at a custom path the same way as one found on PATH', async () => {
       const { environmentCheck } = environmentCheckWith({
         config: stubConfig({ ytDlpPath: '/opt/tools/yt-dlp' }),
-        hostOverrides: {
-          checkYtDlp: ytDlpReporting('2025.06.30'),
-          fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
-        },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
+        fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
       });
 
       const result = await environmentCheck.run(cached);
 
-      expect(result.ytDlp).toMatchObject({ resolvedPath: '/opt/tools/yt-dlp', outdated: true });
+      expect(result.ytDlp).toMatchObject({
+        resolvedPath: '/opt/tools/yt-dlp',
+        outdated: true,
+      });
     });
 
     it('reuses the latest release for 6 hours and queries again afterwards', async () => {
       const clock = createFakeClock();
       const { environmentCheck, calls } = environmentCheckWith({
         clock,
-        hostOverrides: {
-          checkYtDlp: ytDlpReporting('2025.06.30'),
-          fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
-        },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
+        fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
       });
 
       await environmentCheck.run(cached);
@@ -200,14 +206,18 @@ describe('Environment Check reports Outdated Tools', () => {
       const clock = createFakeClock();
       const { environmentCheck, calls } = environmentCheckWith({
         clock,
-        hostOverrides: { checkYtDlp: ytDlpReporting('2025.06.30'), fetchLatestYtDlpRelease: latestRelease(null) },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
+        fetchLatestYtDlpRelease: latestRelease(null),
       });
 
       await environmentCheck.run(cached);
       await clock.advance(30 * MINUTE_MS - 1);
       const reused = await environmentCheck.run(cached);
       expect(calls.latestYtDlpReleaseFetches).toBe(1);
-      expect(reused.ytDlp).toMatchObject({ outdated: true, versionBaseline: { isEstimate: true } });
+      expect(reused.ytDlp).toMatchObject({
+        outdated: true,
+        versionBaseline: { isEstimate: true },
+      });
 
       await clock.advance(1);
       await environmentCheck.run(cached);
@@ -220,7 +230,8 @@ describe('Environment Check reports Outdated Tools', () => {
     ])('skips $name when asked to refresh', async ({ first }) => {
       let latest: string | null = first;
       const { environmentCheck, calls } = environmentCheckWith({
-        hostOverrides: { checkYtDlp: ytDlpReporting('2025.11.12'), fetchLatestYtDlpRelease: async () => latest },
+        binaries: { ytDlp: ytDlpReporting('2025.11.12') },
+        fetchLatestYtDlpRelease: async () => latest,
       });
       await environmentCheck.run(cached);
       latest = '2025.12.01';
@@ -233,7 +244,11 @@ describe('Environment Check reports Outdated Tools', () => {
       expect(calls.latestYtDlpReleaseFetches).toBe(2);
       expect(result.ytDlp).toMatchObject({
         outdated: true,
-        versionBaseline: { kind: 'latest', version: '2025.12.01', isEstimate: false },
+        versionBaseline: {
+          kind: 'latest',
+          version: '2025.12.01',
+          isEstimate: false,
+        },
       });
     });
 
@@ -258,10 +273,8 @@ describe('Environment Check reports Outdated Tools', () => {
       async ({ platform, upgradeCommand, upgradeInstruction }) => {
         const { environmentCheck } = environmentCheckWith({
           platform,
-          hostOverrides: {
-            checkYtDlp: ytDlpReporting('2025.06.30'),
-            fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
-          },
+          binaries: { ytDlp: ytDlpReporting('2025.06.30') },
+          fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
         });
 
         const result = await environmentCheck.run(cached);

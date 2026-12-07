@@ -3,12 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
-import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
+import { probeYtDlp } from '../../src/server/managedBinaries.js';
 import { resolveDefaultDataDir, SettingsStore } from '../../src/server/settingsStore.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeHostAdapter } from '../helpers/testEnv.js';
 
-describe('System HostAdapter with injected host platform', () => {
+describe('Managed binary probing with injected host platform', () => {
   it.each([
     ['win32', 'where.exe', 'C:\\Tools\\yt-dlp.exe'],
     ['darwin', 'which', '/opt/homebrew/bin/yt-dlp'],
@@ -28,9 +28,7 @@ describe('System HostAdapter with injected host platform', () => {
         },
       });
       const host = createFakeHostPlatform(platform, { commands });
-      const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-      const result = await adapter.checkYtDlp();
+      const result = await probeYtDlp(host);
 
       expect(result).toEqual({ available: true, version: '2026.08.19', resolvedPath: foundPath });
       expect(commands.commands[0]).toMatchObject({ command: lookupCommand, args: ['yt-dlp'] });

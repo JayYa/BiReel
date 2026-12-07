@@ -54,17 +54,17 @@ describe('GET /api/environment-check', () => {
 
   it('queries the latest yt-dlp release again only when asked to refresh', async () => {
     let latest = '2026.08.19';
-    const app = await createTestApp({ hostOverrides: { fetchLatestYtDlpRelease: async () => latest } });
+    const app = await createTestApp({ fetchLatestYtDlpRelease: async () => latest });
     harnesses.push(app);
     await fetchEnvironmentCheck(app);
     latest = '2026.09.01';
 
     const reused = await fetchEnvironmentCheck(app);
     expect(reused.ytDlp.outdated).toBe(false);
-    expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(1);
+    expect(app.latestYtDlpReleaseFetches).toBe(1);
 
     const refreshed = await fetchEnvironmentCheck(app, '?refresh=1');
-    expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(2);
+    expect(app.latestYtDlpReleaseFetches).toBe(2);
     expect(refreshed.ytDlp).toMatchObject({ outdated: true, versionBaseline: { version: '2026.09.01' } });
   });
 });

@@ -17,7 +17,11 @@ import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
-import { createEnvironmentCheck, type EnvironmentCheck } from './environmentCheck/index.js';
+import {
+  createEnvironmentCheck,
+  type EnvironmentCheck,
+  type FetchLatestYtDlpRelease,
+} from './environmentCheck/index.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
@@ -36,6 +40,7 @@ export interface CreateAppOptions {
   defaultDownloadDir?: string;
   hostAdapter?: HostAdapter;
   hostPlatform?: HostPlatform;
+  fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
   staticDir?: string;
 }
 
@@ -81,9 +86,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   const environmentCheck = createEnvironmentCheck({
-    hostAdapter,
     readConfig: () => settingsStore.getConfig(),
     hostPlatform,
+    fetchLatestYtDlpRelease: options.fetchLatestYtDlpRelease,
   });
 
   const expressApp = express();

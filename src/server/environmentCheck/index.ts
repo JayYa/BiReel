@@ -6,12 +6,17 @@ import type {
   HostPlatformName,
   ManagedBinaryName,
 } from '../../shared/types.js';
-import type { HostAdapter } from '../hostAdapter.js';
-import type { BinaryVersionResult } from '../managedBinaries.js';
+import { probeFfmpeg, probeYtDlp, type BinaryVersionResult } from '../managedBinaries.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { toolGuidanceFor } from './toolGuidance.js';
 import { assessFfmpegVersion, assessYtDlpVersion, type ToolVersionAssessment } from './toolVersions.js';
-import { createYtDlpLatestRelease } from './ytDlpLatestRelease.js';
+import {
+  createYtDlpLatestRelease,
+  fetchLatestYtDlpRelease,
+  type FetchLatestYtDlpRelease,
+} from './ytDlpLatestRelease.js';
+
+export { fetchLatestYtDlpRelease, type FetchLatestYtDlpRelease } from './ytDlpLatestRelease.js';
 
 export interface EnvironmentCheckOptions {
   refreshLatestRelease: boolean;
@@ -22,9 +27,9 @@ export interface EnvironmentCheck {
 }
 
 export interface EnvironmentCheckDeps {
-  hostAdapter: Pick<HostAdapter, 'checkYtDlp' | 'checkFfmpeg' | 'fetchLatestYtDlpRelease'>;
   readConfig: () => Promise<AppConfig>;
-  hostPlatform: Pick<HostPlatform, 'platform' | 'clock'>;
+  hostPlatform: HostPlatform;
+  fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
 }
 
 export function isTranslationConfigured(config: Pick<AppConfig, 'deepseek'>): boolean {
@@ -72,8 +77,11 @@ function statusOf(binaries: ToolCheck[], translationConfigured: boolean): Enviro
 }
 
 export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentCheck {
-  const { hostAdapter, readConfig, hostPlatform } = deps;
-  const ytDlpLatestRelease = createYtDlpLatestRelease({ hostAdapter, clock: hostPlatform.clock });
+  const { readConfig, hostPlatform } = deps;
+  const ytDlpLatestRelease = createYtDlpLatestRelease({
+    fetchLatest: deps.fetchLatestYtDlpRelease ?? (() => fetchLatestYtDlpRelease()),
+    clock: hostPlatform.clock,
+  });
 
   const assessYtDlp = async (check: BinaryVersionResult, refresh: boolean): Promise<ToolVersionAssessment> => {
     const latest = check.available ? await ytDlpLatestRelease.lookup({ refresh }) : null;
@@ -86,8 +94,8 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
       const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
       const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
       const [ytDlpCheck, ffmpegCheck] = await Promise.all([
-        settleBinaryCheck(() => hostAdapter.checkYtDlp(ytDlpPath), ytDlpPath || 'yt-dlp'),
-        settleBinaryCheck(() => hostAdapter.checkFfmpeg(ffmpegPath), ffmpegPath || 'ffmpeg'),
+        settleBinaryCheck(() => probeYtDlp(hostPlatform, ytDlpPath), ytDlpPath || 'yt-dlp'),
+        settleBinaryCheck(() => probeFfmpeg(hostPlatform, ffmpegPath), ffmpegPath || 'ffmpeg'),
       ]);
 
       const translationConfigured = isTranslationConfigured(config);

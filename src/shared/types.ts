@@ -14,6 +14,10 @@ export const SUPPORTED_BROWSER_OPTIONS: readonly BrowserOption[] = [
   { value: 'firefox', label: 'Mozilla Firefox' },
 ] as const;
 
+export function getBrowserLabel(browser: SupportedBrowser): string {
+  return SUPPORTED_BROWSER_OPTIONS.find((item) => item.value === browser)?.label ?? browser;
+}
+
 export const BROWSERLESS_COOKIE_MODES = ['none', 'extension'] as const;
 
 export const COOKIE_MODES = [...BROWSERLESS_COOKIE_MODES, 'browser'] as const;

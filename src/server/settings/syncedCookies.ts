@@ -8,7 +8,7 @@ import { isoNow } from '../clock.js';
 import { ensurePrivateDir, type PrivateFileModes } from '../filePermissions.js';
 import { atomicWriteText } from '../atomicWrite.js';
 
-export const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
+const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
 export const COMPANION_EXTENSION_ORIGIN = `chrome-extension://${COMPANION_EXTENSION_ID}`;
 
 export interface PushedCookie {
@@ -21,7 +21,7 @@ export interface PushedCookie {
   expirationDate?: number;
 }
 
-export class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
+class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
   constructor(message: string) {
     super('INVALID_COOKIE_PUSH', message);
   }

@@ -56,9 +56,9 @@ function maskApiKey(apiKey: string): string {
   return `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
 }
 
-export class SettingsSaveError extends CodedError<'SETTINGS_SAVE_FAILED'> {
-  constructor(message: string, options?: ErrorOptions) {
-    super('SETTINGS_SAVE_FAILED', message, options);
+class SettingsSaveError extends CodedError<'SETTINGS_SAVE_FAILED'> {
+  constructor(message: string) {
+    super('SETTINGS_SAVE_FAILED', message);
   }
 }
 
@@ -84,7 +84,7 @@ export function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
   };
 }
 
-export interface SettingsStoreOptions {
+interface SettingsStoreOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
   hostPlatform?: HostPlatform;

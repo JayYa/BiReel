@@ -7,19 +7,19 @@ describe('Settings module lint boundaries', () => {
   it('rejects importing a Settings internal file from outside the module', async () => {
     await writeSource('src/server/app.ts', "export { SettingsStore } from './settings/settingsStore.js';\n");
     await writeSource(
-      'src/server/ytDlp/index.ts',
+      'src/server/stage/downloadStage.ts',
       "export type { SyncedCookiesStore } from '../settings/syncedCookies.js';\n",
     );
     await writeSource(
-      'src/server/environmentCheck/index.ts',
+      'src/server/subtitles/pipeline.ts',
       "export { isTranslationConfigured } from '../settings/deepSeekDraft.js';\n",
     );
 
     const diagnostics = importDiagnostics();
     expect(diagnostics.map((d) => d.filename)).toEqual([
       'src/server/app.ts',
-      'src/server/environmentCheck/index.ts',
-      'src/server/ytDlp/index.ts',
+      'src/server/stage/downloadStage.ts',
+      'src/server/subtitles/pipeline.ts',
     ]);
     for (const d of diagnostics) {
       expect(d.message).toContain('src/server/settings/index.ts');

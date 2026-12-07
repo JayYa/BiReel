@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { isRecord } from '../shared/guards.js';
 import type {
   CookiesTestResponse,
   DeepSeekTestResponse,
@@ -130,13 +131,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   );
 
   expressApp.post('/api/settings/cookies/test', async (req: Request, res: Response<CookiesTestResponse>) => {
-    const body: unknown = req.body;
-    const record = typeof body === 'object' && body !== null ? body : {};
-    const cookieSource =
-      'cookieSource' in record && record.cookieSource !== undefined
-        ? validateCookieSourceInput(record.cookieSource)
-        : undefined;
-    const ytDlpPath = 'ytDlpPath' in record && typeof record.ytDlpPath === 'string' ? record.ytDlpPath : undefined;
+    const record = isRecord(req.body) ? req.body : {};
+    const cookieSource = record.cookieSource !== undefined ? validateCookieSourceInput(record.cookieSource) : undefined;
+    const ytDlpPath = typeof record.ytDlpPath === 'string' ? record.ytDlpPath : undefined;
     res.json(await ytDlp.testCookies({ cookieSource, ytDlpPath }));
   });
 

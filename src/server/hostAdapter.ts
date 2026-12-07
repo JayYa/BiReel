@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ManagedBinaryName } from '../shared/types.js';
 import { describeFsError, isErrnoCode } from './errno.js';
-import { pickFolder } from './folderPicker.js';
+import { createSystemDesktopShell } from './desktopShell.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 
@@ -237,35 +237,6 @@ function formatExecError(err: unknown): string {
   return String(err);
 }
 
-function spawnDetached(
-  host: HostPlatform,
-  command: string,
-  args: string[],
-  options: { windowsHide?: boolean } = {},
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const child = host.commands.spawn(command, args, {
-      detached: true,
-      stdio: 'ignore',
-      ...options,
-    });
-    child.on('error', (err) => {
-      if (!settled) {
-        settled = true;
-        reject(err);
-      }
-    });
-    child.once('spawn', () => {
-      if (!settled) {
-        settled = true;
-        child.unref();
-        resolve();
-      }
-    });
-  });
-}
-
 export interface SystemHostAdapterOptions {
   hostPlatform?: HostPlatform;
   ytDlpLatestRelease?: YtDlpLatestReleaseSource;
@@ -273,6 +244,7 @@ export interface SystemHostAdapterOptions {
 
 export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}): HostAdapter {
   const host = options.hostPlatform ?? currentHostPlatform();
+  const desktopShell = createSystemDesktopShell(host);
   return {
     checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
       return probeManagedBinary(host, 'yt-dlp', customPath, ['--version'], parseYtDlpVersion);
@@ -286,34 +258,8 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
       return fetchLatestYtDlpRelease(options.ytDlpLatestRelease ?? {});
     },
 
-    pickFolder(initialDir?: string): Promise<string | null> {
-      return pickFolder(host, initialDir);
-    },
-
-    async openFolder(folderPath: string): Promise<void> {
-      const trimmed = folderPath.trim();
-      await fs.access(trimmed);
-      if (host.platform === 'win32') {
-        await spawnDetached(host, 'explorer.exe', [trimmed]);
-        return;
-      }
-      const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
-      await spawnDetached(host, cmd, [trimmed]);
-    },
-
-    async openBrowser(url: string): Promise<void> {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new Error(`Unsupported browser URL protocol: ${parsed.protocol}`);
-      }
-      if (host.platform === 'win32') {
-        await spawnDetached(host, 'cmd.exe', ['/c', 'start', '', parsed.toString()], {
-          windowsHide: true,
-        });
-        return;
-      }
-      const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
-      await spawnDetached(host, cmd, [parsed.toString()]);
-    },
+    pickFolder: (initialDir) => desktopShell.pickFolder(initialDir),
+    openFolder: (folderPath) => desktopShell.openFolder(folderPath),
+    openBrowser: (url) => desktopShell.openBrowser(url),
   };
 }

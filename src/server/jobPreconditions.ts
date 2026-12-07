@@ -19,8 +19,7 @@ import {
 } from '../shared/jobLifecycle.js';
 import type { CreateJobRequest, Job } from '../shared/types.js';
 import { isErrnoCode } from './errno.js';
-import { isTranslationConfigured } from './environmentCheck/index.js';
-import type { SettingsStore } from './settingsStore.js';
+import { isTranslationConfigured, type SettingsStore } from './settings/index.js';
 import { isSameVideoFolderPath, type VideoFolders } from './videoFolder/index.js';
 
 export type GatheredTransition = (current: Job) => JobTransition;

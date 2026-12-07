@@ -46,7 +46,10 @@ describe('Video Folder module lint boundaries', () => {
   });
 
   it('still lets other server files use node:fs', async () => {
-    await writeSource('src/server/settingsStore.ts', "import fs from 'node:fs/promises';\nexport const a = fs;\n");
+    await writeSource(
+      'src/server/settings/settingsStore.ts',
+      "import fs from 'node:fs/promises';\nexport const a = fs;\n",
+    );
 
     expect(importDiagnostics()).toEqual([]);
   });

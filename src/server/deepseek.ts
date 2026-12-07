@@ -4,7 +4,7 @@ import type { DeepSeekConfig, DeepSeekTestResponse } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { DeepSeekPortFailure, type DeepSeekPort } from './subtitles/index.js';
 import { isRecord } from '../shared/guards.js';
-import { deepSeekBaseUrlProblem } from './deepSeekDraft.js';
+import { deepSeekBaseUrlProblem } from './settings/index.js';
 
 function completionsUrlOf(baseUrl: string): URL {
   const parsed = new URL(baseUrl);

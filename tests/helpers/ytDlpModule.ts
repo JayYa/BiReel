@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
-import { SettingsStore } from '../../src/server/settingsStore.js';
+import { SettingsStore } from '../../src/server/settings/index.js';
 import { createYtDlp, type YtDlp } from '../../src/server/ytDlp/index.js';
 import type { CookieSource } from '../../src/shared/types.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';

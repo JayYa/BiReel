@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
-import { SettingsStore } from '../../src/server/settingsStore.js';
+import { SettingsStore } from '../../src/server/settings/index.js';
 
 describe.skipIf(process.platform === 'win32')('POSIX permissions on the real file system', () => {
   const tempDirs: string[] = [];

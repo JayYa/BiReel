@@ -1,4 +1,4 @@
-import type { PushedCookie } from '../../src/server/syncedCookies.js';
+import type { PushedCookie } from '../../src/server/settings/index.js';
 
 type Listener<Args extends unknown[]> = (...args: Args) => unknown;
 

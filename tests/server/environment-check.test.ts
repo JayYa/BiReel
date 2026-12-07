@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTranslationConfigured } from '../../src/server/environmentCheck/index.js';
+import { isTranslationConfigured } from '../../src/server/settings/index.js';
 import { cached, environmentCheckWith, stubConfig } from '../helpers/environmentCheck.js';
 import { binaryNotFound, ffmpegReporting } from '../helpers/fakeManagedBinaries.js';
 

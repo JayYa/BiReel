@@ -1,13 +1,18 @@
+import { isRecord } from '../../shared/guards.js';
 import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
+  type AppConfig,
   type DeepSeekConfig,
   type DeepSeekDraft,
-} from '../shared/types.js';
-import { readRecord } from './record.js';
+} from '../../shared/types.js';
+
+export function isTranslationConfigured(config: Pick<AppConfig, 'deepseek'>): boolean {
+  return config.deepseek.apiKey.trim().length > 0;
+}
 
 export function deepSeekDraftOf(input: unknown): Partial<DeepSeekDraft> {
-  const record = readRecord(input);
+  const record = isRecord(input) ? input : {};
   const draft: Partial<DeepSeekDraft> = {};
   if (typeof record.apiKey === 'string') draft.apiKey = record.apiKey;
   if (typeof record.baseUrl === 'string') draft.baseUrl = record.baseUrl;

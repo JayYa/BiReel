@@ -29,7 +29,7 @@ describe('Environment Check module lint boundaries', () => {
   it('allows the entry from outside and internal files from inside the module', async () => {
     await writeSource(
       'src/server/subtitles/pipeline.ts',
-      "export { isTranslationConfigured } from '../environmentCheck/index.js';\n",
+      "export { createEnvironmentCheck } from '../environmentCheck/index.js';\n",
     );
     await writeSource(
       'src/server/environmentCheck/index.ts',

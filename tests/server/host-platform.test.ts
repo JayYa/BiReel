@@ -4,7 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { probeYtDlp } from '../../src/server/managedBinaries.js';
-import { resolveDefaultDataDir, SettingsStore } from '../../src/server/settingsStore.js';
+import type { HostPlatform } from '../../src/server/hostPlatform.js';
+import { SettingsStore } from '../../src/server/settings/index.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
 
@@ -37,13 +38,17 @@ describe('Managed binary probing with injected host platform', () => {
 });
 
 describe('Default directories with injected host platform', () => {
+  function defaultDataDir(host: HostPlatform): string {
+    return new SettingsStore({ hostPlatform: host }).dataDir;
+  }
+
   it('uses BIREEL_DATA_DIR from the host environment over the platform default', () => {
     const override = path.join(os.tmpdir(), 'bireel-custom-data');
     for (const platform of ['win32', 'darwin', 'linux'] as const) {
       const host = createFakeHostPlatform(platform, {
         env: { BIREEL_DATA_DIR: ` ${override} `, XDG_CONFIG_HOME: path.join(os.tmpdir(), 'xdg') },
       });
-      expect(resolveDefaultDataDir(host)).toBe(path.resolve(override));
+      expect(defaultDataDir(host)).toBe(path.resolve(override));
     }
   });
 
@@ -52,11 +57,11 @@ describe('Default directories with injected host platform', () => {
     const appData = path.join(os.tmpdir(), 'roaming');
     const xdg = path.join(os.tmpdir(), 'xdg');
     expect(
-      resolveDefaultDataDir(
+      defaultDataDir(
         createFakeHostPlatform('win32', { homedir: home, env: { APPDATA: appData, XDG_CONFIG_HOME: xdg } }),
       ),
     ).toBe(path.join(appData, 'BiReel'));
-    expect(resolveDefaultDataDir(createFakeHostPlatform('win32', { homedir: home }))).toBe(
+    expect(defaultDataDir(createFakeHostPlatform('win32', { homedir: home }))).toBe(
       path.join(home, 'AppData', 'Roaming', 'BiReel'),
     );
   });

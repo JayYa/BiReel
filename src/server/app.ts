@@ -16,7 +16,6 @@ import type {
 } from '../shared/types.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
-import { deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell.js';
 import {
   createEnvironmentCheck,
@@ -29,7 +28,7 @@ import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsStore, settingsUpdateInputOf, validateCookieSourceInput } from './settingsStore.js';
+import { SettingsStore, settingsUpdateInputOf, validateCookieSourceInput } from './settings/index.js';
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
@@ -142,8 +141,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
-    const saved = (await settingsStore.getConfig()).deepseek;
-    const config = resolveDeepSeekDraft(saved, deepSeekDraftOf(req.body));
+    const config = await settingsStore.resolveDeepSeekDraft(req.body);
     res.json(await testDeepSeekConnection(config, { clock: hostPlatform.clock }));
   });
 

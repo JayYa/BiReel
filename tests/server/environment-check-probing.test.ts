@@ -36,7 +36,7 @@ describe('Environment Check probing the tools', () => {
 
     const result = await environmentCheck.run(cached);
 
-    expect(result.status).toBe('missing_dependencies');
+    expect(result.status).toBe('tools_missing');
     expect(result.ytDlp).toMatchObject({ available: true, version: '2026.08.19' });
     expect(result.ffmpeg).toMatchObject({
       available: false,
@@ -75,7 +75,7 @@ describe('Environment Check probing the tools', () => {
 
     const result = await environmentCheck.run(cached);
 
-    expect(result.status).toBe('missing_dependencies');
+    expect(result.status).toBe('tools_missing');
     for (const [entry, binary] of [
       [result.ytDlp, 'yt-dlp'],
       [result.ffmpeg, 'ffmpeg'],
@@ -171,7 +171,7 @@ describe('Environment Check probing the tools', () => {
 
       const result = await environmentCheck.run(cached);
 
-      expect(result.status).toBe('missing_dependencies');
+      expect(result.status).toBe('tools_missing');
       expect(result.ytDlp).toMatchObject({ available: true, resolvedPath: ytDlp });
       expect(result.ffmpeg).toMatchObject({
         available: false,

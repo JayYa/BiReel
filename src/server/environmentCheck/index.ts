@@ -1,8 +1,8 @@
 import type {
   AppConfig,
-  BinaryHealth,
-  HealthResponse,
-  HealthStatus,
+  ToolCheck,
+  EnvironmentCheckResult,
+  EnvironmentCheckStatus,
   HostPlatformName,
   ManagedBinaryName,
 } from '../../shared/types.js';
@@ -15,8 +15,6 @@ import { createYtDlpLatestRelease } from './ytDlpLatestRelease.js';
 export interface EnvironmentCheckOptions {
   refreshLatestRelease: boolean;
 }
-
-export type EnvironmentCheckResult = HealthResponse;
 
 export interface EnvironmentCheck {
   run(options: EnvironmentCheckOptions): Promise<EnvironmentCheckResult>;
@@ -48,13 +46,13 @@ async function settleBinaryCheck(
   }
 }
 
-function binaryHealthOf(
+function toolCheckOf(
   platform: HostPlatformName,
   binary: ManagedBinaryName,
   check: BinaryVersionResult,
   customPath: string,
   assessment: ToolVersionAssessment,
-): BinaryHealth {
+): ToolCheck {
   return {
     available: check.available,
     version: check.version,
@@ -67,8 +65,8 @@ function binaryHealthOf(
   };
 }
 
-function statusOf(binaries: BinaryHealth[], translationConfigured: boolean): HealthStatus {
-  if (binaries.some((binary) => !binary.available)) return 'missing_dependencies';
+function statusOf(binaries: ToolCheck[], translationConfigured: boolean): EnvironmentCheckStatus {
+  if (binaries.some((binary) => !binary.available)) return 'tools_missing';
   if (binaries.some((binary) => binary.outdated)) return 'tools_outdated';
   return translationConfigured ? 'ready' : 'translation_unconfigured';
 }
@@ -93,14 +91,14 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
       ]);
 
       const translationConfigured = isTranslationConfigured(config);
-      const ytDlp = binaryHealthOf(
+      const ytDlp = toolCheckOf(
         hostPlatform.platform,
         'yt-dlp',
         ytDlpCheck,
         config.binaries.ytDlpPath,
         await assessYtDlp(ytDlpCheck, refreshLatestRelease),
       );
-      const ffmpeg = binaryHealthOf(
+      const ffmpeg = toolCheckOf(
         hostPlatform.platform,
         'ffmpeg',
         ffmpegCheck,

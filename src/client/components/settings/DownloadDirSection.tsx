@@ -4,14 +4,14 @@ import { Input } from '@ui-sdk/react/input';
 import { FolderOpen } from 'lucide-react';
 import {
   FOLDER_PICKER_UNAVAILABLE_MESSAGE,
-  type FolderPickerHealth,
+  type FolderPickerAvailability,
   type PublicSettings,
 } from '../../../shared/types.js';
 import type { BiReelApiClient } from '../../api.js';
 
 export interface DownloadDirSectionProps {
   api: BiReelApiClient;
-  folderPicker: FolderPickerHealth | null;
+  folderPicker: FolderPickerAvailability | null;
   settings: PublicSettings | null;
   defaultDownloadDir: string;
   onDefaultDownloadDirChange: (value: string) => void;

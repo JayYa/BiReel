@@ -156,7 +156,7 @@ describe('Environment Check reports Outdated Tools', () => {
 
       const result = await environmentCheck.run(refreshed);
 
-      expect(result.status).toBe('missing_dependencies');
+      expect(result.status).toBe('tools_missing');
       expect(result.ytDlp.outdated).toBe(false);
       expect(calls.latestYtDlpReleaseFetches).toBe(0);
     });

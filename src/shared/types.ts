@@ -84,7 +84,7 @@ export type HostPlatformName = (typeof HOST_PLATFORM_NAMES)[number];
 
 export type ManagedBinaryName = 'yt-dlp' | 'ffmpeg';
 
-export interface BinaryHealth {
+export interface ToolCheck {
   available: boolean;
   version: string | null;
   resolvedPath: string;
@@ -111,26 +111,31 @@ export const FOLDER_PICKER_TOOLS = ['powershell', 'osascript', 'zenity', 'kdialo
 
 export type FolderPickerTool = (typeof FOLDER_PICKER_TOOLS)[number];
 
-export interface FolderPickerHealth {
+export interface FolderPickerAvailability {
   available: boolean;
   tool: FolderPickerTool | null;
 }
 
-export const HEALTH_STATUSES = ['ready', 'translation_unconfigured', 'tools_outdated', 'missing_dependencies'] as const;
+export const ENVIRONMENT_CHECK_STATUSES = [
+  'ready',
+  'translation_unconfigured',
+  'tools_outdated',
+  'tools_missing',
+] as const;
 
-export type HealthStatus = (typeof HEALTH_STATUSES)[number];
+export type EnvironmentCheckStatus = (typeof ENVIRONMENT_CHECK_STATUSES)[number];
 
-export interface DeepSeekCheck {
+export interface TranslationCheck {
   configured: boolean;
   model: string;
 }
 
-export interface HealthResponse {
-  status: HealthStatus;
+export interface EnvironmentCheckResult {
+  status: EnvironmentCheckStatus;
   platform: HostPlatformName;
-  ytDlp: BinaryHealth;
-  ffmpeg: BinaryHealth;
-  deepseek: DeepSeekCheck;
+  ytDlp: ToolCheck;
+  ffmpeg: ToolCheck;
+  deepseek: TranslationCheck;
 }
 
 export interface PickFolderResponse {

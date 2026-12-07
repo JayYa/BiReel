@@ -6,8 +6,8 @@ import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
   type CookieSource,
-  type FolderPickerHealth,
-  type HealthResponse,
+  type FolderPickerAvailability,
+  type EnvironmentCheckResult,
   type PublicSettings,
   type SupportedBrowser,
 } from '../../shared/types.js';
@@ -20,21 +20,21 @@ import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
 
 interface SettingsPageProps {
   api: BiReelApiClient;
-  health: HealthResponse | null;
-  folderPicker: FolderPickerHealth | null;
+  environmentCheck: EnvironmentCheckResult | null;
+  folderPicker: FolderPickerAvailability | null;
   settings: PublicSettings | null;
-  onReloadHealth: () => Promise<void>;
-  onRecheckHealthUncached: () => Promise<void>;
+  onReloadEnvironmentCheck: () => Promise<void>;
+  onRecheckEnvironmentCheckUncached: () => Promise<void>;
   onSettingsSaved: (updated: PublicSettings) => void;
 }
 
 export function SettingsPage({
   api,
-  health,
+  environmentCheck,
   folderPicker,
   settings,
-  onReloadHealth,
-  onRecheckHealthUncached,
+  onReloadEnvironmentCheck,
+  onRecheckEnvironmentCheckUncached,
   onSettingsSaved,
 }: SettingsPageProps) {
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
@@ -99,7 +99,7 @@ export function SettingsPage({
       setApiKeyInput('');
       setClearSavedApiKey(false);
       toast.success('设置已保存');
-      await onReloadHealth();
+      await onReloadEnvironmentCheck();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : '保存设置失败');
     }
@@ -108,8 +108,8 @@ export function SettingsPage({
   return (
     <form className="stack" onSubmit={(event) => event.preventDefault()}>
       <EnvironmentCheckSection
-        health={health}
-        onRecheckHealthUncached={onRecheckHealthUncached}
+        environmentCheck={environmentCheck}
+        onRecheckEnvironmentCheckUncached={onRecheckEnvironmentCheckUncached}
         ytDlpPath={ytDlpPath}
         onYtDlpPathChange={setYtDlpPath}
         ffmpegPath={ffmpegPath}

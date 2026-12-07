@@ -1,4 +1,4 @@
-# App shell and health badge
+# App shell and Environment Check badge
 
 Every page shares a top bar with the BiReel brand, a `主导航` navigation that switches between `工作台` and `设置`, and an environment badge. The badge is the Environment Check result and is a button in all four states: `环境就绪` (yt-dlp, ffmpeg and DeepSeek ready), `翻译未配置` (tools found, DeepSeek not configured), `工具可更新` (an Outdated Tool: a yt-dlp behind its latest release, or an ffmpeg below the minimum version 5.0; this wins over `翻译未配置` and only warns), and `环境待配置` (a tool is missing; this wins over everything). Clicking it opens settings. Hovering or focusing it opens a card, `region "环境检查详情"`, listing 检测项, 其他检测 and 当前配置. If the initial data load fails, an alert with `重试` appears above the page.
 
@@ -10,7 +10,7 @@ Every page shares a top bar with the BiReel brand, a `主导航` navigation that
 - `shell-badge-outdated` shows a `工具可更新` button when a tool is usable but outdated. Choosing it opens settings. It is the baseline instead of `翻译未配置` whenever the machine's yt-dlp is behind the latest GitHub release (or, with GitHub unreachable, dated more than 60 days ago) or its ffmpeg is older than 5.0. Otherwise it cannot be reached here and is manual-only.
 - `shell-badge-missing` shows a `环境待配置` button when a tool is missing. Choosing it opens settings.
 - `shell-badge-card` opens `region "环境检查详情"` on hover or keyboard focus. It lists yt-dlp, ffmpeg and DeepSeek (✓/✗, or `!` named `可更新` for an Outdated Tool together with `最新版本 <tag>`, `无法获取最新版本，按发布日期估算` or `最低版本 5.0`, plus version, path or model), the folder picker, the default download path and the Cookie Source.
-- `shell-load-error` shows an alert with `重试` when settings, health, or the jobs request fails.
+- `shell-load-error` shows an alert with `重试` when settings, Environment Check, folder picker, or jobs request fails.
 
 ## How to get to it (user POV)
 
@@ -37,6 +37,6 @@ Preconditions:
 
 - The badge is a button in every state. `体检中…` is plain text and opens no card.
 - The card opens after a short hover delay. Use `wait`, not an immediate `snapshot`.
-- While health is loading, the badge reads `体检中…`. Wait for the final state.
+- While the Environment Check is loading, the badge reads `体检中…`. Wait for the final state.
 - No safe user path triggers `shell-load-error` against a live server. Stopping the server mid-run triggers it, but that also breaks `doctor`. Report this sub-feature as not exercised unless the task is specifically about it.
 - The window title is `BiReel — YouTube 双语字幕视频下载工具`. It appears as the `RootWebArea` name in snapshots and identifies the app in evidence.

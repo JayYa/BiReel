@@ -6,8 +6,8 @@ import type {
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
-  FolderPickerHealth,
-  HealthResponse,
+  FolderPickerAvailability,
+  EnvironmentCheckResult,
   InspectVideoResponse,
   Job,
   JobsListResponse,
@@ -57,7 +57,7 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function settleFolderPickerCheck(check: Promise<FolderPickerHealth>): Promise<FolderPickerHealth> {
+async function settleFolderPickerCheck(check: Promise<FolderPickerAvailability>): Promise<FolderPickerAvailability> {
   try {
     return await check;
   } catch (err) {
@@ -112,7 +112,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.use(loopbackGuard);
   expressApp.use(express.json({ limit: '2mb' }));
 
-  expressApp.get('/api/health', async (req: Request, res: Response<HealthResponse>) => {
+  expressApp.get('/api/environment-check', async (req: Request, res: Response<EnvironmentCheckResult>) => {
     res.json(await environmentCheck.run({ refreshLatestRelease: req.query.refresh === '1' }));
   });
 
@@ -131,7 +131,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(settings);
   });
 
-  expressApp.get('/api/settings/folder-picker', async (_req: Request, res: Response<FolderPickerHealth>) => {
+  expressApp.get('/api/settings/folder-picker', async (_req: Request, res: Response<FolderPickerAvailability>) => {
     res.json(await settleFolderPickerCheck(hostAdapter.checkFolderPicker()));
   });
 

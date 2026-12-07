@@ -40,23 +40,23 @@ describe('Environment Check', () => {
       expect(result.deepseek.configured).toBe(false);
     });
 
-    it('stays missing_dependencies when ffmpeg is outdated but yt-dlp is missing', async () => {
+    it('stays tools_missing when ffmpeg is outdated but yt-dlp is missing', async () => {
       const { environmentCheck } = environmentCheckWith({
         hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2'), checkYtDlp: missingTool('yt-dlp') },
       });
 
       const result = await environmentCheck.run(cached);
 
-      expect(result.status).toBe('missing_dependencies');
+      expect(result.status).toBe('tools_missing');
       expect(result.ffmpeg.outdated).toBe(true);
     });
 
-    it('is missing_dependencies when a tool is unavailable even with DeepSeek configured', async () => {
+    it('is tools_missing when a tool is unavailable even with DeepSeek configured', async () => {
       const { environmentCheck } = environmentCheckWith({ hostOverrides: { checkFfmpeg: missingTool('ffmpeg') } });
 
       const result = await environmentCheck.run(cached);
 
-      expect(result.status).toBe('missing_dependencies');
+      expect(result.status).toBe('tools_missing');
       expect(result.deepseek.configured).toBe(true);
       expect(result.ffmpeg.outdated).toBe(false);
     });

@@ -3,7 +3,7 @@ import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
 import {
   isApiErrorResponse,
   isDeepSeekTestResponse,
-  isFolderPickerHealth,
+  isFolderPickerAvailability,
   isPickFolderResponse,
 } from '../../src/shared/payloadGuards.js';
 import { readJson, required } from '../helpers/narrow.js';
@@ -105,7 +105,7 @@ describe('GET /api/settings/folder-picker', () => {
   async function fetchFolderPicker(app: TestAppHarness) {
     const res = await fetch(`${app.baseUrl}/api/settings/folder-picker`);
     expect(res.status).toBe(200);
-    return readJson(res, isFolderPickerHealth);
+    return readJson(res, isFolderPickerAvailability);
   }
 
   it('reports the folder picker tool when one is available', async () => {

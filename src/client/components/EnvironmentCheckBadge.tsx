@@ -3,34 +3,39 @@ import { Button } from '@ui-sdk/react/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@ui-sdk/react/hover-card';
 import { type ReactNode, useId } from 'react';
 import type {
-  BinaryHealth,
-  FolderPickerHealth,
-  HealthResponse,
-  HealthStatus,
+  ToolCheck,
+  FolderPickerAvailability,
+  EnvironmentCheckResult,
+  EnvironmentCheckStatus,
   PublicSettings,
 } from '../../shared/types.js';
 import { describeCookieSource } from './settings/cookieSource.js';
 import { versionBaselineLabel } from '../../shared/toolVersionBaseline.js';
 
-const BADGE_BY_STATUS: Record<HealthStatus, { label: string; Icon: LucideIcon }> = {
+const BADGE_BY_STATUS: Record<EnvironmentCheckStatus, { label: string; Icon: LucideIcon }> = {
   ready: { label: '环境就绪', Icon: CheckCircle2 },
   translation_unconfigured: { label: '翻译未配置', Icon: AlertTriangle },
   tools_outdated: { label: '工具可更新', Icon: AlertCircle },
-  missing_dependencies: { label: '环境待配置', Icon: AlertTriangle },
+  tools_missing: { label: '环境待配置', Icon: AlertTriangle },
 };
 
 export interface EnvironmentCheckBadgeProps {
-  health: HealthResponse;
-  folderPicker: FolderPickerHealth | null;
+  environmentCheck: EnvironmentCheckResult;
+  folderPicker: FolderPickerAvailability | null;
   settings: PublicSettings | null;
   onOpenSettings: () => void;
 }
 
-export function EnvironmentCheckBadge({ health, folderPicker, settings, onOpenSettings }: EnvironmentCheckBadgeProps) {
-  const { label, Icon } = BADGE_BY_STATUS[health.status];
+export function EnvironmentCheckBadge({
+  environmentCheck,
+  folderPicker,
+  settings,
+  onOpenSettings,
+}: EnvironmentCheckBadgeProps) {
+  const { label, Icon } = BADGE_BY_STATUS[environmentCheck.status];
   return (
     <HoverCard>
-      <HoverCardTrigger render={<Button data-environment-check={health.status} onClick={onOpenSettings} />}>
+      <HoverCardTrigger render={<Button data-environment-check={environmentCheck.status} onClick={onOpenSettings} />}>
         <Icon aria-hidden="true" />
         {label}
       </HoverCardTrigger>
@@ -38,10 +43,10 @@ export function EnvironmentCheckBadge({ health, folderPicker, settings, onOpenSe
         <section aria-label="环境检查详情" className="environment-check-card">
           <h3>检测项</h3>
           <ul>
-            <BinaryItem name="yt-dlp" binary={health.ytDlp} />
-            <BinaryItem name="ffmpeg" binary={health.ffmpeg} />
-            <CheckItem name="DeepSeek" ok={health.deepseek.configured}>
-              {health.deepseek.configured ? health.deepseek.model : '仅影响非中文字幕翻译'}
+            <BinaryItem name="yt-dlp" binary={environmentCheck.ytDlp} />
+            <BinaryItem name="ffmpeg" binary={environmentCheck.ffmpeg} />
+            <CheckItem name="DeepSeek" ok={environmentCheck.deepseek.configured}>
+              {environmentCheck.deepseek.configured ? environmentCheck.deepseek.model : '仅影响非中文字幕翻译'}
             </CheckItem>
           </ul>
           <h3>其他检测</h3>
@@ -67,7 +72,7 @@ export function EnvironmentCheckBadge({ health, folderPicker, settings, onOpenSe
   );
 }
 
-function BinaryItem({ name, binary }: { name: string; binary: BinaryHealth }) {
+function BinaryItem({ name, binary }: { name: string; binary: ToolCheck }) {
   const baseline = binary.outdated ? versionBaselineLabel(binary.versionBaseline) : null;
   return (
     <CheckItem name={name} ok={binary.available} outdated={binary.outdated}>

@@ -67,19 +67,19 @@ child.stdout.on('data', (chunk) => {
   if (!match) return;
   child.stdout.removeAllListeners('data');
   child.stdout.resume();
-  checkHealth(match[0]).catch((err) =>
-    finish(1, `health check crashed: ${err instanceof Error ? err.message : String(err)}`),
+  checkEnvironmentCheck(match[0]).catch((err) =>
+    finish(1, `Environment Check crashed: ${err instanceof Error ? err.message : String(err)}`),
   );
 });
 
-async function checkHealth(url) {
+async function checkEnvironmentCheck(url) {
   clearTimeout(timer);
   child.removeAllListeners('exit');
   try {
-    const res = await fetch(`${url}/api/health`);
-    if (!res.ok) return finish(1, `GET /api/health returned ${res.status}`);
-    finish(0, `launcher started and /api/health responded ${res.status}`);
+    const res = await fetch(`${url}/api/environment-check`);
+    if (!res.ok) return finish(1, `GET /api/environment-check returned ${res.status}`);
+    finish(0, `launcher started and /api/environment-check responded ${res.status}`);
   } catch (err) {
-    finish(1, `GET /api/health failed: ${err instanceof Error ? err.message : String(err)}`);
+    finish(1, `GET /api/environment-check failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

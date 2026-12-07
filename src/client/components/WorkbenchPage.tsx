@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
 import { type Dispatch, useMemo, useState } from 'react';
 import {
   DEFAULT_DEEPSEEK_MODEL,
-  type HealthResponse,
+  type EnvironmentCheckResult,
   type Job,
   type PublicSettings,
   type SourceVideo,
@@ -28,7 +28,7 @@ export interface StartDownloadSelection {
 
 export interface WorkbenchPageProps {
   api: BiReelApiClient;
-  health: HealthResponse | null;
+  environmentCheck: EnvironmentCheckResult | null;
   settings: PublicSettings | null;
   jobs?: Job[];
   onNavigateSettings: () => void;
@@ -38,7 +38,7 @@ export interface WorkbenchPageProps {
 
 export function WorkbenchPage({
   api,
-  health,
+  environmentCheck,
   settings,
   jobs = [],
   onNavigateSettings,
@@ -59,8 +59,8 @@ export function WorkbenchPage({
   const [selectedSubtitleId, setSelectedSubtitleId] = useState<string>(NO_SUBTITLE_VALUE);
 
   const missingTools: string[] = [];
-  if (health && !health.ytDlp.available) missingTools.push('yt-dlp');
-  if (health && !health.ffmpeg.available) missingTools.push('ffmpeg');
+  if (environmentCheck && !environmentCheck.ytDlp.available) missingTools.push('yt-dlp');
+  if (environmentCheck && !environmentCheck.ffmpeg.available) missingTools.push('ffmpeg');
 
   const manualTracks = useMemo(
     () => (video ? video.subtitleTracks.filter((track) => track.origin === 'manual') : []),

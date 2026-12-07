@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import { fetchHealth } from '../helpers/health.js';
+import { fetchEnvironmentCheck } from '../helpers/environmentCheck.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
-describe('GET /api/health', () => {
+describe('GET /api/environment-check', () => {
   const harnesses: TestAppHarness[] = [];
 
   afterEach(async () => {
@@ -25,7 +25,7 @@ describe('GET /api/health', () => {
     });
     expect(saved.status).toBe(200);
 
-    const body = await fetchHealth(app);
+    const body = await fetchEnvironmentCheck(app);
 
     expect(body).not.toHaveProperty('folderPicker');
     expect(body).toMatchObject({
@@ -41,14 +41,14 @@ describe('GET /api/health', () => {
     let latest = '2026.08.19';
     const app = await createTestApp({ hostOverrides: { fetchLatestYtDlpRelease: async () => latest } });
     harnesses.push(app);
-    await fetchHealth(app);
+    await fetchEnvironmentCheck(app);
     latest = '2026.09.01';
 
-    const reused = await fetchHealth(app);
+    const reused = await fetchEnvironmentCheck(app);
     expect(reused.ytDlp.outdated).toBe(false);
     expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(1);
 
-    const refreshed = await fetchHealth(app, '?refresh=1');
+    const refreshed = await fetchEnvironmentCheck(app, '?refresh=1');
     expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(2);
     expect(refreshed.ytDlp).toMatchObject({ outdated: true, versionBaseline: { version: '2026.09.01' } });
   });

@@ -251,7 +251,7 @@ describe('Outdated Tool in the Environment Check', () => {
         },
       });
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');
-      await fetch(`${backend.baseUrl}/api/health`);
+      await fetch(`${backend.baseUrl}/api/environment-check`);
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
       expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
       expect(backend.hostCalls.latestYtDlpReleaseFetches).toBe(1);

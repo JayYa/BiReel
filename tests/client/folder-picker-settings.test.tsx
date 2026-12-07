@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { FolderPickerHealth } from '../../src/shared/types.js';
+import type { FolderPickerAvailability } from '../../src/shared/types.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { clickWhenEnabled } from '../helpers/uiActions.js';
 
@@ -24,7 +24,7 @@ describe('设置页文件夹选择器可用性', () => {
     }
   });
 
-  async function startBackend(folderPicker: () => FolderPickerHealth) {
+  async function startBackend(folderPicker: () => FolderPickerAvailability) {
     const checks = { count: 0 };
     const backend = await createTestApp({
       hostOverrides: {
@@ -64,7 +64,7 @@ describe('设置页文件夹选择器可用性', () => {
 
   it('checks the folder picker on load and on 重新检测, but not when saving settings', async () => {
     const user = userEvent.setup();
-    let folderPicker: FolderPickerHealth = { available: false, tool: null };
+    let folderPicker: FolderPickerAvailability = { available: false, tool: null };
     const { backend, checks } = await startBackend(() => folderPicker);
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);

@@ -15,7 +15,7 @@ import {
   BROWSERLESS_COOKIE_MODES,
   COOKIE_MODES,
   FOLDER_PICKER_TOOLS,
-  HEALTH_STATUSES,
+  ENVIRONMENT_CHECK_STATUSES,
   HOST_PLATFORM_NAMES,
   JOB_STATUSES,
   TRANSLATION_PHASES,
@@ -24,16 +24,16 @@ import {
   SUPPORTED_BROWSERS,
   YT_DLP_FAILURE_KINDS,
   type ApiErrorResponse,
-  type BinaryHealth,
+  type ToolCheck,
   type BinaryPathsConfig,
   type CookieSource,
   type CookiesTestResponse,
   type DeepSeekPublicConfig,
   type DeepSeekTestResponse,
   type DeleteJobResponse,
-  type DeepSeekCheck,
-  type FolderPickerHealth,
-  type HealthResponse,
+  type TranslationCheck,
+  type FolderPickerAvailability,
+  type EnvironmentCheckResult,
   type Job,
   type JobDownloadProgress,
   type JobOutputFiles,
@@ -77,7 +77,7 @@ export const isApiErrorResponse = objectOf<ApiErrorResponse>({
   failure: optional(isYtDlpFailure),
 });
 
-const isBinaryHealth = objectOf<BinaryHealth>({
+const isToolCheck = objectOf<ToolCheck>({
   available: isBoolean,
   version: nullable(isString),
   resolvedPath: isString,
@@ -102,17 +102,17 @@ const isBinaryHealth = objectOf<BinaryHealth>({
   error: optional(isString),
 });
 
-export const isFolderPickerHealth = objectOf<FolderPickerHealth>({
+export const isFolderPickerAvailability = objectOf<FolderPickerAvailability>({
   available: isBoolean,
   tool: nullable(literal(...FOLDER_PICKER_TOOLS)),
 });
 
-export const isHealthResponse = objectOf<HealthResponse>({
-  status: literal(...HEALTH_STATUSES),
+export const isEnvironmentCheckResult = objectOf<EnvironmentCheckResult>({
+  status: literal(...ENVIRONMENT_CHECK_STATUSES),
   platform: literal(...HOST_PLATFORM_NAMES),
-  ytDlp: isBinaryHealth,
-  ffmpeg: isBinaryHealth,
-  deepseek: objectOf<DeepSeekCheck>({ configured: isBoolean, model: isString }),
+  ytDlp: isToolCheck,
+  ffmpeg: isToolCheck,
+  deepseek: objectOf<TranslationCheck>({ configured: isBoolean, model: isString }),
 });
 
 export const isPublicSettings = objectOf<PublicSettings>({

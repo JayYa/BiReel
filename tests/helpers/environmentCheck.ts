@@ -1,8 +1,11 @@
+import { expect } from 'vitest';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { createEnvironmentCheck } from '../../src/server/environmentCheck/index.js';
-import type { AppConfig, HostPlatformName } from '../../src/shared/types.js';
+import { isEnvironmentCheckResult } from '../../src/shared/payloadGuards.js';
+import type { AppConfig, EnvironmentCheckResult, HostPlatformName } from '../../src/shared/types.js';
 import { createFakeClock, type FakeClock } from './fakeClock.js';
-import { createFakeHostAdapter } from './testEnv.js';
+import { readJson } from './narrow.js';
+import { createFakeHostAdapter, type TestAppHarness } from './testEnv.js';
 
 interface ConfigOverrides {
   apiKey?: string;
@@ -63,4 +66,10 @@ export function ytDlpReporting(version: string) {
 
 export function latestRelease(version: string | null) {
   return async () => version;
+}
+
+export async function fetchEnvironmentCheck(app: TestAppHarness, query = ''): Promise<EnvironmentCheckResult> {
+  const res = await fetch(`${app.baseUrl}/api/environment-check${query}`);
+  expect(res.status).toBe(200);
+  return readJson(res, isEnvironmentCheckResult);
 }

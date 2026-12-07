@@ -136,10 +136,10 @@ describe('App shell', () => {
     const user = userEvent.setup();
     const backend = await createTestApp();
     harnesses.push(backend);
-    const healthGate = createDeferred<void>();
+    const environmentCheckGate = createDeferred<void>();
     const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
-      if (req.method !== 'GET' || req.url !== '/api/health') return false;
-      holdUntil(healthGate.promise, res, forward);
+      if (req.method !== 'GET' || req.url !== '/api/environment-check') return false;
+      holdUntil(environmentCheckGate.promise, res, forward);
       return true;
     });
     render(<App apiBaseUrl={proxyUrl} />);
@@ -149,7 +149,7 @@ describe('App shell', () => {
     expect(screen.queryByRole('button', { name: '体检中…' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '环境检查详情' })).not.toBeInTheDocument();
 
-    healthGate.resolve();
+    environmentCheckGate.resolve();
     const badge = await screen.findByRole('button', { name: '翻译未配置' });
     expect(screen.queryByRole('region', { name: '环境检查详情' })).not.toBeInTheDocument();
     await openEnvironmentCheckCard(badge);

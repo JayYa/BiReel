@@ -1,11 +1,13 @@
 import { expect } from 'vitest';
-import type { HostAdapter } from '../../src/server/hostAdapter.js';
-import { createEnvironmentCheck } from '../../src/server/environmentCheck/index.js';
+import { createEnvironmentCheck, type FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
+import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import { isEnvironmentCheckResult } from '../../src/shared/payloadGuards.js';
 import type { AppConfig, EnvironmentCheckResult, HostPlatformName } from '../../src/shared/types.js';
 import { createFakeClock, type FakeClock } from './fakeClock.js';
 import { readJson } from './narrow.js';
-import { createFakeHostAdapter, type TestAppHarness } from './testEnv.js';
+import { createFakeHostPlatform } from './fakeHostPlatform.js';
+import { withFakeManagedBinaries, type FakeManagedBinaries } from './fakeManagedBinaries.js';
+import type { TestAppHarness } from './testEnv.js';
 
 interface ConfigOverrides {
   apiKey?: string;
@@ -24,47 +26,62 @@ export function stubConfig(overrides: ConfigOverrides = {}): AppConfig {
       baseUrl: overrides.baseUrl ?? 'https://api.deepseek.com',
       model: overrides.model ?? 'deepseek-flash',
     },
-    binaries: { ytDlpPath: overrides.ytDlpPath ?? '', ffmpegPath: overrides.ffmpegPath ?? '' },
+    binaries: {
+      ytDlpPath: overrides.ytDlpPath ?? '',
+      ffmpegPath: overrides.ffmpegPath ?? '',
+    },
     cookieSource: { mode: 'none' },
     cookieMigrationNotice: false,
   };
 }
 
+interface EnvironmentCheckCommonOptions {
+  fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
+  config?: AppConfig;
+}
+
+export function environmentCheckWithHost(hostPlatform: HostPlatform, options: EnvironmentCheckCommonOptions = {}) {
+  const calls = { latestYtDlpReleaseFetches: 0 };
+  const fetchLatest = options.fetchLatestYtDlpRelease ?? latestRelease('2026.08.19');
+  const config = options.config ?? stubConfig();
+  const environmentCheck = createEnvironmentCheck({
+    readConfig: async () => config,
+    hostPlatform,
+    fetchLatestYtDlpRelease: () => {
+      calls.latestYtDlpReleaseFetches += 1;
+      return fetchLatest();
+    },
+  });
+  return { environmentCheck, calls };
+}
+
 export function environmentCheckWith(
-  options: {
-    hostOverrides?: Partial<HostAdapter>;
-    baseHostAdapter?: HostAdapter;
-    config?: AppConfig;
+  options: EnvironmentCheckCommonOptions & {
+    binaries?: FakeManagedBinaries;
     platform?: HostPlatformName;
     clock?: FakeClock;
   } = {},
 ) {
-  const { adapter, calls } = createFakeHostAdapter(options.hostOverrides, options.baseHostAdapter);
-  const config = options.config ?? stubConfig();
-  const environmentCheck = createEnvironmentCheck({
-    hostAdapter: adapter,
-    readConfig: async () => config,
-    hostPlatform: { platform: options.platform ?? 'linux', clock: options.clock ?? createFakeClock() },
+  const base = createFakeHostPlatform(options.platform ?? 'linux', {
+    clock: options.clock ?? createFakeClock(),
   });
-  return { environmentCheck, calls };
+  const { hostPlatform, probes } = withFakeManagedBinaries(base, options.binaries);
+  const { environmentCheck, calls } = environmentCheckWithHost(hostPlatform, options);
+  return {
+    environmentCheck,
+    calls: {
+      probes,
+      get latestYtDlpReleaseFetches() {
+        return calls.latestYtDlpReleaseFetches;
+      },
+    },
+  };
 }
 
 export const cached = { refreshLatestRelease: false };
 export const refreshed = { refreshLatestRelease: true };
 
-export function missingTool(binary: string) {
-  return async () => ({ available: false, version: null, resolvedPath: binary, error: 'not found' });
-}
-
-export function ffmpegReporting(version: string) {
-  return async (customPath?: string) => ({ available: true, version, resolvedPath: customPath || 'ffmpeg' });
-}
-
-export function ytDlpReporting(version: string) {
-  return async (customPath?: string) => ({ available: true, version, resolvedPath: customPath || 'yt-dlp' });
-}
-
-export function latestRelease(version: string | null) {
+export function latestRelease(version: string | null): FetchLatestYtDlpRelease {
   return async () => version;
 }
 

@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { HostAdapter } from '../../src/server/hostAdapter.js';
+import { ytDlpReporting } from '../helpers/fakeManagedBinaries.js';
 import { startGatedProxy } from '../helpers/gatedProxy.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createDeepSeekStubServer, createTestApp } from '../helpers/testEnv.js';
@@ -17,8 +17,8 @@ describe('设置页表单', () => {
     cleanup();
   });
 
-  async function renderSettings(hostOverrides?: Partial<HostAdapter>) {
-    const backend = await createTestApp({ hostOverrides });
+  async function renderSettings(options?: Parameters<typeof createTestApp>[0]) {
+    const backend = await createTestApp(options);
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
     await waitFor(() => {
@@ -152,17 +152,19 @@ describe('设置页表单', () => {
     const gate = createDeferred();
     let gated = false;
     const backend = await renderSettings({
-      async checkYtDlp(customPath) {
-        if (gated) await gate.promise;
-        return { available: true, version: '2026.08.19', resolvedPath: customPath || 'yt-dlp' };
+      binaries: {
+        async ytDlp(command) {
+          if (gated) await gate.promise;
+          return ytDlpReporting('2026.08.19')(command);
+        },
       },
     });
     gated = true;
-    const checksBefore = backend.hostCalls.checkYtDlpPaths.length;
+    const checksBefore = backend.binaryProbes.ytDlpPaths.length;
 
     await clickWhenEnabled(user, saveButton());
     await waitFor(() => {
-      expect(backend.hostCalls.checkYtDlpPaths.length).toBe(checksBefore + 1);
+      expect(backend.binaryProbes.ytDlpPaths.length).toBe(checksBefore + 1);
     });
     await user.click(saveButton());
     gate.resolve();
@@ -172,19 +174,19 @@ describe('设置页表单', () => {
     await waitFor(() => {
       expect(saveButton()).not.toHaveAttribute('aria-busy');
     });
-    expect(backend.hostCalls.checkYtDlpPaths.length).toBe(checksBefore + 1);
+    expect(backend.binaryProbes.ytDlpPaths.length).toBe(checksBefore + 1);
     expect(within(region).getAllByText('设置已保存')).toHaveLength(1);
   });
 
   it('ignores repeated 选择文件夹 presses while the picker is open', async () => {
     const user = userEvent.setup();
     const gate = createDeferred<string | null>();
-    const backend = await renderSettings({ pickFolder: () => gate.promise });
+    const backend = await renderSettings({ desktopShell: { pickFolder: () => gate.promise } });
 
     const pick = screen.getByRole('button', { name: '选择文件夹' });
     await clickWhenEnabled(user, pick);
     await waitFor(() => {
-      expect(backend.hostCalls.pickFolderInitialDirs).toHaveLength(1);
+      expect(backend.desktopShellCalls.pickFolderInitialDirs).toHaveLength(1);
     });
     await user.click(pick);
     gate.resolve('E:\\Picked');
@@ -193,7 +195,7 @@ describe('设置页表单', () => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue('E:\\Picked');
       expect(pick).not.toHaveAttribute('aria-busy');
     });
-    expect(backend.hostCalls.pickFolderInitialDirs).toHaveLength(1);
+    expect(backend.desktopShellCalls.pickFolderInitialDirs).toHaveLength(1);
   });
 
   it('sends the DeepSeek draft as typed, leaving blank fields for the server to default', async () => {

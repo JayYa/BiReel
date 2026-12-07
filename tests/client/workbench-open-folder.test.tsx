@@ -46,7 +46,7 @@ describe('Workbench: open Video Folder', () => {
     await clickWhenEnabled(user, openBtn);
 
     await waitFor(() => {
-      expect(backend.hostCalls.openedFolders).toEqual([failed.output.videoFolder]);
+      expect(backend.desktopShellCalls.openedFolders).toEqual([failed.output.videoFolder]);
     });
   });
 
@@ -63,7 +63,7 @@ describe('Workbench: open Video Folder', () => {
           };
         },
       }),
-      hostOverrides: {
+      desktopShell: {
         openFolder: () => openGate.promise,
       },
     });
@@ -80,17 +80,17 @@ describe('Workbench: open Video Folder', () => {
     });
     await clickWhenEnabled(user, openBtn);
     await waitFor(() => {
-      expect(backend.hostCalls.openedFolders).toHaveLength(1);
+      expect(backend.desktopShellCalls.openedFolders).toHaveLength(1);
     });
     expect(openBtn).toHaveAttribute('aria-busy', 'true');
 
     await user.click(openBtn);
-    expect(backend.hostCalls.openedFolders).toHaveLength(1);
+    expect(backend.desktopShellCalls.openedFolders).toHaveLength(1);
 
     openGate.resolve();
     await waitFor(() => {
       expect(openBtn).not.toHaveAttribute('aria-busy');
     });
-    expect(backend.hostCalls.openedFolders).toHaveLength(1);
+    expect(backend.desktopShellCalls.openedFolders).toHaveLength(1);
   });
 });

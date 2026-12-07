@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isTranslationConfigured } from '../../src/server/environmentCheck/index.js';
-import { cached, environmentCheckWith, ffmpegReporting, missingTool, stubConfig } from '../helpers/environmentCheck.js';
+import { cached, environmentCheckWith, stubConfig } from '../helpers/environmentCheck.js';
+import { binaryNotFound, ffmpegReporting } from '../helpers/fakeManagedBinaries.js';
 
 describe('Environment Check', () => {
   it('is ready when both tools are usable and current and DeepSeek is configured', async () => {
@@ -11,26 +12,41 @@ describe('Environment Check', () => {
     expect(result).toMatchObject({
       status: 'ready',
       platform: 'linux',
-      ytDlp: { available: true, version: '2026.08.19', outdated: false, customPath: '' },
-      ffmpeg: { available: true, version: '7.1.1', outdated: false, customPath: '' },
+      ytDlp: {
+        available: true,
+        version: '2026.08.19',
+        outdated: false,
+        customPath: '',
+      },
+      ffmpeg: {
+        available: true,
+        version: '7.1.1',
+        outdated: false,
+        customPath: '',
+      },
       deepseek: { configured: true, model: 'deepseek-flash' },
     });
   });
 
   describe('status priority', () => {
     it('is translation_unconfigured when the tools are usable but no DeepSeek API Key is saved', async () => {
-      const { environmentCheck } = environmentCheckWith({ config: stubConfig({ apiKey: '' }) });
+      const { environmentCheck } = environmentCheckWith({
+        config: stubConfig({ apiKey: '' }),
+      });
 
       const result = await environmentCheck.run(cached);
 
       expect(result.status).toBe('translation_unconfigured');
-      expect(result.deepseek).toEqual({ configured: false, model: 'deepseek-flash' });
+      expect(result.deepseek).toEqual({
+        configured: false,
+        model: 'deepseek-flash',
+      });
     });
 
     it('ranks tools_outdated above translation_unconfigured', async () => {
       const { environmentCheck } = environmentCheckWith({
         config: stubConfig({ apiKey: '' }),
-        hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2') },
+        binaries: { ffmpeg: ffmpegReporting('4.4.2') },
       });
 
       const result = await environmentCheck.run(cached);
@@ -41,7 +57,7 @@ describe('Environment Check', () => {
 
     it('stays tools_missing when ffmpeg is outdated but yt-dlp is missing', async () => {
       const { environmentCheck } = environmentCheckWith({
-        hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2'), checkYtDlp: missingTool('yt-dlp') },
+        binaries: { ffmpeg: ffmpegReporting('4.4.2'), ytDlp: binaryNotFound },
       });
 
       const result = await environmentCheck.run(cached);
@@ -51,7 +67,9 @@ describe('Environment Check', () => {
     });
 
     it('is tools_missing when a tool is unavailable even with DeepSeek configured', async () => {
-      const { environmentCheck } = environmentCheckWith({ hostOverrides: { checkFfmpeg: missingTool('ffmpeg') } });
+      const { environmentCheck } = environmentCheckWith({
+        binaries: { ffmpeg: binaryNotFound },
+      });
 
       const result = await environmentCheck.run(cached);
 
@@ -109,7 +127,7 @@ describe('Environment Check', () => {
       async ({ platform, ytDlpCommand, ffmpegCommand, ffmpegHint }) => {
         const { environmentCheck } = environmentCheckWith({
           platform,
-          hostOverrides: { checkYtDlp: missingTool('yt-dlp'), checkFfmpeg: missingTool('ffmpeg') },
+          binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
         });
 
         const result = await environmentCheck.run(cached);

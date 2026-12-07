@@ -2,10 +2,9 @@ import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ManagedBinaryName } from '../shared/types.js';
-import { describeFsError, isErrnoCode } from './errno.js';
-import { pickFolder } from './folderPicker.js';
-import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
+import { describeFsError, isErrnoCode } from './errno.js';
+import type { HostEnv, HostPlatform } from './hostPlatform.js';
 
 export interface BinaryVersionResult {
   available: boolean;
@@ -14,23 +13,14 @@ export interface BinaryVersionResult {
   error?: string;
 }
 
-export interface HostAdapter {
-  checkYtDlp(customPath?: string): Promise<BinaryVersionResult>;
-  checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
-  fetchLatestYtDlpRelease(): Promise<string | null>;
-  pickFolder(initialDir?: string): Promise<string | null>;
-  openFolder(folderPath: string): Promise<void>;
-  openBrowser(url: string): Promise<void>;
-}
-
-export function parseFfmpegVersion(output: string): string | null {
+function parseFfmpegVersion(output: string): string | null {
   const firstLine = output.split(/\r?\n/).find((line) => line.trim().length > 0);
   if (!firstLine) return null;
   const match = firstLine.match(/ffmpeg\s+version\s+([^\s]+)/i);
   return match?.[1] ?? firstLine.trim();
 }
 
-export function parseYtDlpVersion(output: string): string | null {
+function parseYtDlpVersion(output: string): string | null {
   const firstLine = output.split(/\r?\n/).find((line) => line.trim().length > 0);
   return firstLine ? firstLine.trim() : null;
 }
@@ -44,7 +34,7 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-export function fallbackBinaryCandidates(binaryName: ManagedBinaryName, host: HostPlatform): string[] {
+function fallbackBinaryCandidates(binaryName: ManagedBinaryName, host: HostPlatform): string[] {
   if (host.platform === 'win32') {
     const exeName = `${binaryName}.exe`;
     const { LOCALAPPDATA: localAppData, USERPROFILE: userProfile, ProgramData: programData } = host.env;
@@ -65,7 +55,7 @@ export function fallbackBinaryCandidates(binaryName: ManagedBinaryName, host: Ho
   return [...new Set(dirs.map((dir) => path.posix.join(dir, binaryName)))];
 }
 
-export async function findFallbackBinary(binaryName: ManagedBinaryName, host: HostPlatform): Promise<string | null> {
+async function findFallbackBinary(binaryName: ManagedBinaryName, host: HostPlatform): Promise<string | null> {
   for (const candidate of fallbackBinaryCandidates(binaryName, host)) {
     if (await fileExists(candidate)) {
       return candidate;
@@ -200,28 +190,6 @@ async function probeManagedBinary(
   }
 }
 
-const YT_DLP_LATEST_RELEASE_URL = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest';
-const YT_DLP_LATEST_RELEASE_TIMEOUT_MS = 3000;
-
-export interface YtDlpLatestReleaseSource {
-  url?: string;
-  timeoutMs?: number;
-}
-
-async function fetchLatestYtDlpRelease(source: YtDlpLatestReleaseSource): Promise<string | null> {
-  try {
-    const response = await fetch(source.url ?? YT_DLP_LATEST_RELEASE_URL, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'BiReel' },
-      signal: AbortSignal.timeout(source.timeoutMs ?? YT_DLP_LATEST_RELEASE_TIMEOUT_MS),
-    });
-    if (!response.ok) return null;
-    const body: unknown = await response.json();
-    return isRecord(body) && typeof body.tag_name === 'string' && body.tag_name.trim() ? body.tag_name.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
 function formatExecError(err: unknown): string {
   if (isRecord(err)) {
     if (err.code === 'ENOENT') {
@@ -237,83 +205,10 @@ function formatExecError(err: unknown): string {
   return String(err);
 }
 
-function spawnDetached(
-  host: HostPlatform,
-  command: string,
-  args: string[],
-  options: { windowsHide?: boolean } = {},
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const child = host.commands.spawn(command, args, {
-      detached: true,
-      stdio: 'ignore',
-      ...options,
-    });
-    child.on('error', (err) => {
-      if (!settled) {
-        settled = true;
-        reject(err);
-      }
-    });
-    child.once('spawn', () => {
-      if (!settled) {
-        settled = true;
-        child.unref();
-        resolve();
-      }
-    });
-  });
+export function probeYtDlp(host: HostPlatform, customPath?: string): Promise<BinaryVersionResult> {
+  return probeManagedBinary(host, 'yt-dlp', customPath, ['--version'], parseYtDlpVersion);
 }
 
-export interface SystemHostAdapterOptions {
-  hostPlatform?: HostPlatform;
-  ytDlpLatestRelease?: YtDlpLatestReleaseSource;
-}
-
-export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}): HostAdapter {
-  const host = options.hostPlatform ?? currentHostPlatform();
-  return {
-    checkYtDlp(customPath?: string): Promise<BinaryVersionResult> {
-      return probeManagedBinary(host, 'yt-dlp', customPath, ['--version'], parseYtDlpVersion);
-    },
-
-    checkFfmpeg(customPath?: string): Promise<BinaryVersionResult> {
-      return probeManagedBinary(host, 'ffmpeg', customPath, ['-version'], parseFfmpegVersion);
-    },
-
-    fetchLatestYtDlpRelease(): Promise<string | null> {
-      return fetchLatestYtDlpRelease(options.ytDlpLatestRelease ?? {});
-    },
-
-    pickFolder(initialDir?: string): Promise<string | null> {
-      return pickFolder(host, initialDir);
-    },
-
-    async openFolder(folderPath: string): Promise<void> {
-      const trimmed = folderPath.trim();
-      await fs.access(trimmed);
-      if (host.platform === 'win32') {
-        await spawnDetached(host, 'explorer.exe', [trimmed]);
-        return;
-      }
-      const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
-      await spawnDetached(host, cmd, [trimmed]);
-    },
-
-    async openBrowser(url: string): Promise<void> {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new Error(`Unsupported browser URL protocol: ${parsed.protocol}`);
-      }
-      if (host.platform === 'win32') {
-        await spawnDetached(host, 'cmd.exe', ['/c', 'start', '', parsed.toString()], {
-          windowsHide: true,
-        });
-        return;
-      }
-      const cmd = host.platform === 'darwin' ? 'open' : 'xdg-open';
-      await spawnDetached(host, cmd, [parsed.toString()]);
-    },
-  };
+export function probeFfmpeg(host: HostPlatform, customPath?: string): Promise<BinaryVersionResult> {
+  return probeManagedBinary(host, 'ffmpeg', customPath, ['-version'], parseFfmpegVersion);
 }

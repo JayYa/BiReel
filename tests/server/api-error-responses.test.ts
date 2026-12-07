@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
+import { FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
 import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
 import type { ApiErrorCode } from '../../src/shared/apiErrors.js';
 import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';
@@ -239,7 +239,7 @@ const cases: ApiErrorCase[] = [
     code: 'FOLDER_PICKER_UNAVAILABLE',
     async request() {
       const harness = await plainApp({
-        hostOverrides: {
+        desktopShell: {
           async pickFolder() {
             throw new FolderPickerUnavailableError();
           },
@@ -281,7 +281,7 @@ const cases: ApiErrorCase[] = [
     body: { error: 'picker crashed' },
     async request() {
       const harness = await plainApp({
-        hostOverrides: {
+        desktopShell: {
           async pickFolder() {
             throw new Error('picker crashed');
           },

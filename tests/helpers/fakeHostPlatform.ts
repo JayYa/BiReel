@@ -92,11 +92,20 @@ export function createFakeCommandRunner(
   };
 }
 
+const DEFAULT_FAKE_COMMANDS = new WeakSet<CommandRunner>();
+
+export function isDefaultFakeCommandRunner(runner: CommandRunner): boolean {
+  return DEFAULT_FAKE_COMMANDS.has(runner);
+}
+
 export function createFakeHostPlatform(
   platform: HostPlatformName,
   overrides: Partial<Omit<HostPlatform, 'platform' | 'commands'>> & { commands?: FakeCommandRunner } = {},
 ): HostPlatform & { commands: FakeCommandRunner } {
   const commands = overrides.commands ?? createFakeCommandRunner();
+  if (!overrides.commands) {
+    DEFAULT_FAKE_COMMANDS.add(commands);
+  }
   const host = createHostPlatform({
     platform,
     env: {},

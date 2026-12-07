@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
+import { FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 async function waitForSettingsHydration(backend: TestAppHarness): Promise<void> {
@@ -23,7 +23,7 @@ describe('设置页选择文件夹失败', () => {
   });
 
   async function startBackend(pickFolder: () => Promise<string | null>) {
-    const backend = await createTestApp({ hostOverrides: { pickFolder } });
+    const backend = await createTestApp({ desktopShell: { pickFolder } });
     harnesses.push(backend);
     return backend;
   }

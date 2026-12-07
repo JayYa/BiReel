@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
+import { createSystemDesktopShell, FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { instanceOf, rejection, required } from '../helpers/narrow.js';
 
@@ -22,10 +22,10 @@ describe('Folder picker on macOS', () => {
       },
     });
     const host = createFakeHostPlatform('darwin', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
     const initialDir = os.tmpdir();
 
-    const picked = await adapter.pickFolder(initialDir);
+    const picked = await shell.pickFolder(initialDir);
 
     expect(picked).toBe('/Users/tester/Movies/BiReel');
     expect(commands.commands).toHaveLength(1);
@@ -45,9 +45,9 @@ describe('Folder picker on macOS', () => {
       },
     });
     const host = createFakeHostPlatform('darwin', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    await adapter.pickFolder('/definitely/not/here/bireel');
+    await shell.pickFolder('/definitely/not/here/bireel');
 
     expect(required(commands.commands[0], 'picker command').args).not.toContain('/definitely/not/here/bireel');
   });
@@ -59,9 +59,9 @@ describe('Folder picker on macOS', () => {
       },
     });
     const host = createFakeHostPlatform('darwin', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    await expect(adapter.pickFolder()).resolves.toBeNull();
+    await expect(shell.pickFolder()).resolves.toBeNull();
   });
 
   it('raises an error when osascript fails for a reason other than cancelling', async () => {
@@ -71,13 +71,33 @@ describe('Folder picker on macOS', () => {
       },
     });
     const host = createFakeHostPlatform('darwin', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    await expect(adapter.pickFolder()).rejects.toThrow('exit code 1');
+    await expect(shell.pickFolder()).rejects.toThrow('exit code 1');
   });
 });
 
 describe('Folder picker on Windows', () => {
+  it('runs the PowerShell folder picker with the initial directory in its environment', async () => {
+    const commands = createFakeCommandRunner({
+      async execFile() {
+        return { stdout: 'D:\\Videos\r\n', stderr: '' };
+      },
+    });
+    const host = createFakeHostPlatform('win32', { env: { PATH: 'C:\\Windows' }, commands });
+    const shell = createSystemDesktopShell(host);
+
+    const picked = await shell.pickFolder('D:\\Start');
+
+    expect(picked).toBe('D:\\Videos');
+    expect(commands.commands).toHaveLength(1);
+    expect(commands.commands[0]).toMatchObject({
+      command: 'powershell.exe',
+      args: ['-NoProfile', '-STA', '-Command', expect.any(String)],
+      options: { env: { PATH: 'C:\\Windows', BIREEL_INITIAL_DIR: 'D:\\Start' } },
+    });
+  });
+
   it('declares per-monitor V2 DPI awareness, with a system-aware fallback, before the first window is created', async () => {
     const commands = createFakeCommandRunner({
       async execFile() {
@@ -85,9 +105,9 @@ describe('Folder picker on Windows', () => {
       },
     });
     const host = createFakeHostPlatform('win32', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    await adapter.pickFolder();
+    await shell.pickFolder();
 
     const { args } = required(commands.commands[0], 'picker command');
     const script = required(args[args.length - 1], 'powershell script');
@@ -108,10 +128,10 @@ describe('Folder picker on Linux', () => {
       },
     });
     const host = createFakeHostPlatform('linux', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
     const initialDir = os.tmpdir();
 
-    const picked = await adapter.pickFolder(initialDir);
+    const picked = await shell.pickFolder(initialDir);
 
     expect(picked).toBe('/home/tester/视频');
     expect(commands.commands.map((c) => [c.command, c.args])).toEqual([
@@ -130,9 +150,9 @@ describe('Folder picker on Linux', () => {
       },
     });
     const host = createFakeHostPlatform('linux', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    const picked = await adapter.pickFolder();
+    const picked = await shell.pickFolder();
 
     expect(picked).toBe('/home/tester/Downloads');
     expect(commands.commands.map((c) => [c.command, c.args])).toEqual([
@@ -148,9 +168,9 @@ describe('Folder picker on Linux', () => {
       },
     });
     const host = createFakeHostPlatform('linux', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    await expect(adapter.pickFolder()).resolves.toBeNull();
+    await expect(shell.pickFolder()).resolves.toBeNull();
   });
 
   it('raises an error when kdialog exits 1 with an error message', async () => {
@@ -161,17 +181,64 @@ describe('Folder picker on Linux', () => {
       },
     });
     const host = createFakeHostPlatform('linux', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    await expect(adapter.pickFolder()).rejects.toThrow('exit code 1');
+    await expect(shell.pickFolder()).rejects.toThrow('exit code 1');
   });
 
   it('reports FOLDER_PICKER_UNAVAILABLE when neither zenity nor kdialog exists', async () => {
     const host = createFakeHostPlatform('linux');
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
+    const shell = createSystemDesktopShell(host);
 
-    const error = await rejection(adapter.pickFolder());
+    const error = await rejection(shell.pickFolder());
+    expect(error).toBeInstanceOf(FolderPickerUnavailableError);
     expect(error).toMatchObject({ code: 'FOLDER_PICKER_UNAVAILABLE' });
     expect(instanceOf(error, Error).message).toContain('请手动输入路径');
+  });
+});
+
+describe('Opening folders and the browser', () => {
+  it.each([
+    ['win32', 'explorer.exe'],
+    ['darwin', 'open'],
+    ['linux', 'xdg-open'],
+  ] as const)('opens a folder on %s with %s', async (platform, expectedCommand) => {
+    const host = createFakeHostPlatform(platform);
+    const shell = createSystemDesktopShell(host);
+
+    await shell.openFolder(os.tmpdir());
+
+    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, [os.tmpdir()]]]);
+  });
+
+  it('rejects opening a folder that does not exist without running any command', async () => {
+    const host = createFakeHostPlatform('linux');
+    const shell = createSystemDesktopShell(host);
+
+    await expect(shell.openFolder('/definitely/not/here/bireel')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(host.commands.commands).toEqual([]);
+  });
+
+  it.each([
+    ['win32', 'cmd.exe', ['/c', 'start', '', 'http://127.0.0.1:3179/']],
+    ['darwin', 'open', ['http://127.0.0.1:3179/']],
+    ['linux', 'xdg-open', ['http://127.0.0.1:3179/']],
+  ] as const)('opens the browser on %s with %s', async (platform, expectedCommand, expectedArgs) => {
+    const host = createFakeHostPlatform(platform);
+    const shell = createSystemDesktopShell(host);
+
+    await shell.openBrowser('http://127.0.0.1:3179');
+
+    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, expectedArgs]]);
+  });
+
+  it('refuses to open a browser URL with an unsupported protocol', async () => {
+    const host = createFakeHostPlatform('win32');
+    const shell = createSystemDesktopShell(host);
+
+    await expect(shell.openBrowser('file:///C:/Windows/System32/calc.exe')).rejects.toThrow(
+      'Unsupported browser URL protocol: file:',
+    );
+    expect(host.commands.commands).toEqual([]);
   });
 });

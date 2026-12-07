@@ -3,38 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
-import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
+import { probeYtDlp } from '../../src/server/managedBinaries.js';
 import { resolveDefaultDataDir, SettingsStore } from '../../src/server/settingsStore.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import { createFakeHostAdapter } from '../helpers/testEnv.js';
+import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
 
-describe('System HostAdapter with injected host platform', () => {
-  it.each([
-    ['win32', 'explorer.exe'],
-    ['darwin', 'open'],
-    ['linux', 'xdg-open'],
-  ] as const)('opens a folder on %s with %s', async (platform, expectedCommand) => {
-    const host = createFakeHostPlatform(platform);
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await adapter.openFolder(os.tmpdir());
-
-    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, [os.tmpdir()]]]);
-  });
-
-  it.each([
-    ['win32', 'cmd.exe', ['/c', 'start', '', 'http://127.0.0.1:3179/']],
-    ['darwin', 'open', ['http://127.0.0.1:3179/']],
-    ['linux', 'xdg-open', ['http://127.0.0.1:3179/']],
-  ] as const)('opens the browser on %s with %s', async (platform, expectedCommand, expectedArgs) => {
-    const host = createFakeHostPlatform(platform);
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await adapter.openBrowser('http://127.0.0.1:3179');
-
-    expect(host.commands.commands.map((c) => [c.command, c.args])).toEqual([[expectedCommand, expectedArgs]]);
-  });
-
+describe('Managed binary probing with injected host platform', () => {
   it.each([
     ['win32', 'where.exe', 'C:\\Tools\\yt-dlp.exe'],
     ['darwin', 'which', '/opt/homebrew/bin/yt-dlp'],
@@ -54,34 +28,12 @@ describe('System HostAdapter with injected host platform', () => {
         },
       });
       const host = createFakeHostPlatform(platform, { commands });
-      const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-      const result = await adapter.checkYtDlp();
+      const result = await probeYtDlp(host);
 
       expect(result).toEqual({ available: true, version: '2026.08.19', resolvedPath: foundPath });
       expect(commands.commands[0]).toMatchObject({ command: lookupCommand, args: ['yt-dlp'] });
     },
   );
-
-  it('runs the PowerShell folder picker on win32 with the initial directory in its environment', async () => {
-    const commands = createFakeCommandRunner({
-      async execFile() {
-        return { stdout: 'D:\\Videos\r\n', stderr: '' };
-      },
-    });
-    const host = createFakeHostPlatform('win32', { env: { PATH: 'C:\\Windows' }, commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    const picked = await adapter.pickFolder('D:\\Start');
-
-    expect(picked).toBe('D:\\Videos');
-    expect(commands.commands).toHaveLength(1);
-    expect(commands.commands[0]).toMatchObject({
-      command: 'powershell.exe',
-      args: ['-NoProfile', '-STA', '-Command', expect.any(String)],
-      options: { env: { PATH: 'C:\\Windows', BIREEL_INITIAL_DIR: 'D:\\Start' } },
-    });
-  });
 });
 
 describe('Default directories with injected host platform', () => {
@@ -121,7 +73,7 @@ describe('Default directories with injected host platform', () => {
       expect(store.dataDir).toBe(path.join(root, 'data'));
       expect((await store.getPublicSettings()).defaultDownloadDir).toBe(path.join(root, 'home', 'Downloads', 'BiReel'));
 
-      const app = createApp({ hostPlatform: host, hostAdapter: createFakeHostAdapter().adapter });
+      const app = createApp({ hostPlatform: host, desktopShell: createFakeDesktopShell() });
       expect(app.dataDir).toBe(path.join(root, 'data'));
       expect((await app.settingsStore.getPublicSettings()).defaultDownloadDir).toBe(
         path.join(root, 'home', 'Downloads', 'BiReel'),
@@ -131,13 +83,13 @@ describe('Default directories with injected host platform', () => {
     }
   });
 
-  it('builds the system HostAdapter in createApp from the injected host', async () => {
+  it('builds the system DesktopShell in createApp from the injected host', async () => {
     const host = createFakeHostPlatform('darwin', {
       env: { BIREEL_DATA_DIR: path.join(os.tmpdir(), 'bireel-unused') },
     });
     const app = createApp({ hostPlatform: host });
 
-    await app.hostAdapter.openBrowser('http://127.0.0.1:3179');
+    await app.desktopShell.openBrowser('http://127.0.0.1:3179');
 
     expect(host.commands.commands.map((c) => c.command)).toEqual(['open']);
   });

@@ -6,7 +6,7 @@ import type {
   SubtitleTrack,
   YtDlpFailure,
 } from '../../shared/types.js';
-import { resolveFfmpegLocation, resolveManagedBinary } from '../hostAdapter.js';
+import { resolveFfmpegLocation, resolveManagedBinary } from '../managedBinaries.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import type { SettingsStore } from '../settingsStore.js';
 import type { NormalizedYouTubeUrl } from '../sourceVideo.js';

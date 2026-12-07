@@ -10,6 +10,7 @@ import {
 } from '../helpers/testEnv.js';
 import { instanceOf } from '../helpers/narrow.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { binaryNotFound } from '../helpers/fakeManagedBinaries.js';
 import { createFakeYtDlp, NO_SUBTITLE_VIDEO_JSON } from '../helpers/fakeYtDlp.js';
 import { createDeferred } from '../helpers/lifecycleJobs.js';
 
@@ -84,22 +85,8 @@ describe('BiReel React UI integration (against real backend)', () => {
 
     const backend = await createTestApp({
       hostPlatform: createFakeHostPlatform('win32'),
-      hostOverrides: {
-        async checkYtDlp(customPath) {
-          return {
-            available: true,
-            version: '2026.08.19',
-            resolvedPath: customPath || 'yt-dlp',
-          };
-        },
-        async checkFfmpeg(customPath) {
-          return {
-            available: false,
-            version: null,
-            resolvedPath: customPath || 'ffmpeg',
-            error: 'ENOENT',
-          };
-        },
+      binaries: { ffmpeg: binaryNotFound },
+      desktopShell: {
         async pickFolder() {
           return 'E:\\YouTube\\BiReel';
         },

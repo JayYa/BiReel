@@ -11,7 +11,7 @@ import {
   parseCookiePush,
   type SyncedCookiesStore,
 } from './syncedCookies.js';
-import type { HostAdapter } from './hostAdapter.js';
+import type { DesktopShell } from './desktopShell.js';
 
 export function resolveCompanionExtensionDir(): string {
   return path.resolve(import.meta.dirname, '../../extension');
@@ -20,13 +20,13 @@ export function resolveCompanionExtensionDir(): string {
 export function registerCompanionExtensionRoutes(
   expressApp: Express,
   syncedCookies: SyncedCookiesStore,
-  hostAdapter: HostAdapter,
+  desktopShell: Pick<DesktopShell, 'openFolder'>,
 ): void {
   expressApp.post(
     '/api/extension/open-folder',
     async (_req: Request, res: Response<OpenCompanionExtensionFolderResponse>) => {
       const folderPath = resolveCompanionExtensionDir();
-      await hostAdapter.openFolder(folderPath).catch((err: unknown) => {
+      await desktopShell.openFolder(folderPath).catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
         throw new Error(`打开扩展文件夹失败：${message}`, { cause: err });
       });

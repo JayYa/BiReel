@@ -4,10 +4,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatStartupEnvironmentCheckLines, startBiReelServer } from '../../src/server/bootstrap.js';
+import { latestRelease } from '../helpers/environmentCheck.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
+import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import { createFakeHostAdapter } from '../helpers/testEnv.js';
+import {
+  binaryNotFound,
+  ffmpegReporting,
+  withFakeManagedBinaries,
+  ytDlpReporting,
+} from '../helpers/fakeManagedBinaries.js';
 import { freeFetchSafePort, listenOnFetchSafePort } from '../helpers/ports.js';
+
+const currentYtDlpRelease = latestRelease('2026.08.19');
 
 describe('BiReel server startup and static hosting', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -29,22 +38,17 @@ describe('BiReel server startup and static hosting', () => {
       'utf8',
     );
 
-    const { adapter, calls } = createFakeHostAdapter({
-      async checkFfmpeg() {
-        return {
-          available: false,
-          version: null,
-          resolvedPath: 'ffmpeg',
-          error: '未找到可执行文件（ENOENT）',
-        };
-      },
+    const desktopShell = createFakeDesktopShell();
+    const { hostPlatform, probes } = withFakeManagedBinaries(createFakeHostPlatform('win32'), {
+      ffmpeg: binaryNotFound,
     });
 
     const started = await startBiReelServer({
       dataDir,
       staticDir,
-      hostAdapter: adapter,
-      hostPlatform: createFakeHostPlatform('win32'),
+      desktopShell,
+      hostPlatform,
+      fetchLatestYtDlpRelease: currentYtDlpRelease,
       port: await freeFetchSafePort(),
       host: '127.0.0.1',
       openBrowser: true,
@@ -55,9 +59,9 @@ describe('BiReel server startup and static hosting', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     });
 
-    expect(calls.openedBrowsers).toEqual([started.url]);
-    expect(calls.checkYtDlpPaths).toHaveLength(1);
-    expect(calls.checkFfmpegPaths).toHaveLength(1);
+    expect(desktopShell.calls.openedBrowsers).toEqual([started.url]);
+    expect(probes.ytDlpPaths).toHaveLength(1);
+    expect(probes.ffmpegPaths).toHaveLength(1);
     expect(started.environmentCheck.status).toBe('tools_missing');
     expect(started.environmentCheck.ytDlp.available).toBe(true);
     expect(started.environmentCheck.ffmpeg.available).toBe(false);
@@ -81,18 +85,17 @@ describe('BiReel server startup and static hosting', () => {
     ['linux', ['pipx install yt-dlp', '用发行版包管理器安装（如 sudo apt install ffmpeg）']],
   ] as const)('prints %s install guidance in the startup console summary', async (platform, expectedGuidance) => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
-    const missing = async () => ({
-      available: false,
-      version: null,
-      resolvedPath: 'missing',
-      error: '未找到可执行文件（ENOENT）',
+    const desktopShell = createFakeDesktopShell();
+    const { hostPlatform } = withFakeManagedBinaries(createFakeHostPlatform(platform), {
+      ytDlp: binaryNotFound,
+      ffmpeg: binaryNotFound,
     });
-    const { adapter } = createFakeHostAdapter({ checkYtDlp: missing, checkFfmpeg: missing });
     const started = await startBiReelServer({
       dataDir: path.join(tmpRoot, 'appdata'),
       staticDir: path.join(tmpRoot, 'client'),
-      hostAdapter: adapter,
-      hostPlatform: createFakeHostPlatform(platform),
+      desktopShell,
+      hostPlatform,
+      fetchLatestYtDlpRelease: currentYtDlpRelease,
       port: await freeFetchSafePort(),
       host: '127.0.0.1',
     });
@@ -110,14 +113,16 @@ describe('BiReel server startup and static hosting', () => {
 
   it('flags an outdated ffmpeg with the minimum version and upgrade guidance in the startup console summary', async () => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
-    const { adapter } = createFakeHostAdapter({
-      checkFfmpeg: async () => ({ available: true, version: '4.4.2', resolvedPath: 'ffmpeg' }),
+    const desktopShell = createFakeDesktopShell();
+    const { hostPlatform } = withFakeManagedBinaries(createFakeHostPlatform('win32'), {
+      ffmpeg: ffmpegReporting('4.4.2'),
     });
     const started = await startBiReelServer({
       dataDir: path.join(tmpRoot, 'appdata'),
       staticDir: path.join(tmpRoot, 'client'),
-      hostAdapter: adapter,
-      hostPlatform: createFakeHostPlatform('win32'),
+      desktopShell,
+      hostPlatform,
+      fetchLatestYtDlpRelease: currentYtDlpRelease,
       port: await freeFetchSafePort(),
       host: '127.0.0.1',
     });
@@ -136,15 +141,16 @@ describe('BiReel server startup and static hosting', () => {
 
   it('flags an outdated yt-dlp with the latest release and upgrade command in the startup console summary', async () => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
-    const { adapter } = createFakeHostAdapter({
-      checkYtDlp: async () => ({ available: true, version: '2025.06.30', resolvedPath: 'yt-dlp' }),
-      fetchLatestYtDlpRelease: async () => '2025.11.12',
+    const desktopShell = createFakeDesktopShell();
+    const { hostPlatform } = withFakeManagedBinaries(createFakeHostPlatform('darwin'), {
+      ytDlp: ytDlpReporting('2025.06.30'),
     });
     const started = await startBiReelServer({
       dataDir: path.join(tmpRoot, 'appdata'),
       staticDir: path.join(tmpRoot, 'client'),
-      hostAdapter: adapter,
-      hostPlatform: createFakeHostPlatform('darwin'),
+      desktopShell,
+      hostPlatform,
+      fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
       port: await freeFetchSafePort(),
       host: '127.0.0.1',
     });
@@ -162,15 +168,16 @@ describe('BiReel server startup and static hosting', () => {
 
   it('says the yt-dlp verdict is a release date estimate in the startup console summary when GitHub is unreachable', async () => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
-    const { adapter } = createFakeHostAdapter({
-      checkYtDlp: async () => ({ available: true, version: '2025.06.30', resolvedPath: 'yt-dlp' }),
-      fetchLatestYtDlpRelease: async () => null,
+    const desktopShell = createFakeDesktopShell();
+    const { hostPlatform } = withFakeManagedBinaries(createFakeHostPlatform('darwin', { clock: createFakeClock() }), {
+      ytDlp: ytDlpReporting('2025.06.30'),
     });
     const started = await startBiReelServer({
       dataDir: path.join(tmpRoot, 'appdata'),
       staticDir: path.join(tmpRoot, 'client'),
-      hostAdapter: adapter,
-      hostPlatform: createFakeHostPlatform('darwin', { clock: createFakeClock() }),
+      desktopShell,
+      hostPlatform,
+      fetchLatestYtDlpRelease: latestRelease(null),
       port: await freeFetchSafePort(),
       host: '127.0.0.1',
     });
@@ -190,12 +197,13 @@ describe('BiReel server startup and static hosting', () => {
     cleanups.push(() => closeServer(blocker));
 
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
-    const { adapter } = createFakeHostAdapter();
+    const desktopShell = createFakeDesktopShell();
     const started = await startBiReelServer({
       dataDir: path.join(tmpRoot, 'appdata'),
       staticDir: path.join(tmpRoot, 'client'),
-      hostAdapter: adapter,
-      hostPlatform: createFakeHostPlatform('linux'),
+      desktopShell,
+      hostPlatform: withFakeManagedBinaries(createFakeHostPlatform('linux')).hostPlatform,
+      fetchLatestYtDlpRelease: currentYtDlpRelease,
       port: takenPort,
       host: '127.0.0.1',
       allowPortFallback: true,
@@ -235,12 +243,13 @@ describe('BiReel server startup and static hosting', () => {
     });
 
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-start-'));
-    const { adapter } = createFakeHostAdapter();
+    const desktopShell = createFakeDesktopShell();
     const started = await startBiReelServer({
       dataDir: path.join(tmpRoot, 'appdata'),
       staticDir: path.join(tmpRoot, 'client'),
-      hostAdapter: adapter,
-      hostPlatform: createFakeHostPlatform('win32'),
+      desktopShell,
+      hostPlatform: withFakeManagedBinaries(createFakeHostPlatform('win32')).hostPlatform,
+      fetchLatestYtDlpRelease: currentYtDlpRelease,
       port: 3179,
       host: '127.0.0.1',
       allowPortFallback: true,

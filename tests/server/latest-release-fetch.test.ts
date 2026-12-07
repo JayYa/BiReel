@@ -1,10 +1,9 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
-import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { fetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 
-describe('system HostAdapter fetchLatestYtDlpRelease', () => {
+describe('Environment Check built-in latest yt-dlp release query', () => {
   const servers: Server[] = [];
 
   afterEach(async () => {
@@ -22,20 +21,13 @@ describe('system HostAdapter fetchLatestYtDlpRelease', () => {
     return `http://127.0.0.1:${port}/releases/latest`;
   }
 
-  function adapterFor(url: string, timeoutMs?: number) {
-    return createSystemHostAdapter({
-      hostPlatform: createFakeHostPlatform('linux'),
-      ytDlpLatestRelease: { url, timeoutMs },
-    });
-  }
-
   it('reads the tag of the latest release', async () => {
     const url = await releaseServer((_req, res) => {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ tag_name: '2025.11.12' }));
     });
 
-    await expect(adapterFor(url).fetchLatestYtDlpRelease()).resolves.toBe('2025.11.12');
+    await expect(fetchLatestYtDlpRelease({ url })).resolves.toBe('2025.11.12');
   });
 
   it('treats a response it cannot parse as a failed query', async () => {
@@ -43,7 +35,7 @@ describe('system HostAdapter fetchLatestYtDlpRelease', () => {
       res.end('<html>rate limited</html>');
     });
 
-    await expect(adapterFor(url).fetchLatestYtDlpRelease()).resolves.toBeNull();
+    await expect(fetchLatestYtDlpRelease({ url })).resolves.toBeNull();
   });
 
   it('treats a non-2xx response as a failed query', async () => {
@@ -52,7 +44,7 @@ describe('system HostAdapter fetchLatestYtDlpRelease', () => {
       res.end(JSON.stringify({ tag_name: '2025.11.12' }));
     });
 
-    await expect(adapterFor(url).fetchLatestYtDlpRelease()).resolves.toBeNull();
+    await expect(fetchLatestYtDlpRelease({ url })).resolves.toBeNull();
   });
 
   it('gives up on a release server that never answers and treats it as a failed query', async () => {
@@ -61,7 +53,7 @@ describe('system HostAdapter fetchLatestYtDlpRelease', () => {
       res.on('close', () => abandoned.resolve('closed'));
     });
 
-    await expect(adapterFor(url, 50).fetchLatestYtDlpRelease()).resolves.toBeNull();
+    await expect(fetchLatestYtDlpRelease({ url, timeoutMs: 50 })).resolves.toBeNull();
     await expect(abandoned.promise).resolves.toBe('closed');
   });
 });

@@ -6,7 +6,8 @@ import type {
   HostPlatformName,
   ManagedBinaryName,
 } from '../../shared/types.js';
-import type { BinaryVersionResult, HostAdapter } from '../hostAdapter.js';
+import type { HostAdapter } from '../hostAdapter.js';
+import type { BinaryVersionResult } from '../managedBinaries.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { toolGuidanceFor } from './toolGuidance.js';
 import { assessFfmpegVersion, assessYtDlpVersion, type ToolVersionAssessment } from './toolVersions.js';

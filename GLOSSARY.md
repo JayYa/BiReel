@@ -89,7 +89,7 @@ The youtube.com cookies most recently pushed by the **Companion Extension**, mir
 _Avoid_: Uploaded cookies, cookies.txt, imported cookies
 
 **Environment Check**:
-A check of whether BiReel can work on this machine: whether the required tools (yt-dlp and ffmpeg) are usable, and whether the translation service (DeepSeek) is configured. Missing tools block all downloads. A missing translation configuration blocks only translating non-Chinese **Subtitle Tracks**. It also reports any **Outdated Tool**, which only warns and never blocks anything. The **Download Root**, the **Cookie Source** and whether the system folder picker is available are shown alongside it but are not part of it.
+A check of whether BiReel can work on this machine: whether the required tools (yt-dlp and ffmpeg) are usable, and whether the translation service (DeepSeek) is configured, which means a DeepSeek API Key has been saved. Missing tools block all downloads. A missing translation configuration blocks only translating non-Chinese **Subtitle Tracks**. It also reports any **Outdated Tool**, which only warns and never blocks anything. The **Download Root**, the **Cookie Source** and whether the system folder picker is available are shown alongside it but are not part of it.
 _Avoid_: Health, status, runtime status, readiness
 
 **Outdated Tool**:

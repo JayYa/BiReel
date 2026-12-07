@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cached, environmentCheckWith, stubConfig } from '../helpers/environmentCheck.js';
+import { cached, environmentCheckWith, environmentCheckWithHost, stubConfig } from '../helpers/environmentCheck.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 
@@ -24,7 +24,7 @@ describe('Environment Check probing the tools', () => {
     expect(result.ffmpeg.customPath).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
   });
 
-  it('reports a rejecting probe as unavailable with its error and keeps the other result', async () => {
+  it('reports a failing probe command as unavailable with its error and keeps the other result', async () => {
     const { environmentCheck } = environmentCheckWith({
       binaries: {
         async ffmpeg() {
@@ -46,7 +46,7 @@ describe('Environment Check probing the tools', () => {
     expect(result.ffmpeg.installHint).toContain('ffmpeg');
   });
 
-  it('falls back to the custom path when a probe of a custom path rejects', async () => {
+  it('falls back to the custom path when probing a custom binary fails', async () => {
     const { environmentCheck } = environmentCheckWith({
       config: stubConfig({ ytDlpPath: '/opt/tools/yt-dlp' }),
       binaries: {
@@ -68,7 +68,7 @@ describe('Environment Check probing the tools', () => {
         throw new Error('homedir unavailable');
       },
     });
-    const { environmentCheck } = environmentCheckWith({ hostPlatform });
+    const { environmentCheck } = environmentCheckWithHost(hostPlatform);
 
     const result = await environmentCheck.run(cached);
 
@@ -134,7 +134,7 @@ describe('Environment Check probing the tools', () => {
         },
       });
       const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
-      const { environmentCheck } = environmentCheckWith({ hostPlatform });
+      const { environmentCheck } = environmentCheckWithHost(hostPlatform);
 
       const result = await environmentCheck.run(cached);
 
@@ -158,7 +158,7 @@ describe('Environment Check probing the tools', () => {
         },
       });
       const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
-      const { environmentCheck } = environmentCheckWith({ hostPlatform });
+      const { environmentCheck } = environmentCheckWithHost(hostPlatform);
 
       const result = await environmentCheck.run(cached);
 

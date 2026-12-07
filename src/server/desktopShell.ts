@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
+import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
 
@@ -225,7 +225,7 @@ async function openBrowser(host: HostPlatform, url: string): Promise<void> {
   await spawnDetached(host, cmd, [parsed.toString()]);
 }
 
-export function createSystemDesktopShell(host: HostPlatform = currentHostPlatform()): DesktopShell {
+export function createSystemDesktopShell(host: HostPlatform): DesktopShell {
   return {
     pickFolder: (initialDir) => pickFolder(host, initialDir),
     openFolder: (folderPath) => openFolder(host, folderPath),

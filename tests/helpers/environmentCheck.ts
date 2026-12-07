@@ -6,7 +6,7 @@ import type { AppConfig, EnvironmentCheckResult, HostPlatformName } from '../../
 import { createFakeClock, type FakeClock } from './fakeClock.js';
 import { readJson } from './narrow.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
-import { fakeManagedBinaryCommands, type FakeManagedBinaries } from './fakeManagedBinaries.js';
+import { withFakeManagedBinaries, type FakeManagedBinaries } from './fakeManagedBinaries.js';
 import type { TestAppHarness } from './testEnv.js';
 
 interface ConfigOverrides {
@@ -35,12 +35,29 @@ export function stubConfig(overrides: ConfigOverrides = {}): AppConfig {
   };
 }
 
+interface EnvironmentCheckCommonOptions {
+  fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
+  config?: AppConfig;
+}
+
+export function environmentCheckWithHost(hostPlatform: HostPlatform, options: EnvironmentCheckCommonOptions = {}) {
+  const calls = { latestYtDlpReleaseFetches: 0 };
+  const fetchLatest = options.fetchLatestYtDlpRelease ?? latestRelease('2026.08.19');
+  const config = options.config ?? stubConfig();
+  const environmentCheck = createEnvironmentCheck({
+    readConfig: async () => config,
+    hostPlatform,
+    fetchLatestYtDlpRelease: () => {
+      calls.latestYtDlpReleaseFetches += 1;
+      return fetchLatest();
+    },
+  });
+  return { environmentCheck, calls };
+}
+
 export function environmentCheckWith(
-  options: {
+  options: EnvironmentCheckCommonOptions & {
     binaries?: FakeManagedBinaries;
-    hostPlatform?: HostPlatform;
-    fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
-    config?: AppConfig;
     platform?: HostPlatformName;
     clock?: FakeClock;
   } = {},
@@ -48,19 +65,17 @@ export function environmentCheckWith(
   const base = createFakeHostPlatform(options.platform ?? 'linux', {
     clock: options.clock ?? createFakeClock(),
   });
-  const commands = fakeManagedBinaryCommands(options.binaries, base.commands);
-  const calls = { probes: commands.probes, latestYtDlpReleaseFetches: 0 };
-  const fetchLatest = options.fetchLatestYtDlpRelease ?? latestRelease('2026.08.19');
-  const config = options.config ?? stubConfig();
-  const environmentCheck = createEnvironmentCheck({
-    readConfig: async () => config,
-    hostPlatform: options.hostPlatform ?? { ...base, commands },
-    fetchLatestYtDlpRelease: () => {
-      calls.latestYtDlpReleaseFetches += 1;
-      return fetchLatest();
+  const { hostPlatform, probes } = withFakeManagedBinaries(base, options.binaries);
+  const { environmentCheck, calls } = environmentCheckWithHost(hostPlatform, options);
+  return {
+    environmentCheck,
+    calls: {
+      probes,
+      get latestYtDlpReleaseFetches() {
+        return calls.latestYtDlpReleaseFetches;
+      },
     },
-  });
-  return { environmentCheck, calls };
+  };
 }
 
 export const cached = { refreshLatestRelease: false };

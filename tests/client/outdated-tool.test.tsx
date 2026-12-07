@@ -5,19 +5,10 @@ import { App } from '../../src/client/App.js';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import {
-  binaryNotFound,
-  ffmpegReporting as ffmpegVersion,
-  ytDlpReporting as ytDlpVersion,
-  type FakeBinaryProbe,
-} from '../helpers/fakeManagedBinaries.js';
+import { binaryNotFound, ffmpegReporting, ytDlpReporting } from '../helpers/fakeManagedBinaries.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
-function ffmpegReporting(version: () => string): FakeBinaryProbe {
-  return async (command) => ffmpegVersion(version())(command);
-}
-
-const outdatedFfmpeg = ffmpegReporting(() => '4.4.2');
+const outdatedFfmpeg = ffmpegReporting('4.4.2');
 
 describe('Outdated Tool in the Environment Check', () => {
   const harnesses: TestAppHarness[] = [];
@@ -110,13 +101,15 @@ describe('Outdated Tool in the Environment Check', () => {
 
   it('flips the badge to 环境就绪 after upgrading ffmpeg and pressing 重新检测', async () => {
     const user = userEvent.setup();
-    let ffmpegVersion = '4.4.2';
-    const backend = await startBackend({ binaries: { ffmpeg: ffmpegReporting(() => ffmpegVersion) } });
+    let installedVersion = '4.4.2';
+    const backend = await startBackend({
+      binaries: { ffmpeg: (command) => ffmpegReporting(installedVersion)(command) },
+    });
     await saveDeepSeekKey(backend, 'sk-outdated-test-key');
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
     expect(await screen.findByRole('button', { name: '工具可更新' })).toBeInTheDocument();
 
-    ffmpegVersion = '7.1.1';
+    installedVersion = '7.1.1';
     await user.click(screen.getByRole('button', { name: '重新检测' }));
 
     expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
@@ -125,14 +118,10 @@ describe('Outdated Tool in the Environment Check', () => {
   });
 
   describe('yt-dlp behind the latest release', () => {
-    function ytDlpReporting(version: () => string): FakeBinaryProbe {
-      return async (command) => ytDlpVersion(version())(command);
-    }
-
     it('lists the outdated yt-dlp with the latest release in the badge card', async () => {
       const user = userEvent.setup();
       const backend = await startBackend({
-        binaries: { ytDlp: ytDlpReporting(() => '2025.06.30') },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
         fetchLatestYtDlpRelease: async () => '2025.11.12',
       });
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');
@@ -150,7 +139,7 @@ describe('Outdated Tool in the Environment Check', () => {
     it('shows the current and latest version with the upgrade command and yt-dlp -U hint on the settings page', async () => {
       const backend = await startBackend({
         hostPlatform: createFakeHostPlatform('darwin'),
-        binaries: { ytDlp: ytDlpReporting(() => '2025.06.30') },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
         fetchLatestYtDlpRelease: async () => '2025.11.12',
       });
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
@@ -166,16 +155,16 @@ describe('Outdated Tool in the Environment Check', () => {
 
     it('flips the badge to 环境就绪 after upgrading yt-dlp and pressing 重新检测', async () => {
       const user = userEvent.setup();
-      let ytDlpVersion = '2025.06.30';
+      let installedVersion = '2025.06.30';
       const backend = await startBackend({
-        binaries: { ytDlp: ytDlpReporting(() => ytDlpVersion) },
+        binaries: { ytDlp: (command) => ytDlpReporting(installedVersion)(command) },
         fetchLatestYtDlpRelease: async () => '2025.11.12',
       });
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
       expect(await screen.findByRole('button', { name: '工具可更新' })).toBeInTheDocument();
 
-      ytDlpVersion = '2025.11.12';
+      installedVersion = '2025.11.12';
       await user.click(screen.getByRole('button', { name: '重新检测' }));
 
       expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
@@ -185,7 +174,7 @@ describe('Outdated Tool in the Environment Check', () => {
       const user = userEvent.setup();
       const backend = await startBackend({
         hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
-        binaries: { ytDlp: ytDlpReporting(() => '2025.06.30') },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
         fetchLatestYtDlpRelease: async () => null,
       });
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');
@@ -203,7 +192,7 @@ describe('Outdated Tool in the Environment Check', () => {
     it('explains the release date estimate on the settings page when the latest release is unknown', async () => {
       const backend = await startBackend({
         hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
-        binaries: { ytDlp: ytDlpReporting(() => '2025.06.30') },
+        binaries: { ytDlp: ytDlpReporting('2025.06.30') },
         fetchLatestYtDlpRelease: async () => null,
       });
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
@@ -217,7 +206,7 @@ describe('Outdated Tool in the Environment Check', () => {
     it('keeps 环境就绪 for a recent yt-dlp when the latest release is unknown', async () => {
       const backend = await startBackend({
         hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
-        binaries: { ytDlp: ytDlpReporting(() => '2025.12.20') },
+        binaries: { ytDlp: ytDlpReporting('2025.12.20') },
         fetchLatestYtDlpRelease: async () => null,
       });
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');
@@ -230,7 +219,7 @@ describe('Outdated Tool in the Environment Check', () => {
       const user = userEvent.setup();
       let latest = '2025.11.12';
       const backend = await startBackend({
-        binaries: { ytDlp: ytDlpReporting(() => '2025.11.12') },
+        binaries: { ytDlp: ytDlpReporting('2025.11.12') },
         fetchLatestYtDlpRelease: async () => latest,
       });
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');

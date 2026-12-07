@@ -36,21 +36,6 @@ export function isTranslationConfigured(config: Pick<AppConfig, 'deepseek'>): bo
   return config.deepseek.apiKey.trim().length > 0;
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-async function settleBinaryCheck(
-  check: () => Promise<BinaryVersionResult>,
-  fallbackPath: string,
-): Promise<BinaryVersionResult> {
-  try {
-    return await check();
-  } catch (err) {
-    return { available: false, version: null, resolvedPath: fallbackPath, error: errorMessage(err) };
-  }
-}
-
 function toolCheckOf(
   platform: HostPlatformName,
   binary: ManagedBinaryName,
@@ -94,8 +79,8 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
       const ytDlpPath = config.binaries.ytDlpPath.trim() || undefined;
       const ffmpegPath = config.binaries.ffmpegPath.trim() || undefined;
       const [ytDlpCheck, ffmpegCheck] = await Promise.all([
-        settleBinaryCheck(() => probeYtDlp(hostPlatform, ytDlpPath), ytDlpPath || 'yt-dlp'),
-        settleBinaryCheck(() => probeFfmpeg(hostPlatform, ffmpegPath), ffmpegPath || 'ffmpeg'),
+        probeYtDlp(hostPlatform, ytDlpPath),
+        probeFfmpeg(hostPlatform, ffmpegPath),
       ]);
 
       const translationConfigured = isTranslationConfigured(config);

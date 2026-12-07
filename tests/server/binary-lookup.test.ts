@@ -34,10 +34,12 @@ async function pretendFilesExist(paths: string[]): Promise<void> {
   await placeStub(stub);
   const real = fs.stat.bind(fs);
   vi.spyOn(fs, 'stat').mockImplementation(async (...args) => {
-    if (paths.includes(String(args[0]))) {
+    const target = String(args[0]);
+    if (paths.includes(target)) {
       args[0] = stub;
+      return Reflect.apply(real, fs, args);
     }
-    return Reflect.apply(real, fs, args);
+    throw Object.assign(new Error(`ENOENT: no such file or directory, stat '${target}'`), { code: 'ENOENT' });
   });
 }
 

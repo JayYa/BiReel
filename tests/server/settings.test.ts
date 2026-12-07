@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { isApiErrorResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
 import { SettingsStore } from '../../src/server/settingsStore.js';
+import { failFsCallFor } from '../helpers/fsFailure.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -12,6 +13,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
   const harnesses: TestAppHarness[] = [];
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     while (harnesses.length > 0) {
       await harnesses.pop()?.cleanup();
     }
@@ -166,6 +168,50 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     });
     expect(ftpUrlRes.status).toBe(400);
     expect((await readJson(ftpUrlRes, isApiErrorResponse)).error).toContain('仅支持 http:// 或 https://');
+  });
+
+  it('rejects an invalid Cookie Source with 400 INVALID_COOKIE_SOURCE', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'chrome' } }),
+    });
+
+    expect(res.status).toBe(400);
+    expect((await readJson(res, isApiErrorResponse)).code).toBe('INVALID_COOKIE_SOURCE');
+  });
+
+  it('reports SETTINGS_SAVE_FAILED for an empty Download Root and an invalid DeepSeek Base URL', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    for (const body of [{ defaultDownloadDir: '   ' }, { deepseek: { baseUrl: 'ftp://example.com' } }]) {
+      const res = await fetch(`${app.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+      expect((await readJson(res, isApiErrorResponse)).code).toBe('SETTINGS_SAVE_FAILED');
+    }
+  });
+
+  it('passes a persistence I/O failure through as 500 INTERNAL_ERROR', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+    failFsCallFor('rename', path.join(app.dataDir, 'settings.json'), 'EACCES');
+
+    const res = await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ binaries: { ytDlpPath: '/opt/bin/yt-dlp' } }),
+    });
+
+    expect(res.status).toBe(500);
+    expect((await readJson(res, isApiErrorResponse)).code).toBe('INTERNAL_ERROR');
   });
 
   it('saves the DeepSeek Base URL without a trailing slash and fills blank Base URL or model with defaults', async () => {

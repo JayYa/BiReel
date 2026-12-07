@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
+  CookiesTestResponse,
   DeepSeekTestResponse,
   DeleteJobResponse,
   EnvironmentCheckResult,
@@ -13,7 +14,6 @@ import type {
   PickFolderResponse,
   PublicSettings,
 } from '../shared/types.js';
-import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
@@ -29,7 +29,7 @@ import { errorResponseOf } from './errorResponse.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
 import { JobLedger } from './jobLedger.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsSaveError, SettingsStore, settingsUpdateInputOf } from './settingsStore.js';
+import { SettingsStore, settingsUpdateInputOf, validateCookieSourceInput } from './settingsStore.js';
 import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
@@ -104,14 +104,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(settings);
   });
 
-  expressApp.put('/api/settings', async (req: Request, res: Response) => {
-    let settings: PublicSettings;
-    try {
-      settings = await settingsStore.update(settingsUpdateInputOf(req.body));
-    } catch (err) {
-      throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
-    }
-    res.json(settings);
+  expressApp.put('/api/settings', async (req: Request, res: Response<PublicSettings>) => {
+    res.json(await settingsStore.update(settingsUpdateInputOf(req.body)));
   });
 
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {
@@ -127,6 +121,24 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       cancelled: selected === null,
       path: selected,
     });
+  });
+
+  expressApp.post(
+    '/api/settings/cookie-migration-notice/seen',
+    async (_req: Request, res: Response<PublicSettings>) => {
+      res.json(await settingsStore.markCookieMigrationNoticeSeen());
+    },
+  );
+
+  expressApp.post('/api/settings/cookies/test', async (req: Request, res: Response<CookiesTestResponse>) => {
+    const body: unknown = req.body;
+    const record = typeof body === 'object' && body !== null ? body : {};
+    const cookieSource =
+      'cookieSource' in record && record.cookieSource !== undefined
+        ? validateCookieSourceInput(record.cookieSource)
+        : undefined;
+    const ytDlpPath = 'ytDlpPath' in record && typeof record.ytDlpPath === 'string' ? record.ytDlpPath : undefined;
+    res.json(await ytDlp.testCookies({ cookieSource, ytDlpPath }));
   });
 
   expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
@@ -146,7 +158,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/inspect', handleInspectVideo);
   expressApp.post('/api/videos/inspect', handleInspectVideo);
 
-  registerCookieRoutes(expressApp, { settingsStore, ytDlp });
   registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, desktopShell);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {

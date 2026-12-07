@@ -14,6 +14,7 @@ interface DraftCase {
   name: string;
   saved: Record<string, string>;
   draft: { apiKey: string; baseUrl: string; model: string };
+  clearApiKey?: boolean;
   expected: { apiKey: string; apiKeyMasked: string; baseUrl: string; model: string; requestPath?: string };
 }
 
@@ -23,6 +24,20 @@ const cases: DraftCase[] = [
     saved: { apiKey: 'sk-saved-key-1111', baseUrl: STUB, model: 'deepseek-chat' },
     draft: { apiKey: '', baseUrl: STUB, model: 'deepseek-chat' },
     expected: { apiKey: 'sk-saved-key-1111', apiKeyMasked: 'sk-s****1111', baseUrl: STUB, model: 'deepseek-chat' },
+  },
+  {
+    name: 'clearing the saved key with an empty key leaves no key',
+    saved: { apiKey: 'sk-saved-key-1111', baseUrl: STUB, model: 'deepseek-chat' },
+    draft: { apiKey: '', baseUrl: STUB, model: 'deepseek-chat' },
+    clearApiKey: true,
+    expected: { apiKey: '', apiKeyMasked: '', baseUrl: STUB, model: 'deepseek-chat' },
+  },
+  {
+    name: 'clearing the saved key while typing a new key uses the new key',
+    saved: { apiKey: 'sk-saved-key-1111', baseUrl: STUB, model: 'deepseek-chat' },
+    draft: { apiKey: 'sk-new-key-2222', baseUrl: STUB, model: 'deepseek-chat' },
+    clearApiKey: true,
+    expected: { apiKey: 'sk-new-key-2222', apiKeyMasked: 'sk-n****2222', baseUrl: STUB, model: 'deepseek-chat' },
   },
   {
     name: 'leading and trailing spaces are trimmed',
@@ -87,7 +102,7 @@ describe('DeepSeek draft resolution is the same for 测试连通性 and 保存�
     return {
       app,
       stub,
-      draft: withStub(testCase.draft, stub.baseUrl),
+      draft: { ...withStub(testCase.draft, stub.baseUrl), ...(testCase.clearApiKey ? { clearApiKey: true } : {}) },
       expected: {
         ...testCase.expected,
         baseUrl: testCase.expected.baseUrl.replace(STUB, stub.baseUrl),
@@ -135,10 +150,13 @@ describe('DeepSeek draft resolution is the same for 测试连通性 and 保存�
       baseUrl: expected.baseUrl,
       model: expected.model,
     };
-    expect((await readJson(res, isPublicSettings)).deepseek).toEqual(deepseek);
+    const saved = await readJson(res, isPublicSettings);
+    expect(saved.deepseek).toEqual(deepseek);
+    expect(saved.translationConfigured).toBe(deepseek.hasApiKey);
 
     await app.restart();
     const reread = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
     expect(reread.deepseek).toEqual(deepseek);
+    expect(reread.translationConfigured).toBe(deepseek.hasApiKey);
   });
 });

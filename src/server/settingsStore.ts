@@ -176,8 +176,7 @@ function stringFields<K extends string>(input: unknown, keys: readonly K[]): Par
 
 function deepSeekPatchOf(input: unknown): SettingsUpdateInput['deepseek'] {
   if (!input || typeof input !== 'object') return undefined;
-  const clearApiKey = readRecord(input).clearApiKey === true;
-  return { ...deepSeekDraftOf(input), ...(clearApiKey ? { clearApiKey } : {}) };
+  return deepSeekDraftOf(input);
 }
 
 export function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {

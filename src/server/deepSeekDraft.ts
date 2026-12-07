@@ -14,6 +14,7 @@ export function deepSeekDraftOf(input: unknown): DeepSeekDraft {
   if (typeof record.apiKey === 'string') draft.apiKey = record.apiKey;
   if (typeof record.baseUrl === 'string') draft.baseUrl = record.baseUrl;
   if (typeof record.model === 'string') draft.model = record.model;
+  if (record.clearApiKey === true) draft.clearApiKey = true;
   return draft;
 }
 

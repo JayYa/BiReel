@@ -44,7 +44,7 @@ export function DeepSeekSection({
   const handleTestDeepSeek = async () => {
     setTestResult(null);
     try {
-      const result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model });
+      const result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
       setTestResult(result);
     } catch (err) {
       setTestResult({

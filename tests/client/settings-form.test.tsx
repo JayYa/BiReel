@@ -6,7 +6,7 @@ import { App } from '../../src/client/App.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { startGatedProxy } from '../helpers/gatedProxy.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
-import { createTestApp } from '../helpers/testEnv.js';
+import { createDeepSeekStubServer, createTestApp } from '../helpers/testEnv.js';
 import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 describe('设置页表单', () => {
@@ -65,6 +65,26 @@ describe('设置页表单', () => {
     await waitFor(() => {
       expect(screen.getByText('未配置')).toBeInTheDocument();
     });
+  });
+
+  it('tests the connection without the saved key once 清除 is chosen', async () => {
+    const user = userEvent.setup();
+    const stub = await createDeepSeekStubServer();
+    const backend = await renderSettings();
+    try {
+      await backend.app.settingsStore.update({ deepseek: { apiKey: 'sk-saved-secret-1234', baseUrl: stub.baseUrl } });
+      cleanup();
+      render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+      await screen.findByText('已配置');
+
+      await user.click(screen.getByRole('button', { name: '清除' }));
+      await user.click(screen.getByRole('button', { name: '测试连通性' }));
+
+      expect(await screen.findByText(/请先填写或保存 DeepSeek API Key/)).toBeInTheDocument();
+      expect(stub.requests).toHaveLength(0);
+    } finally {
+      await stub.close();
+    }
   });
 
   it('expands the advanced DeepSeek options and reports the expanded state', async () => {
@@ -189,7 +209,7 @@ describe('设置页表单', () => {
     });
 
     const draft = { apiKey: '  sk-typed-key  ', baseUrl: '', model: '' };
-    expect(sent[0]?.body).toEqual(draft);
+    expect(sent[0]?.body).toEqual({ ...draft, clearApiKey: false });
     expect(sent[1]?.body).toMatchObject({ deepseek: { ...draft, clearApiKey: false } });
   });
 });

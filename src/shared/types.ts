@@ -149,6 +149,7 @@ export interface DeepSeekTestRequest {
   apiKey?: string;
   baseUrl?: string;
   model?: string;
+  clearApiKey?: boolean;
 }
 
 export interface DeepSeekTestResponse {

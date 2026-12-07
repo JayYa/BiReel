@@ -40,37 +40,21 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const settingsRevisionRef = useRef(0);
   const environmentCheckRevisionRef = useRef(0);
 
-  const runGuardedFetch = useCallback(
-    async <T,>(
-      revisionRef: { current: number },
-      task: () => Promise<T>,
-      apply: (value: T) => void,
-      fallbackMessage: string,
-    ): Promise<void> => {
+  const fetchEnvironmentCheckInto = useCallback(
+    async (options: { refresh: boolean }): Promise<void> => {
       if (activeApiRef.current !== api) return;
-      const revision = revisionRef.current + 1;
-      revisionRef.current = revision;
+      const revision = environmentCheckRevisionRef.current + 1;
+      environmentCheckRevisionRef.current = revision;
       try {
-        const next = await task();
-        if (activeApiRef.current !== api || revisionRef.current !== revision) return;
-        apply(next);
+        const next = await api.fetchEnvironmentCheck(options);
+        if (activeApiRef.current !== api || environmentCheckRevisionRef.current !== revision) return;
+        setEnvironmentCheck(next);
       } catch (err) {
-        if (activeApiRef.current !== api || revisionRef.current !== revision) return;
-        setLoadError(err instanceof Error ? err.message : fallbackMessage);
+        if (activeApiRef.current !== api || environmentCheckRevisionRef.current !== revision) return;
+        setLoadError(err instanceof Error ? err.message : '环境体检请求失败');
       }
     },
     [api],
-  );
-
-  const fetchEnvironmentCheckInto = useCallback(
-    (options: { refresh: boolean }) =>
-      runGuardedFetch(
-        environmentCheckRevisionRef,
-        () => api.fetchEnvironmentCheck(options),
-        setEnvironmentCheck,
-        '环境体检请求失败',
-      ),
-    [api, runGuardedFetch],
   );
   const reloadEnvironmentCheck = useCallback(
     () => fetchEnvironmentCheckInto({ refresh: false }),

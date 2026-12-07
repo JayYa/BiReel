@@ -9,8 +9,8 @@ Every page shares a top bar with the BiReel brand, a `主导航` navigation that
 - `shell-badge-translation` shows the `翻译未配置` button when both tools are available and no DeepSeek key is saved and neither tool is outdated. This is the usual baseline state of a verify run.
 - `shell-badge-outdated` shows a `工具可更新` button when a tool is usable but outdated. Choosing it opens settings. It is the baseline instead of `翻译未配置` whenever the machine's yt-dlp is behind the latest GitHub release (or, with GitHub unreachable, dated more than 60 days ago) or its ffmpeg is older than 5.0. Otherwise it cannot be reached here and is manual-only.
 - `shell-badge-missing` shows a `环境待配置` button when a tool is missing. Choosing it opens settings.
-- `shell-badge-card` opens `region "环境检查详情"` on hover or keyboard focus. It lists yt-dlp, ffmpeg and DeepSeek (✓/✗, or `!` named `可更新` for an Outdated Tool together with `最新版本 <tag>`, `无法获取最新版本，按发布日期估算` or `最低版本 5.0`, plus version, path or model), the folder picker, the default download path and the Cookie Source.
-- `shell-load-error` shows an alert with `重试` when settings, Environment Check, folder picker, or jobs request fails.
+- `shell-badge-card` opens `region "环境检查详情"` on hover or keyboard focus. It lists yt-dlp, ffmpeg and DeepSeek (✓/✗, or `!` named `可更新` for an Outdated Tool together with `最新版本 <tag>`, `无法获取最新版本，按发布日期估算` or `最低版本 5.0`, plus version, path or model), the default download path and the Cookie Source.
+- `shell-load-error` shows an alert with `重试` when settings, Environment Check, or jobs request fails.
 
 ## How to get to it (user POV)
 

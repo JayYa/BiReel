@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
-import { FOLDER_PICKER_UNAVAILABLE_MESSAGE } from '../shared/types.js';
 import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
 
 export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
+
+const FOLDER_PICKER_UNAVAILABLE_MESSAGE = '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
 
 const PICKER_PROMPT = '选择 BiReel 默认下载目录';
 

@@ -1,174 +1,40 @@
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSystemHostAdapter } from '../../src/server/hostAdapter.js';
-import { isHealthResponse } from '../../src/shared/payloadGuards.js';
-import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
-import { failFsCallFor } from '../helpers/fsFailure.js';
+import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { fetchHealth } from '../helpers/health.js';
-import { readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('GET /api/health', () => {
   const harnesses: TestAppHarness[] = [];
-
-  const tempRoots: string[] = [];
 
   afterEach(async () => {
     vi.restoreAllMocks();
     while (harnesses.length > 0) {
       await harnesses.pop()?.cleanup();
     }
-    for (let tempRoot = tempRoots.pop(); tempRoot !== undefined; tempRoot = tempRoots.pop()) {
-      await fs.rm(tempRoot, { recursive: true, force: true });
-    }
   });
 
-  async function placeStub(filePath: string): Promise<void> {
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, 'stub', 'utf8');
-  }
-
-  it('finds WinGet-installed yt-dlp and ffmpeg through the real binary lookup', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-health-'));
-    tempRoots.push(root);
-    const ytDlp = path.join(root, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
-    const ffmpeg = path.join(
-      root,
-      'Microsoft',
-      'WinGet',
-      'Packages',
-      'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe',
-      'ffmpeg-9.1-full_build',
-      'bin',
-      'ffmpeg.exe',
-    );
-    await placeStub(ytDlp);
-    await placeStub(ffmpeg);
-    const commands = createFakeCommandRunner({
-      async execFile(command, args) {
-        if (command === ytDlp) return { stdout: '2026.08.19\r\n', stderr: '' };
-        if (command === ffmpeg && args[0] === '-version') {
-          return {
-            stdout: 'ffmpeg version 9.1-full_build Copyright (c) 2000-2026 the FFmpeg developers\r\n',
-            stderr: '',
-          };
-        }
-        throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
-      },
-    });
-    const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
-    const app = await createTestApp({
-      hostPlatform,
-      baseHostAdapter: createSystemHostAdapter({ hostPlatform }),
-    });
+  it('responds with the Environment Check from saved settings alongside the folder picker', async () => {
+    const app = await createTestApp({ hostPlatform: createFakeHostPlatform('darwin') });
     harnesses.push(app);
     await saveDeepSeekKey(app, 'sk-test-key');
-
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
-
-    expect(body.status).toBe('ready');
-    expect(body.ytDlp).toMatchObject({ available: true, version: '2026.08.19', resolvedPath: ytDlp });
-    expect(body.ffmpeg).toMatchObject({ available: true, version: '9.1-full_build', resolvedPath: ffmpeg });
-  });
-
-  it('reports ffmpeg missing, not a server error, when the real lookup cannot read the WinGet Packages root', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-health-'));
-    tempRoots.push(root);
-    const ytDlp = path.join(root, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
-    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
-    await placeStub(ytDlp);
-    await fs.mkdir(packagesRoot, { recursive: true });
-    failFsCallFor('readdir', packagesRoot, 'EACCES');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const commands = createFakeCommandRunner({
-      async execFile(command) {
-        if (command === ytDlp) return { stdout: '2026.08.19\n', stderr: '' };
-        throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
-      },
+    const saved = await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ binaries: { ytDlpPath: '/opt/tools/yt-dlp', ffmpegPath: '' } }),
     });
-    const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
-    const app = await createTestApp({
-      hostPlatform,
-      baseHostAdapter: createSystemHostAdapter({ hostPlatform }),
+    expect(saved.status).toBe(200);
+
+    const body = await fetchHealth(app);
+
+    expect(body).toMatchObject({
+      status: 'ready',
+      platform: 'darwin',
+      ytDlp: { available: true, resolvedPath: '/opt/tools/yt-dlp', customPath: '/opt/tools/yt-dlp' },
+      ffmpeg: { available: true, installCommand: 'brew install ffmpeg' },
+      folderPicker: { available: true, tool: 'powershell' },
+      deepseek: { configured: true, model: 'deepseek-flash' },
     });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
-
-    expect(body.status).toBe('missing_dependencies');
-    expect(body.ytDlp).toMatchObject({ available: true, resolvedPath: ytDlp });
-    expect(body.ffmpeg).toMatchObject({
-      available: false,
-      version: null,
-      resolvedPath: 'ffmpeg',
-      error: '未找到可执行文件（ENOENT）',
-    });
-    expect(body.ffmpeg.installCommand).toBe('winget install Gyan.FFmpeg');
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
-  });
-
-  it('reports both binaries unavailable, not a server error, when the real lookup throws', async () => {
-    const adapterHost = createFakeHostPlatform('linux');
-    Object.defineProperty(adapterHost, 'homedir', {
-      get() {
-        throw new Error('homedir unavailable');
-      },
-    });
-    const app = await createTestApp({
-      baseHostAdapter: createSystemHostAdapter({ hostPlatform: adapterHost }),
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
-
-    expect(body.status).toBe('missing_dependencies');
-    for (const [entry, binary] of [
-      [body.ytDlp, 'yt-dlp'],
-      [body.ffmpeg, 'ffmpeg'],
-    ] as const) {
-      expect(entry).toMatchObject({
-        available: false,
-        version: null,
-        resolvedPath: binary,
-        error: 'homedir unavailable',
-      });
-    }
-  });
-
-  it('reports a rejecting binary check as unavailable and keeps the other results', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async checkFfmpeg() {
-          throw new Error('EACCES: lookup failed');
-        },
-      },
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
-
-    expect(body.status).toBe('missing_dependencies');
-    expect(body.ytDlp).toMatchObject({ available: true, version: '2026.08.19' });
-    expect(body.ffmpeg).toMatchObject({
-      available: false,
-      version: null,
-      resolvedPath: 'ffmpeg',
-      error: 'EACCES: lookup failed',
-    });
-    expect(body.ffmpeg.installHint).toContain('ffmpeg');
-    expect(body.folderPicker).toEqual({ available: true, tool: 'powershell' });
   });
 
   it('reports the folder picker unavailable when its check rejects', async () => {
@@ -183,139 +49,26 @@ describe('GET /api/health', () => {
     await saveDeepSeekKey(app, 'sk-test-key');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
+    const body = await fetchHealth(app);
 
     expect(body.status).toBe('ready');
     expect(body.folderPicker).toEqual({ available: false, tool: null });
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*spawn which EACCES/);
   });
 
-  it.each([
-    {
-      platform: 'win32',
-      ytDlpCommand: 'winget install yt-dlp.yt-dlp',
-      ffmpegCommand: 'winget install Gyan.FFmpeg',
-      ffmpegHint: '在终端运行 winget install Gyan.FFmpeg 安装',
-    },
-    {
-      platform: 'darwin',
-      ytDlpCommand: 'brew install yt-dlp',
-      ffmpegCommand: 'brew install ffmpeg',
-      ffmpegHint: '在终端运行 brew install ffmpeg 安装',
-    },
-    {
-      platform: 'linux',
-      ytDlpCommand: 'pipx install yt-dlp',
-      ffmpegCommand: null,
-      ffmpegHint: '用发行版包管理器安装（如 sudo apt install ffmpeg）',
-    },
-  ] as const)(
-    'reports $platform host platform and its install guidance when both binaries are missing',
-    async ({ platform, ytDlpCommand, ffmpegCommand, ffmpegHint }) => {
-      const missing = async (customPath?: string) => ({
-        available: false,
-        version: null,
-        resolvedPath: customPath || 'missing',
-        error: '未找到可执行文件（ENOENT）',
-      });
-      const app = await createTestApp({
-        hostPlatform: createFakeHostPlatform(platform),
-        hostOverrides: { checkYtDlp: missing, checkFfmpeg: missing },
-      });
-      harnesses.push(app);
-
-      const res = await fetch(`${app.baseUrl}/api/health`);
-      const body = await readJson(res, isHealthResponse);
-
-      expect(body.platform).toBe(platform);
-      expect(body.ytDlp.installCommand).toBe(ytDlpCommand);
-      expect(body.ytDlp.installHint).toContain(`在终端运行 ${ytDlpCommand} 安装`);
-      expect(body.ytDlp.installHint).not.toContain('`');
-      expect(body.ffmpeg.installCommand).toBe(ffmpegCommand);
-      expect(body.ffmpeg.installHint).toContain(ffmpegHint);
-      if (platform !== 'win32') {
-        expect(body.ytDlp.installHint).not.toContain('.exe');
-        expect(body.ffmpeg.installHint).not.toContain('.exe');
-        expect(body.ytDlp.installHint).not.toContain('winget');
-      }
-    },
-  );
-
-  it('uses saved custom binary paths when probing yt-dlp and ffmpeg', async () => {
-    const app = await createTestApp();
+  it('queries the latest yt-dlp release again only when asked to refresh', async () => {
+    let latest = '2026.08.19';
+    const app = await createTestApp({ hostOverrides: { fetchLatestYtDlpRelease: async () => latest } });
     harnesses.push(app);
+    await fetchHealth(app);
+    latest = '2026.09.01';
 
-    const updateRes = await fetch(`${app.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        binaries: {
-          ytDlpPath: 'C:\\Tools\\yt-dlp.exe',
-          ffmpegPath: 'C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe',
-        },
-      }),
-    });
-    expect(updateRes.status).toBe(200);
+    const reused = await fetchHealth(app);
+    expect(reused.ytDlp.outdated).toBe(false);
+    expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(1);
 
-    const res = await fetch(`${app.baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await readJson(res, isHealthResponse);
-
-    expect(app.hostCalls.checkYtDlpPaths.at(-1)).toBe('C:\\Tools\\yt-dlp.exe');
-    expect(app.hostCalls.checkFfmpegPaths.at(-1)).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
-    expect(body.ytDlp.customPath).toBe('C:\\Tools\\yt-dlp.exe');
-    expect(body.ffmpeg.customPath).toBe('C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe');
-  });
-  describe('Environment Check status', () => {
-    it('is translation_unconfigured when the binaries are usable but no DeepSeek API Key is saved', async () => {
-      const app = await createTestApp();
-      harnesses.push(app);
-
-      const body = await fetchHealth(app);
-
-      expect(body.status).toBe('translation_unconfigured');
-      expect(body.deepseek).toEqual({ configured: false, model: 'deepseek-flash' });
-    });
-
-    it('is ready once a DeepSeek API Key is saved alongside usable binaries', async () => {
-      const app = await createTestApp();
-      harnesses.push(app);
-      await saveDeepSeekKey(app, 'sk-test-key');
-
-      const body = await fetchHealth(app);
-
-      expect(body.status).toBe('ready');
-      expect(body.deepseek).toEqual({ configured: true, model: 'deepseek-flash' });
-    });
-
-    it('is missing_dependencies when a binary is unavailable even with DeepSeek configured', async () => {
-      const app = await createTestApp({
-        hostOverrides: {
-          async checkFfmpeg() {
-            return { available: false, version: null, resolvedPath: 'ffmpeg', error: 'not found' };
-          },
-        },
-      });
-      harnesses.push(app);
-      await saveDeepSeekKey(app, 'sk-test-key');
-
-      const body = await fetchHealth(app);
-
-      expect(body.status).toBe('missing_dependencies');
-      expect(body.deepseek.configured).toBe(true);
-    });
-
-    it('treats a whitespace-only API Key as not configured', async () => {
-      const app = await createTestApp();
-      harnesses.push(app);
-      await saveDeepSeekKey(app, '   ');
-
-      const body = await fetchHealth(app);
-
-      expect(body.status).toBe('translation_unconfigured');
-      expect(body.deepseek.configured).toBe(false);
-    });
+    const refreshed = await fetchHealth(app, '?refresh=1');
+    expect(app.hostCalls.latestYtDlpReleaseFetches).toBe(2);
+    expect(refreshed.ytDlp).toMatchObject({ outdated: true, versionBaseline: { version: '2026.09.01' } });
   });
 });

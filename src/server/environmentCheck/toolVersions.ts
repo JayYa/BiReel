@@ -1,5 +1,5 @@
-import type { ToolVersionBaseline } from '../shared/types.js';
-import type { BinaryVersionResult } from './hostAdapter.js';
+import type { ToolVersionBaseline } from '../../shared/types.js';
+import type { BinaryVersionResult } from '../hostAdapter.js';
 
 export interface ToolVersionAssessment {
   outdated: boolean;

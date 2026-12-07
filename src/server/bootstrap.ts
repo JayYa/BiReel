@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { outdatedVersionsText } from '../shared/toolVersionBaseline.js';
-import type { BinaryHealth, HealthResponse, ManagedBinaryName } from '../shared/types.js';
+import type { BinaryHealth, ManagedBinaryName } from '../shared/types.js';
 import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
+import type { EnvironmentCheckResult } from './environmentCheck/index.js';
 
 export interface StartBiReelServerOptions extends CreateAppOptions {
   port?: number;
@@ -14,7 +15,7 @@ export interface StartedBiReelServer {
   app: BiReelApp;
   url: string;
   port: number;
-  health: HealthResponse;
+  health: EnvironmentCheckResult;
 }
 
 function startupToolLine(name: ManagedBinaryName, binary: BinaryHealth): string {
@@ -24,7 +25,7 @@ function startupToolLine(name: ManagedBinaryName, binary: BinaryHealth): string 
   return `  ${name}：可更新（${versions}；可${binary.upgradeInstruction}。${binary.upgradeNote}）`;
 }
 
-export function formatStartupHealthLines(health: HealthResponse): string[] {
+export function formatStartupHealthLines(health: EnvironmentCheckResult): string[] {
   return [startupToolLine('yt-dlp', health.ytDlp), startupToolLine('ffmpeg', health.ffmpeg)];
 }
 
@@ -74,7 +75,7 @@ export async function startBiReelServer(options: StartBiReelServerOptions = {}):
 
   const bound = await startWithPortFallback(app, requestedPort, host, options.allowPortFallback ?? false);
 
-  const health = await app.checkHealth({ refreshLatestRelease: false });
+  const health = await app.environmentCheck.run({ refreshLatestRelease: false });
 
   if (options.openBrowser) {
     try {

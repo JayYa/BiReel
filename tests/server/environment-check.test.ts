@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import { isTranslationConfigured } from '../../src/server/environmentCheck/index.js';
+import { cached, environmentCheckWith, ffmpegReporting, missingTool, stubConfig } from '../helpers/environmentCheck.js';
+
+describe('Environment Check', () => {
+  it('is ready when both tools are usable and current and DeepSeek is configured', async () => {
+    const { environmentCheck } = environmentCheckWith();
+
+    const result = await environmentCheck.run(cached);
+
+    expect(result).toMatchObject({
+      status: 'ready',
+      platform: 'linux',
+      ytDlp: { available: true, version: '2026.08.19', outdated: false, customPath: '' },
+      ffmpeg: { available: true, version: '7.1.1', outdated: false, customPath: '' },
+      deepseek: { configured: true, model: 'deepseek-flash' },
+    });
+    expect(result).not.toHaveProperty('folderPicker');
+  });
+
+  describe('status priority', () => {
+    it('is translation_unconfigured when the tools are usable but no DeepSeek API Key is saved', async () => {
+      const { environmentCheck } = environmentCheckWith({ config: stubConfig({ apiKey: '' }) });
+
+      const result = await environmentCheck.run(cached);
+
+      expect(result.status).toBe('translation_unconfigured');
+      expect(result.deepseek).toEqual({ configured: false, model: 'deepseek-flash' });
+    });
+
+    it('ranks tools_outdated above translation_unconfigured', async () => {
+      const { environmentCheck } = environmentCheckWith({
+        config: stubConfig({ apiKey: '' }),
+        hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2') },
+      });
+
+      const result = await environmentCheck.run(cached);
+
+      expect(result.status).toBe('tools_outdated');
+      expect(result.deepseek.configured).toBe(false);
+    });
+
+    it('stays missing_dependencies when ffmpeg is outdated but yt-dlp is missing', async () => {
+      const { environmentCheck } = environmentCheckWith({
+        hostOverrides: { checkFfmpeg: ffmpegReporting('4.4.2'), checkYtDlp: missingTool('yt-dlp') },
+      });
+
+      const result = await environmentCheck.run(cached);
+
+      expect(result.status).toBe('missing_dependencies');
+      expect(result.ffmpeg.outdated).toBe(true);
+    });
+
+    it('is missing_dependencies when a tool is unavailable even with DeepSeek configured', async () => {
+      const { environmentCheck } = environmentCheckWith({ hostOverrides: { checkFfmpeg: missingTool('ffmpeg') } });
+
+      const result = await environmentCheck.run(cached);
+
+      expect(result.status).toBe('missing_dependencies');
+      expect(result.deepseek.configured).toBe(true);
+      expect(result.ffmpeg.outdated).toBe(false);
+    });
+  });
+
+  describe('translation configured', () => {
+    it.each([
+      { field: 'apiKey', value: '   ' },
+      { field: 'baseUrl', value: '' },
+      { field: 'model', value: ' ' },
+    ] as const)('is not configured while the DeepSeek $field is blank', async ({ field, value }) => {
+      const config = stubConfig({ [field]: value });
+      const { environmentCheck } = environmentCheckWith({ config });
+
+      const result = await environmentCheck.run(cached);
+
+      expect(isTranslationConfigured(config)).toBe(false);
+      expect(result.status).toBe('translation_unconfigured');
+      expect(result.deepseek.configured).toBe(false);
+    });
+
+    it('is configured once API Key, base URL and model are all filled in', () => {
+      expect(isTranslationConfigured(stubConfig())).toBe(true);
+    });
+  });
+
+  describe('install guidance', () => {
+    it.each([
+      {
+        platform: 'win32',
+        ytDlpCommand: 'winget install yt-dlp.yt-dlp',
+        ffmpegCommand: 'winget install Gyan.FFmpeg',
+        ffmpegHint: '在终端运行 winget install Gyan.FFmpeg 安装',
+      },
+      {
+        platform: 'darwin',
+        ytDlpCommand: 'brew install yt-dlp',
+        ffmpegCommand: 'brew install ffmpeg',
+        ffmpegHint: '在终端运行 brew install ffmpeg 安装',
+      },
+      {
+        platform: 'linux',
+        ytDlpCommand: 'pipx install yt-dlp',
+        ffmpegCommand: null,
+        ffmpegHint: '用发行版包管理器安装（如 sudo apt install ffmpeg）',
+      },
+    ] as const)(
+      'gives $platform install guidance when both tools are missing',
+      async ({ platform, ytDlpCommand, ffmpegCommand, ffmpegHint }) => {
+        const { environmentCheck } = environmentCheckWith({
+          platform,
+          hostOverrides: { checkYtDlp: missingTool('yt-dlp'), checkFfmpeg: missingTool('ffmpeg') },
+        });
+
+        const result = await environmentCheck.run(cached);
+
+        expect(result.platform).toBe(platform);
+        expect(result.ytDlp.installCommand).toBe(ytDlpCommand);
+        expect(result.ytDlp.installHint).toContain(`在终端运行 ${ytDlpCommand} 安装`);
+        expect(result.ytDlp.installHint).not.toContain('`');
+        expect(result.ffmpeg.installCommand).toBe(ffmpegCommand);
+        expect(result.ffmpeg.installHint).toContain(ffmpegHint);
+        if (platform !== 'win32') {
+          expect(result.ytDlp.installHint).not.toContain('.exe');
+          expect(result.ffmpeg.installHint).not.toContain('.exe');
+          expect(result.ytDlp.installHint).not.toContain('winget');
+        }
+      },
+    );
+  });
+});

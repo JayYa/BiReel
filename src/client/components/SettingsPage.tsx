@@ -6,6 +6,7 @@ import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
   type CookieSource,
+  type FolderPickerHealth,
   type HealthResponse,
   type PublicSettings,
   type SupportedBrowser,
@@ -20,6 +21,7 @@ import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
 interface SettingsPageProps {
   api: BiReelApiClient;
   health: HealthResponse | null;
+  folderPicker: FolderPickerHealth | null;
   settings: PublicSettings | null;
   onReloadHealth: () => Promise<void>;
   onRecheckHealthUncached: () => Promise<void>;
@@ -29,6 +31,7 @@ interface SettingsPageProps {
 export function SettingsPage({
   api,
   health,
+  folderPicker,
   settings,
   onReloadHealth,
   onRecheckHealthUncached,
@@ -115,7 +118,7 @@ export function SettingsPage({
 
       <DownloadDirSection
         api={api}
-        health={health}
+        folderPicker={folderPicker}
         settings={settings}
         defaultDownloadDir={defaultDownloadDir}
         onDefaultDownloadDirChange={setDefaultDownloadDir}

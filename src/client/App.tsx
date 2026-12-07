@@ -2,7 +2,7 @@ import { AlertTriangle, Clapperboard, LayoutDashboard, Settings } from 'lucide-r
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { HealthResponse, JobSseEvent, PublicSettings } from '../shared/types.js';
+import type { FolderPickerHealth, HealthResponse, JobSseEvent, PublicSettings } from '../shared/types.js';
 import { type BiReelApiClient, createApiClient } from './api.js';
 import { initialJobListState, type JobListInput, reduceJobList, selectJobs } from './jobList.js';
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
@@ -32,6 +32,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const api = useMemo(() => createApiClient(apiBaseUrl), [apiBaseUrl]);
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [folderPicker, setFolderPicker] = useState<FolderPickerHealth | null>(null);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [jobList, dispatchJobList] = useReducer(reduceJobList, initialJobListState);
   const jobs = useMemo(() => selectJobs(jobList), [jobList]);
@@ -62,20 +63,39 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     [api],
   );
   const reloadHealth = useCallback(() => fetchHealthInto({ refresh: false }), [fetchHealthInto]);
-  const recheckHealthUncached = useCallback(() => fetchHealthInto({ refresh: true }), [fetchHealthInto]);
+  const recheckFolderPicker = useCallback(async () => {
+    if (!mountedRef.current) return;
+    try {
+      const nextFolderPicker = await api.fetchFolderPicker();
+      if (!mountedRef.current) return;
+      setFolderPicker(nextFolderPicker);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setLoadError(err instanceof Error ? err.message : '文件夹选择器检测失败');
+    }
+  }, [api]);
+  const recheckHealthUncached = useCallback(async () => {
+    await Promise.all([fetchHealthInto({ refresh: true }), recheckFolderPicker()]);
+  }, [fetchHealthInto, recheckFolderPicker]);
 
   const loadInitialData = useCallback((): Promise<void> => {
     const isActive = () => activeApiRef.current === api;
     if (!isActive()) return Promise.resolve();
     const settingsRevision = settingsRevisionRef.current;
-    return Promise.all([api.fetchSettings(), api.fetchHealth({ refresh: false }), api.fetchJobs()])
-      .then(([nextSettings, nextHealth, nextJobs]) => {
+    return Promise.all([
+      api.fetchSettings(),
+      api.fetchHealth({ refresh: false }),
+      api.fetchFolderPicker(),
+      api.fetchJobs(),
+    ])
+      .then(([nextSettings, nextHealth, nextFolderPicker, nextJobs]) => {
         if (!isActive()) return;
         setLoadError(null);
         if (settingsRevisionRef.current === settingsRevision) {
           setSettings(nextSettings);
         }
         setHealth(nextHealth);
+        setFolderPicker(nextFolderPicker);
         dispatchJobList({ type: 'snapshot', ...nextJobs });
       })
       .catch((err: unknown) => {
@@ -139,6 +159,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           {health ? (
             <EnvironmentCheckBadge
               health={health}
+              folderPicker={folderPicker}
               settings={settings}
               onOpenSettings={() => setActiveTab('settings')}
             />
@@ -175,6 +196,7 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           <SettingsPage
             api={api}
             health={health}
+            folderPicker={folderPicker}
             settings={settings}
             onReloadHealth={reloadHealth}
             onRecheckHealthUncached={recheckHealthUncached}

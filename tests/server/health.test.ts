@@ -14,7 +14,7 @@ describe('GET /api/health', () => {
     }
   });
 
-  it('responds with the Environment Check from saved settings alongside the folder picker', async () => {
+  it('responds with the Environment Check from saved settings', async () => {
     const app = await createTestApp({ hostPlatform: createFakeHostPlatform('darwin') });
     harnesses.push(app);
     await saveDeepSeekKey(app, 'sk-test-key');
@@ -27,33 +27,14 @@ describe('GET /api/health', () => {
 
     const body = await fetchHealth(app);
 
+    expect(body).not.toHaveProperty('folderPicker');
     expect(body).toMatchObject({
       status: 'ready',
       platform: 'darwin',
       ytDlp: { available: true, resolvedPath: '/opt/tools/yt-dlp', customPath: '/opt/tools/yt-dlp' },
       ffmpeg: { available: true, installCommand: 'brew install ffmpeg' },
-      folderPicker: { available: true, tool: 'powershell' },
       deepseek: { configured: true, model: 'deepseek-flash' },
     });
-  });
-
-  it('reports the folder picker unavailable when its check rejects', async () => {
-    const app = await createTestApp({
-      hostOverrides: {
-        async checkFolderPicker() {
-          throw new Error('spawn which EACCES');
-        },
-      },
-    });
-    harnesses.push(app);
-    await saveDeepSeekKey(app, 'sk-test-key');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    const body = await fetchHealth(app);
-
-    expect(body.status).toBe('ready');
-    expect(body.folderPicker).toEqual({ available: false, tool: null });
-    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*spawn which EACCES/);
   });
 
   it('queries the latest yt-dlp release again only when asked to refresh', async () => {

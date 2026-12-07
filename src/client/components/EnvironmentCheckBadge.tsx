@@ -2,7 +2,13 @@ import { AlertCircle, AlertTriangle, CheckCircle2, type LucideIcon } from 'lucid
 import { Button } from '@ui-sdk/react/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@ui-sdk/react/hover-card';
 import { type ReactNode, useId } from 'react';
-import type { BinaryHealth, HealthResponse, HealthStatus, PublicSettings } from '../../shared/types.js';
+import type {
+  BinaryHealth,
+  FolderPickerHealth,
+  HealthResponse,
+  HealthStatus,
+  PublicSettings,
+} from '../../shared/types.js';
 import { describeCookieSource } from './settings/cookieSource.js';
 import { versionBaselineLabel } from '../../shared/toolVersionBaseline.js';
 
@@ -15,11 +21,12 @@ const BADGE_BY_STATUS: Record<HealthStatus, { label: string; Icon: LucideIcon }>
 
 export interface EnvironmentCheckBadgeProps {
   health: HealthResponse;
+  folderPicker: FolderPickerHealth | null;
   settings: PublicSettings | null;
   onOpenSettings: () => void;
 }
 
-export function EnvironmentCheckBadge({ health, settings, onOpenSettings }: EnvironmentCheckBadgeProps) {
+export function EnvironmentCheckBadge({ health, folderPicker, settings, onOpenSettings }: EnvironmentCheckBadgeProps) {
   const { label, Icon } = BADGE_BY_STATUS[health.status];
   return (
     <HoverCard>
@@ -39,9 +46,13 @@ export function EnvironmentCheckBadge({ health, settings, onOpenSettings }: Envi
           </ul>
           <h3>其他检测</h3>
           <ul>
-            <CheckItem name="文件夹选择器" ok={health.folderPicker.available}>
-              {health.folderPicker.available ? health.folderPicker.tool : '不可用'}
-            </CheckItem>
+            {folderPicker ? (
+              <CheckItem name="文件夹选择器" ok={folderPicker.available}>
+                {folderPicker.available ? folderPicker.tool : '不可用'}
+              </CheckItem>
+            ) : (
+              <ConfigItem name="文件夹选择器">检测中…</ConfigItem>
+            )}
           </ul>
           <h3>当前配置</h3>
           <ul>

@@ -130,7 +130,6 @@ export interface HealthResponse {
   platform: HostPlatformName;
   ytDlp: BinaryHealth;
   ffmpeg: BinaryHealth;
-  folderPicker: FolderPickerHealth;
   deepseek: DeepSeekCheck;
 }
 

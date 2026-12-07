@@ -113,11 +113,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.use(express.json({ limit: '2mb' }));
 
   expressApp.get('/api/health', async (req: Request, res: Response<HealthResponse>) => {
-    const [result, folderPicker] = await Promise.all([
-      environmentCheck.run({ refreshLatestRelease: req.query.refresh === '1' }),
-      settleFolderPickerCheck(hostAdapter.checkFolderPicker()),
-    ]);
-    res.json({ ...result, folderPicker });
+    res.json(await environmentCheck.run({ refreshLatestRelease: req.query.refresh === '1' }));
   });
 
   expressApp.get('/api/settings', async (_req: Request, res: Response) => {
@@ -133,6 +129,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
     }
     res.json(settings);
+  });
+
+  expressApp.get('/api/settings/folder-picker', async (_req: Request, res: Response<FolderPickerHealth>) => {
+    res.json(await settleFolderPickerCheck(hostAdapter.checkFolderPicker()));
   });
 
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {

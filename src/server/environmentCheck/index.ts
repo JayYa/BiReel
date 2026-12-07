@@ -16,7 +16,7 @@ export interface EnvironmentCheckOptions {
   refreshLatestRelease: boolean;
 }
 
-export type EnvironmentCheckResult = Omit<HealthResponse, 'folderPicker'>;
+export type EnvironmentCheckResult = HealthResponse;
 
 export interface EnvironmentCheck {
   run(options: EnvironmentCheckOptions): Promise<EnvironmentCheckResult>;

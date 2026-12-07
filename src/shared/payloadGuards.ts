@@ -102,15 +102,16 @@ const isBinaryHealth = objectOf<BinaryHealth>({
   error: optional(isString),
 });
 
+export const isFolderPickerHealth = objectOf<FolderPickerHealth>({
+  available: isBoolean,
+  tool: nullable(literal(...FOLDER_PICKER_TOOLS)),
+});
+
 export const isHealthResponse = objectOf<HealthResponse>({
   status: literal(...HEALTH_STATUSES),
   platform: literal(...HOST_PLATFORM_NAMES),
   ytDlp: isBinaryHealth,
   ffmpeg: isBinaryHealth,
-  folderPicker: objectOf<FolderPickerHealth>({
-    available: isBoolean,
-    tool: nullable(literal(...FOLDER_PICKER_TOOLS)),
-  }),
   deepseek: objectOf<DeepSeekCheck>({ configured: isBoolean, model: isString }),
 });
 

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSystemHostAdapter, fallbackBinaryCandidates } from '../../src/server/hostAdapter.js';
+import { probeFfmpeg, probeYtDlp } from '../../src/server/managedBinaries.js';
 import type { HostPlatform, HostPlatformName } from '../../src/server/hostPlatform.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
@@ -27,6 +27,18 @@ async function makeTempRoot(): Promise<string> {
 async function placeStub(filePath: string): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, 'stub', 'utf8');
+}
+
+async function pretendFilesExist(paths: string[]): Promise<void> {
+  const stub = path.join(await makeTempRoot(), 'stub');
+  await placeStub(stub);
+  const real = fs.stat.bind(fs);
+  vi.spyOn(fs, 'stat').mockImplementation(async (...args) => {
+    if (paths.includes(String(args[0]))) {
+      args[0] = stub;
+    }
+    return Reflect.apply(real, fs, args);
+  });
 }
 
 function hostWithOffPathInstalls(
@@ -55,10 +67,9 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
     const host = hostWithOffPathInstalls('darwin', [ytDlp, ffmpeg], {
       env: { HOMEBREW_PREFIX: prefix },
     });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
-    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+    await expect(probeYtDlp(host)).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
+    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
   });
 
   it('finds pipx-installed yt-dlp in ~/.local/bin on linux', async () => {
@@ -66,9 +77,8 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
     const ytDlp = `${home}/.local/bin/yt-dlp`;
     await placeStub(ytDlp);
     const host = hostWithOffPathInstalls('linux', [ytDlp], { homedir: home });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
+    await expect(probeYtDlp(host)).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
   });
 
   it('does not pick up a Windows-style .exe on darwin or linux', async () => {
@@ -76,18 +86,19 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
     const exe = `${home}/.local/bin/yt-dlp.exe`;
     await placeStub(exe);
     const host = hostWithOffPathInstalls('linux', [exe], { homedir: home });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.checkYtDlp()).resolves.toMatchObject({ available: false, resolvedPath: 'yt-dlp' });
+    await expect(probeYtDlp(host)).resolves.toMatchObject({ available: false, resolvedPath: 'yt-dlp' });
   });
 
   it.each([
-    ['darwin', ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg']],
-    ['linux', ['/home/tester/.local/bin/ffmpeg']],
-  ] as const)('checks the standard %s install directories', (platform, expected) => {
-    expect(fallbackBinaryCandidates('ffmpeg', createFakeHostPlatform(platform))).toEqual(
-      expect.arrayContaining([...expected]),
-    );
+    ['darwin', '/opt/homebrew/bin/ffmpeg'],
+    ['darwin', '/usr/local/bin/ffmpeg'],
+    ['linux', '/home/tester/.local/bin/ffmpeg'],
+  ] as const)('finds ffmpeg in the standard %s install directory %s', async (platform, installed) => {
+    await pretendFilesExist([installed]);
+    const host = hostWithOffPathInstalls(platform, [installed], {});
+
+    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: installed });
   });
 });
 
@@ -153,9 +164,8 @@ describe('WinGet package scan errors', () => {
     const root = await makeTempRoot();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: false });
+    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: false });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -169,9 +179,8 @@ describe('WinGet package scan errors', () => {
     failFsCallFor('readdir', brokenPkg, 'EIO');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Broken\.FFmpeg.*EIO/);
   });
@@ -185,9 +194,8 @@ describe('WinGet package scan errors', () => {
     await placeStub(ffmpeg);
     failFsCallFor('readdir', lockedPkg, 'EPERM');
     const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
 
-    await expect(adapter.checkFfmpeg()).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
   });
 });
 
@@ -202,18 +210,15 @@ describe('Binary checks never reject', () => {
     return host;
   }
 
-  it.each(['checkYtDlp', 'checkFfmpeg'] as const)(
-    '%s reports the binary unavailable when the fallback lookup throws',
-    async (check) => {
-      const adapter = createSystemHostAdapter({ hostPlatform: hostWhoseFallbackLookupThrows() });
-      const binary = check === 'checkYtDlp' ? 'yt-dlp' : 'ffmpeg';
-
-      await expect(adapter[check]()).resolves.toEqual({
-        available: false,
-        version: null,
-        resolvedPath: binary,
-        error: 'homedir unavailable',
-      });
-    },
-  );
+  it.each([
+    ['yt-dlp', probeYtDlp],
+    ['ffmpeg', probeFfmpeg],
+  ] as const)('probing %s reports it unavailable when the fallback lookup throws', async (binary, probe) => {
+    await expect(probe(hostWhoseFallbackLookupThrows())).resolves.toEqual({
+      available: false,
+      version: null,
+      resolvedPath: binary,
+      error: 'homedir unavailable',
+    });
+  });
 });

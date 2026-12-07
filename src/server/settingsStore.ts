@@ -344,7 +344,7 @@ export class SettingsStore {
       if (typeof patch.defaultDownloadDir === 'string') {
         const trimmed = patch.defaultDownloadDir.trim();
         if (!trimmed) {
-          throw new Error('默认下载路径不能为空');
+          throw new SettingsSaveError('默认下载路径不能为空');
         }
         next.defaultDownloadDir = trimmed;
       }
@@ -353,7 +353,7 @@ export class SettingsStore {
         next.deepseek = resolveDeepSeekDraft(next.deepseek, patch.deepseek);
         const baseUrlProblem = deepSeekBaseUrlProblem(next.deepseek.baseUrl);
         if (baseUrlProblem) {
-          throw new Error(baseUrlProblem);
+          throw new SettingsSaveError(baseUrlProblem);
         }
       }
 

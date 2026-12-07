@@ -14,7 +14,6 @@ import {
 import {
   BROWSERLESS_COOKIE_MODES,
   COOKIE_MODES,
-  FOLDER_PICKER_TOOLS,
   ENVIRONMENT_CHECK_STATUSES,
   HOST_PLATFORM_NAMES,
   JOB_STATUSES,
@@ -32,7 +31,6 @@ import {
   type DeepSeekTestResponse,
   type DeleteJobResponse,
   type TranslationCheck,
-  type FolderPickerAvailability,
   type EnvironmentCheckResult,
   type Job,
   type JobDownloadProgress,
@@ -100,11 +98,6 @@ const isToolCheck = objectOf<ToolCheck>({
   upgradeInstruction: isString,
   upgradeNote: isString,
   error: optional(isString),
-});
-
-export const isFolderPickerAvailability = objectOf<FolderPickerAvailability>({
-  available: isBoolean,
-  tool: nullable(literal(...FOLDER_PICKER_TOOLS)),
 });
 
 export const isEnvironmentCheckResult = objectOf<EnvironmentCheckResult>({

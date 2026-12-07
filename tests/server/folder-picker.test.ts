@@ -175,35 +175,3 @@ describe('Folder picker on Linux', () => {
     expect(instanceOf(error, Error).message).toContain('请手动输入路径');
   });
 });
-
-describe('Folder picker availability', () => {
-  it.each([
-    ['win32', 'powershell'],
-    ['darwin', 'osascript'],
-  ] as const)('reports %s as available via %s', async (platform, tool) => {
-    const adapter = createSystemHostAdapter({ hostPlatform: createFakeHostPlatform(platform) });
-
-    await expect(adapter.checkFolderPicker()).resolves.toEqual({ available: true, tool });
-  });
-
-  it('reports Linux as available via kdialog when only kdialog is installed', async () => {
-    const commands = createFakeCommandRunner({
-      async execFile(command, args) {
-        if (command === 'which' && args[0] === 'kdialog') {
-          return { stdout: '/usr/bin/kdialog\n', stderr: '' };
-        }
-        throw exitError(1);
-      },
-    });
-    const host = createFakeHostPlatform('linux', { commands });
-    const adapter = createSystemHostAdapter({ hostPlatform: host });
-
-    await expect(adapter.checkFolderPicker()).resolves.toEqual({ available: true, tool: 'kdialog' });
-  });
-
-  it('reports Linux as unavailable when neither zenity nor kdialog is installed', async () => {
-    const adapter = createSystemHostAdapter({ hostPlatform: createFakeHostPlatform('linux') });
-
-    await expect(adapter.checkFolderPicker()).resolves.toEqual({ available: false, tool: null });
-  });
-});

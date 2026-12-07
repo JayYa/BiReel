@@ -2,13 +2,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, type LucideIcon } from 'lucid
 import { Button } from '@ui-sdk/react/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@ui-sdk/react/hover-card';
 import { type ReactNode, useId } from 'react';
-import type {
-  ToolCheck,
-  FolderPickerAvailability,
-  EnvironmentCheckResult,
-  EnvironmentCheckStatus,
-  PublicSettings,
-} from '../../shared/types.js';
+import type { ToolCheck, EnvironmentCheckResult, EnvironmentCheckStatus, PublicSettings } from '../../shared/types.js';
 import { describeCookieSource } from './settings/cookieSource.js';
 import { versionBaselineLabel } from '../../shared/toolVersionBaseline.js';
 
@@ -21,17 +15,11 @@ const BADGE_BY_STATUS: Record<EnvironmentCheckStatus, { label: string; Icon: Luc
 
 export interface EnvironmentCheckBadgeProps {
   environmentCheck: EnvironmentCheckResult;
-  folderPicker: FolderPickerAvailability | null;
   settings: PublicSettings | null;
   onOpenSettings: () => void;
 }
 
-export function EnvironmentCheckBadge({
-  environmentCheck,
-  folderPicker,
-  settings,
-  onOpenSettings,
-}: EnvironmentCheckBadgeProps) {
+export function EnvironmentCheckBadge({ environmentCheck, settings, onOpenSettings }: EnvironmentCheckBadgeProps) {
   const { label, Icon } = BADGE_BY_STATUS[environmentCheck.status];
   return (
     <HoverCard>
@@ -48,16 +36,6 @@ export function EnvironmentCheckBadge({
             <CheckItem name="DeepSeek" ok={environmentCheck.deepseek.configured}>
               {environmentCheck.deepseek.configured ? environmentCheck.deepseek.model : '仅影响非中文字幕翻译'}
             </CheckItem>
-          </ul>
-          <h3>其他检测</h3>
-          <ul>
-            {folderPicker ? (
-              <CheckItem name="文件夹选择器" ok={folderPicker.available}>
-                {folderPicker.available ? folderPicker.tool : '不可用'}
-              </CheckItem>
-            ) : (
-              <ConfigItem name="文件夹选择器">检测中…</ConfigItem>
-            )}
           </ul>
           <h3>当前配置</h3>
           <ul>

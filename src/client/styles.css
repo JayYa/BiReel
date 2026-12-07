@@ -62,7 +62,7 @@ body {
   gap: 0.5rem;
 }
 
-/* Environment Check 悬浮卡：三组检测项上下排列，每项「标记 名称 值」一行，长路径可换行 */
+/* Environment Check 悬浮卡：两组（检测项、当前配置）上下排列，每项「标记 名称 值」一行，长路径可换行 */
 .environment-check-card {
   display: grid;
   gap: 0.5rem;

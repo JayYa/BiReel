@@ -108,18 +108,6 @@ export type ToolVersionBaseline =
   | { kind: 'minimum'; version: string }
   | { kind: 'latest'; version: string | null; isEstimate: boolean };
 
-export const FOLDER_PICKER_UNAVAILABLE_MESSAGE =
-  '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
-
-export const FOLDER_PICKER_TOOLS = ['powershell', 'osascript', 'zenity', 'kdialog'] as const;
-
-export type FolderPickerTool = (typeof FOLDER_PICKER_TOOLS)[number];
-
-export interface FolderPickerAvailability {
-  available: boolean;
-  tool: FolderPickerTool | null;
-}
-
 export const ENVIRONMENT_CHECK_STATUSES = [
   'ready',
   'translation_unconfigured',

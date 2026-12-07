@@ -10,7 +10,6 @@ import {
   isCookiesTestResponse,
   isDeepSeekTestResponse,
   isDeleteJobResponse,
-  isFolderPickerAvailability,
   isEnvironmentCheckResult,
   isJob,
   isJobsListResponse,
@@ -28,7 +27,6 @@ import type {
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
-  FolderPickerAvailability,
   EnvironmentCheckResult,
   InspectVideoResponse,
   Job,
@@ -65,7 +63,6 @@ export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice 
 
 export interface BiReelApiClient {
   fetchEnvironmentCheck(options: { refresh: boolean }): Promise<EnvironmentCheckResult>;
-  fetchFolderPicker(): Promise<FolderPickerAvailability>;
   fetchSettings(): Promise<PublicSettings>;
   updateSettings(patch: SettingsUpdateInput): Promise<PublicSettings>;
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
@@ -110,11 +107,6 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
     async fetchEnvironmentCheck({ refresh }) {
       const res = await fetch(`${prefix}/api/environment-check${refresh ? '?refresh=1' : ''}`);
       return parseJsonResponse(res, isEnvironmentCheckResult);
-    },
-
-    async fetchFolderPicker() {
-      const res = await fetch(`${prefix}/api/settings/folder-picker`);
-      return parseJsonResponse(res, isFolderPickerAvailability);
     },
 
     async fetchSettings() {

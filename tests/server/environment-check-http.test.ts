@@ -29,7 +29,6 @@ describe('GET /api/environment-check', () => {
 
     const body = await fetchEnvironmentCheck(app);
 
-    expect(body).not.toHaveProperty('folderPicker');
     expect(body).toMatchObject({
       status: 'ready',
       platform: 'darwin',

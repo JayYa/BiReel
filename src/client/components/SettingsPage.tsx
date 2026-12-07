@@ -4,7 +4,6 @@ import { AlertCircle, Save } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 import {
   type CookieSource,
-  type FolderPickerAvailability,
   type EnvironmentCheckResult,
   type PublicSettings,
   type SupportedBrowser,
@@ -19,7 +18,6 @@ import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
 interface SettingsPageProps {
   api: BiReelApiClient;
   environmentCheck: EnvironmentCheckResult | null;
-  folderPicker: FolderPickerAvailability | null;
   settings: PublicSettings | null;
   onReloadEnvironmentCheck: () => Promise<void>;
   onRecheckEnvironmentCheckUncached: () => Promise<void>;
@@ -29,7 +27,6 @@ interface SettingsPageProps {
 export function SettingsPage({
   api,
   environmentCheck,
-  folderPicker,
   settings,
   onReloadEnvironmentCheck,
   onRecheckEnvironmentCheckUncached,
@@ -106,11 +103,9 @@ export function SettingsPage({
 
       <DownloadDirSection
         api={api}
-        folderPicker={folderPicker}
         settings={settings}
         defaultDownloadDir={defaultDownloadDir}
         onDefaultDownloadDirChange={setDefaultDownloadDir}
-        onError={setSaveError}
       />
 
       <DeepSeekSection

@@ -15,7 +15,6 @@ describe('Environment Check', () => {
       ffmpeg: { available: true, version: '7.1.1', outdated: false, customPath: '' },
       deepseek: { configured: true, model: 'deepseek-flash' },
     });
-    expect(result).not.toHaveProperty('folderPicker');
   });
 
   describe('status priority', () => {

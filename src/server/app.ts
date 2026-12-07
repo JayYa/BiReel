@@ -5,7 +5,6 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type {
   DeepSeekTestResponse,
   DeleteJobResponse,
-  FolderPickerAvailability,
   EnvironmentCheckResult,
   InspectVideoResponse,
   Job,
@@ -51,21 +50,6 @@ export interface BiReelApp {
   environmentCheck: EnvironmentCheck;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-async function settleFolderPickerCheck(
-  check: () => Promise<FolderPickerAvailability>,
-): Promise<FolderPickerAvailability> {
-  try {
-    return await check();
-  } catch (err) {
-    console.warn(`[BiReel] 文件夹选择器检测失败：${errorMessage(err)}`);
-    return { available: false, tool: null };
-  }
 }
 
 function jobIdParamOf(req: Request): string {
@@ -123,10 +107,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       throw new SettingsSaveError(err instanceof Error ? err.message : '保存设置失败', { cause: err });
     }
     res.json(settings);
-  });
-
-  expressApp.get('/api/settings/folder-picker', async (_req: Request, res: Response<FolderPickerAvailability>) => {
-    res.json(await settleFolderPickerCheck(() => hostAdapter.checkFolderPicker()));
   });
 
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {

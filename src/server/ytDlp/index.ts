@@ -8,7 +8,7 @@ import type {
 } from '../../shared/types.js';
 import { resolveFfmpegLocation, resolveManagedBinary } from '../managedBinaries.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import type { SettingsStore } from '../settingsStore.js';
+import type { SettingsStore } from '../settings/index.js';
 import type { NormalizedYouTubeUrl } from '../sourceVideo.js';
 import { cookieTestArgv, downloadArgv, inspectArgv, versionArgv, type DownloadSource } from './argv.js';
 import { cookieSourceProfile } from './cookieSource.js';

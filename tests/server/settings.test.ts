@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { isApiErrorResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
-import { SettingsStore } from '../../src/server/settingsStore.js';
+import { SettingsStore } from '../../src/server/settings/index.js';
+import { failFsCallFor } from '../helpers/fsFailure.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -12,6 +13,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
   const harnesses: TestAppHarness[] = [];
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     while (harnesses.length > 0) {
       await harnesses.pop()?.cleanup();
     }
@@ -138,7 +140,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect(cleared.deepseek.apiKeyMasked).toBe('');
   });
 
-  it('rejects empty defaultDownloadDir and invalid DeepSeek Base URL with 400', async () => {
+  it('rejects an empty Download Root and invalid DeepSeek Base URLs with 400 SETTINGS_SAVE_FAILED', async () => {
     const app = await createTestApp();
     harnesses.push(app);
 
@@ -148,6 +150,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       body: JSON.stringify({ defaultDownloadDir: '   ' }),
     });
     expect(badDirRes.status).toBe(400);
+    expect((await readJson(badDirRes, isApiErrorResponse)).code).toBe('SETTINGS_SAVE_FAILED');
 
     for (const invalidBaseUrl of ['not-a-valid-url', '/', '  ///  ']) {
       const badUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
@@ -156,7 +159,9 @@ describe('GET/PUT /api/settings and restart persistence', () => {
         body: JSON.stringify({ deepseek: { baseUrl: invalidBaseUrl } }),
       });
       expect(badUrlRes.status).toBe(400);
-      expect((await readJson(badUrlRes, isApiErrorResponse)).error).toContain('格式不正确');
+      const badUrlBody = await readJson(badUrlRes, isApiErrorResponse);
+      expect(badUrlBody.code).toBe('SETTINGS_SAVE_FAILED');
+      expect(badUrlBody.error).toContain('格式不正确');
     }
 
     const ftpUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
@@ -165,7 +170,40 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       body: JSON.stringify({ deepseek: { baseUrl: 'ftp://example.com' } }),
     });
     expect(ftpUrlRes.status).toBe(400);
-    expect((await readJson(ftpUrlRes, isApiErrorResponse)).error).toContain('仅支持 http:// 或 https://');
+    const ftpUrlBody = await readJson(ftpUrlRes, isApiErrorResponse);
+    expect(ftpUrlBody.code).toBe('SETTINGS_SAVE_FAILED');
+    expect(ftpUrlBody.error).toContain('仅支持 http:// 或 https://');
+  });
+
+  it('rejects an invalid Cookie Source with 400 INVALID_COOKIE_SOURCE', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'chrome' } }),
+    });
+
+    expect(res.status).toBe(400);
+    expect((await readJson(res, isApiErrorResponse)).code).toBe('INVALID_COOKIE_SOURCE');
+  });
+
+  it('passes a persistence I/O failure through as 500 INTERNAL_ERROR', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+    failFsCallFor('rename', path.join(app.dataDir, 'settings.json'), 'EACCES');
+
+    const res = await fetch(`${app.baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ binaries: { ytDlpPath: '/opt/bin/yt-dlp' } }),
+    });
+
+    expect(res.status).toBe(500);
+    expect((await readJson(res, isApiErrorResponse)).code).toBe('INTERNAL_ERROR');
+    const saved = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
+    expect(saved.binaries.ytDlpPath).toBe('');
   });
 
   it('saves the DeepSeek Base URL without a trailing slash and fills blank Base URL or model with defaults', async () => {
@@ -212,6 +250,23 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       expect(settings.deepseek.model).toBe('deepseek-chat');
       expect(settings.deepseek.hasApiKey).toBe(true);
     }
+  });
+
+  it('masks blank, short and long DeepSeek API Keys in public settings', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-settings-mask-'));
+    onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
+    const store = new SettingsStore({ dataDir: dir });
+
+    expect((await store.update({ deepseek: { apiKey: '   ' } })).deepseek).toMatchObject({
+      hasApiKey: false,
+      apiKeyMasked: '',
+    });
+    expect((await store.update({ deepseek: { apiKey: ' sk-1234 ' } })).deepseek.apiKeyMasked).toBe('sk****');
+    expect((await store.update({ deepseek: { apiKey: 'sk-12345' } })).deepseek.apiKeyMasked).toBe('sk****');
+    expect((await store.update({ deepseek: { apiKey: 'sk-1234567890abcd' } })).deepseek.apiKeyMasked).toBe(
+      'sk-1****abcd',
+    );
+    expect((await store.getPublicSettings()).deepseek.apiKeyMasked).toBe('sk-1****abcd');
   });
 
   it('serializes concurrent SettingsStore updates cleanly without losing fields or leaking .tmp files', async () => {

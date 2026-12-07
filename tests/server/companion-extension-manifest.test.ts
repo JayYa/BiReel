@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { COMPANION_EXTENSION_ORIGIN } from '../../src/server/syncedCookies.js';
+import { COMPANION_EXTENSION_ORIGIN } from '../../src/server/settings/index.js';
 import { companionExtensionOrigin } from '../helpers/companionExtension.js';
 
 async function readManifest(): Promise<Record<string, unknown>> {

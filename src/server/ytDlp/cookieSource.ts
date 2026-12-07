@@ -1,5 +1,4 @@
-import type { CookieSource } from '../../shared/types.js';
-import { getBrowserDisplayLabel } from '../cookies.js';
+import { getBrowserLabel, type CookieSource } from '../../shared/types.js';
 
 export interface CookieSourceProfile {
   args(syncedCookiesFile: string): string[];
@@ -11,7 +10,7 @@ export interface CookieSourceProfile {
 export function cookieSourceProfile(cookieSource: CookieSource): CookieSourceProfile {
   switch (cookieSource.mode) {
     case 'browser': {
-      const browserLabel = getBrowserDisplayLabel(cookieSource.browser);
+      const browserLabel = getBrowserLabel(cookieSource.browser);
       return {
         args: () => ['--cookies-from-browser', cookieSource.browser],
         loginHint: `请确认 ${browserLabel} 已登录 YouTube，或在「设置」页改用「扩展同步」。`,

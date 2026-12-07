@@ -8,6 +8,7 @@ import type {
 } from '../../shared/types.js';
 import { probeFfmpeg, probeYtDlp, type BinaryVersionResult } from '../managedBinaries.js';
 import type { HostPlatform } from '../hostPlatform.js';
+import { isTranslationConfigured } from '../settings/index.js';
 import { toolGuidanceFor } from './toolGuidance.js';
 import { assessFfmpegVersion, assessYtDlpVersion, type ToolVersionAssessment } from './toolVersions.js';
 import {
@@ -30,10 +31,6 @@ export interface EnvironmentCheckDeps {
   readConfig: () => Promise<AppConfig>;
   hostPlatform: HostPlatform;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
-}
-
-export function isTranslationConfigured(config: Pick<AppConfig, 'deepseek'>): boolean {
-  return config.deepseek.apiKey.trim().length > 0;
 }
 
 function toolCheckOf(

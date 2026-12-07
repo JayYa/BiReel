@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { PushedCookie } from '../../src/server/syncedCookies.js';
+import type { PushedCookie } from '../../src/server/settings/index.js';
 
 export async function companionExtensionOrigin(): Promise<string> {
   const publicKey = await fs.readFile(path.resolve('extension/key.pub.txt'), 'utf8');

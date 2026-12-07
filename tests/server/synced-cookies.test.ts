@@ -5,7 +5,7 @@ import { isApiErrorResponse, isCookiesTestResponse, isPublicSettings } from '../
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';
 import { readJson } from '../helpers/narrow.js';
-import type { PushedCookie } from '../../src/server/syncedCookies.js';
+import type { PushedCookie } from '../../src/server/settings/index.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';

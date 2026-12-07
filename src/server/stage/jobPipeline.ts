@@ -2,7 +2,7 @@ import { cancelTransition, type JobLifecycleRejection } from '../../shared/jobLi
 import type { Clock } from '../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
-import type { SettingsStore } from '../settingsStore.js';
+import type { SettingsStore } from '../settings/index.js';
 import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';

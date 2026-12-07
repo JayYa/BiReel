@@ -122,6 +122,10 @@
                 "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
               },
               {
+                "group": ["**/settings/*", "!**/settings/index.js"],
+                "message": "Import the Settings module only through its entry (src/server/settings/index.ts)."
+              },
+              {
                 "group": ["**/subtitles/*", "!**/subtitles/index.js"],
                 "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
               }
@@ -203,6 +207,10 @@
                 "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
               },
               {
+                "group": ["**/settings/*", "!**/settings/index.js"],
+                "message": "Import the Settings module only through its entry (src/server/settings/index.ts)."
+              },
+              {
                 "group": ["**/subtitles/*", "!**/subtitles/index.js"],
                 "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
               }
@@ -267,6 +275,10 @@
               {
                 "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
                 "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
+              },
+              {
+                "group": ["**/settings/*", "!**/settings/index.js"],
+                "message": "Import the Settings module only through its entry (src/server/settings/index.ts)."
               }
             ]
           }

@@ -1,13 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { SyncedCookiesStatus } from '../shared/types.js';
-import type { Clock } from './clock.js';
-import { CodedError } from './codedError.js';
-import { isoNow } from './clock.js';
-import { ensurePrivateDir, type PrivateFileModes } from './filePermissions.js';
-import { atomicWriteText } from './atomicWrite.js';
+import { isRecord } from '../../shared/guards.js';
+import type { SyncedCookiesStatus } from '../../shared/types.js';
+import type { Clock } from '../clock.js';
+import { CodedError } from '../codedError.js';
+import { isoNow } from '../clock.js';
+import { ensurePrivateDir, type PrivateFileModes } from '../filePermissions.js';
+import { atomicWriteText } from '../atomicWrite.js';
 
-export const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
+const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
 export const COMPANION_EXTENSION_ORIGIN = `chrome-extension://${COMPANION_EXTENSION_ID}`;
 
 export interface PushedCookie {
@@ -20,7 +21,7 @@ export interface PushedCookie {
   expirationDate?: number;
 }
 
-export class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
+class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
   constructor(message: string) {
     super('INVALID_COOKIE_PUSH', message);
   }
@@ -38,22 +39,11 @@ function isCookieText(value: unknown): value is string {
   return typeof value === 'string' && !FIELD_SEPARATORS.test(value);
 }
 
-function field(input: object, key: string): unknown {
-  const value: unknown = Reflect.get(input, key);
-  return value;
-}
-
 function parsePushedCookie(input: unknown): PushedCookie {
-  if (!input || typeof input !== 'object') {
+  if (!isRecord(input)) {
     throw new SyncedCookiesInputError('Cookie 条目格式无效');
   }
-  const domain = field(input, 'domain');
-  const cookiePath = field(input, 'path');
-  const name = field(input, 'name');
-  const value = field(input, 'value');
-  const secure = field(input, 'secure');
-  const httpOnly = field(input, 'httpOnly');
-  const expirationDate = field(input, 'expirationDate');
+  const { domain, path: cookiePath, name, value, secure, httpOnly, expirationDate } = input;
   if (
     !isCookieText(domain) ||
     domain.length === 0 ||
@@ -111,18 +101,17 @@ function parseStatus(raw: string): SyncedCookiesStatus | null {
   } catch {
     return null;
   }
-  if (!parsed || typeof parsed !== 'object') {
+  if (!isRecord(parsed)) {
     return null;
   }
-  const syncedAt = field(parsed, 'syncedAt');
-  const cookieCount = field(parsed, 'cookieCount');
+  const { syncedAt, cookieCount } = parsed;
   if (typeof syncedAt !== 'string' || typeof cookieCount !== 'number') {
     return null;
   }
   return { syncedAt, cookieCount };
 }
 
-export interface SyncedCookiesStoreOptions {
+interface SyncedCookiesStoreOptions {
   dataDir: string;
   privateModes: PrivateFileModes | null;
   clock: Clock;

@@ -1,9 +1,9 @@
 import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { FolderPickerAvailability, ManagedBinaryName } from '../shared/types.js';
+import type { ManagedBinaryName } from '../shared/types.js';
 import { describeFsError, isErrnoCode } from './errno.js';
-import { checkFolderPicker, pickFolder } from './folderPicker.js';
+import { pickFolder } from './folderPicker.js';
 import { currentHostPlatform, type HostEnv, type HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 
@@ -19,7 +19,6 @@ export interface HostAdapter {
   checkFfmpeg(customPath?: string): Promise<BinaryVersionResult>;
   fetchLatestYtDlpRelease(): Promise<string | null>;
   pickFolder(initialDir?: string): Promise<string | null>;
-  checkFolderPicker(): Promise<FolderPickerAvailability>;
   openFolder(folderPath: string): Promise<void>;
   openBrowser(url: string): Promise<void>;
 }
@@ -289,10 +288,6 @@ export function createSystemHostAdapter(options: SystemHostAdapterOptions = {}):
 
     pickFolder(initialDir?: string): Promise<string | null> {
       return pickFolder(host, initialDir);
-    },
-
-    checkFolderPicker(): Promise<FolderPickerAvailability> {
-      return checkFolderPicker(host);
     },
 
     async openFolder(folderPath: string): Promise<void> {

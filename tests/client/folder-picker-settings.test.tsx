@@ -2,19 +2,17 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import type { FolderPickerAvailability } from '../../src/shared/types.js';
+import { FolderPickerUnavailableError } from '../../src/server/folderPicker.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { clickWhenEnabled } from '../helpers/uiActions.js';
 
 async function waitForSettingsHydration(backend: TestAppHarness): Promise<void> {
   await waitFor(() => {
     expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
-    expect(screen.getByText('2026.08.19')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '保存设置' })).toBeEnabled();
   });
 }
 
-describe('设置页文件夹选择器可用性', () => {
+describe('设置页选择文件夹失败', () => {
   const harnesses: TestAppHarness[] = [];
 
   afterEach(async () => {
@@ -24,68 +22,53 @@ describe('设置页文件夹选择器可用性', () => {
     }
   });
 
-  async function startBackend(folderPicker: () => FolderPickerAvailability) {
-    const checks = { count: 0 };
-    const backend = await createTestApp({
-      hostOverrides: {
-        async checkFolderPicker() {
-          checks.count += 1;
-          return folderPicker();
-        },
-      },
-    });
+  async function startBackend(pickFolder: () => Promise<string | null>) {
+    const backend = await createTestApp({ hostOverrides: { pickFolder } });
     harnesses.push(backend);
-    return { backend, checks };
+    return backend;
   }
 
-  it('disables 选择文件夹 and asks for manual entry when no folder picker is available', async () => {
-    const { backend } = await startBackend(() => ({ available: false, tool: null }));
+  it('keeps 选择文件夹 enabled and shows the manual-entry hint inside 下载与数据目录 until the path is edited', async () => {
+    const user = userEvent.setup();
+    const backend = await startBackend(async () => {
+      throw new FolderPickerUnavailableError();
+    });
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
     await waitForSettingsHydration(backend);
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '选择文件夹' })).toBeDisabled());
-    expect(screen.getByText(/请手动输入路径/)).toBeInTheDocument();
-    expect(backend.hostCalls.pickFolderInitialDirs).toEqual([]);
+    const section = screen.getByRole('region', { name: '下载与数据目录' });
+    const pickButton = within(section).getByRole('button', { name: '选择文件夹' });
+    expect(pickButton).toBeEnabled();
+    await user.click(pickButton);
+
+    expect(await within(section).findByRole('alert')).toHaveTextContent('请手动输入路径');
+    expect(screen.getAllByText(/请手动输入路径/)).toHaveLength(1);
+    expect(pickButton).toBeEnabled();
+
+    await user.type(within(section).getByLabelText('默认下载路径'), 'x');
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows the folder picker as unavailable under 其他检测 in the environment check card', async () => {
+  it('clears the hint when 选择文件夹 is retried and succeeds', async () => {
     const user = userEvent.setup();
-    const { backend } = await startBackend(() => ({ available: false, tool: null }));
-
-    render(<App apiBaseUrl={backend.baseUrl} />);
-    await user.hover(await screen.findByRole('button', { name: '翻译未配置' }));
-    const card = await screen.findByRole('region', { name: '环境检查详情' });
-
-    await waitFor(() =>
-      expect(within(card).getByRole('listitem', { name: '文件夹选择器' })).toHaveTextContent('不可用'),
-    );
-  });
-
-  it('checks the folder picker on load and on 重新检测, but not when saving settings', async () => {
-    const user = userEvent.setup();
-    let folderPicker: FolderPickerAvailability = { available: false, tool: null };
-    const { backend, checks } = await startBackend(() => folderPicker);
+    let attempts = 0;
+    const backend = await startBackend(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new FolderPickerUnavailableError();
+      return 'D:\\Media\\Picked';
+    });
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
     await waitForSettingsHydration(backend);
-    await waitFor(() => expect(screen.getByRole('button', { name: '选择文件夹' })).toBeDisabled());
-    expect(checks.count).toBe(1);
 
-    folderPicker = { available: true, tool: 'zenity' };
-    await user.click(screen.getByRole('button', { name: '重新检测' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: '选择文件夹' })).toBeEnabled();
-      expect(backend.hostCalls.checkYtDlpPaths).toHaveLength(2);
-    });
-    expect(checks.count).toBe(2);
+    const section = screen.getByRole('region', { name: '下载与数据目录' });
+    const pickButton = within(section).getByRole('button', { name: '选择文件夹' });
+    await user.click(pickButton);
+    expect(await within(section).findByRole('alert')).toHaveTextContent('请手动输入路径');
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: '保存设置' }));
-    expect(await screen.findByText('设置已保存')).toBeInTheDocument();
-    await waitFor(() => {
-      expect(backend.hostCalls.checkYtDlpPaths).toHaveLength(3);
-      expect(screen.getByRole('button', { name: '保存设置' })).not.toHaveAttribute('aria-busy', 'true');
-    });
-    expect(checks.count).toBe(2);
+    await user.click(pickButton);
+    await waitFor(() => expect(within(section).getByLabelText('默认下载路径')).toHaveValue('D:\\Media\\Picked'));
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

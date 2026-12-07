@@ -2,7 +2,7 @@ import { AlertTriangle, Clapperboard, LayoutDashboard, Settings } from 'lucide-r
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { FolderPickerAvailability, EnvironmentCheckResult, JobSseEvent, PublicSettings } from '../shared/types.js';
+import type { EnvironmentCheckResult, JobSseEvent, PublicSettings } from '../shared/types.js';
 import { type BiReelApiClient, createApiClient } from './api.js';
 import { initialJobListState, type JobListInput, reduceJobList, selectJobs } from './jobList.js';
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
@@ -32,7 +32,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const api = useMemo(() => createApiClient(apiBaseUrl), [apiBaseUrl]);
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
   const [environmentCheck, setEnvironmentCheck] = useState<EnvironmentCheckResult | null>(null);
-  const [folderPicker, setFolderPicker] = useState<FolderPickerAvailability | null>(null);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [jobList, dispatchJobList] = useReducer(reduceJobList, initialJobListState);
   const jobs = useMemo(() => selectJobs(jobList), [jobList]);
@@ -40,7 +39,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const activeApiRef = useRef<BiReelApiClient | null>(null);
   const settingsRevisionRef = useRef(0);
   const environmentCheckRevisionRef = useRef(0);
-  const folderPickerRevisionRef = useRef(0);
 
   const runGuardedFetch = useCallback(
     async <T,>(
@@ -78,14 +76,10 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     () => fetchEnvironmentCheckInto({ refresh: false }),
     [fetchEnvironmentCheckInto],
   );
-  const recheckFolderPicker = useCallback(
-    () =>
-      runGuardedFetch(folderPickerRevisionRef, () => api.fetchFolderPicker(), setFolderPicker, '文件夹选择器检测失败'),
-    [api, runGuardedFetch],
+  const recheckEnvironmentCheckUncached = useCallback(
+    () => fetchEnvironmentCheckInto({ refresh: true }),
+    [fetchEnvironmentCheckInto],
   );
-  const recheckEnvironmentCheckUncached = useCallback(async () => {
-    await Promise.all([fetchEnvironmentCheckInto({ refresh: true }), recheckFolderPicker()]);
-  }, [fetchEnvironmentCheckInto, recheckFolderPicker]);
 
   const loadInitialData = useCallback((): Promise<void> => {
     const isActive = () => activeApiRef.current === api;
@@ -93,15 +87,8 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
     const settingsRevision = settingsRevisionRef.current;
     const environmentCheckRevision = environmentCheckRevisionRef.current + 1;
     environmentCheckRevisionRef.current = environmentCheckRevision;
-    const folderPickerRevision = folderPickerRevisionRef.current + 1;
-    folderPickerRevisionRef.current = folderPickerRevision;
-    return Promise.all([
-      api.fetchSettings(),
-      api.fetchEnvironmentCheck({ refresh: false }),
-      api.fetchFolderPicker(),
-      api.fetchJobs(),
-    ])
-      .then(([nextSettings, nextEnvironmentCheck, nextFolderPicker, nextJobs]) => {
+    return Promise.all([api.fetchSettings(), api.fetchEnvironmentCheck({ refresh: false }), api.fetchJobs()])
+      .then(([nextSettings, nextEnvironmentCheck, nextJobs]) => {
         if (!isActive()) return;
         setLoadError(null);
         if (settingsRevisionRef.current === settingsRevision) {
@@ -109,9 +96,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
         }
         if (environmentCheckRevisionRef.current === environmentCheckRevision) {
           setEnvironmentCheck(nextEnvironmentCheck);
-        }
-        if (folderPickerRevisionRef.current === folderPickerRevision) {
-          setFolderPicker(nextFolderPicker);
         }
         dispatchJobList({ type: 'snapshot', ...nextJobs });
       })
@@ -176,7 +160,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           {environmentCheck ? (
             <EnvironmentCheckBadge
               environmentCheck={environmentCheck}
-              folderPicker={folderPicker}
               settings={settings}
               onOpenSettings={() => setActiveTab('settings')}
             />
@@ -213,7 +196,6 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
           <SettingsPage
             api={api}
             environmentCheck={environmentCheck}
-            folderPicker={folderPicker}
             settings={settings}
             onReloadEnvironmentCheck={reloadEnvironmentCheck}
             onRecheckEnvironmentCheckUncached={recheckEnvironmentCheckUncached}

@@ -81,15 +81,6 @@ export function createFakeHostAdapter(overrides: Partial<HostAdapter> = {}, base
       }
       return null;
     },
-    checkFolderPicker() {
-      if (overrides.checkFolderPicker) {
-        return overrides.checkFolderPicker();
-      }
-      if (base) {
-        return base.checkFolderPicker();
-      }
-      return Promise.resolve({ available: true, tool: 'powershell' });
-    },
     async openFolder(folderPath) {
       calls.openedFolders.push(folderPath);
       if (overrides.openFolder) {

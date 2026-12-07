@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { FOLDER_PICKER_UNAVAILABLE_MESSAGE, type FolderPickerAvailability } from '../shared/types.js';
+import { FOLDER_PICKER_UNAVAILABLE_MESSAGE } from '../shared/types.js';
 import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
@@ -90,26 +90,6 @@ function stripTrailingSeparator(selected: string): string {
 function toSelection(stdout: string): string | null {
   const selected = stdout.trim();
   return selected.length > 0 ? stripTrailingSeparator(selected) : null;
-}
-
-async function commandExists(host: HostPlatform, command: string): Promise<boolean> {
-  try {
-    await host.commands.execFile('which', [command], { timeout: 5000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function checkFolderPicker(host: HostPlatform): Promise<FolderPickerAvailability> {
-  if (host.platform === 'win32') return { available: true, tool: 'powershell' };
-  if (host.platform === 'darwin') return { available: true, tool: 'osascript' };
-  for (const tool of LINUX_PICKER_TOOLS) {
-    if (await commandExists(host, tool)) {
-      return { available: true, tool };
-    }
-  }
-  return { available: false, tool: null };
 }
 
 async function pickFolderWindows(host: HostPlatform, initialDir?: string): Promise<string | null> {

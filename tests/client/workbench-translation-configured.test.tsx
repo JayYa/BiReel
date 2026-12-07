@@ -3,11 +3,12 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
-import { isRecord } from '../../src/shared/guards.js';
+import { isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { startGatedProxy } from '../helpers/gatedProxy.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { makeEnglishTrack, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
+import { readJson } from '../helpers/narrow.js';
 import { createTestApp } from '../helpers/testEnv.js';
 import { chooseOption } from '../helpers/uiSelect.js';
 import { clickWhenEnabled } from '../helpers/uiActions.js';
@@ -59,8 +60,7 @@ async function startWorkbenchWith(
     if (req.method !== 'GET' || req.url !== '/api/settings') return false;
     void (async () => {
       const upstream = await fetch(`${backend.baseUrl}/api/settings`);
-      const data: unknown = await upstream.json();
-      if (!isRecord(data) || !isRecord(data.deepseek)) throw new Error('expected settings');
+      const data = await readJson(upstream, isPublicSettings);
       const rewritten = {
         ...data,
         translationConfigured,
@@ -91,6 +91,7 @@ describe('Workbench reads translation configured only from the server', () => {
   it('warns about missing translation and blocks 仅重试翻译 when translationConfigured is false, but not for a Chinese Subtitle Track', async () => {
     const user = userEvent.setup();
     render(<App apiBaseUrl={await startWorkbenchWith(resources, false)} />);
+    await screen.findByRole('button', { name: '翻译未配置' });
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
     const jobCard = await within(jobList).findByRole('article', { name: '任务 Retry Translation Flag' });
@@ -110,12 +111,11 @@ describe('Workbench reads translation configured only from the server', () => {
   it('offers translation and 仅重试翻译 when translationConfigured is true', async () => {
     const user = userEvent.setup();
     render(<App apiBaseUrl={await startWorkbenchWith(resources, true)} />);
+    await screen.findByRole('button', { name: '翻译未配置' });
 
     const jobList = screen.getByRole('region', { name: '任务列表' });
     const jobCard = await within(jobList).findByRole('article', { name: '任务 Retry Translation Flag' });
-    await waitFor(() => {
-      expect(within(jobCard).getByRole('button', { name: '仅重试翻译' })).toBeEnabled();
-    });
+    expect(within(jobCard).getByRole('button', { name: '仅重试翻译' })).toBeEnabled();
     expect(within(jobCard).queryByText(RETRY_BLOCKED_HINT)).not.toBeInTheDocument();
 
     const previewCard = await inspectVideo(user);

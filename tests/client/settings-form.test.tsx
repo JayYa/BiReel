@@ -1,7 +1,7 @@
 import type http from 'node:http';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
 import type { HostAdapter } from '../../src/server/hostAdapter.js';
 import { startGatedProxy } from '../helpers/gatedProxy.js';
@@ -69,22 +69,37 @@ describe('设置页表单', () => {
 
   it('tests the connection without the saved key once 清除 is chosen', async () => {
     const user = userEvent.setup();
+    const backend = await createTestApp();
+    harnesses.push(backend);
     const stub = await createDeepSeekStubServer();
-    const backend = await renderSettings();
-    try {
-      await backend.app.settingsStore.update({ deepseek: { apiKey: 'sk-saved-secret-1234', baseUrl: stub.baseUrl } });
-      cleanup();
-      render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
-      await screen.findByText('已配置');
+    onTestFinished(() => stub.close());
+    await backend.app.settingsStore.update({ deepseek: { apiKey: 'sk-saved-secret-1234', baseUrl: stub.baseUrl } });
 
-      await user.click(screen.getByRole('button', { name: '清除' }));
-      await user.click(screen.getByRole('button', { name: '测试连通性' }));
+    const sent: Array<{ route: string; body: unknown }> = [];
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
+      const route = `${req.method} ${req.url}`;
+      if (route !== 'POST /api/settings/deepseek/test') return false;
+      relayRecorded(backend.baseUrl, req, res, (body) => sent.push({ route, body })).catch(() => res.destroy());
+      return true;
+    });
 
-      expect(await screen.findByText(/请先填写或保存 DeepSeek API Key/)).toBeInTheDocument();
-      expect(stub.requests).toHaveLength(0);
-    } finally {
-      await stub.close();
-    }
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
+      expect(screen.getByText('已配置')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: '清除' }));
+    await user.click(screen.getByRole('button', { name: '测试连通性' }));
+
+    expect(await screen.findByText(/请先填写或保存 DeepSeek API Key/)).toBeInTheDocument();
+    expect(stub.requests).toHaveLength(0);
+    expect(sent).toEqual([
+      {
+        route: 'POST /api/settings/deepseek/test',
+        body: { apiKey: '', baseUrl: stub.baseUrl, model: 'deepseek-flash', clearApiKey: true },
+      },
+    ]);
   });
 
   it('expands the advanced DeepSeek options and reports the expanded state', async () => {
@@ -186,15 +201,29 @@ describe('设置页表单', () => {
     const backend = await createTestApp();
     harnesses.push(backend);
     const sent: Array<{ route: string; body: unknown }> = [];
+    let testReplyCount = 0;
     const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
       const route = `${req.method} ${req.url}`;
       if (route !== 'POST /api/settings/deepseek/test' && route !== 'PUT /api/settings') return false;
-      relayRecorded(backend.baseUrl, req, res, (body) => sent.push({ route, body })).catch(() => res.destroy());
+      const stubResponse =
+        route === 'POST /api/settings/deepseek/test'
+          ? {
+              ok: false,
+              message: `stubbed test result #${++testReplyCount}`,
+              model: 'm',
+              baseUrl: 'http://b',
+              latencyMs: 0,
+            }
+          : undefined;
+      relayRecorded(backend.baseUrl, req, res, (body) => sent.push({ route, body }), stubResponse).catch(() =>
+        res.destroy(),
+      );
       return true;
     });
     render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
     await waitFor(() => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
+      expect(screen.getByText('2026.08.19')).toBeInTheDocument();
     });
 
     await user.type(screen.getByLabelText('DeepSeek API Key'), '  sk-typed-key  ');
@@ -202,15 +231,30 @@ describe('设置页表单', () => {
     await user.clear(screen.getByLabelText('DeepSeek Base URL'));
     await user.clear(screen.getByLabelText('模型名称'));
     await user.click(screen.getByRole('button', { name: '测试连通性' }));
-    expect(await screen.findByText('stubbed test result')).toBeInTheDocument();
+    expect(await screen.findByText('stubbed test result #1')).toBeInTheDocument();
+
     await clickWhenEnabled(user, saveButton());
+    const region = await screen.findByRole('region', { name: '通知' });
+    expect(await within(region).findByText('设置已保存')).toBeInTheDocument();
     await waitFor(() => {
-      expect(sent.map((entry) => entry.route)).toEqual(['POST /api/settings/deepseek/test', 'PUT /api/settings']);
+      expect(saveButton()).not.toHaveAttribute('aria-busy');
     });
 
+    await user.click(screen.getByRole('button', { name: '清除' }));
+    await user.clear(screen.getByLabelText('DeepSeek Base URL'));
+    await user.clear(screen.getByLabelText('模型名称'));
+    await user.click(screen.getByRole('button', { name: '测试连通性' }));
+    expect(await screen.findByText('stubbed test result #2')).toBeInTheDocument();
+
+    expect(sent.map((entry) => entry.route)).toEqual([
+      'POST /api/settings/deepseek/test',
+      'PUT /api/settings',
+      'POST /api/settings/deepseek/test',
+    ]);
     const draft = { apiKey: '  sk-typed-key  ', baseUrl: '', model: '' };
     expect(sent[0]?.body).toEqual({ ...draft, clearApiKey: false });
     expect(sent[1]?.body).toMatchObject({ deepseek: { ...draft, clearApiKey: false } });
+    expect(sent[2]?.body).toEqual({ apiKey: '', baseUrl: '', model: '', clearApiKey: true });
   });
 });
 
@@ -228,14 +272,14 @@ async function relayRecorded(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   record: (body: unknown) => void,
+  stubResponse?: unknown,
 ): Promise<void> {
   const text = await readBody(req);
-  record(JSON.parse(text));
-  if (req.url === '/api/settings/deepseek/test') {
+  const parsed: unknown = JSON.parse(text);
+  if (stubResponse !== undefined) {
+    record(parsed);
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(
-      JSON.stringify({ ok: false, message: 'stubbed test result', model: 'm', baseUrl: 'http://b', latencyMs: 0 }),
-    );
+    res.end(JSON.stringify(stubResponse));
     return;
   }
   const upstream = await fetch(`${targetBaseUrl}${req.url ?? ''}`, {
@@ -243,6 +287,8 @@ async function relayRecorded(
     headers: { 'Content-Type': 'application/json' },
     body: text,
   });
+  const responseText = await upstream.text();
+  record(parsed);
   res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
-  res.end(await upstream.text());
+  res.end(responseText);
 }

@@ -149,13 +149,15 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     });
     expect(badDirRes.status).toBe(400);
 
-    const badUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { baseUrl: 'not-a-valid-url' } }),
-    });
-    expect(badUrlRes.status).toBe(400);
-    expect((await readJson(badUrlRes, isApiErrorResponse)).error).toContain('格式不正确');
+    for (const invalidBaseUrl of ['not-a-valid-url', '/', '  ///  ']) {
+      const badUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deepseek: { baseUrl: invalidBaseUrl } }),
+      });
+      expect(badUrlRes.status).toBe(400);
+      expect((await readJson(badUrlRes, isApiErrorResponse)).error).toContain('格式不正确');
+    }
 
     const ftpUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',

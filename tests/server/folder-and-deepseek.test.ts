@@ -301,6 +301,15 @@ describe('POST /api/settings/deepseek/test', () => {
     expect(invalid).toMatchObject({ ok: false, baseUrl: 'not-a-valid-url', model: 'deepseek-flash', latencyMs: 0 });
     expect(invalid.message).toContain('格式不正确');
 
+    for (const [raw, shown] of [
+      ['/', '/'],
+      ['  ///  ', '///'],
+    ] as const) {
+      const slashOnly = await testConnection(app, { apiKey: 'sk-key', baseUrl: raw, model: ' ' });
+      expect(slashOnly).toMatchObject({ ok: false, baseUrl: shown, model: 'deepseek-flash', latencyMs: 0 });
+      expect(slashOnly.message).toContain('格式不正确');
+    }
+
     const ftp = await testConnection(app, { apiKey: 'sk-key', baseUrl: 'ftp://example.com' });
     expect(ftp.ok).toBe(false);
     expect(ftp.message).toContain('仅支持 http:// 或 https://');

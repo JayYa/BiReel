@@ -58,7 +58,7 @@ export function translationStageDefinition(
         videoTitle: job.title,
         orientation: job.orientation,
         fonts,
-        deepSeek: createDeepSeekAdapter(config.deepseek, { clock }),
+        deepSeek: createDeepSeekAdapter(config.deepseek),
         clock,
         signal: handle.signal,
         onProgress: (progress) => {

@@ -1,16 +1,14 @@
-import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL, type DeepSeekConfig } from '../shared/types.js';
+import {
+  DEFAULT_DEEPSEEK_BASE_URL,
+  DEFAULT_DEEPSEEK_MODEL,
+  type DeepSeekConfig,
+  type DeepSeekDraft,
+} from '../shared/types.js';
 import { readRecord } from './record.js';
 
-export interface DeepSeekDraft {
-  apiKey?: string;
-  baseUrl?: string;
-  model?: string;
-  clearApiKey?: boolean;
-}
-
-export function deepSeekDraftOf(input: unknown): DeepSeekDraft {
+export function deepSeekDraftOf(input: unknown): Partial<DeepSeekDraft> {
   const record = readRecord(input);
-  const draft: DeepSeekDraft = {};
+  const draft: Partial<DeepSeekDraft> = {};
   if (typeof record.apiKey === 'string') draft.apiKey = record.apiKey;
   if (typeof record.baseUrl === 'string') draft.baseUrl = record.baseUrl;
   if (typeof record.model === 'string') draft.model = record.model;
@@ -18,22 +16,25 @@ export function deepSeekDraftOf(input: unknown): DeepSeekDraft {
   return draft;
 }
 
-function resolveApiKey(saved: string, draft: DeepSeekDraft): string {
+function resolveApiKey(saved: string, draft: Partial<DeepSeekDraft>): string {
   const typed = draft.apiKey?.trim() ?? '';
   if (typed) return typed;
   return draft.clearApiKey ? '' : saved.trim();
 }
 
 function resolveBaseUrl(saved: string, draft: string | undefined): string {
-  const trimmed = (draft ?? saved).trim().replace(/\/+$/, '');
-  return trimmed || DEFAULT_DEEPSEEK_BASE_URL;
+  const trimmed = (draft ?? saved).trim();
+  if (!trimmed) {
+    return DEFAULT_DEEPSEEK_BASE_URL;
+  }
+  return trimmed.replace(/\/+$/, '') || trimmed;
 }
 
 function resolveModel(saved: string, draft: string | undefined): string {
   return (draft ?? saved).trim() || DEFAULT_DEEPSEEK_MODEL;
 }
 
-export function resolveDeepSeekDraft(saved: DeepSeekConfig, draft: DeepSeekDraft): DeepSeekConfig {
+export function resolveDeepSeekDraft(saved: DeepSeekConfig, draft: Partial<DeepSeekDraft>): DeepSeekConfig {
   return {
     apiKey: resolveApiKey(saved.apiKey, draft),
     baseUrl: resolveBaseUrl(saved.baseUrl, draft.baseUrl),

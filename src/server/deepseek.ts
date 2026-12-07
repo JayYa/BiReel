@@ -15,10 +15,6 @@ function completionsUrlOf(baseUrl: string): URL {
   return parsed;
 }
 
-export interface DeepSeekAdapter extends DeepSeekPort {
-  testConnection(): Promise<DeepSeekTestResponse>;
-}
-
 export class DeepSeekCompletionError extends DeepSeekPortFailure {
   constructor(message: string, retryable: boolean) {
     super(message, retryable);
@@ -241,57 +237,53 @@ export async function testDeepSeekConnection(
   config: DeepSeekConfig,
   deps: { clock: Clock },
 ): Promise<DeepSeekTestResponse> {
-  if (!config.apiKey.trim()) {
+  const apiKey = config.apiKey.trim();
+  if (!apiKey) {
     return failedTest(MISSING_TEST_KEY_MESSAGE, config);
   }
   const baseUrlProblem = deepSeekBaseUrlProblem(config.baseUrl);
   if (baseUrlProblem) {
     return failedTest(baseUrlProblem, config);
   }
-  return createDeepSeekAdapter(config, deps).testConnection();
+
+  const { baseUrl, model } = config;
+  const url = completionsUrlOf(baseUrl);
+  const startedAt = deps.clock.now();
+  try {
+    const response = await postJson({
+      url,
+      apiKey,
+      timeoutMs: TEST_CONNECTION_TIMEOUT_MS,
+      signal: undefined,
+      payload: {
+        model,
+        messages: [{ role: 'user', content: '请回复 OK' }],
+        max_tokens: 8,
+        temperature: 0,
+        thinking: { type: 'disabled' },
+      },
+    });
+    const latencyMs = deps.clock.now() - startedAt;
+    if (response.status < 200 || response.status >= 300) {
+      const { message } = classifyHttpError(response.status, response.body, model, TEST_MESSAGES);
+      return { ok: false, message, model, baseUrl, latencyMs };
+    }
+    return { ok: true, message: `连接成功，模型 ${model} 响应正常`, model, baseUrl, latencyMs };
+  } catch (err) {
+    const latencyMs = deps.clock.now() - startedAt;
+    const message = isTimeoutError(err)
+      ? '连接 DeepSeek 超时，请检查网络连接或 Base URL 设置'
+      : `无法连接 DeepSeek 服务：${err instanceof Error ? err.message : String(err)}`;
+    return { ok: false, message, model, baseUrl, latencyMs };
+  }
 }
 
-export function createDeepSeekAdapter(config: DeepSeekConfig, deps: { clock: Clock }): DeepSeekAdapter {
+export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
   const { baseUrl, model } = config;
   const apiKey = config.apiKey.trim();
   const url = completionsUrlOf(baseUrl);
 
   return {
-    async testConnection() {
-      if (!apiKey) {
-        return failedTest(MISSING_TEST_KEY_MESSAGE, config);
-      }
-
-      const startedAt = deps.clock.now();
-      try {
-        const response = await postJson({
-          url,
-          apiKey,
-          timeoutMs: TEST_CONNECTION_TIMEOUT_MS,
-          signal: undefined,
-          payload: {
-            model,
-            messages: [{ role: 'user', content: '请回复 OK' }],
-            max_tokens: 8,
-            temperature: 0,
-            thinking: { type: 'disabled' },
-          },
-        });
-        const latencyMs = deps.clock.now() - startedAt;
-        if (response.status < 200 || response.status >= 300) {
-          const { message } = classifyHttpError(response.status, response.body, model, TEST_MESSAGES);
-          return { ok: false, message, model, baseUrl, latencyMs };
-        }
-        return { ok: true, message: `连接成功，模型 ${model} 响应正常`, model, baseUrl, latencyMs };
-      } catch (err) {
-        const latencyMs = deps.clock.now() - startedAt;
-        const message = isTimeoutError(err)
-          ? '连接 DeepSeek 超时，请检查网络连接或 Base URL 设置'
-          : `无法连接 DeepSeek 服务：${err instanceof Error ? err.message : String(err)}`;
-        return { ok: false, message, model, baseUrl, latencyMs };
-      }
-    },
-
     async complete(messages, options) {
       let response: JsonResponse;
       try {

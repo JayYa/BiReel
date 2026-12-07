@@ -26,9 +26,8 @@ export interface EnvironmentCheckDeps {
   hostPlatform: Pick<HostPlatform, 'platform' | 'clock'>;
 }
 
-export function isTranslationConfigured(config: AppConfig): boolean {
-  const { apiKey, baseUrl, model } = config.deepseek;
-  return [apiKey, baseUrl, model].every((value) => value.trim().length > 0);
+export function isTranslationConfigured(config: Pick<AppConfig, 'deepseek'>): boolean {
+  return config.deepseek.apiKey.trim().length > 0;
 }
 
 function errorMessage(err: unknown): string {

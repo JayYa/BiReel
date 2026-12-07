@@ -13,6 +13,7 @@ import {
   type SupportedBrowser,
 } from '../shared/types.js';
 import { CodedError } from './codedError.js';
+import { isTranslationConfigured } from './environmentCheck/index.js';
 import { normalizeDeepSeekConfig, normalizeDeepSeekConfigOrDefaultBaseUrl } from './deepseek.js';
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
@@ -316,6 +317,7 @@ export class SettingsStore {
         baseUrl: cfg.deepseek.baseUrl,
         model: cfg.deepseek.model,
       },
+      translationConfigured: isTranslationConfigured(cfg),
       binaries: {
         ytDlpPath: cfg.binaries.ytDlpPath,
         ffmpegPath: cfg.binaries.ffmpegPath,

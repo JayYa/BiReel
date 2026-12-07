@@ -58,6 +58,7 @@ export interface PublicSettings {
   defaultDownloadDir: string;
   dataDir: string;
   deepseek: DeepSeekPublicConfig;
+  translationConfigured: boolean;
   binaries: BinaryPathsConfig;
   cookieSource: CookieSource;
   syncedCookies: SyncedCookiesStatus | null;

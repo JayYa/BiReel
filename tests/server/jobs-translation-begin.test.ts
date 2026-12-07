@@ -91,7 +91,10 @@ describe('Translation Stage begin', () => {
     return { harness, blockerReachedDeepSeek, releaseBlocker };
   }
 
-  async function putSettings(harness: TestAppHarness, deepseek: { apiKey: string; baseUrl?: string }) {
+  async function putSettings(
+    harness: TestAppHarness,
+    deepseek: { apiKey: string; baseUrl?: string; clearApiKey?: boolean },
+  ) {
     const res = await fetch(`${harness.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -127,7 +130,7 @@ describe('Translation Stage begin', () => {
   it('a queued Job fails with the missing-key prompt when the DeepSeek API Key is cleared before it begins', async () => {
     const { harness, releaseBlocker, blocker, queued } = await queueBehindBlockedTranslation('keyGone0001');
 
-    await putSettings(harness, { apiKey: '' });
+    await putSettings(harness, { apiKey: '', clearApiKey: true });
     releaseBlocker.resolve();
 
     const failed = await waitForJob(harness.baseUrl, queued.id, (job) => job.status === 'translation_failed');

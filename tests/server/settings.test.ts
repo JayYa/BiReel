@@ -28,6 +28,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect(settings.defaultDownloadDir).toBe(app.defaultDownloadDir);
     expect(settings.dataDir).toBe(app.dataDir);
     expect(settings.deepseek.hasApiKey).toBe(false);
+    expect(settings.translationConfigured).toBe(false);
     expect(settings.deepseek.apiKeyMasked).toBe('');
     expect(settings.deepseek.baseUrl).toBe(DEFAULT_DEEPSEEK_BASE_URL);
     expect(settings.deepseek.model).toBe(DEFAULT_DEEPSEEK_MODEL);
@@ -66,6 +67,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     const updated = parseJson(updatedText, isPublicSettings);
     expect(updated.defaultDownloadDir).toBe(customDownloadDir);
     expect(updated.deepseek.hasApiKey).toBe(true);
+    expect(updated.translationConfigured).toBe(true);
     expect(updated.deepseek.apiKeyMasked).toBe('sk-1****9876');
     expect(updated.deepseek.baseUrl).toBe('https://relay.example.com/v1');
     expect(updated.deepseek.model).toBe('deepseek-chat');
@@ -97,7 +99,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     });
   });
 
-  it('preserves existing API key when omitted in partial updates and clears it when empty string is sent', async () => {
+  it('preserves existing API key when omitted in partial updates and clears it when clearApiKey is sent', async () => {
     const app = await createTestApp();
     harnesses.push(app);
 
@@ -119,18 +121,20 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect(partialRes.status).toBe(200);
     const partial = await readJson(partialRes, isPublicSettings);
     expect(partial.deepseek.hasApiKey).toBe(true);
+    expect(partial.translationConfigured).toBe(true);
     expect(partial.deepseek.apiKeyMasked).toBe('sk-p****9999');
 
     const clearRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        deepseek: { apiKey: '' },
+        deepseek: { apiKey: '', clearApiKey: true },
       }),
     });
     expect(clearRes.status).toBe(200);
     const cleared = await readJson(clearRes, isPublicSettings);
     expect(cleared.deepseek.hasApiKey).toBe(false);
+    expect(cleared.translationConfigured).toBe(false);
     expect(cleared.deepseek.apiKeyMasked).toBe('');
   });
 
@@ -145,13 +149,15 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     });
     expect(badDirRes.status).toBe(400);
 
-    const badUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { baseUrl: 'not-a-valid-url' } }),
-    });
-    expect(badUrlRes.status).toBe(400);
-    expect((await readJson(badUrlRes, isApiErrorResponse)).error).toContain('格式不正确');
+    for (const invalidBaseUrl of ['not-a-valid-url', '/', '  ///  ']) {
+      const badUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deepseek: { baseUrl: invalidBaseUrl } }),
+      });
+      expect(badUrlRes.status).toBe(400);
+      expect((await readJson(badUrlRes, isApiErrorResponse)).error).toContain('格式不正确');
+    }
 
     const ftpUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
       method: 'PUT',

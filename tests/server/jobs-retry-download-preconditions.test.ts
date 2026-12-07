@@ -88,7 +88,7 @@ describe('retry download preconditions', () => {
     harnesses.push(harness);
     await putSettings(harness, { deepseek: { apiKey: 'sk-cleared-later' } });
     const failed = await downloadFailedJob(harness, true);
-    await putSettings(harness, { deepseek: { apiKey: '' } });
+    await putSettings(harness, { deepseek: { apiKey: '', clearApiKey: true } });
 
     const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${failed.id}/retry-download`, { method: 'POST' });
 

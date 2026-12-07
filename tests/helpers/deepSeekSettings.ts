@@ -5,7 +5,7 @@ export async function saveDeepSeekKey(app: Pick<TestAppHarness, 'baseUrl'>, apiK
   const res = await fetch(`${app.baseUrl}/api/settings`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ deepseek: { apiKey } }),
+    body: JSON.stringify({ deepseek: { apiKey, clearApiKey: !apiKey } }),
   });
   expect(res.status).toBe(200);
 }

@@ -127,7 +127,7 @@ describe('Workbench: 前往设置 follows the error code, not the message wordin
     const jobList = screen.getByRole('region', { name: '任务列表' });
     const retryBtn = await within(jobList).findByRole('button', { name: '仅重试翻译' });
     await waitFor(() => expect(retryBtn).toBeEnabled());
-    await saveSettings(backend, { deepseek: { apiKey: '' } });
+    await saveSettings(backend, { deepseek: { apiKey: '', clearApiKey: true } });
     await user.click(retryBtn);
 
     const jobCard = within(jobList).getByRole('article', { name: '任务 Server Key Guard' });

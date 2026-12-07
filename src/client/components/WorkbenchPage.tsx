@@ -14,7 +14,7 @@ import {
 import { translationKeyCheck } from '../../shared/jobLifecycle.js';
 import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
-import { isTranslationConfigured, useJobCommands } from '../jobCommands.js';
+import { useJobCommands } from '../jobCommands.js';
 import type { JobListInput } from '../jobList.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
@@ -45,11 +45,8 @@ export function WorkbenchPage({
   dispatchJobList,
   onStartDownload,
 }: WorkbenchPageProps) {
-  const jobCommands = useJobCommands({
-    api,
-    dispatchJobList,
-    translationConfigured: isTranslationConfigured(settings),
-  });
+  const translationConfigured = settings?.translationConfigured ?? true;
+  const jobCommands = useJobCommands({ api, dispatchJobList, translationConfigured });
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const [submitError, setSubmitError] = useState<ErrorNotice | null>(null);
@@ -130,7 +127,7 @@ export function WorkbenchPage({
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
-  const missingApiKey = translationKeyCheck(selectedTrack, settings?.deepseek.hasApiKey ?? true);
+  const missingApiKey = translationKeyCheck(selectedTrack, translationConfigured);
   const needsApiKey = missingApiKey !== null;
 
   return (

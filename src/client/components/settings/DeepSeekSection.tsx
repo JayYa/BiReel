@@ -44,18 +44,14 @@ export function DeepSeekSection({
   const handleTestDeepSeek = async () => {
     setTestResult(null);
     try {
-      const result = await api.testDeepSeek({
-        ...(apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
-        baseUrl: baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL,
-        model: model.trim() || DEFAULT_DEEPSEEK_MODEL,
-      });
+      const result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
       setTestResult(result);
     } catch (err) {
       setTestResult({
         ok: false,
         message: err instanceof Error ? err.message : '连通性测试失败',
-        model: model.trim() || DEFAULT_DEEPSEEK_MODEL,
-        baseUrl: baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL,
+        model,
+        baseUrl,
         latencyMs: 0,
       });
     }

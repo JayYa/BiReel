@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { fetchEnvironmentCheck } from '../helpers/environmentCheck.js';
+import { readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
+import { isPublicSettings } from '../../src/shared/payloadGuards.js';
 
 describe('GET /api/environment-check', () => {
   const harnesses: TestAppHarness[] = [];
@@ -35,6 +37,20 @@ describe('GET /api/environment-check', () => {
       ffmpeg: { available: true, installCommand: 'brew install ffmpeg' },
       deepseek: { configured: true, model: 'deepseek-flash' },
     });
+  });
+
+  it('reports DeepSeek configured with the same conclusion as translationConfigured in settings', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+    const readSettings = async () => readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
+
+    await saveDeepSeekKey(app, 'sk-test-key');
+    expect((await readSettings()).translationConfigured).toBe(true);
+    expect((await fetchEnvironmentCheck(app)).deepseek.configured).toBe(true);
+
+    await saveDeepSeekKey(app, '');
+    expect((await readSettings()).translationConfigured).toBe(false);
+    expect((await fetchEnvironmentCheck(app)).deepseek.configured).toBe(false);
   });
 
   it('queries the latest yt-dlp release again only when asked to refresh', async () => {

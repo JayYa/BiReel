@@ -1,7 +1,6 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createDeepSeekAdapter, normalizeDeepSeekConfig } from '../../src/server/deepseek.js';
-import { systemClock } from '../../src/server/clock.js';
+import { createDeepSeekAdapter } from '../../src/server/deepseek.js';
 import { createDeepSeekStubServer, type DeepSeekStubServer } from '../helpers/testEnv.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 
@@ -26,15 +25,15 @@ describe('DeepSeek adapter complete()', () => {
     const server = http.createServer(handler);
     rawServers.push(server);
     await listenOnFetchSafePort(server);
-    const config = normalizeDeepSeekConfig({ apiKey: 'sk-adapter', baseUrl: `http://127.0.0.1:${boundPort(server)}` });
-    return createDeepSeekAdapter(config, { clock: systemClock });
+    const config = { apiKey: 'sk-adapter', baseUrl: `http://127.0.0.1:${boundPort(server)}`, model: 'deepseek-flash' };
+    return createDeepSeekAdapter(config);
   }
 
   async function adapterFor(baseUrl: string, responder?: Parameters<typeof createDeepSeekStubServer>[0]) {
     const stub = await createDeepSeekStubServer(responder);
     stubs.push(stub);
-    const config = normalizeDeepSeekConfig({ apiKey: 'sk-adapter', baseUrl: baseUrl.replace('{stub}', stub.baseUrl) });
-    return { stub, adapter: createDeepSeekAdapter(config, { clock: systemClock }) };
+    const config = { apiKey: 'sk-adapter', baseUrl: baseUrl.replace('{stub}', stub.baseUrl), model: 'deepseek-flash' };
+    return { stub, adapter: createDeepSeekAdapter(config) };
   }
 
   it('fails without retry on key, balance and model errors, using the translation wording', async () => {

@@ -124,6 +124,7 @@ export const isPublicSettings = objectOf<PublicSettings>({
     baseUrl: isString,
     model: isString,
   }),
+  translationConfigured: isBoolean,
   binaries: objectOf<BinaryPathsConfig>({ ytDlpPath: isString, ffmpegPath: isString }),
   cookieSource: isCookieSource,
   syncedCookies: nullable(objectOf<SyncedCookiesStatus>({ syncedAt: isString, cookieCount: isNumber })),

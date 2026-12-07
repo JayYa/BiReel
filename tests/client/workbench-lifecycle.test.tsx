@@ -386,7 +386,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
     await fetch(`${backend.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deepseek: { apiKey: '' } }),
+      body: JSON.stringify({ deepseek: { apiKey: '', clearApiKey: true } }),
     });
 
     render(<App apiBaseUrl={backend.baseUrl} />);

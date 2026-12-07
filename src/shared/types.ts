@@ -58,19 +58,23 @@ export interface PublicSettings {
   defaultDownloadDir: string;
   dataDir: string;
   deepseek: DeepSeekPublicConfig;
+  translationConfigured: boolean;
   binaries: BinaryPathsConfig;
   cookieSource: CookieSource;
   syncedCookies: SyncedCookiesStatus | null;
   cookieMigrationNotice: boolean;
 }
 
+export interface DeepSeekDraft {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  clearApiKey: boolean;
+}
+
 export interface SettingsUpdateInput {
   defaultDownloadDir?: string;
-  deepseek?: {
-    apiKey?: string;
-    baseUrl?: string;
-    model?: string;
-  };
+  deepseek?: Partial<DeepSeekDraft>;
   binaries?: {
     ytDlpPath?: string;
     ffmpegPath?: string;
@@ -143,11 +147,7 @@ export interface PickFolderResponse {
   path: string | null;
 }
 
-export interface DeepSeekTestRequest {
-  apiKey?: string;
-  baseUrl?: string;
-  model?: string;
-}
+export type DeepSeekTestRequest = DeepSeekDraft;
 
 export interface DeepSeekTestResponse {
   ok: boolean;

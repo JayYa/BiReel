@@ -63,7 +63,7 @@ describe('Job lifecycle: error precedence over an invalid download directory', (
     await putSettings(harness, { deepseek: { apiKey: 'sk-cleared-later' } });
     const created = await createDownloadJob(harness.baseUrl, makeSourceVideo(), makeEnglishTrack());
     await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
-    await putSettings(harness, { deepseek: { apiKey: '' } });
+    await putSettings(harness, { deepseek: { apiKey: '', clearApiKey: true } });
     await breakDownloadDir(harness);
 
     const res = await fetch(`${harness.baseUrl}/api/jobs/${created.id}/retry-download`, { method: 'POST' });

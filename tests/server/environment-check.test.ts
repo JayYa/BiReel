@@ -63,12 +63,8 @@ describe('Environment Check', () => {
   });
 
   describe('translation configured', () => {
-    it.each([
-      { field: 'apiKey', value: '   ' },
-      { field: 'baseUrl', value: '' },
-      { field: 'model', value: ' ' },
-    ] as const)('is not configured while the DeepSeek $field is blank', async ({ field, value }) => {
-      const config = stubConfig({ [field]: value });
+    it('is not configured while the saved DeepSeek API Key is blank', async () => {
+      const config = stubConfig({ apiKey: '   ' });
       const { environmentCheck } = environmentCheckWith({ config });
 
       const result = await environmentCheck.run(cached);
@@ -78,8 +74,14 @@ describe('Environment Check', () => {
       expect(result.deepseek.configured).toBe(false);
     });
 
-    it('is configured once API Key, base URL and model are all filled in', () => {
-      expect(isTranslationConfigured(stubConfig())).toBe(true);
+    it('is configured once an API Key is saved, even with a blank base URL and model', async () => {
+      const config = stubConfig({ baseUrl: '', model: ' ' });
+      const { environmentCheck } = environmentCheckWith({ config });
+
+      const result = await environmentCheck.run(cached);
+
+      expect(isTranslationConfigured(config)).toBe(true);
+      expect(result.deepseek.configured).toBe(true);
     });
   });
 

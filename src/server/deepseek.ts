@@ -1,63 +1,10 @@
 import http from 'node:http';
 import https from 'node:https';
-import {
-  DEFAULT_DEEPSEEK_BASE_URL,
-  DEFAULT_DEEPSEEK_MODEL,
-  type DeepSeekConfig,
-  type DeepSeekTestResponse,
-} from '../shared/types.js';
+import type { DeepSeekConfig, DeepSeekTestResponse } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { DeepSeekPortFailure, type DeepSeekPort } from './subtitles/index.js';
 import { isRecord } from '../shared/guards.js';
-
-function parseDeepSeekBaseUrl(trimmedBaseUrl: string): URL {
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmedBaseUrl);
-  } catch {
-    throw new Error('DeepSeek Base URL 格式不正确，请填写有效的 http(s) 地址');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('DeepSeek Base URL 仅支持 http:// 或 https:// 协议');
-  }
-  return parsed;
-}
-
-function baseUrlOf(baseUrl: string | undefined): string {
-  const trimmed = baseUrl?.trim() ?? '';
-  return trimmed ? trimmed.replace(/\/+$/, '') : DEFAULT_DEEPSEEK_BASE_URL;
-}
-
-function modelOf(model: string | undefined): string {
-  return model?.trim() || DEFAULT_DEEPSEEK_MODEL;
-}
-
-export function normalizeDeepSeekConfig(input: Partial<DeepSeekConfig>): DeepSeekConfig {
-  const trimmedBaseUrl = input.baseUrl?.trim() ?? '';
-  if (trimmedBaseUrl) {
-    parseDeepSeekBaseUrl(trimmedBaseUrl);
-  }
-  return {
-    apiKey: input.apiKey ?? '',
-    baseUrl: baseUrlOf(trimmedBaseUrl),
-    model: modelOf(input.model),
-  };
-}
-
-function isValidDeepSeekBaseUrl(trimmedBaseUrl: string): boolean {
-  try {
-    parseDeepSeekBaseUrl(trimmedBaseUrl);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function normalizeDeepSeekConfigOrDefaultBaseUrl(input: Partial<DeepSeekConfig>): DeepSeekConfig {
-  const trimmedBaseUrl = input.baseUrl?.trim() ?? '';
-  const baseUrl = trimmedBaseUrl && isValidDeepSeekBaseUrl(trimmedBaseUrl) ? trimmedBaseUrl : '';
-  return normalizeDeepSeekConfig({ ...input, baseUrl });
-}
+import { deepSeekBaseUrlProblem } from './deepSeekDraft.js';
 
 function completionsUrlOf(baseUrl: string): URL {
   const parsed = new URL(baseUrl);
@@ -66,10 +13,6 @@ function completionsUrlOf(baseUrl: string): URL {
     ? normalizedPath
     : `${normalizedPath}/chat/completions`;
   return parsed;
-}
-
-export interface DeepSeekAdapter extends DeepSeekPort {
-  testConnection(): Promise<DeepSeekTestResponse>;
 }
 
 export class DeepSeekCompletionError extends DeepSeekPortFailure {
@@ -291,63 +234,56 @@ function failedTest(message: string, shown: { model: string; baseUrl: string }):
 }
 
 export async function testDeepSeekConnection(
-  input: Partial<DeepSeekConfig>,
+  config: DeepSeekConfig,
   deps: { clock: Clock },
 ): Promise<DeepSeekTestResponse> {
-  const shown = { model: modelOf(input.model), baseUrl: baseUrlOf(input.baseUrl) };
-  if (!input.apiKey?.trim()) {
-    return failedTest(MISSING_TEST_KEY_MESSAGE, shown);
+  const apiKey = config.apiKey.trim();
+  if (!apiKey) {
+    return failedTest(MISSING_TEST_KEY_MESSAGE, config);
   }
-  let config: DeepSeekConfig;
+  const baseUrlProblem = deepSeekBaseUrlProblem(config.baseUrl);
+  if (baseUrlProblem) {
+    return failedTest(baseUrlProblem, config);
+  }
+
+  const { baseUrl, model } = config;
+  const url = completionsUrlOf(baseUrl);
+  const startedAt = deps.clock.now();
   try {
-    config = normalizeDeepSeekConfig(input);
+    const response = await postJson({
+      url,
+      apiKey,
+      timeoutMs: TEST_CONNECTION_TIMEOUT_MS,
+      signal: undefined,
+      payload: {
+        model,
+        messages: [{ role: 'user', content: '请回复 OK' }],
+        max_tokens: 8,
+        temperature: 0,
+        thinking: { type: 'disabled' },
+      },
+    });
+    const latencyMs = deps.clock.now() - startedAt;
+    if (response.status < 200 || response.status >= 300) {
+      const { message } = classifyHttpError(response.status, response.body, model, TEST_MESSAGES);
+      return { ok: false, message, model, baseUrl, latencyMs };
+    }
+    return { ok: true, message: `连接成功，模型 ${model} 响应正常`, model, baseUrl, latencyMs };
   } catch (err) {
-    return failedTest(err instanceof Error ? err.message : 'DeepSeek Base URL 无效', shown);
+    const latencyMs = deps.clock.now() - startedAt;
+    const message = isTimeoutError(err)
+      ? '连接 DeepSeek 超时，请检查网络连接或 Base URL 设置'
+      : `无法连接 DeepSeek 服务：${err instanceof Error ? err.message : String(err)}`;
+    return { ok: false, message, model, baseUrl, latencyMs };
   }
-  return createDeepSeekAdapter(config, deps).testConnection();
 }
 
-export function createDeepSeekAdapter(config: DeepSeekConfig, deps: { clock: Clock }): DeepSeekAdapter {
+export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
   const { baseUrl, model } = config;
   const apiKey = config.apiKey.trim();
   const url = completionsUrlOf(baseUrl);
 
   return {
-    async testConnection() {
-      if (!apiKey) {
-        return failedTest(MISSING_TEST_KEY_MESSAGE, config);
-      }
-
-      const startedAt = deps.clock.now();
-      try {
-        const response = await postJson({
-          url,
-          apiKey,
-          timeoutMs: TEST_CONNECTION_TIMEOUT_MS,
-          signal: undefined,
-          payload: {
-            model,
-            messages: [{ role: 'user', content: '请回复 OK' }],
-            max_tokens: 8,
-            temperature: 0,
-            thinking: { type: 'disabled' },
-          },
-        });
-        const latencyMs = deps.clock.now() - startedAt;
-        if (response.status < 200 || response.status >= 300) {
-          const { message } = classifyHttpError(response.status, response.body, model, TEST_MESSAGES);
-          return { ok: false, message, model, baseUrl, latencyMs };
-        }
-        return { ok: true, message: `连接成功，模型 ${model} 响应正常`, model, baseUrl, latencyMs };
-      } catch (err) {
-        const latencyMs = deps.clock.now() - startedAt;
-        const message = isTimeoutError(err)
-          ? '连接 DeepSeek 超时，请检查网络连接或 Base URL 设置'
-          : `无法连接 DeepSeek 服务：${err instanceof Error ? err.message : String(err)}`;
-        return { ok: false, message, model, baseUrl, latencyMs };
-      }
-    },
-
     async complete(messages, options) {
       let response: JsonResponse;
       try {

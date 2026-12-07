@@ -140,7 +140,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect(cleared.deepseek.apiKeyMasked).toBe('');
   });
 
-  it('rejects empty defaultDownloadDir and invalid DeepSeek Base URL with 400', async () => {
+  it('rejects an empty Download Root and invalid DeepSeek Base URLs with 400 SETTINGS_SAVE_FAILED', async () => {
     const app = await createTestApp();
     harnesses.push(app);
 
@@ -150,6 +150,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       body: JSON.stringify({ defaultDownloadDir: '   ' }),
     });
     expect(badDirRes.status).toBe(400);
+    expect((await readJson(badDirRes, isApiErrorResponse)).code).toBe('SETTINGS_SAVE_FAILED');
 
     for (const invalidBaseUrl of ['not-a-valid-url', '/', '  ///  ']) {
       const badUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
@@ -158,7 +159,9 @@ describe('GET/PUT /api/settings and restart persistence', () => {
         body: JSON.stringify({ deepseek: { baseUrl: invalidBaseUrl } }),
       });
       expect(badUrlRes.status).toBe(400);
-      expect((await readJson(badUrlRes, isApiErrorResponse)).error).toContain('格式不正确');
+      const badUrlBody = await readJson(badUrlRes, isApiErrorResponse);
+      expect(badUrlBody.code).toBe('SETTINGS_SAVE_FAILED');
+      expect(badUrlBody.error).toContain('格式不正确');
     }
 
     const ftpUrlRes = await fetch(`${app.baseUrl}/api/settings`, {
@@ -167,7 +170,9 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       body: JSON.stringify({ deepseek: { baseUrl: 'ftp://example.com' } }),
     });
     expect(ftpUrlRes.status).toBe(400);
-    expect((await readJson(ftpUrlRes, isApiErrorResponse)).error).toContain('仅支持 http:// 或 https://');
+    const ftpUrlBody = await readJson(ftpUrlRes, isApiErrorResponse);
+    expect(ftpUrlBody.code).toBe('SETTINGS_SAVE_FAILED');
+    expect(ftpUrlBody.error).toContain('仅支持 http:// 或 https://');
   });
 
   it('rejects an invalid Cookie Source with 400 INVALID_COOKIE_SOURCE', async () => {
@@ -184,21 +189,6 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect((await readJson(res, isApiErrorResponse)).code).toBe('INVALID_COOKIE_SOURCE');
   });
 
-  it('reports SETTINGS_SAVE_FAILED for an empty Download Root and an invalid DeepSeek Base URL', async () => {
-    const app = await createTestApp();
-    harnesses.push(app);
-
-    for (const body of [{ defaultDownloadDir: '   ' }, { deepseek: { baseUrl: 'ftp://example.com' } }]) {
-      const res = await fetch(`${app.baseUrl}/api/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      expect(res.status).toBe(400);
-      expect((await readJson(res, isApiErrorResponse)).code).toBe('SETTINGS_SAVE_FAILED');
-    }
-  });
-
   it('passes a persistence I/O failure through as 500 INTERNAL_ERROR', async () => {
     const app = await createTestApp();
     harnesses.push(app);
@@ -212,6 +202,8 @@ describe('GET/PUT /api/settings and restart persistence', () => {
 
     expect(res.status).toBe(500);
     expect((await readJson(res, isApiErrorResponse)).code).toBe('INTERNAL_ERROR');
+    const saved = await readJson(await fetch(`${app.baseUrl}/api/settings`), isPublicSettings);
+    expect(saved.binaries.ytDlpPath).toBe('');
   });
 
   it('saves the DeepSeek Base URL without a trailing slash and fills blank Base URL or model with defaults', async () => {

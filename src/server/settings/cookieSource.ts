@@ -4,7 +4,7 @@ import { CodedError } from '../codedError.js';
 
 export const RETIRED_UPLOADED_COOKIES_FILE = 'cookies.txt';
 
-export class CookieSourceInputError extends CodedError<'INVALID_COOKIE_SOURCE'> {
+class CookieSourceInputError extends CodedError<'INVALID_COOKIE_SOURCE'> {
   constructor(message: string) {
     super('INVALID_COOKIE_SOURCE', message);
   }

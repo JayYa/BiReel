@@ -1,6 +1,6 @@
 # Deterministic test harness
 
-Integration tests fake yt-dlp at the `CommandRunner` seam (ADR-0004), never the server's internal modules. `createFakeYtDlp()` from `tests/helpers/fakeYtDlp.ts` recognises yt-dlp invocations, parses their argv, and answers with scripted output, files and exit codes, so the real yt-dlp module (ADR-0010), settings store and routes run unchanged and a test exercises argv construction and failure classification through the same path as production. Lint bans `vi.mock` in tests.
+Integration tests fake yt-dlp at the `CommandRunner` seam (ADR-0004), never the server's internal modules. `createFakeYtDlp()` from `tests/helpers/fakeYtDlp.ts` recognises yt-dlp invocations, parses their argv, and answers with scripted output, files and exit codes, so the real yt-dlp module, settings store and routes run unchanged and a test exercises argv construction and failure classification through the same path as production. Lint bans `vi.mock` in tests.
 
 Test servers listen on an OS-assigned `127.0.0.1` port, but `listen(0)` can land on a port from the WHATWG Fetch "bad port" list (seen on Windows), which Node's `fetch` refuses. The helpers in `tests/helpers/ports.ts` therefore listen again until `fetch` accepts the port.
 

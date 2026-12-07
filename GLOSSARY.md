@@ -4,6 +4,8 @@ Personal tool for downloading single YouTube videos together with bilingual Chin
 
 ## Language
 
+### Video & Subtitles
+
 **Source Video**:
 A single YouTube video identified by its video ID and URL, from which selectable **Video Quality** options and **Subtitle Tracks** are inspected.
 _Avoid_: Clip, media, playlist item
@@ -17,7 +19,7 @@ A user-facing resolution tier (such as 1080p or 2160p) available for a **Source 
 _Avoid_: Format ID, stream, resolution option
 
 **Video Orientation**:
-Whether a **Video Quality** is `portrait` (taller than wide) or `landscape` (anything else, including square or unknown width). A **Job** keeps the orientation of its selected Video Quality, and its **Bilingual Subtitle** is laid out on a matching canvas.
+Whether a **Video Quality** is `portrait` (taller than wide) or `landscape` (anything else, including square or unknown width). A **Job** keeps the orientation of its selected **Video Quality**, and its **Bilingual Subtitle** is laid out on a matching canvas.
 _Avoid_: Aspect ratio, vertical video flag
 
 **Subtitle Track**:
@@ -41,32 +43,26 @@ The primary external playback subtitle file inside a **Video Folder**, pairing e
 _Avoid_: Dual subtitle, burned-in subtitle, embedded subtitle
 
 **Pre-analysis**:
-The read of a **Source Subtitle**'s text that runs before each translation. It produces the **Video Summary**. If it fails, the translation fails.
+The initial pass over a **Source Subtitle**'s text before translation that produces its **Video Summary**.
 _Avoid_: Preprocessing, first pass, analysis step
 
 **Video Summary**:
-A short description of a **Source Video**'s topic, field, speakers and tone, written by **Pre-analysis** from the subtitle text and title. It is sent with every part of that translation to give context, and is not kept afterwards.
+A short description of a **Source Video**'s topic, field, speakers and tone produced by **Pre-analysis** to provide context during translation.
 _Avoid_: Brief, abstract, translation context
 
+### Jobs & Output
+
 **Job**:
-A persisted unit of work for one **Source Video** covering its selected **Video Quality** and optional **Subtitle Track**, separated into independently retryable download and translation stages.
+A persisted unit of work for one **Source Video** covering its selected **Video Quality** and optional **Subtitle Track**, split into download and translation **Stages**.
 _Avoid_: Task, process, request
 
-**Job Command**:
-An action the user takes on an existing **Job**: cancel, retry download, retry translation only, open its **Video Folder**, or delete. The browser only previews which are offered; whether one may run is decided when it is submitted.
-_Avoid_: Job action, operation, button
-
-**Job Ledger**:
-The persisted list of **Jobs** and the only way to change a **Job**: it applies only Job lifecycle transitions, assigns every write a revision, and emits the matching change event.
-_Avoid_: Job store, job repository, job database
-
 **Stage**:
-One of a **Job**'s two halves, download or translation, each run by its own serial queue and independently retryable; a running Stage may only change its **Job** through the Job lifecycle's transitions.
+One of a **Job**'s two independently retryable halves: download or translation.
 _Avoid_: Step, phase, pass
 
-**Job Pipeline**:
-The module that hands each **Job** to the download **Stage** and then the translation **Stage**; it owns enqueueing, the hand-off between them, cancelling and shutdown.
-_Avoid_: Job runner, stage manager, scheduler
+**Job Command**:
+An action the user takes on an existing **Job**: cancel, retry download, retry translation only, open its **Video Folder**, or delete.
+_Avoid_: Job action, operation, button
 
 **Download Root**:
 The user-configured parent directory under which every **Video Folder** is created.
@@ -75,6 +71,8 @@ _Avoid_: Output root, base directory
 **Video Folder**:
 The per-video subdirectory inside the **Download Root** that stores a **Source Video**'s downloaded video, **Source Subtitle**, and **Bilingual Subtitle**; re-running a **Job** for the same **Source Video** overwrites files in place.
 _Avoid_: Output path, download dir, task folder
+
+### Authentication
 
 **Cookie Source**:
 Optional YouTube authentication state used to inspect and download a **Source Video**: none, **Synced Cookies** from the **Companion Extension**, or a local Firefox profile.
@@ -88,10 +86,12 @@ _Avoid_: Plugin, cookie exporter, third-party extension
 The youtube.com cookies most recently pushed by the **Companion Extension**, mirroring the browser's current YouTube login.
 _Avoid_: Uploaded cookies, cookies.txt, imported cookies
 
+### Environment
+
 **Environment Check**:
-A check of whether BiReel can work on this machine: whether the required tools (yt-dlp and ffmpeg) are usable, and whether the translation service (DeepSeek) is configured, which means a DeepSeek API Key has been saved. Missing tools block all downloads. A missing translation configuration blocks only translating non-Chinese **Subtitle Tracks**. It also reports any **Outdated Tool**, which only warns and never blocks anything. The **Download Root**, the **Cookie Source** and whether the system folder picker is available are shown alongside it but are not part of it.
+A check of whether this machine can run BiReel's core capabilities: usable yt-dlp and ffmpeg binaries, any **Outdated Tool** warnings, and whether DeepSeek translation is configured.
 _Avoid_: Health, status, runtime status, readiness
 
 **Outdated Tool**:
-A required tool that works but is older than BiReel expects: a yt-dlp behind its latest release, or an ffmpeg below BiReel's minimum version. The user upgrades it themselves with the command BiReel suggests.
+A required tool that works but is older than BiReel expects: a yt-dlp behind its latest release, or an ffmpeg below BiReel's minimum version.
 _Avoid_: Stale binary, old version, needs update

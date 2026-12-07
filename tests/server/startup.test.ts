@@ -4,7 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatStartupEnvironmentCheckLines, startBiReelServer } from '../../src/server/bootstrap.js';
+import { latestRelease } from '../helpers/environmentCheck.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
+import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import {
   binaryNotFound,
@@ -12,10 +14,9 @@ import {
   withFakeManagedBinaries,
   ytDlpReporting,
 } from '../helpers/fakeManagedBinaries.js';
-import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
-
-const currentYtDlpRelease = async () => '2026.08.19';
 import { freeFetchSafePort, listenOnFetchSafePort } from '../helpers/ports.js';
+
+const currentYtDlpRelease = latestRelease('2026.08.19');
 
 describe('BiReel server startup and static hosting', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -149,7 +150,7 @@ describe('BiReel server startup and static hosting', () => {
       staticDir: path.join(tmpRoot, 'client'),
       desktopShell,
       hostPlatform,
-      fetchLatestYtDlpRelease: async () => '2025.11.12',
+      fetchLatestYtDlpRelease: latestRelease('2025.11.12'),
       port: await freeFetchSafePort(),
       host: '127.0.0.1',
     });
@@ -176,7 +177,7 @@ describe('BiReel server startup and static hosting', () => {
       staticDir: path.join(tmpRoot, 'client'),
       desktopShell,
       hostPlatform,
-      fetchLatestYtDlpRelease: async () => null,
+      fetchLatestYtDlpRelease: latestRelease(null),
       port: await freeFetchSafePort(),
       host: '127.0.0.1',
     });

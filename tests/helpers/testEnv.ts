@@ -5,11 +5,16 @@ import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type { FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
 import type { DesktopShell } from '../../src/server/desktopShell.js';
-import { createHostPlatform, type HostPlatform } from '../../src/server/hostPlatform.js';
+import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeDesktopShell, type DesktopShellCalls, type FakeDesktopShell } from './fakeDesktopShell.js';
-import { createFakeHostPlatform } from './fakeHostPlatform.js';
-import { withFakeManagedBinaries, type FakeManagedBinaries, type ManagedBinaryProbes } from './fakeManagedBinaries.js';
+import { createFakeHostPlatform, isDefaultFakeCommandRunner } from './fakeHostPlatform.js';
+import {
+  withFakeManagedBinaries,
+  type FakeBinaryProbe,
+  type FakeManagedBinaries,
+  type ManagedBinaryProbes,
+} from './fakeManagedBinaries.js';
 import type { FakeYtDlp } from './fakeYtDlp.js';
 import { isPreAnalysisRequest } from './lifecycleJobs.js';
 import { listenOnFetchSafePort, startAppOnFetchSafePort } from './ports.js';
@@ -27,27 +32,50 @@ export interface TestAppHarness {
   readonly latestYtDlpReleaseFetches: number;
   fakeYtDlp: FakeYtDlp | undefined;
   app: BiReelApp;
-  restart: (desktopShell?: Partial<DesktopShell>) => Promise<void>;
+  restart: () => Promise<void>;
   cleanup: () => Promise<void>;
 }
 
-export async function createTestApp(options?: {
+type CreateTestAppOptions = {
   desktopShell?: Partial<DesktopShell>;
-  binaries?: FakeManagedBinaries;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
   staticDir?: string;
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
-  fakeYtDlp?: FakeYtDlp;
   jobs?: (paths: { defaultDownloadDir: string }) => Job[];
-}): Promise<TestAppHarness> {
+} & (
+  | { fakeYtDlp: FakeYtDlp; binaries?: { ytDlp?: never; ffmpeg?: FakeBinaryProbe } }
+  | { fakeYtDlp?: undefined; binaries?: FakeManagedBinaries }
+);
+
+function buildTestHostPlatform(options?: CreateTestAppOptions): {
+  hostPlatform: HostPlatform;
+  probes: ManagedBinaryProbes;
+} {
+  const baseHost = options?.hostPlatform ?? createFakeHostPlatform('linux');
+  const fakeYtDlp = options?.fakeYtDlp;
+  if (fakeYtDlp && options?.binaries?.ytDlp) {
+    throw new Error('createTestApp cannot combine fakeYtDlp with binaries.ytDlp; configure version on fakeYtDlp');
+  }
+  if (!isDefaultFakeCommandRunner(baseHost.commands)) {
+    if (options?.binaries) {
+      throw new Error('createTestApp cannot combine binaries with a hostPlatform that provides custom commands');
+    }
+    return {
+      hostPlatform: withFakeYtDlp(baseHost, fakeYtDlp),
+      probes: { ytDlpPaths: [], ffmpegPaths: [] },
+    };
+  }
+  const { hostPlatform, probes } = withFakeManagedBinaries(baseHost, options?.binaries);
+  return { hostPlatform: withFakeYtDlp(hostPlatform, fakeYtDlp), probes };
+}
+
+export async function createTestApp(options?: CreateTestAppOptions): Promise<TestAppHarness> {
   const rootTempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-test-'));
   const dataDir = path.join(rootTempDir, 'appdata');
   const defaultDownloadDir = path.join(rootTempDir, 'downloads');
   const fakeYtDlp = options?.fakeYtDlp;
-  const baseHost =
-    options?.hostPlatform ?? (fakeYtDlp ? createFakeHostPlatform('linux') : createHostPlatform({ platform: 'linux' }));
-  const { hostPlatform, probes } = withFakeManagedBinaries(withFakeYtDlp(baseHost, fakeYtDlp), options?.binaries);
+  const { hostPlatform, probes } = buildTestHostPlatform(options);
   let latestYtDlpReleaseFetches = 0;
   const fetchLatest = options?.fetchLatestYtDlpRelease ?? (async () => '2026.08.19');
   const fetchLatestYtDlpRelease: FetchLatestYtDlpRelease = () => {
@@ -89,9 +117,9 @@ export async function createTestApp(options?: {
     get app() {
       return instance;
     },
-    async restart(overrides) {
+    async restart() {
       await instance.stop();
-      desktopShell = createFakeDesktopShell(overrides ?? options?.desktopShell);
+      desktopShell = createFakeDesktopShell(options?.desktopShell);
       instance = createApp({
         dataDir,
         defaultDownloadDir,

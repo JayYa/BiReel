@@ -18,7 +18,7 @@ describe('POST /api/settings/pick-folder', () => {
     }
   });
 
-  it('invokes Windows native folder picker via DesktopShell with current defaultDownloadDir', async () => {
+  it('opens the folder picker starting at the current Download Root', async () => {
     const app = await createTestApp({
       desktopShell: {
         async pickFolder() {

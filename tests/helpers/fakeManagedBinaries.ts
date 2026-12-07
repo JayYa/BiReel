@@ -13,7 +13,7 @@ export interface ManagedBinaryProbes {
   ffmpegPaths: string[];
 }
 
-export interface FakeManagedBinaryCommands extends CommandRunner {
+interface FakeManagedBinaryCommands extends CommandRunner {
   readonly probes: ManagedBinaryProbes;
 }
 
@@ -38,17 +38,10 @@ export const binaryNotFound: FakeBinaryProbe = async (command) => {
 const PATH_LOOKUPS = new Set(['which', 'where.exe']);
 const MANAGED_BINARIES = new Set(['yt-dlp', 'ffmpeg']);
 
-export function fakeManagedBinaryCommands(
-  binaries: FakeManagedBinaries = {},
-  fallback?: CommandRunner,
-): FakeManagedBinaryCommands {
+function fakeManagedBinaryCommands(binaries: FakeManagedBinaries, fallback: CommandRunner): FakeManagedBinaryCommands {
   const probes: ManagedBinaryProbes = { ytDlpPaths: [], ffmpegPaths: [] };
   const ytDlp = binaries.ytDlp ?? ytDlpReporting('2026.08.19');
   const ffmpeg = binaries.ffmpeg ?? ffmpegReporting('7.1.1');
-  const fallbackOf = (command: string): CommandRunner => {
-    if (fallback) return fallback;
-    throw new Error(`fake managed binaries cannot run ${command}`);
-  };
   return {
     probes,
     async execFile(command: string, args: readonly string[], options: ExecFileOptions) {
@@ -64,17 +57,17 @@ export function fakeManagedBinaryCommands(
         probes.ffmpegPaths.push(command);
         return { stdout: await ffmpeg(command), stderr: '' };
       }
-      return fallbackOf(command).execFile(command, args, options);
+      return fallback.execFile(command, args, options);
     },
     spawn(command, args, options) {
-      return fallbackOf(command).spawn(command, args, options);
+      return fallback.spawn(command, args, options);
     },
   };
 }
 
 export function withFakeManagedBinaries(
   host: HostPlatform,
-  binaries?: FakeManagedBinaries,
+  binaries: FakeManagedBinaries = {},
 ): { hostPlatform: HostPlatform; probes: ManagedBinaryProbes } {
   const commands = fakeManagedBinaryCommands(binaries, host.commands);
   return { hostPlatform: { ...host, commands }, probes: commands.probes };

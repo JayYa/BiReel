@@ -3,8 +3,6 @@ import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, Save } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 import {
-  DEFAULT_DEEPSEEK_BASE_URL,
-  DEFAULT_DEEPSEEK_MODEL,
   type CookieSource,
   type FolderPickerAvailability,
   type EnvironmentCheckResult,
@@ -40,8 +38,8 @@ export function SettingsPage({
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
-  const [baseUrl, setBaseUrl] = useState(DEFAULT_DEEPSEEK_BASE_URL);
-  const [model, setModel] = useState(DEFAULT_DEEPSEEK_MODEL);
+  const [baseUrl, setBaseUrl] = useState('');
+  const [model, setModel] = useState('');
   const [ytDlpPath, setYtDlpPath] = useState('');
   const [ffmpegPath, setFfmpegPath] = useState('');
 
@@ -55,8 +53,8 @@ export function SettingsPage({
   if (settings && settings !== prevSettings) {
     setPrevSettings(settings);
     setDefaultDownloadDir(settings.defaultDownloadDir);
-    setBaseUrl(settings.deepseek.baseUrl || DEFAULT_DEEPSEEK_BASE_URL);
-    setModel(settings.deepseek.model || DEFAULT_DEEPSEEK_MODEL);
+    setBaseUrl(settings.deepseek.baseUrl);
+    setModel(settings.deepseek.model);
     setYtDlpPath(settings.binaries.ytDlpPath);
     setFfmpegPath(settings.binaries.ffmpegPath);
     if (!cookieModeTouched) {
@@ -75,19 +73,9 @@ export function SettingsPage({
     setSaveError(null);
 
     try {
-      const deepseekPatch: { apiKey?: string; baseUrl?: string; model?: string } = {
-        baseUrl: baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL,
-        model: model.trim() || DEFAULT_DEEPSEEK_MODEL,
-      };
-      if (clearSavedApiKey && !apiKeyInput.trim()) {
-        deepseekPatch.apiKey = '';
-      } else if (apiKeyInput.trim()) {
-        deepseekPatch.apiKey = apiKeyInput.trim();
-      }
-
       const updated = await api.updateSettings({
         defaultDownloadDir: defaultDownloadDir.trim(),
-        deepseek: deepseekPatch,
+        deepseek: { apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey },
         binaries: {
           ytDlpPath: ytDlpPath.trim(),
           ffmpegPath: ffmpegPath.trim(),

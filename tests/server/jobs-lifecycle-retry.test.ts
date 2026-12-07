@@ -410,7 +410,9 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       fetch(`${harness.baseUrl}/api/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deepseek: { apiKey, baseUrl: `http://127.0.0.1:${boundPort(stubServer)}` } }),
+        body: JSON.stringify({
+          deepseek: { apiKey, clearApiKey: !apiKey, baseUrl: `http://127.0.0.1:${boundPort(stubServer)}` },
+        }),
       });
     await putKey('sk-cleared-later');
 

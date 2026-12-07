@@ -13,7 +13,7 @@ import {
   type SupportedBrowser,
 } from '../shared/types.js';
 import { CodedError } from './codedError.js';
-import { normalizeDeepSeekConfig, normalizeDeepSeekConfigOrDefaultBaseUrl } from './deepseek.js';
+import { deepSeekBaseUrlProblem, deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
 import { isErrnoCode } from './errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
@@ -22,8 +22,15 @@ import { readRecord } from './record.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
 import type { Clock } from './clock.js';
 
-function loadDeepSeekConfig(stored: Record<string, unknown>): DeepSeekConfig {
-  return normalizeDeepSeekConfigOrDefaultBaseUrl(stringFields(stored, ['apiKey', 'baseUrl', 'model']) ?? {});
+const DEFAULT_DEEPSEEK_CONFIG: DeepSeekConfig = {
+  apiKey: '',
+  baseUrl: DEFAULT_DEEPSEEK_BASE_URL,
+  model: DEFAULT_DEEPSEEK_MODEL,
+};
+
+function loadDeepSeekConfig(stored: unknown): DeepSeekConfig {
+  const config = resolveDeepSeekDraft(DEFAULT_DEEPSEEK_CONFIG, deepSeekDraftOf(stored));
+  return deepSeekBaseUrlProblem(config.baseUrl) ? { ...config, baseUrl: DEFAULT_DEEPSEEK_BASE_URL } : config;
 }
 
 function isSupportedBrowser(value: unknown): value is SupportedBrowser {
@@ -166,9 +173,15 @@ function stringFields<K extends string>(input: unknown, keys: readonly K[]): Par
   return fields;
 }
 
+function deepSeekPatchOf(input: unknown): SettingsUpdateInput['deepseek'] {
+  if (!input || typeof input !== 'object') return undefined;
+  const clearApiKey = readRecord(input).clearApiKey === true;
+  return { ...deepSeekDraftOf(input), ...(clearApiKey ? { clearApiKey } : {}) };
+}
+
 export function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
   const raw = readRecord(body);
-  const deepseek = stringFields(raw.deepseek, ['apiKey', 'baseUrl', 'model']);
+  const deepseek = deepSeekPatchOf(raw.deepseek);
   const binaries = stringFields(raw.binaries, ['ytDlpPath', 'ffmpegPath']);
   return {
     ...(typeof raw.defaultDownloadDir === 'string' ? { defaultDownloadDir: raw.defaultDownloadDir } : {}),
@@ -235,11 +248,7 @@ export class SettingsStore {
     return {
       version: 1,
       defaultDownloadDir: this.fallbackDownloadDir,
-      deepseek: {
-        apiKey: '',
-        baseUrl: DEFAULT_DEEPSEEK_BASE_URL,
-        model: DEFAULT_DEEPSEEK_MODEL,
-      },
+      deepseek: { ...DEFAULT_DEEPSEEK_CONFIG },
       binaries: {
         ytDlpPath: '',
         ffmpegPath: '',
@@ -269,7 +278,7 @@ export class SettingsStore {
             typeof parsed.defaultDownloadDir === 'string' && parsed.defaultDownloadDir.trim()
               ? parsed.defaultDownloadDir.trim()
               : this.fallbackDownloadDir,
-          deepseek: loadDeepSeekConfig(readRecord(parsed.deepseek)),
+          deepseek: loadDeepSeekConfig(parsed.deepseek),
           binaries: {
             ytDlpPath: typeof storedBinaries.ytDlpPath === 'string' ? storedBinaries.ytDlpPath.trim() : '',
             ffmpegPath: typeof storedBinaries.ffmpegPath === 'string' ? storedBinaries.ffmpegPath.trim() : '',
@@ -340,11 +349,11 @@ export class SettingsStore {
       }
 
       if (patch.deepseek) {
-        next.deepseek = normalizeDeepSeekConfig({
-          ...next.deepseek,
-          ...patch.deepseek,
-          apiKey: patch.deepseek.apiKey?.trim() ?? next.deepseek.apiKey,
-        });
+        next.deepseek = resolveDeepSeekDraft(next.deepseek, patch.deepseek);
+        const baseUrlProblem = deepSeekBaseUrlProblem(next.deepseek.baseUrl);
+        if (baseUrlProblem) {
+          throw new Error(baseUrlProblem);
+        }
       }
 
       if (patch.binaries) {

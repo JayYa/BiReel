@@ -70,6 +70,7 @@ export interface SettingsUpdateInput {
     apiKey?: string;
     baseUrl?: string;
     model?: string;
+    clearApiKey?: boolean;
   };
   binaries?: {
     ytDlpPath?: string;

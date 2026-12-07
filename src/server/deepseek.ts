@@ -1,63 +1,10 @@
 import http from 'node:http';
 import https from 'node:https';
-import {
-  DEFAULT_DEEPSEEK_BASE_URL,
-  DEFAULT_DEEPSEEK_MODEL,
-  type DeepSeekConfig,
-  type DeepSeekTestResponse,
-} from '../shared/types.js';
+import type { DeepSeekConfig, DeepSeekTestResponse } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { DeepSeekPortFailure, type DeepSeekPort } from './subtitles/index.js';
 import { isRecord } from '../shared/guards.js';
-
-function parseDeepSeekBaseUrl(trimmedBaseUrl: string): URL {
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmedBaseUrl);
-  } catch {
-    throw new Error('DeepSeek Base URL 格式不正确，请填写有效的 http(s) 地址');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('DeepSeek Base URL 仅支持 http:// 或 https:// 协议');
-  }
-  return parsed;
-}
-
-function baseUrlOf(baseUrl: string | undefined): string {
-  const trimmed = baseUrl?.trim() ?? '';
-  return trimmed ? trimmed.replace(/\/+$/, '') : DEFAULT_DEEPSEEK_BASE_URL;
-}
-
-function modelOf(model: string | undefined): string {
-  return model?.trim() || DEFAULT_DEEPSEEK_MODEL;
-}
-
-export function normalizeDeepSeekConfig(input: Partial<DeepSeekConfig>): DeepSeekConfig {
-  const trimmedBaseUrl = input.baseUrl?.trim() ?? '';
-  if (trimmedBaseUrl) {
-    parseDeepSeekBaseUrl(trimmedBaseUrl);
-  }
-  return {
-    apiKey: input.apiKey ?? '',
-    baseUrl: baseUrlOf(trimmedBaseUrl),
-    model: modelOf(input.model),
-  };
-}
-
-function isValidDeepSeekBaseUrl(trimmedBaseUrl: string): boolean {
-  try {
-    parseDeepSeekBaseUrl(trimmedBaseUrl);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function normalizeDeepSeekConfigOrDefaultBaseUrl(input: Partial<DeepSeekConfig>): DeepSeekConfig {
-  const trimmedBaseUrl = input.baseUrl?.trim() ?? '';
-  const baseUrl = trimmedBaseUrl && isValidDeepSeekBaseUrl(trimmedBaseUrl) ? trimmedBaseUrl : '';
-  return normalizeDeepSeekConfig({ ...input, baseUrl });
-}
+import { deepSeekBaseUrlProblem } from './deepSeekDraft.js';
 
 function completionsUrlOf(baseUrl: string): URL {
   const parsed = new URL(baseUrl);
@@ -291,18 +238,15 @@ function failedTest(message: string, shown: { model: string; baseUrl: string }):
 }
 
 export async function testDeepSeekConnection(
-  input: Partial<DeepSeekConfig>,
+  config: DeepSeekConfig,
   deps: { clock: Clock },
 ): Promise<DeepSeekTestResponse> {
-  const shown = { model: modelOf(input.model), baseUrl: baseUrlOf(input.baseUrl) };
-  if (!input.apiKey?.trim()) {
-    return failedTest(MISSING_TEST_KEY_MESSAGE, shown);
+  if (!config.apiKey.trim()) {
+    return failedTest(MISSING_TEST_KEY_MESSAGE, config);
   }
-  let config: DeepSeekConfig;
-  try {
-    config = normalizeDeepSeekConfig(input);
-  } catch (err) {
-    return failedTest(err instanceof Error ? err.message : 'DeepSeek Base URL 无效', shown);
+  const baseUrlProblem = deepSeekBaseUrlProblem(config.baseUrl);
+  if (baseUrlProblem) {
+    return failedTest(baseUrlProblem, config);
   }
   return createDeepSeekAdapter(config, deps).testConnection();
 }

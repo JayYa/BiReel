@@ -97,7 +97,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     });
   });
 
-  it('preserves existing API key when omitted in partial updates and clears it when empty string is sent', async () => {
+  it('preserves existing API key when omitted in partial updates and clears it when clearApiKey is sent', async () => {
     const app = await createTestApp();
     harnesses.push(app);
 
@@ -125,7 +125,7 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        deepseek: { apiKey: '' },
+        deepseek: { apiKey: '', clearApiKey: true },
       }),
     });
     expect(clearRes.status).toBe(200);

@@ -3,7 +3,6 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type {
-  DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
   FolderPickerAvailability,
@@ -18,6 +17,7 @@ import type {
 import { registerCookieRoutes } from './cookieRoutes.js';
 import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
 import { testDeepSeekConnection } from './deepseek.js';
+import { deepSeekDraftOf, resolveDeepSeekDraft } from './deepSeekDraft.js';
 import { createEnvironmentCheck, type EnvironmentCheck } from './environmentCheck/index.js';
 import { createSystemHostAdapter, type HostAdapter } from './hostAdapter.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
@@ -70,14 +70,6 @@ async function settleFolderPickerCheck(
 
 function jobIdParamOf(req: Request): string {
   return typeof req.params.id === 'string' ? req.params.id : '';
-}
-
-function deepSeekTestField(body: unknown, field: keyof DeepSeekTestRequest): string | null {
-  if (typeof body !== 'object' || body === null || !(field in body)) {
-    return null;
-  }
-  const value: unknown = Reflect.get(body, field);
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
@@ -153,13 +145,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
-    const body: unknown = req.body;
-    const config = await settingsStore.getConfig();
-    const apiKey = deepSeekTestField(body, 'apiKey') ?? config.deepseek.apiKey;
-    const baseUrl = deepSeekTestField(body, 'baseUrl') ?? config.deepseek.baseUrl;
-    const model = deepSeekTestField(body, 'model') ?? config.deepseek.model;
-
-    res.json(await testDeepSeekConnection({ apiKey, baseUrl, model }, { clock: hostPlatform.clock }));
+    const saved = (await settingsStore.getConfig()).deepseek;
+    const config = resolveDeepSeekDraft(saved, deepSeekDraftOf(req.body));
+    res.json(await testDeepSeekConnection(config, { clock: hostPlatform.clock }));
   });
 
   const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse>) => {

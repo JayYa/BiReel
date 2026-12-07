@@ -161,7 +161,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       method: 'POST',
     });
     expect(openRes.status).toBe(200);
-    expect(harness.hostCalls.openedFolders).toEqual([zhFolder]);
+    expect(harness.desktopShellCalls.openedFolders).toEqual([zhFolder]);
 
     const rerunRes = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',

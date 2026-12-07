@@ -18,9 +18,9 @@ describe('POST /api/settings/pick-folder', () => {
     }
   });
 
-  it('invokes Windows native folder picker via hostAdapter with current defaultDownloadDir', async () => {
+  it('invokes Windows native folder picker via DesktopShell with current defaultDownloadDir', async () => {
     const app = await createTestApp({
-      hostOverrides: {
+      desktopShell: {
         async pickFolder() {
           return 'D:\\Media\\BiReelVideos';
         },
@@ -40,12 +40,12 @@ describe('POST /api/settings/pick-folder', () => {
       cancelled: false,
       path: 'D:\\Media\\BiReelVideos',
     });
-    expect(app.hostCalls.pickFolderInitialDirs).toEqual([app.defaultDownloadDir]);
+    expect(app.desktopShellCalls.pickFolderInitialDirs).toEqual([app.defaultDownloadDir]);
   });
 
   it('returns cancelled=true when user cancels folder picker', async () => {
     const app = await createTestApp({
-      hostOverrides: {
+      desktopShell: {
         async pickFolder() {
           return null;
         },
@@ -65,11 +65,11 @@ describe('POST /api/settings/pick-folder', () => {
       cancelled: true,
       path: null,
     });
-    expect(app.hostCalls.pickFolderInitialDirs).toEqual(['C:\\Users\\Demo']);
+    expect(app.desktopShellCalls.pickFolderInitialDirs).toEqual(['C:\\Users\\Demo']);
   });
   it('tells the user to type the path by hand when no folder picker exists', async () => {
     const app = await createTestApp({
-      hostOverrides: {
+      desktopShell: {
         async pickFolder() {
           throw new FolderPickerUnavailableError();
         },

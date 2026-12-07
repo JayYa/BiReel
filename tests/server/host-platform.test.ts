@@ -6,7 +6,7 @@ import { createApp } from '../../src/server/app.js';
 import { probeYtDlp } from '../../src/server/managedBinaries.js';
 import { resolveDefaultDataDir, SettingsStore } from '../../src/server/settingsStore.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import { createFakeHostAdapter } from '../helpers/testEnv.js';
+import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
 
 describe('Managed binary probing with injected host platform', () => {
   it.each([
@@ -73,7 +73,7 @@ describe('Default directories with injected host platform', () => {
       expect(store.dataDir).toBe(path.join(root, 'data'));
       expect((await store.getPublicSettings()).defaultDownloadDir).toBe(path.join(root, 'home', 'Downloads', 'BiReel'));
 
-      const app = createApp({ hostPlatform: host, hostAdapter: createFakeHostAdapter().adapter });
+      const app = createApp({ hostPlatform: host, desktopShell: createFakeDesktopShell() });
       expect(app.dataDir).toBe(path.join(root, 'data'));
       expect((await app.settingsStore.getPublicSettings()).defaultDownloadDir).toBe(
         path.join(root, 'home', 'Downloads', 'BiReel'),
@@ -83,13 +83,13 @@ describe('Default directories with injected host platform', () => {
     }
   });
 
-  it('builds the system HostAdapter in createApp from the injected host', async () => {
+  it('builds the system DesktopShell in createApp from the injected host', async () => {
     const host = createFakeHostPlatform('darwin', {
       env: { BIREEL_DATA_DIR: path.join(os.tmpdir(), 'bireel-unused') },
     });
     const app = createApp({ hostPlatform: host });
 
-    await app.hostAdapter.openBrowser('http://127.0.0.1:3179');
+    await app.desktopShell.openBrowser('http://127.0.0.1:3179');
 
     expect(host.commands.commands.map((c) => c.command)).toEqual(['open']);
   });

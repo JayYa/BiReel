@@ -67,7 +67,7 @@ export async function startBiReelServer(options: StartBiReelServerOptions = {}):
   const app = createApp({
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
-    hostAdapter: options.hostAdapter,
+    desktopShell: options.desktopShell,
     hostPlatform: options.hostPlatform,
     fetchLatestYtDlpRelease: options.fetchLatestYtDlpRelease,
     staticDir,
@@ -79,7 +79,7 @@ export async function startBiReelServer(options: StartBiReelServerOptions = {}):
 
   if (options.openBrowser) {
     try {
-      await app.hostAdapter.openBrowser(bound.url);
+      await app.desktopShell.openBrowser(bound.url);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn(`[BiReel] 自动打开浏览器失败，请手动访问 ${bound.url}：${message}`);

@@ -24,25 +24,29 @@ export function SettingsPage() {
   const [cookieMode, setCookieMode] = useState<CookieSource['mode']>('none');
   const [cookieBrowser, setCookieBrowser] = useState<SupportedBrowser>('firefox');
   const [cookieModeTouched, setCookieModeTouched] = useState(false);
-  const [prevSettings, setPrevSettings] = useState<PublicSettings | null>(null);
+  const [hydrated, setHydrated] = useState(false);
 
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  if (settings && settings !== prevSettings) {
-    setPrevSettings(settings);
-    setDefaultDownloadDir(settings.defaultDownloadDir);
-    setBaseUrl(settings.deepseek.baseUrl);
-    setModel(settings.deepseek.model);
-    setYtDlpPath(settings.binaries.ytDlpPath);
-    setFfmpegPath(settings.binaries.ffmpegPath);
-    if (!cookieModeTouched) {
-      setCookieMode(settings.cookieSource.mode);
-      if (settings.cookieSource.mode === 'browser') {
-        setCookieBrowser(settings.cookieSource.browser);
+  const applySettingsToDraft = (next: PublicSettings, options: { preserveCookieSelection: boolean }) => {
+    setDefaultDownloadDir(next.defaultDownloadDir);
+    setBaseUrl(next.deepseek.baseUrl);
+    setModel(next.deepseek.model);
+    setYtDlpPath(next.binaries.ytDlpPath);
+    setFfmpegPath(next.binaries.ffmpegPath);
+    if (!options.preserveCookieSelection) {
+      setCookieMode(next.cookieSource.mode);
+      if (next.cookieSource.mode === 'browser') {
+        setCookieBrowser(next.cookieSource.browser);
       }
     }
     setApiKeyInput('');
     setClearSavedApiKey(false);
+  };
+
+  if (settings && !hydrated) {
+    setHydrated(true);
+    applySettingsToDraft(settings, { preserveCookieSelection: cookieModeTouched });
   }
 
   const handleSave = async (event: MouseEvent<HTMLElement>) => {
@@ -51,7 +55,7 @@ export function SettingsPage() {
     setSaveError(null);
 
     try {
-      await store.saveSettings({
+      const { settings: updated, environmentCheck } = await store.saveSettings({
         defaultDownloadDir: defaultDownloadDir.trim(),
         deepseek: { apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey },
         binaries: {
@@ -60,10 +64,11 @@ export function SettingsPage() {
         },
         cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser),
       });
+      setHydrated(true);
       setCookieModeTouched(false);
-      setApiKeyInput('');
-      setClearSavedApiKey(false);
+      applySettingsToDraft(updated, { preserveCookieSelection: false });
       toast.success('设置已保存');
+      await environmentCheck;
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : '保存设置失败');
     }

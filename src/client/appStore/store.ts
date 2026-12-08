@@ -47,7 +47,9 @@ export interface AppStore {
   dispose: () => void;
   loadInitialData: () => Promise<void>;
   recheckEnvironmentCheckUncached: () => Promise<void>;
-  saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
+  saveSettings: (
+    patch: SettingsUpdateInput,
+  ) => Promise<{ readonly settings: PublicSettings; readonly environmentCheck: Promise<void> }>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
   createJob: (request: CreateJobRequest) => Promise<Job>;
   offeredJobCommandsFor: (job: Job) => OfferedJobCommands;
@@ -92,12 +94,20 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let unsubscribeJobEvents: (() => void) | null = null;
   let settingsRevision = 0;
   let environmentCheckRevision = 0;
+  let initialLoadRevision = 0;
+  let loadErrorRevision = 0;
 
   const publish = (next: Partial<AppStoreSnapshot>) => {
     if (disposed) return;
     const settings = next.settings === undefined ? snapshot.settings : next.settings;
     snapshot = { ...snapshot, ...next, translationConfigured: settings?.translationConfigured ?? true };
     for (const listener of listeners) listener();
+  };
+
+  const publishLoadError = (message: string) => {
+    if (disposed) return;
+    loadErrorRevision += 1;
+    publish({ loadError: message });
   };
 
   const applyJobInput = (input: JobListInput) => {
@@ -122,12 +132,15 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       publish({ environmentCheck });
     } catch (err) {
       if (environmentCheckRevision !== revision) return;
-      publish({ loadError: messageOf(err, '环境体检请求失败') });
+      publishLoadError(messageOf(err, '环境体检请求失败'));
     }
   };
 
   const loadInitialData = async (): Promise<void> => {
     if (disposed) return;
+    initialLoadRevision += 1;
+    const initialLoadRevisionAtStart = initialLoadRevision;
+    const loadErrorRevisionAtStart = loadErrorRevision;
     const settingsRevisionAtStart = settingsRevision;
     environmentCheckRevision += 1;
     const environmentCheckRevisionAtStart = environmentCheckRevision;
@@ -139,14 +152,19 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       ]);
       if (disposed) return;
       jobList = reduceJobList(jobList, { type: 'snapshot', ...jobs });
+      const applySettings = settingsRevision === settingsRevisionAtStart;
+      if (applySettings) settingsRevision += 1;
+      const clearLoadError =
+        initialLoadRevision === initialLoadRevisionAtStart && loadErrorRevision === loadErrorRevisionAtStart;
       publish({
-        loadError: null,
         jobs: selectJobs(jobList),
-        ...(settingsRevision === settingsRevisionAtStart ? { settings } : {}),
+        ...(clearLoadError ? { loadError: null } : {}),
+        ...(applySettings ? { settings } : {}),
         ...(environmentCheckRevision === environmentCheckRevisionAtStart ? { environmentCheck } : {}),
       });
     } catch (err) {
-      publish({ loadError: messageOf(err, '加载配置失败') });
+      if (initialLoadRevision !== initialLoadRevisionAtStart) return;
+      publishLoadError(messageOf(err, '加载配置失败'));
     }
   };
 
@@ -194,8 +212,8 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     async saveSettings(patch) {
       const updated = await api.updateSettings(patch);
       acceptSettings(updated);
-      await fetchEnvironmentCheckInto({ refresh: false });
-      return updated;
+      const environmentCheck = fetchEnvironmentCheckInto({ refresh: false });
+      return { settings: updated, environmentCheck };
     },
 
     async acknowledgeCookieMigrationNotice() {

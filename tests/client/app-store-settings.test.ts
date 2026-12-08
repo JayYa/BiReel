@@ -47,15 +47,108 @@ describe('appStore initial load failures', () => {
 
     const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
     api.updateSettings.last().resolve(saved);
-    await snapshotMatching(store, (snapshot) => snapshot.settings === saved);
+    const { environmentCheck } = await saving;
     api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
-    await saving;
+    await environmentCheck;
     api.fetchSettings.last().resolve(makeSettings({ defaultDownloadDir: '/stale' }));
     initialCheck.resolve(makeEnvironmentCheck());
     api.fetchJobs.last().resolve({ jobs: [], revision: 0 });
     await loading;
 
     expect(store.getSnapshot().settings).toEqual(saved);
+  });
+
+  it('keeps newer settings when an older overlapping initial load settles late', async () => {
+    const { api, store } = setup();
+    const first = store.loadInitialData();
+    const firstSettings = api.fetchSettings.last();
+    const firstCheck = api.fetchEnvironmentCheck.last();
+    const firstJobs = api.fetchJobs.last();
+
+    const second = store.loadInitialData();
+    const newerSettings = makeSettings({ defaultDownloadDir: '/newer' });
+    resolveInitialLoad(api, {
+      settings: newerSettings,
+      environmentCheck: makeEnvironmentCheck('2026.12.01'),
+    });
+    await second;
+
+    firstSettings.resolve(makeSettings({ defaultDownloadDir: '/older' }));
+    firstCheck.resolve(makeEnvironmentCheck('2025.01.01'));
+    firstJobs.resolve({ jobs: [], revision: 0 });
+    await first;
+
+    expect(store.getSnapshot().settings).toEqual(newerSettings);
+    expect(store.getSnapshot().environmentCheck?.ytDlp.version).toBe('2026.12.01');
+  });
+
+  it('ignores a late failure from an older overlapping initial load after a newer load succeeded', async () => {
+    const { api, store } = setup();
+    const first = store.loadInitialData();
+    const firstSettings = api.fetchSettings.last();
+    const firstCheck = api.fetchEnvironmentCheck.last();
+    const firstJobs = api.fetchJobs.last();
+
+    const second = store.loadInitialData();
+    resolveInitialLoad(api);
+    await second;
+
+    firstSettings.reject(new Error('旧请求超时'));
+    firstCheck.resolve(makeEnvironmentCheck());
+    firstJobs.resolve({ jobs: [], revision: 0 });
+    await first;
+
+    expect(store.getSnapshot().loadError).toBeNull();
+  });
+
+  it('keeps the error from a newer failed Environment Check when an older initial load succeeds late', async () => {
+    const { api, store } = setup();
+    const initial = store.loadInitialData();
+    const initialSettings = api.fetchSettings.last();
+    const initialCheck = api.fetchEnvironmentCheck.last();
+    const initialJobs = api.fetchJobs.last();
+
+    const recheck = store.recheckEnvironmentCheckUncached();
+    api.fetchEnvironmentCheck.last().reject(new Error('体检失败'));
+    await recheck;
+    expect(store.getSnapshot().loadError).toBe('体检失败');
+
+    initialSettings.resolve(makeSettings());
+    initialCheck.resolve(makeEnvironmentCheck());
+    initialJobs.resolve({ jobs: [], revision: 0 });
+    await initial;
+
+    expect(store.getSnapshot().loadError).toBe('体检失败');
+  });
+
+  it('clears an earlier load error when a retried initial load succeeds after a concurrent saveSettings refreshed Environment Check', async () => {
+    const { api, store } = setup();
+    const failed = store.loadInitialData();
+    api.fetchSettings.last().reject(new Error('配置暂不可用'));
+    api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
+    api.fetchJobs.last().resolve({ jobs: [], revision: 0 });
+    await failed;
+    expect(store.getSnapshot().loadError).toBe('配置暂不可用');
+
+    const retry = store.loadInitialData();
+    const retrySettings = api.fetchSettings.last();
+    const retryCheck = api.fetchEnvironmentCheck.last();
+    const retryJobs = api.fetchJobs.last();
+
+    const saved = makeSettings({ defaultDownloadDir: '/saved' });
+    const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
+    api.updateSettings.last().resolve(saved);
+    const { environmentCheck } = await saving;
+    api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck('2026.12.01'));
+    await environmentCheck;
+
+    retrySettings.resolve(makeSettings({ defaultDownloadDir: '/stale' }));
+    retryCheck.resolve(makeEnvironmentCheck('2025.01.01'));
+    retryJobs.resolve({ jobs: [], revision: 0 });
+    await retry;
+
+    expect(store.getSnapshot()).toMatchObject({ loadError: null, settings: saved });
+    expect(store.getSnapshot().environmentCheck?.ytDlp.version).toBe('2026.12.01');
   });
 });
 
@@ -104,20 +197,22 @@ describe('appStore Environment Check', () => {
 });
 
 describe('appStore saveSettings', () => {
-  it('publishes the saved settings, then refreshes the cached Environment Check', async () => {
+  it('resolves with saved settings immediately and starts refreshing the cached Environment Check', async () => {
     const { api, store } = await loadedStore();
     const saved = makeSettings({ translationConfigured: false });
 
     const saving = store.saveSettings({ deepseek: { clearApiKey: true } });
     api.updateSettings.last().resolve(saved);
-    await snapshotMatching(store, (snapshot) => snapshot.settings === saved);
-    expect(store.getSnapshot()).toMatchObject({ settings: saved, translationConfigured: false });
-    const refresh = api.fetchEnvironmentCheck.last();
-    refresh.resolve(makeEnvironmentCheck('2026.12.01'));
+    const { settings, environmentCheck } = await saving;
 
-    await expect(saving).resolves.toEqual(saved);
+    expect(settings).toEqual(saved);
+    expect(store.getSnapshot()).toMatchObject({ settings: saved, translationConfigured: false });
     expect(api.updateSettings.last().args).toEqual([{ deepseek: { clearApiKey: true } }]);
+
+    const refresh = api.fetchEnvironmentCheck.last();
     expect(refresh.args).toEqual([{ refresh: false }]);
+    refresh.resolve(makeEnvironmentCheck('2026.12.01'));
+    await environmentCheck;
     expect(store.getSnapshot().environmentCheck?.ytDlp.version).toBe('2026.12.01');
   });
 
@@ -127,10 +222,11 @@ describe('appStore saveSettings', () => {
 
     const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
     api.updateSettings.last().resolve(saved);
-    await snapshotMatching(store, (snapshot) => snapshot.settings === saved);
-    api.fetchEnvironmentCheck.last().reject(new Error('环境体检失败'));
+    const { settings, environmentCheck } = await saving;
+    expect(settings).toEqual(saved);
 
-    await expect(saving).resolves.toEqual(saved);
+    api.fetchEnvironmentCheck.last().reject(new Error('环境体检失败'));
+    await expect(environmentCheck).resolves.toBeUndefined();
     expect(store.getSnapshot()).toMatchObject({ settings: saved, loadError: '环境体检失败' });
   });
 
@@ -165,9 +261,9 @@ describe('appStore Cookie Source migration notice', () => {
     const acknowledging = store.acknowledgeCookieMigrationNotice();
     const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
     api.updateSettings.last().resolve(saved);
-    await snapshotMatching(store, (snapshot) => snapshot.settings === saved);
+    const { environmentCheck } = await saving;
     api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
-    await saving;
+    await environmentCheck;
     api.markCookieMigrationNoticeSeen.last().resolve(makeSettings({ cookieMigrationNotice: false }));
     await acknowledging;
 
@@ -195,5 +291,24 @@ describe('appStore Cookie Source migration notice', () => {
 
     await expect(acknowledging).resolves.toBeUndefined();
     expect(store.getSnapshot()).toMatchObject({ loadError: null, settings: { cookieMigrationNotice: true } });
+  });
+
+  it('does not let an earlier acknowledgement overwrite settings from a newer initial load', async () => {
+    const { api, store } = await loadedStore({
+      settings: makeSettings({ defaultDownloadDir: '/initial', cookieMigrationNotice: true }),
+    });
+
+    const acknowledging = store.acknowledgeCookieMigrationNotice();
+    const reload = store.loadInitialData();
+    const reloaded = makeSettings({ defaultDownloadDir: '/reloaded', cookieMigrationNotice: false });
+    resolveInitialLoad(api, { settings: reloaded });
+    await reload;
+
+    api.markCookieMigrationNoticeSeen
+      .last()
+      .resolve(makeSettings({ defaultDownloadDir: '/initial', cookieMigrationNotice: false }));
+    await acknowledging;
+
+    expect(store.getSnapshot().settings).toEqual(reloaded);
   });
 });

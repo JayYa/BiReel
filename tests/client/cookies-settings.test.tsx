@@ -6,19 +6,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
-import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { createDeferred } from '../helpers/lifecycleJobs.js';
+import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
+import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { readJson } from '../helpers/narrow.js';
+import { createTestApp } from '../helpers/testEnv.js';
 import { chooseOption } from '../helpers/uiSelect.js';
 
 describe('SettingsPage Cookie Source UI integration (against real backend)', () => {
-  const harnesses: TestAppHarness[] = [];
+  const { harnesses, rawServers } = trackLifecycleResources();
 
-  afterEach(async () => {
+  afterEach(() => {
     cleanup();
-    while (harnesses.length > 0) {
-      await harnesses.pop()?.cleanup();
-    }
   });
 
   it('offers none, extension sync, and Firefox only, points browser failures to extension sync, and persists Firefox', async () => {
@@ -161,14 +159,70 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
       'utf8',
     );
     await backend.restart();
+    const ackSent = createDeferred();
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
+      if (req.method !== 'POST' || req.url !== '/api/settings/cookie-migration-notice/seen') return false;
+      res.on('finish', () => ackSent.resolve());
+      return false;
+    });
     const user = userEvent.setup();
 
-    render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
     await screen.findByRole('note', { name: 'Cookie Source 已迁移' });
-    await waitFor(async () => {
-      const settings = await readJson(await fetch(`${backend.baseUrl}/api/settings`), isPublicSettings);
-      expect(settings.cookieMigrationNotice).toBe(false);
+    await ackSent.promise;
+    const persisted = await readJson(await fetch(`${proxyUrl}/api/settings`), isPublicSettings);
+    expect(persisted.cookieMigrationNotice).toBe(false);
+
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    await user.click(within(nav).getByRole('button', { name: '工作台' }));
+    await user.click(within(nav).getByRole('button', { name: '设置' }));
+
+    expect(await screen.findByRole('radio', { name: /不使用/ })).toBeChecked();
+    expect(screen.queryByRole('note', { name: 'Cookie Source 已迁移' })).not.toBeInTheDocument();
+  });
+
+  it('keeps unsaved settings edits when the migration notice acknowledgement settles', async () => {
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    await fs.writeFile(
+      path.join(backend.dataDir, 'settings.json'),
+      JSON.stringify({ version: 1, cookieSource: { mode: 'file', fileName: 'cookies.txt', uploadedAt: '' } }),
+      'utf8',
+    );
+    await backend.restart();
+
+    const ackGate = createDeferred();
+    const ackSent = createDeferred();
+    let ackHeld = false;
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
+      if (req.method !== 'POST' || req.url !== '/api/settings/cookie-migration-notice/seen') return false;
+      ackHeld = true;
+      res.on('finish', () => ackSent.resolve());
+      holdUntil(ackGate.promise, res, forward);
+      return true;
     });
+    const user = userEvent.setup();
+
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await screen.findByRole('note', { name: 'Cookie Source 已迁移' });
+    await waitFor(() => {
+      expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
+      expect(ackHeld).toBe(true);
+    });
+
+    const draftDownloadDir = `${backend.defaultDownloadDir}-draft`;
+    const downloadDir = screen.getByLabelText('默认下载路径');
+    await user.clear(downloadDir);
+    await user.type(downloadDir, draftDownloadDir);
+    const apiKey = screen.getByLabelText('DeepSeek API Key');
+    await user.type(apiKey, 'sk-unsaved-draft');
+
+    ackGate.resolve();
+    await ackSent.promise;
+    await readJson(await fetch(`${proxyUrl}/api/settings`), isPublicSettings);
+
+    expect(downloadDir).toHaveValue(draftDownloadDir);
+    expect(apiKey).toHaveValue('sk-unsaved-draft');
 
     const nav = screen.getByRole('navigation', { name: '主导航' });
     await user.click(within(nav).getByRole('button', { name: '工作台' }));

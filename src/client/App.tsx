@@ -15,9 +15,14 @@ export interface AppProps {
   initialTab?: NavTab;
 }
 
-function createConnectionHolder() {
+interface ActiveStore {
+  apiBaseUrl: string;
+  store: AppStore;
+}
+
+function createStoreHolder() {
   const listeners = new Set<() => void>();
-  let current: AppStore | null = null;
+  let current: ActiveStore | null = null;
   return {
     getSnapshot: () => current,
     subscribe: (listener: () => void) => {
@@ -29,26 +34,27 @@ function createConnectionHolder() {
     connect: (apiBaseUrl: string): (() => void) => {
       const store = createAppStore({ api: createApiClient(apiBaseUrl) });
       store.start();
-      current = store;
+      current = { apiBaseUrl, store };
       for (const listener of listeners) listener();
       return () => store.dispose();
     },
   };
 }
 
-function useAppConnection(apiBaseUrl: string): AppStore | null {
-  const [holder] = useState(createConnectionHolder);
+function useAppStoreLifecycle(apiBaseUrl: string): AppStore | null {
+  const [holder] = useState(createStoreHolder);
   useEffect(() => holder.connect(apiBaseUrl), [holder, apiBaseUrl]);
-  return useSyncExternalStore(holder.subscribe, holder.getSnapshot);
+  const active = useSyncExternalStore(holder.subscribe, holder.getSnapshot);
+  return active?.apiBaseUrl === apiBaseUrl ? active.store : null;
 }
 
 export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
-  const store = useAppConnection(apiBaseUrl);
+  const store = useAppStoreLifecycle(apiBaseUrl);
   if (!store) return null;
   return (
     <AppStoreProvider store={store}>
-      <AppShell activeTab={activeTab} onSelectTab={setActiveTab} />
+      <AppShell key={apiBaseUrl} activeTab={activeTab} onSelectTab={setActiveTab} />
     </AppStoreProvider>
   );
 }

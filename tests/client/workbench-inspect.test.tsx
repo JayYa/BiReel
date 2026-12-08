@@ -82,7 +82,7 @@ describe('Workbench video inspect & preview card UI', () => {
     );
     expect(thumb.src).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg');
     expect(screen.getAllByText('12:34').length).toBeGreaterThan(0);
-    expect(screen.getByText(/已自动忽略.*播放列表/)).toBeInTheDocument();
+    expect(screen.getByText(/已忽略.*播放列表/)).toBeInTheDocument();
 
     const qualitySelect = screen.getByRole('combobox', { name: '视频清晰度' });
     expect(qualitySelect).toHaveTextContent('1080p');
@@ -109,7 +109,7 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(translationHint).toHaveTextContent(/直接下载.*跳过.*翻译/);
 
     await chooseOption(user, subtitleSelect, /不下载字幕/);
-    expect(translationHint).toHaveTextContent(/仅下载视频/);
+    expect(translationHint).toHaveTextContent(/只下载视频/);
   });
 
   it('defaults subtitle selection to 不下载字幕 when the video has no subtitles and shows Chinese errors for invalid URLs', async () => {
@@ -140,7 +140,7 @@ describe('Workbench video inspect & preview card UI', () => {
 
     expect(screen.getByRole('combobox', { name: '视频清晰度' })).toHaveTextContent('720p');
     expect(screen.getByRole('combobox', { name: '字幕轨道' })).toHaveTextContent(/不下载字幕/);
-    expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent(/仅下载视频/);
+    expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent(/只下载视频/);
   });
 
   it('shows the failure message and the next-step hint separately when yt-dlp hits a bot check', async () => {

@@ -1,5 +1,5 @@
 import { Button } from '@ui-sdk/react/button';
-import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -86,6 +86,8 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
         qualityHeight,
         subtitleTrack: selectedTrack,
       });
+      setVideo(null);
+      setUrlInput('');
     } catch (err) {
       setSubmitError(errorNotice(err, '创建下载任务失败，请稍后重试'));
     }
@@ -103,14 +105,15 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
   const needsApiKey = missingApiKey !== null;
 
   return (
-    <div className="stack">
+    <div className="workbench">
+      <h1 className="visually-hidden">工作台</h1>
       {missingTools.length > 0 && (
-        <div role="alert">
+        <div role="alert" className="banner" data-tone="failed">
           <p>
             <AlertTriangle aria-hidden="true" />
             <strong>本机缺少必要依赖：{missingTools.join('、')}</strong>
           </p>
-          <p>下载与无损封装依赖本机 yt-dlp 与 ffmpeg，请先查看安装指引或配置自定义路径。</p>
+          <p>下载和封装视频需要本机的 yt-dlp 和 ffmpeg。在设置里可以看到安装方法，或填写它们的路径。</p>
           <Button onClick={onNavigateSettings}>
             前往设置
             <ArrowRight aria-hidden="true" />
@@ -118,25 +121,26 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
         </div>
       )}
 
-      <section>
-        <p>单视频工作台</p>
-        <h1>粘贴 YouTube 链接，解析清晰度与双语字幕</h1>
-        <p>
-          支持标准播放页、<code>youtu.be</code> 短链与 Shorts 链接；若携带 <code>list=</code>{' '}
-          参数，将仅解析当前单个视频。
-        </p>
-
+      <section aria-label="解析链接" className="link-bar">
         <form onSubmit={(event) => event.preventDefault()}>
           <Field invalid={inspectError ? true : undefined}>
             <FieldLabel>YouTube 视频链接</FieldLabel>
+            <FieldDescription>
+              播放页、youtu.be 短链、Shorts 都可以；带播放列表的链接只解析当前这个视频。
+            </FieldDescription>
             <Input
               type="text"
-              placeholder="粘贴单个 YouTube 链接，例如 https://www.youtube.com/watch?v=..."
+              placeholder="https://www.youtube.com/watch?v=…"
               value={urlInput}
               onValueChange={setUrlInput}
               autoComplete="off"
             />
-            <Button type="submit" data-variant="solid" onClick={handleInspect} pendingAnnouncement="解析中">
+            <Button
+              type="submit"
+              data-variant={video ? undefined : 'solid'}
+              onClick={handleInspect}
+              pendingAnnouncement="解析中"
+            >
               <Search aria-hidden="true" />
               解析
             </Button>
@@ -180,7 +184,11 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
         />
       )}
 
-      <JobList onRequestDelete={setDeleteTargetJob} onNavigateSettings={onNavigateSettings} />
+      <JobList
+        setupNeeded={missingTools.length > 0}
+        onRequestDelete={setDeleteTargetJob}
+        onNavigateSettings={onNavigateSettings}
+      />
 
       <DeleteJobDialog job={deleteTargetJob} onClose={() => setDeleteTargetJob(null)} onConfirm={handleConfirmDelete} />
     </div>

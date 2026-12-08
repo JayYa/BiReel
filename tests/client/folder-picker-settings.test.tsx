@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
 import { FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -35,6 +36,8 @@ describe('设置页选择文件夹失败', () => {
     });
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await waitForSettingsHydration(backend);
 
     const section = screen.getByRole('region', { name: '下载与数据目录' });
@@ -60,6 +63,8 @@ describe('设置页选择文件夹失败', () => {
     });
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await waitForSettingsHydration(backend);
 
     const section = screen.getByRole('region', { name: '下载与数据目录' });

@@ -8,10 +8,9 @@ import {
   Clock,
   Download,
   Film,
+  FolderOpen,
   Info,
   Languages,
-  Sparkles,
-  Subtitles,
 } from 'lucide-react';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import type { PublicSettings, SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
@@ -89,155 +88,140 @@ export function VideoPreviewCard({
   onNavigateSettings,
 }: VideoPreviewCardProps) {
   return (
-    <section aria-label="视频解析预览">
-      {video.strippedPlaylist && (
-        <p role="status">
-          <Info aria-hidden="true" />
-          已自动忽略链接中的播放列表参数，仅解析当前单个视频。
-        </p>
+    <section aria-label="视频解析预览" className="choice">
+      {video.thumbnailUrl ? (
+        <img src={video.thumbnailUrl} alt={video.title} className="choice-thumb" />
+      ) : (
+        <div role="img" aria-label="暂无封面" className="choice-thumb" data-empty="">
+          <Film aria-hidden="true" />
+        </div>
       )}
 
-      <div className="preview-summary">
-        <div className="stack-tight">
-          {video.thumbnailUrl ? (
-            <img src={video.thumbnailUrl} alt={video.title} className="preview-thumbnail" />
-          ) : (
-            <div role="img" aria-label="暂无封面">
-              <Film aria-hidden="true" />
-            </div>
-          )}
-          <span>{video.durationText}</span>
-        </div>
-
-        <div className="stack-tight">
-          <p>
-            <code>{video.videoId}</code>{' '}
+      <div className="choice-body">
+        <div className="choice-title">
+          <h2>{video.title}</h2>
+          <p className="job-meta">
+            {video.channel && <span>{video.channel}</span>}
             <span>
               <Clock aria-hidden="true" />
               {video.durationText}
-            </span>{' '}
-            {video.channel && <span>{video.channel}</span>}
-          </p>
-          <h2>{video.title}</h2>
-          <p>
+            </span>
             <span>
-              <Film aria-hidden="true" />
-              可用清晰度：{video.qualities.length} 档
-            </span>{' '}
-            <span>
-              <Subtitles aria-hidden="true" />
-              可用字幕：{video.subtitleTracks.length} 条（人工 {manualTracks.length} / 自动 {autoTracks.length}）
+              <code>{video.videoId}</code>
             </span>
           </p>
-        </div>
-      </div>
-
-      <div className="columns">
-        <Field disabled={video.qualities.length === 0}>
-          <FieldLabel>视频清晰度</FieldLabel>
-          <Select
-            items={qualityItems(video)}
-            value={selectedQualityHeight || null}
-            onValueChange={(value) => {
-              if (typeof value === 'string') onSelectQualityHeight(value);
-            }}
-            placeholder="未检测到可用视频清晰度"
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent />
-          </Select>
-          <FieldDescription>
-            已按分辨率高度去重，默认优先选中 1080p（下载时自动搭配最佳音频无损封装）。
-          </FieldDescription>
-        </Field>
-
-        <Field>
-          <FieldLabel>字幕轨道</FieldLabel>
-          <Select
-            items={subtitleItems(manualTracks, autoTracks)}
-            value={selectedSubtitleId}
-            onValueChange={(value) => {
-              if (typeof value === 'string') onSelectSubtitleId(value);
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent />
-          </Select>
-          <FieldDescription>
-            {video.subtitleTracks.length === 0
-              ? '该视频暂无可用字幕，已自动选择「不下载字幕」。'
-              : '同时展示人工与自动生成字幕，默认优先推荐人工字幕。'}
-          </FieldDescription>
-        </Field>
-      </div>
-
-      <div role="status" aria-label="字幕处理模式提示" className="stack-tight">
-        <p>
-          {!selectedTrack ? (
-            <>
-              <Film aria-hidden="true" />
-              仅下载视频：不下载字幕，也不会调用 DeepSeek 翻译。
-            </>
-          ) : selectedTrack.isChinese ? (
-            <>
-              <CheckCircle2 aria-hidden="true" />
-              检测到中文字幕（简体/繁体）：将直接下载原始 <code>.srt</code> 字幕并跳过 DeepSeek 翻译。
-            </>
-          ) : (
-            <>
-              <Sparkles aria-hidden="true" />
-              非中文字幕：将保留原文 <code>.srt</code> 并调用 DeepSeek（{deepseekModel}
-              ）翻译生成与视频同名的双语 <code>.ass</code> 字幕。
-            </>
+          {video.strippedPlaylist && (
+            <p role="status" className="muted">
+              <Info aria-hidden="true" />
+              已忽略链接里的播放列表，只解析当前这个视频。
+            </p>
           )}
-        </p>
+        </div>
 
-        {needsApiKey && (
+        <div className="choice-fields">
+          <Field disabled={video.qualities.length === 0}>
+            <FieldLabel>视频清晰度</FieldLabel>
+            <Select
+              items={qualityItems(video)}
+              value={selectedQualityHeight || null}
+              onValueChange={(value) => {
+                if (typeof value === 'string') onSelectQualityHeight(value);
+              }}
+              placeholder="未检测到可用视频清晰度"
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent />
+            </Select>
+            <FieldDescription>自动搭配最佳音轨，无损封装。</FieldDescription>
+          </Field>
+
+          <Field>
+            <FieldLabel>字幕轨道</FieldLabel>
+            <Select
+              items={subtitleItems(manualTracks, autoTracks)}
+              value={selectedSubtitleId}
+              onValueChange={(value) => {
+                if (typeof value === 'string') onSelectSubtitleId(value);
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent />
+            </Select>
+            <FieldDescription>
+              {video.subtitleTracks.length === 0
+                ? '这个视频没有可用字幕，只能下载视频。'
+                : `人工 ${manualTracks.length} 条，自动生成 ${autoTracks.length} 条；默认优先人工字幕。`}
+            </FieldDescription>
+          </Field>
+        </div>
+
+        <div role="status" aria-label="字幕处理模式提示" className="choice-outcome">
           <p>
-            <AlertTriangle aria-hidden="true" />
-            尚未配置 DeepSeek API Key，提交非中文字幕翻译前请先完成配置。{' '}
-            <Button onClick={onNavigateSettings}>
-              前往设置
-              <ArrowRight aria-hidden="true" />
-            </Button>
+            {!selectedTrack ? (
+              <>
+                <Film aria-hidden="true" />
+                只下载视频，不下载字幕，也不调用 DeepSeek 翻译。
+              </>
+            ) : selectedTrack.isChinese ? (
+              <>
+                <CheckCircle2 aria-hidden="true" />
+                中文字幕：直接下载原始 <code>.srt</code>，跳过翻译。
+              </>
+            ) : (
+              <>
+                <Languages aria-hidden="true" />
+                保留原文 <code>.srt</code>，并用 DeepSeek（{deepseekModel}）翻译成与视频同名的双语 <code>.ass</code>。
+              </>
+            )}
           </p>
+          <p className="muted">
+            <FolderOpen aria-hidden="true" />
+            保存到 <code>{settings?.defaultDownloadDir ?? '默认下载目录'}</code>
+          </p>
+
+          {needsApiKey && (
+            <p className="choice-warning">
+              <AlertTriangle aria-hidden="true" />
+              还没有配置 DeepSeek API Key，翻译非中文字幕前需要先配置。{' '}
+              <Button onClick={onNavigateSettings}>
+                前往设置
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </p>
+          )}
+        </div>
+
+        {submitError && (
+          <div role="alert" className="job-alert" data-tone="failed">
+            <p>
+              <AlertTriangle aria-hidden="true" />
+              {submitError.message}
+            </p>
+            {submitError.needsSettingsFix && (
+              <Button onClick={onNavigateSettings}>
+                前往设置
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            )}
+          </div>
         )}
-      </div>
 
-      <div className="row">
-        <p>
-          <Languages aria-hidden="true" />
-          输出目录：<code>{settings?.defaultDownloadDir ?? '默认下载目录'}</code>
-        </p>
-        <Button
-          data-variant="solid"
-          onClick={onStartDownload}
-          disabled={!selectedQualityHeight}
-          pendingAnnouncement="提交中"
-        >
-          <Download aria-hidden="true" />
-          开始下载
-        </Button>
-      </div>
-
-      {submitError && (
-        <div role="alert">
-          <p>
-            <AlertTriangle aria-hidden="true" />
-            {submitError.message}
-          </p>
-          {submitError.needsSettingsFix && (
-            <Button onClick={onNavigateSettings}>
-              前往设置
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          )}
+        <div className="choice-submit">
+          <Button
+            data-variant="solid"
+            onClick={onStartDownload}
+            disabled={!selectedQualityHeight}
+            pendingAnnouncement="提交中"
+          >
+            <Download aria-hidden="true" />
+            开始下载
+          </Button>
         </div>
-      )}
+      </div>
     </section>
   );
 }

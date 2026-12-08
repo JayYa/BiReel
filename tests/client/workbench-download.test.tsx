@@ -185,7 +185,9 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
       body: JSON.stringify({ defaultDownloadDir: badFile }),
     });
 
-    await user.click(screen.getByRole('button', { name: '开始下载' }));
+    await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');
+    await user.click(screen.getByRole('button', { name: '解析' }));
+    await user.click(await screen.findByRole('button', { name: '开始下载' }));
 
     await waitFor(() => {
       expect(screen.getByText(/默认下载路径指向的不是文件夹/)).toBeInTheDocument();
@@ -225,7 +227,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     gate.resolve();
     const jobList = screen.getByRole('region', { name: '任务列表' });
     expect(await within(jobList).findByText('Pending Start Video')).toBeInTheDocument();
-    await waitFor(() => expect(startBtn).not.toHaveAttribute('aria-busy'));
+    await waitFor(() => expect(screen.queryByRole('region', { name: '视频解析预览' })).not.toBeInTheDocument());
     expect(createRequests).toHaveLength(1);
     expect(within(jobList).getAllByText('Pending Start Video')).toHaveLength(1);
   });

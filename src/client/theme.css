@@ -1,4 +1,5 @@
-/* 主题：字幕琥珀（ADR-0019）。浅色用深琥珀（白字对比 4.8:1），深色用字幕黄（深字对比 10:1）。中性色微微偏暖。 */
+/* 主题：字幕琥珀（ADR-0019）。浅色用深琥珀（白字对比 4.8:1），深色用字幕黄（深字对比 10:1）。中性色微微偏暖。
+   这里放颜色、字号、字重、边线；排列与间距在 styles.css。 */
 @layer ui-sdk {
   :root {
     --ui-background: light-dark(oklch(0.99 0.004 80), oklch(0.16 0.006 70));
@@ -12,6 +13,14 @@
     --ui-ring: light-dark(oklch(0.88 0.07 80), oklch(0.38 0.07 70));
     --ui-ring-border: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
     --ui-destructive: light-dark(oklch(0.552 0.224 25.5), oklch(0.712 0.181 22.8));
+    --ui-font-size: 0.875rem;
+
+    /* 完成色：绿色，只表示「已完成 / 通过」，不作强调色（DESIGN.md「状态不是品牌」）。浅色对白底 4.9:1。 */
+    --bireel-success: light-dark(oklch(0.5 0.12 150), oklch(0.78 0.14 150));
+    /* 进行中的进度条：中性墨色，不用琥珀。 */
+    --bireel-progress: light-dark(oklch(0.3 0.012 70), oklch(0.86 0.01 85));
+    /* 未开始的进度轨：比分隔线更深，空着的一段也看得出是一根条 */
+    --bireel-track: light-dark(oklch(0.88 0.01 80), oklch(0.34 0.01 70));
   }
 }
 
@@ -25,26 +34,307 @@ body {
   color: var(--ui-foreground);
   caret-color: var(--ui-primary);
   accent-color: var(--ui-primary);
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-font-size);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 品牌标记：场记板图标用主色 */
+/* 字号阶梯：产品界面用 1.125–1.25 的小比例 */
+.app h1 {
+  font-size: 1.375rem;
+  font-weight: 650;
+}
+
+.app h2 {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.app h3 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.muted,
+.job-meta,
+.stage-detail,
+.jobs-count,
+.check-summary,
+.jobs-empty p + p {
+  color: var(--ui-muted-foreground);
+}
+
+.job-meta,
+.stage-detail,
+.stage-value,
+.jobs-count {
+  font-size: 0.8125rem;
+}
+
+.app code {
+  font-family: var(--ui-font-mono);
+  font-size: 0.92em;
+}
+
+/* 顶栏 */
+.topbar {
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.brand {
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+
 .brand svg.lucide {
   color: var(--ui-primary);
 }
 
-/* 当前页的导航按钮：主色细描边 + 淡琥珀底，不用实心，把实心留给每页唯一的主操作 */
-.topbar nav [aria-current='page'] {
-  border-color: var(--ui-primary);
-  background: color-mix(in oklch, var(--ui-primary) 12%, transparent);
+/* 导航：去掉按钮外框，当前页用底部琥珀线，不用实心，把实心留给每页唯一的主操作 */
+.topbar nav [data-slot='button'] {
+  border-color: transparent;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ui-muted-foreground);
+
+  &:hover:not([data-disabled]) {
+    background: transparent;
+    color: var(--ui-foreground);
+  }
 }
 
-/* 翻译未配置 / 工具可更新：琥珀细描边 + 琥珀图标，提示「仍可使用，但有一项需要处理」，不用实心琥珀 */
+.topbar nav [aria-current='page'] {
+  border-bottom-color: var(--ui-primary);
+  color: var(--ui-foreground);
+}
+
+/* 环境状态：就绪时安静，只是一行带绿勾的文字；有问题时才有边框 */
+[data-environment-check] {
+  border-color: transparent;
+  background: transparent;
+}
+
+[data-environment-check='ready'] {
+  color: var(--ui-muted-foreground);
+}
+
+[data-environment-check='ready'] svg.lucide {
+  color: var(--bireel-success);
+}
+
+/* 翻译未配置 / 工具可更新：墨色细描边，提示「仍可使用，但有一项需要处理」。琥珀只留给主操作、当前导航和焦点 */
 [data-environment-check='translation_unconfigured'],
 [data-environment-check='tools_outdated'] {
-  border-color: var(--ui-primary);
+  border-color: var(--ui-input);
+  color: var(--ui-foreground);
 }
 
-[data-environment-check='translation_unconfigured'] svg.lucide,
-[data-environment-check='tools_outdated'] svg.lucide {
-  color: var(--ui-primary);
+[data-environment-check='tools_missing'] {
+  border-color: var(--ui-destructive);
+  color: var(--ui-destructive);
+}
+
+/* 次要操作：无框按钮 */
+.app [data-slot='button'][data-variant='ghost'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-muted-foreground);
+
+  &:hover:not([data-disabled]) {
+    background: var(--ui-muted);
+    color: var(--ui-foreground);
+  }
+}
+
+/* 失败提示：红色细框 + 极淡红底，图标和文字用红 */
+:is(.banner, .job-alert)[data-tone='failed'] {
+  border: 1px solid color-mix(in oklab, var(--ui-destructive) 35%, var(--ui-background));
+  background: color-mix(in oklab, var(--ui-destructive) 6%, var(--ui-background));
+}
+
+:is(.banner, .job-alert)[data-tone='failed'] > p:first-child {
+  color: var(--ui-destructive);
+}
+
+:is(.banner, .job-alert)[data-tone='failed'] strong {
+  font-weight: 600;
+}
+
+.job-alert:not([data-tone]) {
+  border: 1px solid var(--ui-border);
+}
+
+.choice-warning {
+  color: var(--ui-foreground);
+}
+
+.job-alert-note {
+  color: var(--ui-foreground);
+}
+
+/* 链接栏 */
+.link-bar [data-slot='input'] {
+  font-size: 0.9375rem;
+}
+
+/* 解析结果：上下细线分组，不用卡片 */
+.choice {
+  border-block: 1px solid var(--ui-border);
+}
+
+.choice-thumb,
+.job-thumb {
+  background: var(--ui-muted);
+  color: var(--ui-muted-foreground);
+}
+
+.choice-title h2 {
+  font-size: 1.125rem;
+}
+
+/* 任务列表 */
+.jobs-count {
+  font-weight: 500;
+}
+
+.job + .job {
+  border-top: 1px solid var(--ui-border);
+}
+
+.job-status {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.job-status[data-tone='failed'] {
+  color: var(--ui-destructive);
+}
+
+.job-status[data-tone='done'] {
+  color: var(--bireel-success);
+}
+
+.job-status:is([data-tone='waiting'], [data-tone='cancelled']) {
+  color: var(--ui-muted-foreground);
+}
+
+/* 两段进度 */
+.stage-name {
+  font-weight: 600;
+}
+
+.stage-value {
+  color: var(--ui-muted-foreground);
+}
+
+.stage [data-slot='progress-value'] {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.stage-bar,
+.stage [data-slot='progress-track'] {
+  background: var(--bireel-track);
+}
+
+.stage [data-slot='progress-indicator'] {
+  background: var(--bireel-progress);
+}
+
+.stage [data-slot='progress-indicator'][data-indeterminate] {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklab, var(--bireel-progress) 40%, transparent) 0 0.25rem,
+    transparent 0.25rem 0.5rem
+  );
+}
+
+.stage[data-stage-state='done'] .stage-bar > span {
+  background: var(--bireel-success);
+}
+
+.stage[data-stage-state='done'] .stage-value {
+  color: var(--bireel-success);
+}
+
+.stage[data-stage-state='failed'] .stage-bar > span {
+  background: var(--ui-destructive);
+}
+
+.stage[data-stage-state='failed'] :is(.stage-name, .stage-value) {
+  color: var(--ui-destructive);
+}
+
+.stage[data-stage-state='skipped'] .stage-bar {
+  background: repeating-linear-gradient(90deg, var(--bireel-track) 0 0.375rem, transparent 0.375rem 0.625rem);
+}
+
+.stage:is([data-stage-state='waiting'], [data-stage-state='skipped'], [data-stage-state='cancelled']) .stage-name {
+  color: var(--ui-muted-foreground);
+  font-weight: 500;
+}
+
+/* 设置清单 */
+.check + .check {
+  border-top: 1px solid var(--ui-border);
+}
+
+.check:last-of-type {
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.check h2 {
+  font-size: inherit;
+}
+
+.check-trigger[data-slot='collapsible-trigger'] {
+  font-size: 0.9375rem;
+}
+
+.check-title {
+  font-weight: 600;
+}
+
+.check-summary {
+  font-weight: 400;
+  font-size: 0.8125rem;
+}
+
+.check-chevron {
+  color: var(--ui-muted-foreground);
+  transition: rotate 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.check-trigger[data-open] .check-chevron {
+  rotate: 180deg;
+}
+
+.check-panel[data-slot='collapsible-panel'] {
+  color: var(--ui-foreground);
+}
+
+.check[data-check-state='ok'] .check-icon {
+  color: var(--bireel-success);
+}
+
+.check[data-check-state='warn'] .check-icon {
+  color: var(--ui-foreground);
+}
+
+.check[data-check-state='failed'] .check-icon,
+.check[data-check-state='failed'] .check-summary {
+  color: var(--ui-destructive);
+}
+
+.check:is([data-check-state='optional'], [data-check-state='pending']) .check-icon {
+  color: var(--ui-muted-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .check-chevron {
+    transition: none;
+  }
 }

@@ -3,7 +3,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/react/password-input';
-import { AlertCircle, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, Sparkles, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, Eye, EyeOff, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL, type DeepSeekTestResponse } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
@@ -51,12 +51,8 @@ export function DeepSeekSection({
   };
 
   return (
-    <section>
-      <h2>
-        <KeyRound />
-        DeepSeek 翻译配置
-      </h2>
-      <p>用于将非中文字幕翻译为中英双语 .ass 字幕；默认使用 deepseek-flash 并关闭思考模式</p>
+    <div className="check-content">
+      <p className="muted">把非中文字幕翻译成双语 .ass 字幕时使用；中文字幕不需要。</p>
       {hasSavedKey ? (
         <p>
           <span>已配置</span> <span>{settings?.deepseek.apiKeyMasked}</span>
@@ -136,6 +132,6 @@ export function DeepSeekSection({
           </Field>
         </CollapsiblePanel>
       </Collapsible>
-    </section>
+    </div>
   );
 }

@@ -7,7 +7,7 @@ import { ytDlpReporting } from '../helpers/fakeManagedBinaries.js';
 import { startGatedProxy } from '../helpers/gatedProxy.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createDeepSeekStubServer, createTestApp } from '../helpers/testEnv.js';
-import { clickWhenEnabled } from '../helpers/uiActions.js';
+import { clickWhenEnabled, expandSettingsChecklist } from '../helpers/uiActions.js';
 
 describe('设置页表单', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
@@ -21,6 +21,7 @@ describe('设置页表单', () => {
     const backend = await createTestApp(options);
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
       expect(screen.getByText('2026.08.19')).toBeInTheDocument();
@@ -52,6 +53,7 @@ describe('设置页表单', () => {
     await backend.app.settingsStore.update({ deepseek: { apiKey: 'sk-saved-secret-1234' } });
     cleanup();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
     await screen.findByText('已配置');
 
     const apiKey = screen.getByLabelText('DeepSeek API Key');
@@ -84,6 +86,8 @@ describe('设置页表单', () => {
     });
 
     render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
       expect(screen.getByText('已配置')).toBeInTheDocument();
@@ -253,6 +257,7 @@ describe('设置页表单', () => {
       return true;
     });
     render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
       expect(screen.getByText('2026.08.19')).toBeInTheDocument();

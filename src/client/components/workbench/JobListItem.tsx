@@ -1,20 +1,29 @@
 import { Button } from '@ui-sdk/react/button';
-import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack, ProgressValue } from '@ui-sdk/react/progress';
+import { Progress, ProgressIndicator, ProgressTrack, ProgressValue } from '@ui-sdk/react/progress';
 import {
   AlertTriangle,
   ArrowRight,
   Ban,
   CheckCircle2,
+  Film,
   FolderOpen,
   RefreshCw,
   RotateCcw,
   Trash2,
   XCircle,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import type { Job } from '../../../shared/types.js';
 import type { ExecutableJobCommand, JobCommandAvailability, OfferedJobCommands } from '../../appStore/index.js';
-import { formatJobSubtitleSummary, JOB_STATUS_LABEL } from './jobDisplay.js';
+import {
+  downloadStage,
+  formatJobSubtitleSummary,
+  JOB_STATUS_LABEL,
+  JOB_TONE,
+  type StageView,
+  translationStage,
+} from './jobDisplay.js';
 
 function disabledNotice(availability: JobCommandAvailability | undefined): ErrorNotice | undefined {
   return availability?.disabled ? errorNoticeForCode(availability.reason.code, availability.reason.message) : undefined;
@@ -29,127 +38,337 @@ export interface JobListItemProps {
   onNavigateSettings: () => void;
 }
 
-export function JobListItem({ job, commands, commandError, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
-  const notice = commandError ?? disabledNotice(commands.retryDownload) ?? disabledNotice(commands.retryTranslation);
+export function JobListItem(props: JobListItemProps) {
+  return props.job.status === 'completed' ? <CompletedJobRow {...props} /> : <ActiveJobItem {...props} />;
+}
+
+function JobThumbnail({ job }: { job: Job }) {
+  return job.thumbnailUrl ? (
+    <img className="job-thumb" src={job.thumbnailUrl} alt="" loading="lazy" />
+  ) : (
+    <span className="job-thumb" data-empty="">
+      <Film aria-hidden="true" />
+    </span>
+  );
+}
+
+function JobMeta({ job, children }: { job: Job; children?: ReactNode }) {
+  return (
+    <p className="job-meta">
+      <span>{job.qualityLabel}</span>
+      <span>{formatJobSubtitleSummary(job.subtitleTrack)}</span>
+      {job.durationText && <span>{job.durationText}</span>}
+      {children}
+    </p>
+  );
+}
+
+function StatusLabel({ job }: { job: Job }) {
+  const tone = JOB_TONE[job.status];
+  return (
+    <span className="job-status" data-tone={tone}>
+      {tone === 'done' && <CheckCircle2 aria-hidden="true" />}
+      {tone === 'failed' && <XCircle aria-hidden="true" />}
+      {JOB_STATUS_LABEL[job.status]}
+    </span>
+  );
+}
+
+function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; onNavigateSettings: () => void }) {
+  return (
+    <div role="alert" className="job-alert">
+      <p>
+        <AlertTriangle aria-hidden="true" />
+        <span>{notice.message}</span>
+      </p>
+      {notice.needsSettingsFix && (
+        <Button onClick={onNavigateSettings}>
+          前往设置
+          <ArrowRight aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type RetryProps = Pick<JobListItemProps, 'commands' | 'onRun'> & { onlyEnabled?: boolean };
+
+function RetryDownloadButton({ commands, onRun, onlyEnabled }: RetryProps) {
+  if (!commands.retryDownload || (onlyEnabled && commands.retryDownload.disabled)) return null;
+  return (
+    <Button disabled={commands.retryDownload.disabled} onClick={() => onRun('retryDownload')}>
+      <RotateCcw aria-hidden="true" />
+      重试下载
+    </Button>
+  );
+}
+
+function RetryTranslationButton({ commands, onRun, onlyEnabled }: RetryProps) {
+  if (!commands.retryTranslation || (onlyEnabled && commands.retryTranslation.disabled)) return null;
+  return (
+    <Button disabled={commands.retryTranslation.disabled} onClick={() => onRun('retryTranslation')}>
+      <RefreshCw aria-hidden="true" />
+      仅重试翻译
+    </Button>
+  );
+}
+
+function OpenFolderButton({ commands, onRun }: Pick<JobListItemProps, 'commands' | 'onRun'>) {
+  if (!commands.openVideoFolder) return null;
+  return (
+    <Button onClick={() => onRun('openVideoFolder')}>
+      <FolderOpen aria-hidden="true" />
+      打开所在文件夹
+    </Button>
+  );
+}
+
+function DeleteButton({ commands, onDelete }: Pick<JobListItemProps, 'commands' | 'onDelete'>) {
+  if (!commands.delete) return null;
+  return (
+    <Button data-variant="ghost" onClick={onDelete}>
+      <Trash2 aria-hidden="true" />
+      删除
+    </Button>
+  );
+}
+
+function StageBar({ stage }: { stage: StageView }) {
+  return (
+    <span className="stage-bar" data-stage-state={stage.state} aria-hidden="true">
+      <span />
+    </span>
+  );
+}
+
+function DownloadStage({ job, children }: { job: Job; children?: ReactNode }) {
+  const stage = downloadStage(job);
+  const progress = job.downloadProgress;
+  if (stage.state === 'active') {
+    const detail = [
+      progress.downloadedText && progress.totalSizeText
+        ? `${progress.downloadedText} / ${progress.totalSizeText}`
+        : progress.totalSizeText,
+      progress.speedText,
+      progress.etaText && `剩余 ${progress.etaText}`,
+    ].filter(Boolean);
+    return (
+      <li className="stage" data-stage-state="active">
+        <Progress
+          aria-label="下载进度"
+          value={progress.percent}
+          format={{ style: 'percent', maximumFractionDigits: 1 }}
+        >
+          <span className="stage-name">下载</span>
+          {progress.percent === null ? <span className="stage-value">准备中…</span> : <ProgressValue />}
+          <ProgressTrack>
+            <ProgressIndicator />
+          </ProgressTrack>
+        </Progress>
+        {detail.length > 0 && <p className="stage-detail">{detail.join(' · ')}</p>}
+      </li>
+    );
+  }
+  return (
+    <StaticStage name="下载" stage={stage}>
+      {children}
+    </StaticStage>
+  );
+}
+
+function TranslationStage({ job, children }: { job: Job; children?: ReactNode }) {
+  const stage = translationStage(job);
   const translation = job.translationProgress;
+  if (stage.state === 'active') {
+    const counting = translation?.phase === 'translating' && translation.totalCues > 0;
+    return (
+      <li className="stage" data-stage-state="active">
+        <Progress
+          aria-label="翻译进度"
+          value={counting ? translation.completedCues : null}
+          max={counting ? translation.totalCues : 100}
+          format={{ style: 'percent' }}
+        >
+          <span className="stage-name">翻译</span>
+          {counting ? <ProgressValue /> : <span className="stage-value">正在分析全文…</span>}
+          <ProgressTrack>
+            <ProgressIndicator />
+          </ProgressTrack>
+        </Progress>
+        {counting && (
+          <p className="stage-detail">
+            {translation.completedCues} / {translation.totalCues} 条
+          </p>
+        )}
+      </li>
+    );
+  }
+  const partial =
+    translation && stage.state !== 'done' && stage.state !== 'skipped'
+      ? `已翻译 ${translation.completedCues} / ${translation.totalCues} 条`
+      : null;
+  return (
+    <StaticStage name="翻译" stage={stage} detail={partial}>
+      {children}
+    </StaticStage>
+  );
+}
+
+function StaticStage({
+  name,
+  stage,
+  detail,
+  children,
+}: {
+  name: string;
+  stage: StageView;
+  detail?: string | null;
+  children?: ReactNode;
+}) {
+  return (
+    <li className="stage" data-stage-state={stage.state}>
+      <div className="stage-head">
+        <span className="stage-name">{name}</span>
+        <span className="stage-value">{stage.label}</span>
+      </div>
+      <StageBar stage={stage} />
+      {detail && <p className="stage-detail">{detail}</p>}
+      {children}
+    </li>
+  );
+}
+
+function FailureBlock({
+  stageName,
+  message,
+  notice,
+  retry,
+  onNavigateSettings,
+}: {
+  stageName: string;
+  message: string | null;
+  notice: ErrorNotice | undefined;
+  retry: ReactNode;
+  onNavigateSettings: () => void;
+}) {
+  return (
+    <div role="alert" className="job-alert" data-tone="failed">
+      <p>
+        <AlertTriangle aria-hidden="true" />
+        <span>
+          {!message?.startsWith(`${stageName}失败`) && (
+            <strong>{message ? `${stageName}失败：` : `${stageName}失败`}</strong>
+          )}
+          {message}
+        </span>
+      </p>
+      {notice && <p className="job-alert-note">{notice.message}</p>}
+      <div className="job-actions">
+        {retry}
+        {notice?.needsSettingsFix && (
+          <Button onClick={onNavigateSettings}>
+            前往设置
+            <ArrowRight aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ActiveJobItem({ job, commands, commandError, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
+  const downloadFailed = job.status === 'download_failed';
+  const translationFailed = job.status === 'translation_failed';
+  const failedRetry = downloadFailed
+    ? commands.retryDownload
+    : translationFailed
+      ? commands.retryTranslation
+      : undefined;
+  const notice = commandError ?? disabledNotice(failedRetry);
+  const failure = (stageName: string, retry: ReactNode) => (
+    <FailureBlock
+      stageName={stageName}
+      message={job.errorMessage}
+      notice={notice}
+      retry={retry}
+      onNavigateSettings={onNavigateSettings}
+    />
+  );
 
   return (
-    <article aria-label={`任务 ${job.title}`}>
-      <div className="job-head">
-        <h3>{job.title}</h3>
-        <span>
-          {job.status === 'completed' && <CheckCircle2 aria-hidden="true" />}
-          {(job.status === 'download_failed' || job.status === 'translation_failed') && <XCircle aria-hidden="true" />}
-          {JOB_STATUS_LABEL[job.status]}
-        </span>
-      </div>
-      <div className="row">
-        <span>{job.videoId}</span> <span>{job.qualityLabel}</span>{' '}
-        <span>{formatJobSubtitleSummary(job.subtitleTrack)}</span>
-        {job.durationText && <span> {job.durationText}</span>}
-      </div>
-
-      <div className="row">
-        {commands.cancel && (
-          <Button onClick={() => onRun('cancel')}>
-            <Ban aria-hidden="true" />
-            取消
-          </Button>
-        )}
-        {commands.retryDownload && (
-          <Button disabled={commands.retryDownload.disabled} onClick={() => onRun('retryDownload')}>
-            <RotateCcw aria-hidden="true" />
-            重试下载
-          </Button>
-        )}
-        {commands.retryTranslation && (
-          <Button disabled={commands.retryTranslation.disabled} onClick={() => onRun('retryTranslation')}>
-            <RefreshCw aria-hidden="true" />
-            仅重试翻译
-          </Button>
-        )}
-        {commands.openVideoFolder && (
-          <Button onClick={() => onRun('openVideoFolder')}>
-            <FolderOpen aria-hidden="true" />
-            打开所在文件夹
-          </Button>
-        )}
-        {commands.delete && (
-          <Button onClick={onDelete}>
-            <Trash2 aria-hidden="true" />
-            删除
-          </Button>
-        )}
-      </div>
-
-      {job.status === 'downloading' && (
-        <div>
-          <Progress value={job.downloadProgress.percent} format={{ style: 'percent', maximumFractionDigits: 1 }}>
-            <ProgressLabel>下载进度</ProgressLabel>
-            <ProgressValue />
-            <ProgressTrack>
-              <ProgressIndicator />
-            </ProgressTrack>
-          </Progress>
-          {job.downloadProgress.percent === null && <span>准备中…</span>}
-          {job.downloadProgress.speedText && <span> {job.downloadProgress.speedText}</span>}
-          {job.downloadProgress.totalSizeText && <span> {job.downloadProgress.totalSizeText}</span>}
-          {job.downloadProgress.etaText && <span> 剩余 {job.downloadProgress.etaText}</span>}
+    <article aria-label={`任务 ${job.title}`} className="job" data-tone={JOB_TONE[job.status]}>
+      <JobThumbnail job={job} />
+      <div className="job-body">
+        <div className="job-head">
+          <h3>{job.title}</h3>
+          <StatusLabel job={job} />
         </div>
-      )}
+        <JobMeta job={job} />
 
-      {job.status === 'queued_download' && <p>排队等待中，前序视频下载完成后自动开始…</p>}
+        <ol className="pipeline" aria-label="任务阶段">
+          <DownloadStage job={job}>
+            {downloadFailed && failure('下载', <RetryDownloadButton commands={commands} onRun={onRun} />)}
+          </DownloadStage>
+          <TranslationStage job={job}>
+            {translationFailed && failure('翻译', <RetryTranslationButton commands={commands} onRun={onRun} />)}
+          </TranslationStage>
+        </ol>
 
-      {job.status === 'queued_translation' && <p>视频与原文字幕已落盘，等待进入双语字幕翻译队列…</p>}
+        {job.errorMessage && !downloadFailed && !translationFailed && (
+          <div role="alert" className="job-alert" data-tone="failed">
+            <p>
+              <AlertTriangle aria-hidden="true" />
+              <span>{job.errorMessage}</span>
+            </p>
+          </div>
+        )}
 
-      {job.status === 'translating' && translation?.phase === 'preAnalyzing' && <p>正在分析全文…</p>}
+        {notice && !downloadFailed && !translationFailed && (
+          <CommandNotice notice={notice} onNavigateSettings={onNavigateSettings} />
+        )}
 
-      {job.status === 'translating' && translation?.phase === 'translating' && (
-        <div>
-          <Progress
-            value={translation.totalCues > 0 ? translation.completedCues : null}
-            max={translation.totalCues > 0 ? translation.totalCues : 100}
-            format={{ style: 'percent' }}
-          >
-            <ProgressLabel>翻译进度</ProgressLabel>
-            <ProgressValue />
-            <ProgressTrack>
-              <ProgressIndicator />
-            </ProgressTrack>
-          </Progress>
-          <span>
-            {translation.completedCues} / {translation.totalCues} 条
-          </span>
-        </div>
-      )}
-
-      {job.status !== 'translating' && translation && (
-        <p>
-          {job.status === 'completed'
-            ? `双语字幕已生成（.ass）：共翻译 ${translation.completedCues} / ${translation.totalCues} 条`
-            : `翻译进度：${translation.completedCues} / ${translation.totalCues} 条`}
-        </p>
-      )}
-
-      {job.errorMessage && (
-        <div role="alert">
-          <AlertTriangle aria-hidden="true" />
-          <span>{job.errorMessage}</span>
-        </div>
-      )}
-
-      {notice && (
-        <div role="alert">
-          <AlertTriangle aria-hidden="true" />
-          <span>{notice.message}</span>
-          {notice.needsSettingsFix && (
-            <Button onClick={onNavigateSettings}>
-              前往设置
-              <ArrowRight aria-hidden="true" />
+        <div className="job-actions">
+          {commands.cancel && (
+            <Button onClick={() => onRun('cancel')}>
+              <Ban aria-hidden="true" />
+              取消
             </Button>
           )}
+          {!downloadFailed && <RetryDownloadButton commands={commands} onRun={onRun} onlyEnabled />}
+          {!translationFailed && <RetryTranslationButton commands={commands} onRun={onRun} onlyEnabled />}
+          <OpenFolderButton commands={commands} onRun={onRun} />
+          <DeleteButton commands={commands} onDelete={onDelete} />
         </div>
-      )}
+      </div>
+    </article>
+  );
+}
+
+function CompletedJobRow({ job, commands, commandError, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
+  const notice = commandError;
+  const translation = job.translationProgress;
+  return (
+    <article aria-label={`任务 ${job.title}`} className="job" data-tone="done" data-compact="">
+      <JobThumbnail job={job} />
+      <div className="job-body">
+        <div className="job-head">
+          <h3>{job.title}</h3>
+          <StatusLabel job={job} />
+        </div>
+        <JobMeta job={job}>
+          {translation && (
+            <span>
+              双语字幕 {translation.completedCues} / {translation.totalCues} 条
+            </span>
+          )}
+        </JobMeta>
+        {notice && <CommandNotice notice={notice} onNavigateSettings={onNavigateSettings} />}
+      </div>
+      <div className="job-actions">
+        <OpenFolderButton commands={commands} onRun={onRun} />
+        <RetryTranslationButton commands={commands} onRun={onRun} onlyEnabled />
+        <DeleteButton commands={commands} onDelete={onDelete} />
+      </div>
     </article>
   );
 }

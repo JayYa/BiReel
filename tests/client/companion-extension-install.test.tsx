@@ -2,6 +2,7 @@ import path from 'node:path';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
 import { companionExtensionOrigin, pushCookies } from '../helpers/companionExtension.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -22,6 +23,8 @@ describe('Settings page Companion Extension install guidance (against real backe
     harnesses.push(backend);
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeEnabled();
     });
@@ -45,6 +48,8 @@ describe('Settings page Companion Extension install guidance (against real backe
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
 
+    await expandSettingsChecklist(userEvent.setup());
+
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /扩展同步/ })).toBeChecked();
     });
@@ -59,6 +64,8 @@ describe('Settings page Companion Extension install guidance (against real backe
     expect((await pushCookies(backend.baseUrl, [], await companionExtensionOrigin())).status).toBe(200);
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
 
     await waitFor(() => {
       expect(screen.getByText(/浏览器中未登录 YouTube/)).toBeInTheDocument();

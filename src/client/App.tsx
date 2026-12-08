@@ -1,4 +1,4 @@
-import { AlertTriangle, Clapperboard, LayoutDashboard, Settings } from 'lucide-react';
+import { AlertTriangle, Clapperboard } from 'lucide-react';
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -71,29 +71,24 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <p>
-            <Clapperboard aria-hidden="true" />
-            <strong>BiReel</strong>
-          </p>
-          <p>YouTube 双语字幕视频下载</p>
-        </div>
+        <p className="brand">
+          <Clapperboard aria-hidden="true" />
+          <strong>BiReel</strong>
+        </p>
 
         <nav aria-label="主导航">
           <Button
             aria-current={activeTab === 'workbench' ? 'page' : undefined}
             onClick={() => onSelectTab('workbench')}
           >
-            <LayoutDashboard />
             工作台
           </Button>
           <Button aria-current={activeTab === 'settings' ? 'page' : undefined} onClick={() => onSelectTab('settings')}>
-            <Settings />
             设置
           </Button>
         </nav>
 
-        <div>
+        <div className="topbar-status">
           {environmentCheck ? (
             <EnvironmentCheckBadge
               environmentCheck={environmentCheck}
@@ -101,14 +96,14 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
               onOpenSettings={() => onSelectTab('settings')}
             />
           ) : (
-            <span>体检中…</span>
+            <span className="muted">体检中…</span>
           )}
         </div>
       </header>
 
-      <main className="stack">
+      <main className="page">
         {loadError && (
-          <div role="alert">
+          <div role="alert" className="banner" data-tone="failed">
             <p>
               <AlertTriangle aria-hidden="true" />
               {loadError}

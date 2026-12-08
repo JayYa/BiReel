@@ -1,30 +1,45 @@
-import { ListVideo } from 'lucide-react';
+import { Button } from '@ui-sdk/react/button';
+import { useState } from 'react';
 import type { Job } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
+import { ClearCompletedDialog } from './ClearCompletedDialog.js';
 import { JobListItem } from './JobListItem.js';
+import { sortJobsForAttention } from './jobDisplay.js';
 
 export interface JobListProps {
+  setupNeeded: boolean;
   onRequestDelete: (job: Job) => void;
   onNavigateSettings: () => void;
 }
 
-export function JobList({ onRequestDelete, onNavigateSettings }: JobListProps) {
+export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: JobListProps) {
   const store = useAppStore();
   const { jobs, jobCommandErrors } = useAppStoreSnapshot();
+  const [clearOpen, setClearOpen] = useState(false);
+  const sorted = sortJobsForAttention(jobs);
+  const completed = jobs.filter((job) => job.status === 'completed');
+
   return (
-    <section aria-label="任务列表">
-      <h2>
-        <ListVideo aria-hidden="true" />
-        任务列表
-      </h2>
-      <p>下载队列与翻译队列独立串行执行（互不阻塞），进度与状态通过实时推送同步</p>
-      <span>共 {jobs.length} 条</span>
+    <section aria-label="任务列表" className="jobs">
+      <div className="jobs-head">
+        <h2>任务</h2>
+        {jobs.length > 0 && <span className="jobs-count">{jobs.length}</span>}
+      </div>
 
       {jobs.length === 0 ? (
-        <p>暂无下载任务。请在上方粘贴 YouTube 链接解析后点击「开始下载」。</p>
+        setupNeeded ? (
+          <div className="jobs-empty">
+            <p>还没有任务。下载前需要先按上方提示完成设置。</p>
+          </div>
+        ) : (
+          <div className="jobs-empty">
+            <p>还没有任务。在上方粘贴一个 YouTube 链接开始。</p>
+            <p>完成后，视频和同名的双语字幕放在同一个文件夹里，本地播放器打开视频会自动加载字幕。</p>
+          </div>
+        )
       ) : (
-        <div className="stack-tight job-list">
-          {jobs.map((job) => (
+        <div className="job-list">
+          {sorted.map((job) => (
             <JobListItem
               key={job.id}
               job={job}
@@ -40,6 +55,25 @@ export function JobList({ onRequestDelete, onNavigateSettings }: JobListProps) {
           ))}
         </div>
       )}
+
+      {completed.length >= 2 && (
+        <div className="jobs-foot">
+          <Button data-variant="ghost" onClick={() => setClearOpen(true)}>
+            清除已完成（{completed.length}）
+          </Button>
+        </div>
+      )}
+
+      <ClearCompletedDialog
+        open={clearOpen}
+        count={completed.length}
+        onClose={() => setClearOpen(false)}
+        onConfirm={async () => {
+          for (const job of completed) {
+            await store.deleteJob(job.id, { deleteFiles: false });
+          }
+        }}
+      />
     </section>
   );
 }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
 import { isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
@@ -28,6 +29,8 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     harnesses.push(backend);
 
     const { unmount } = render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
 
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
@@ -81,6 +84,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
 
     unmount();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /Firefox/ })).toBeChecked();
     });
@@ -99,6 +103,8 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     harnesses.push(backend);
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });
@@ -134,6 +140,8 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     await backend.restart();
 
     const { unmount } = render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     const notice = await screen.findByRole('note', { name: 'Cookie Source 已迁移' });
     expect(notice).toHaveTextContent('配套扩展');
     expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
@@ -144,6 +152,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     });
     unmount();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });
@@ -168,6 +177,8 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     const user = userEvent.setup();
 
     render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await screen.findByRole('note', { name: 'Cookie Source 已迁移' });
     await ackSent.promise;
     const persisted = await readJson(await fetch(`${proxyUrl}/api/settings`), isPublicSettings);
@@ -176,6 +187,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     const nav = screen.getByRole('navigation', { name: '主导航' });
     await user.click(within(nav).getByRole('button', { name: '工作台' }));
     await user.click(within(nav).getByRole('button', { name: '设置' }));
+    await expandSettingsChecklist(userEvent.setup());
 
     expect(await screen.findByRole('radio', { name: /不使用/ })).toBeChecked();
     expect(screen.queryByRole('note', { name: 'Cookie Source 已迁移' })).not.toBeInTheDocument();
@@ -204,6 +216,8 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     const user = userEvent.setup();
 
     render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await screen.findByRole('note', { name: 'Cookie Source 已迁移' });
     await waitFor(() => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
@@ -227,6 +241,7 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     const nav = screen.getByRole('navigation', { name: '主导航' });
     await user.click(within(nav).getByRole('button', { name: '工作台' }));
     await user.click(within(nav).getByRole('button', { name: '设置' }));
+    await expandSettingsChecklist(userEvent.setup());
 
     expect(await screen.findByRole('radio', { name: /不使用/ })).toBeChecked();
     expect(screen.queryByRole('note', { name: 'Cookie Source 已迁移' })).not.toBeInTheDocument();

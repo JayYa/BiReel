@@ -387,7 +387,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
       race.endOldRun();
       race.endNewRun();
       await waitForCondition(async () => (await statusOf(race.harness, race.job.id)) === 'completed');
-      const done = await race.harness.app.jobLedger.getById(race.job.id);
+      const done = await race.harness.app.jobs.getJob(race.job.id);
       expect(await fs.readFile(done?.output.videoFilePath ?? '', 'utf8')).toBe('fresh-video');
       expect(race.fakeYtDlp.calls.filter((c) => c.action === 'download')).toHaveLength(2);
     } finally {
@@ -413,8 +413,8 @@ describe('Job lifecycle: cancel races (integration)', () => {
     try {
       race.endOldRun();
       await race.newRunStarted;
-      await race.harness.app.jobLedger.flush();
-      const running = await race.harness.app.jobLedger.getById(race.job.id);
+      await race.harness.app.jobs.flush();
+      const running = await race.harness.app.jobs.getJob(race.job.id);
       expect(running?.status).toBe('downloading');
       expect(running?.errorMessage).toBeNull();
     } finally {
@@ -460,8 +460,8 @@ describe('Job lifecycle: cancel races (integration)', () => {
 
       await downloadFinished.promise;
       await new Promise((resolve) => setImmediate(resolve));
-      await app.app.jobLedger.flush();
-      const latest = await app.app.jobLedger.getById(job.id);
+      await app.app.jobs.flush();
+      const latest = await app.app.jobs.getJob(job.id);
       expect(latest?.status).toBe('cancelled');
       expect(latest?.errorMessage).toBeNull();
     } finally {

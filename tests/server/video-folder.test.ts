@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import {
   EN_TRACK,
+  makeDownloadDir,
   makeFixture,
   makeVideoFolders,
   removeTempRoots,
@@ -14,6 +15,62 @@ import {
 afterEach(async () => {
   vi.restoreAllMocks();
   await removeTempRoots();
+});
+
+describe('prepareDownloadRoot', () => {
+  it('rejects a blank or relative Download Root', async () => {
+    const videos = makeVideoFolders();
+
+    await expect(videos.prepareDownloadRoot('   ')).resolves.toEqual({
+      ok: false,
+      message: '尚未配置默认下载路径，请先前往「设置」页选择有效的默认下载目录。',
+    });
+    await expect(videos.prepareDownloadRoot('relative/downloads')).resolves.toEqual({
+      ok: false,
+      message: '默认下载路径不是有效的绝对路径，请前往「设置」页重新选择默认下载目录。',
+    });
+  });
+
+  it('accepts an existing directory with surrounding whitespace and creates a missing nested Download Root', async () => {
+    const root = await makeDownloadDir();
+    const videos = makeVideoFolders();
+
+    await expect(videos.prepareDownloadRoot(`  ${root}  `)).resolves.toEqual({ ok: true, path: root });
+
+    const nested = path.join(root, 'nested', 'downloads');
+    await expect(videos.prepareDownloadRoot(nested)).resolves.toEqual({ ok: true, path: nested });
+    expect((await fs.stat(nested)).isDirectory()).toBe(true);
+  });
+
+  it('rejects a Download Root that points to a regular file', async () => {
+    const root = await makeDownloadDir();
+    const filePath = path.join(root, 'not-a-dir.txt');
+    await fs.writeFile(filePath, 'content', 'utf8');
+
+    await expect(makeVideoFolders().prepareDownloadRoot(filePath)).resolves.toEqual({
+      ok: false,
+      message: `默认下载路径指向的不是文件夹（${filePath}），请前往「设置」页重新选择有效的默认下载目录。`,
+    });
+  });
+
+  it('reports access errors and directory creation failures cleanly', async () => {
+    const root = await makeDownloadDir();
+    const blocked = path.join(root, 'blocked');
+    failFsCallFor('stat', blocked, 'EACCES');
+
+    await expect(makeVideoFolders().prepareDownloadRoot(blocked)).resolves.toEqual({
+      ok: false,
+      message: `无法访问默认下载路径（${blocked}），请前往「设置」页重新选择有效的默认下载目录。`,
+    });
+
+    const uncreatable = path.join(root, 'cannot-create');
+    failFsCallFor('mkdir', uncreatable, 'EACCES');
+
+    await expect(makeVideoFolders().prepareDownloadRoot(uncreatable)).resolves.toEqual({
+      ok: false,
+      message: `无法创建默认下载目录（${uncreatable}），请前往「设置」页重新选择有效的默认下载目录。`,
+    });
+  });
 });
 
 describe('locate', () => {

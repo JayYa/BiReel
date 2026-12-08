@@ -1,11 +1,8 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { JobLedger } from '../../src/server/jobLedger.js';
 import { isRecord } from '../../src/shared/guards.js';
 import { isJob } from '../../src/shared/payloadGuards.js';
-import { cancelTransition, deleteTransition, retryDownloadTransition } from '../../src/shared/jobLifecycle.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
 import { isApiErrorResponse, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { readJson } from '../helpers/narrow.js';
@@ -30,12 +27,12 @@ function changeEvents(events: JobSseEvent[]): JobSseEvent[] {
   return events.filter((event) => event.type !== 'snapshot');
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('Job Ledger (HTTP + SSE)', () => {
   const { harnesses } = trackLifecycleResources();
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it('emits exactly one job_updated per applied write, with increasing revisions and updatedAt from the clock', async () => {
     const clock = createFakeClock();
@@ -162,16 +159,22 @@ describe('Job Ledger (HTTP + SSE)', () => {
   });
 });
 
-describe('Job Ledger (direct)', () => {
+describe('Job Ledger (rejected deletes)', () => {
   const { harnesses } = trackLifecycleResources();
 
-  it('rejects a removal when the Job became active after the delete check', async () => {
+  it('rejects deleting an active Job without emitting anything, then emits only the cancel', async () => {
+    const fakeYtDlp = createFakeYtDlp({
+      async download(_call, ctx) {
+        await ctx.waitForAbort();
+        return { exitCode: 1, stdout: '', stderr: 'ERROR: aborted' };
+      },
+    });
     const harness = await createTestApp({
-      fakeYtDlp: failingDownloads(),
+      fakeYtDlp,
       jobs: ({ defaultDownloadDir }) => [
         makeSeedJob({
-          id: 'ledger-race',
-          videoId: 'ledgerRace1',
+          id: 'ledger-active',
+          videoId: 'ledgerAct01',
           defaultDownloadDir,
           status: 'download_failed',
           errorMessage: '下载失败',
@@ -180,38 +183,38 @@ describe('Job Ledger (direct)', () => {
       ],
     });
     harnesses.push(harness);
-    const ledger = harness.app.jobLedger;
     const sse = connectSse(`${harness.baseUrl}/api/events`);
     try {
       await sse.ready;
-
-      const retried = await ledger.transition('ledger-race', (current) =>
-        retryDownloadTransition(
-          current,
-          { translationConfigured: true, downloadDir: { ok: true, path: harness.defaultDownloadDir } },
-          () => current.output,
-        ),
-      );
-      expect(retried).toMatchObject({ kind: 'applied', job: { status: 'queued_download' } });
-
-      const removed = await ledger.remove('ledger-race', (current) =>
-        deleteTransition(current, { videoFolderInUse: false }),
-      );
-      expect(removed).toMatchObject({ kind: 'rejected', rejection: { ok: false, code: 'JOB_IS_ACTIVE' } });
-
-      expect(await ledger.getById('ledger-race')).toMatchObject({ status: 'queued_download', revision: 5 });
-
-      const fence = await ledger.transition('ledger-race', cancelTransition);
-      expect(fence).toMatchObject({ kind: 'applied', job: { status: 'cancelled' } });
-      await waitForCondition(async () => changeEvents(sse.events).length >= 2);
-      expect(
+      const statuses = () =>
         changeEvents(sse.events).map((event) =>
-          event.type === 'job_updated' ? [event.type, event.job.status] : [event.type],
-        ),
-      ).toEqual([
-        ['job_updated', 'queued_download'],
-        ['job_updated', 'cancelled'],
+          event.type === 'job_updated' ? [event.type, event.job.status, event.job.revision] : [event.type],
+        );
+
+      const retry = await fetch(`${harness.baseUrl}/api/jobs/ledger-active/retry-download`, { method: 'POST' });
+      expect(retry.status).toBe(200);
+      await waitForCondition(() => fakeYtDlp.calls.some((call) => call.action === 'download'));
+      await waitForCondition(() => statuses().length >= 2);
+      const beforeDelete = statuses();
+      expect(beforeDelete).toEqual([
+        ['job_updated', 'queued_download', 5],
+        ['job_updated', 'downloading', 6],
       ]);
+
+      const del = await fetch(`${harness.baseUrl}/api/jobs/ledger-active`, { method: 'DELETE' });
+      expect(del.status).toBe(409);
+      expect(await readJson(del, isApiErrorResponse)).toMatchObject({ code: 'JOB_IS_ACTIVE' });
+
+      const listed = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+      expect(listed.revision).toBe(6);
+      expect(listed.jobs).toMatchObject([{ id: 'ledger-active', status: 'downloading', revision: 6 }]);
+      expect(statuses()).toEqual(beforeDelete);
+
+      const cancel = await fetch(`${harness.baseUrl}/api/jobs/ledger-active/cancel`, { method: 'POST' });
+      expect(cancel.status).toBe(200);
+      await waitForCondition(() => statuses().length > beforeDelete.length);
+      await waitForJob(harness.baseUrl, 'ledger-active', (job) => job.status === 'cancelled');
+      expect(statuses().slice(beforeDelete.length)).toEqual([['job_updated', 'cancelled', 7]]);
     } finally {
       sse.close();
     }
@@ -219,97 +222,99 @@ describe('Job Ledger (direct)', () => {
 });
 
 describe('Job Ledger (persisted file)', () => {
+  const { harnesses } = trackLifecycleResources();
+
+  async function readPersistedJobs(dataDir: string): Promise<unknown[]> {
+    const persisted: unknown = JSON.parse(await fs.readFile(path.join(dataDir, 'jobs.json'), 'utf8'));
+    const jobs: unknown[] = isRecord(persisted) && Array.isArray(persisted.jobs) ? persisted.jobs : [];
+    return jobs;
+  }
+
   it('skips unreadable entries on load but keeps them in jobs.json across saves', async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-ledger-'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const seeded = makeSeedJob({
-        id: 'ledger-legacy',
-        videoId: 'ledgerLeg01',
-        defaultDownloadDir: dataDir,
-        status: 'downloading',
-      });
-      const legacy = Object.fromEntries(Object.entries(seeded).filter(([key]) => key !== 'revision'));
-      const broken = { id: 'ledger-broken', status: 'mystery' };
-      await fs.writeFile(
-        path.join(dataDir, 'jobs.json'),
-        JSON.stringify({ version: 1, revision: 2, jobs: [legacy, broken, 'not a job'] }),
-        'utf8',
-      );
+    const broken = { id: 'ledger-broken', status: 'mystery' };
+    const harness = await createTestApp({
+      fakeYtDlp: failingDownloads(),
+      jobsFile: ({ defaultDownloadDir }) => {
+        const seeded = makeSeedJob({
+          id: 'ledger-legacy',
+          videoId: 'ledgerLeg01',
+          defaultDownloadDir,
+          status: 'downloading',
+        });
+        const legacy = Object.fromEntries(Object.entries(seeded).filter(([key]) => key !== 'revision'));
+        return { version: 1, revision: 2, jobs: [legacy, broken, 'not a job'] };
+      },
+    });
+    harnesses.push(harness);
 
-      const ledger = new JobLedger(dataDir, createFakeClock());
-      const listed = await ledger.list();
-      await ledger.flush();
+    const listed = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
 
-      expect(listed.map((job) => [job.id, job.status, job.revision])).toEqual([
-        ['ledger-legacy', 'download_failed', 3],
-      ]);
-      expect(warn).toHaveBeenCalledTimes(1);
+    expect(listed.jobs.map((job) => [job.id, job.status, job.revision])).toEqual([
+      ['ledger-legacy', 'download_failed', 3],
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const recovered = await readPersistedJobs(harness.dataDir);
+    expect(recovered.filter(isJob).map((job) => [job.id, job.status])).toEqual([['ledger-legacy', 'download_failed']]);
+    expect(recovered.slice(1)).toEqual([broken, 'not a job']);
 
-      const persisted: unknown = JSON.parse(await fs.readFile(path.join(dataDir, 'jobs.json'), 'utf8'));
-      const persistedJobs: unknown[] = isRecord(persisted) && Array.isArray(persisted.jobs) ? persisted.jobs : [];
-      expect(persistedJobs.filter(isJob).map((job) => job.id)).toEqual(['ledger-legacy']);
-      expect(persistedJobs.slice(1)).toEqual([broken, 'not a job']);
-    } finally {
-      warn.mockRestore();
-      await fs.rm(dataDir, { recursive: true, force: true });
-    }
+    const del = await fetch(`${harness.baseUrl}/api/jobs/ledger-legacy`, { method: 'DELETE' });
+    expect(del.status).toBe(200);
+    await harness.restart();
+
+    const afterDelete = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
+    expect(afterDelete.jobs).toEqual([]);
+    expect(await readPersistedJobs(harness.dataDir)).toEqual([broken, 'not a job']);
   });
 
   it('reads translation progress saved before it carried a phase as the translating phase', async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-ledger-'));
-    try {
-      const seeded = makeSeedJob({
-        id: 'ledger-old-progress',
-        videoId: 'ledgerOld01',
-        defaultDownloadDir: dataDir,
-        status: 'translation_failed',
-      });
-      const saved = { ...seeded, translationProgress: { completedCues: 4, totalCues: 9 } };
-      await fs.writeFile(
-        path.join(dataDir, 'jobs.json'),
-        JSON.stringify({ version: 1, revision: seeded.revision, jobs: [saved] }),
-        'utf8',
-      );
+    const harness = await createTestApp({
+      fakeYtDlp: failingDownloads(),
+      jobsFile: ({ defaultDownloadDir }) => {
+        const seeded = makeSeedJob({
+          id: 'ledger-old-progress',
+          videoId: 'ledgerOld01',
+          defaultDownloadDir,
+          status: 'translation_failed',
+        });
+        const saved = { ...seeded, translationProgress: { completedCues: 4, totalCues: 9 } };
+        return { version: 1, revision: seeded.revision, jobs: [saved] };
+      },
+    });
+    harnesses.push(harness);
 
-      const listed = await new JobLedger(dataDir, createFakeClock()).list();
+    const listed = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
 
-      expect(listed.map((job) => job.translationProgress)).toEqual([
-        { phase: 'translating', completedCues: 4, totalCues: 9 },
-      ]);
-    } finally {
-      await fs.rm(dataDir, { recursive: true, force: true });
-    }
+    expect(listed.jobs.map((job) => job.translationProgress)).toEqual([
+      { phase: 'translating', completedCues: 4, totalCues: 9 },
+    ]);
   });
 
   it('keeps a saved orientation and reads Jobs saved before they carried one as landscape', async () => {
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-ledger-'));
-    try {
-      const portrait = makeSeedJob({
-        id: 'ledger-portrait',
-        videoId: 'ledgerTall1',
-        defaultDownloadDir: dataDir,
-        orientation: 'portrait',
-      });
-      const older = Object.fromEntries(
-        Object.entries(
-          makeSeedJob({ id: 'ledger-no-orientation', videoId: 'ledgerOld02', defaultDownloadDir: dataDir }),
-        ).filter(([key]) => key !== 'orientation'),
-      );
-      await fs.writeFile(
-        path.join(dataDir, 'jobs.json'),
-        JSON.stringify({ version: 1, revision: 0, jobs: [portrait, older] }),
-        'utf8',
-      );
+    const harness = await createTestApp({
+      fakeYtDlp: failingDownloads(),
+      jobsFile: ({ defaultDownloadDir }) => {
+        const portrait = makeSeedJob({
+          id: 'ledger-portrait',
+          videoId: 'ledgerTall1',
+          defaultDownloadDir,
+          orientation: 'portrait',
+        });
+        const older = Object.fromEntries(
+          Object.entries(
+            makeSeedJob({ id: 'ledger-no-orientation', videoId: 'ledgerOld02', defaultDownloadDir }),
+          ).filter(([key]) => key !== 'orientation'),
+        );
+        return { version: 1, revision: 0, jobs: [portrait, older] };
+      },
+    });
+    harnesses.push(harness);
 
-      const listed = await new JobLedger(dataDir, createFakeClock()).list();
+    const listed = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
 
-      expect(listed.map((job) => [job.id, job.orientation])).toEqual([
-        ['ledger-portrait', 'portrait'],
-        ['ledger-no-orientation', 'landscape'],
-      ]);
-    } finally {
-      await fs.rm(dataDir, { recursive: true, force: true });
-    }
+    expect(listed.jobs.map((job) => [job.id, job.orientation])).toEqual([
+      ['ledger-portrait', 'portrait'],
+      ['ledger-no-orientation', 'landscape'],
+    ]);
   });
 });

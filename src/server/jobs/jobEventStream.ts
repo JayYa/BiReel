@@ -1,6 +1,6 @@
 import type { Response } from 'express';
-import type { JobSseEvent, JobsListResponse } from '../shared/types.js';
-import type { Clock, ClockTimer } from './clock.js';
+import type { JobSseEvent, JobsListResponse } from '../../shared/types.js';
+import type { Clock, ClockTimer } from '../clock.js';
 
 export class JobEventStream {
   private readonly clients = new Set<Response>();

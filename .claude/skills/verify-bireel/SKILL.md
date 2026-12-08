@@ -98,7 +98,7 @@ $B wait  --gone --name-contains 设置已保存
 $B count --role button --name 环境待配置
 $B goto [path]                                # reload app root (or a path relative to it)
 $B text    [--out file]                       # document.body.innerText, read-only
-$B network [--last N] [--url substr] [--clear] [--out file]  # read captured /api/* responses from the UI
+$B network [--wait] [--timeout 10000] [--last N] [--url substr] [--clear] [--out file]  # read (or wait for) captured /api/* responses from the UI
 ```
 
 Matching rules:
@@ -108,7 +108,7 @@ Matching rules:
 - More than one match is an error. Scope with `--within role:name`, for example `--within "region:yt-dlp"`, or pick one with `--nth N`.
 - `click` and `fill` scroll the element into view, then dispatch real mouse and keyboard input at its center. `fill` clicks, selects all, deletes, and inserts text, so React sees genuine input events.
 - `wait` polls the ARIA tree with a 10-second default timeout. Use it instead of `sleep`.
-- `network --url` is a plain substring filter. Pass `--url` and `goto [path]` without a leading slash (for example `--url api/environment-check`) to avoid Git Bash path rewriting on Windows.
+- `network --url` is a plain substring filter. Pass `--url` and `goto [path]` without a leading slash (for example `--url api/environment-check`) to avoid Git Bash path rewriting on Windows. Add `--wait` (after `network --clear` and clicking a trigger) to poll until at least one matching response arrives before returning.
 
 Stable handles in this app (all Chinese UI, `zh-CN`):
 

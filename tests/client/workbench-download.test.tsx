@@ -84,6 +84,9 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     render(<App apiBaseUrl={backend.baseUrl} />);
 
     try {
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
+      });
       const urlInput = screen.getByLabelText('YouTube 视频链接');
       await user.type(urlInput, 'https://www.youtube.com/watch?v=vidA1111111');
       await user.click(screen.getByRole('button', { name: '解析' }));
@@ -153,6 +156,10 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     harnesses.push(backend);
 
     render(<App apiBaseUrl={backend.baseUrl} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '翻译未配置' })).toBeInTheDocument();
+    });
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');

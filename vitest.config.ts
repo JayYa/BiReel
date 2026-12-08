@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     globals: false,
+    maxWorkers: '50%',
     setupFiles: ['./tests/setup.ts'],
     projects: [
       {

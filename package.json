@@ -22,7 +22,7 @@
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit && tsc -p extension/tsconfig.json",
     "knip": "knip",
-    "test": "vitest run",
+    "test": "vitest run --reporter=dot",
     "test:watch": "vitest",
     "check": "pnpm run format && pnpm run lint && pnpm run typecheck && pnpm run knip && pnpm run test"
   },

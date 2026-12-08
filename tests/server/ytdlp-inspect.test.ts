@@ -1,13 +1,12 @@
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { normalizeYouTubeUrl } from '../../src/server/sourceVideo.js';
+import { SourceVideoUrlError } from '../../src/server/sourceVideo.js';
 import { YtDlpError } from '../../src/server/ytDlp/index.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createYtDlpModuleHarness, type YtDlpModuleHarness } from '../helpers/ytDlpModule.js';
 import { instanceOf, rejection, required } from '../helpers/narrow.js';
 
 const URL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-const VIDEO = normalizeYouTubeUrl(URL);
 
 describe('yt-dlp module inspect', () => {
   const harnesses: YtDlpModuleHarness[] = [];
@@ -30,7 +29,7 @@ describe('yt-dlp module inspect', () => {
       inspect: (call) => ({ json: { id: 'dQw4w9WgXcQ', title: `for ${call.url}` } }),
     });
 
-    const video = await h.ytDlp.inspect(VIDEO);
+    const video = await h.ytDlp.inspect(URL);
 
     expect(video).toMatchObject({
       videoId: 'dQw4w9WgXcQ',
@@ -44,10 +43,22 @@ describe('yt-dlp module inspect', () => {
     expect(h.fake.calls[0]?.argv.slice(-2)).toEqual(['--', URL]);
   });
 
+  it('rejects a link that is not a single YouTube video before running yt-dlp', async () => {
+    const h = await harness(okInspect);
+
+    const error = instanceOf(
+      await rejection(h.ytDlp.inspect('https://www.youtube.com/playlist?list=PL123')),
+      SourceVideoUrlError,
+    );
+
+    expect(error.code).toBe('INVALID_VIDEO_URL');
+    expect(h.fake.calls).toHaveLength(0);
+  });
+
   it('hands yt-dlp the Node that runs BiReel to solve JS challenges', async () => {
     const h = await harness(okInspect);
 
-    await h.ytDlp.inspect(VIDEO);
+    await h.ytDlp.inspect(URL);
 
     expect(h.fake.calls[0]?.jsRuntime).toBe('node:/usr/local/bin/node');
     expect(h.fake.calls[0]?.argv).not.toContain('--remote-components');
@@ -56,7 +67,7 @@ describe('yt-dlp module inspect', () => {
   it('keeps a Windows Node path with spaces in one --js-runtimes value', async () => {
     const h = await harness(okInspect, { hostPlatform: createFakeHostPlatform('win32') });
 
-    await h.ytDlp.inspect(VIDEO);
+    await h.ytDlp.inspect(URL);
 
     expect(h.fake.calls[0]?.argv.slice(0, 2)).toEqual([
       '--js-runtimes',
@@ -70,7 +81,7 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
   async function inspectMetadata(url: string, json: unknown) {
     const h = await createYtDlpModuleHarness({ inspect: () => ({ json }) });
     harnesses.push(h);
-    return h.ytDlp.inspect(normalizeYouTubeUrl(url));
+    return h.ytDlp.inspect(url);
   }
 
   afterEach(async () => {
@@ -304,7 +315,7 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
     });
     harnesses.push(h);
 
-    const error = instanceOf(await rejection(h.ytDlp.inspect(VIDEO)), YtDlpError);
+    const error = instanceOf(await rejection(h.ytDlp.inspect(URL)), YtDlpError);
     expect(error.failure.kind).toBe('unknown');
     expect(error.failure.message).toContain('升级 yt-dlp');
 

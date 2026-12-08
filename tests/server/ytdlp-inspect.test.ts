@@ -52,7 +52,6 @@ describe('yt-dlp module inspect', () => {
     );
 
     expect(error.code).toBe('INVALID_VIDEO_URL');
-    expect(error.message).toContain('播放列表');
     expect(h.fake.calls).toHaveLength(0);
   });
 

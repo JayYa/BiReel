@@ -2,9 +2,13 @@ import type { CookieSource, YtDlpFailure, YtDlpFailureKind } from '../../shared/
 import { cookieSourceProfile, type CookieSourceProfile } from './cookieSource.js';
 
 const SCENARIOS = {
-  inspect: { failedPrefix: '解析视频失败', consequence: '无法解析视频' },
-  download: { failedPrefix: '下载失败', consequence: '无法下载' },
-  cookieTest: { failedPrefix: 'Cookies 有效性检测失败', consequence: '无法完成 Cookies 有效性检测' },
+  inspect: { failedPrefix: '解析视频失败', consequence: '无法解析视频', jsChallengeEnding: '。' },
+  download: { failedPrefix: '下载失败', consequence: '无法下载', jsChallengeEnding: '，无法下载。' },
+  cookieTest: {
+    failedPrefix: 'Cookies 有效性检测失败',
+    consequence: '无法完成 Cookies 有效性检测',
+    jsChallengeEnding: '，无法完成 Cookies 有效性检测。',
+  },
 } as const;
 
 export type YtDlpScenario = keyof typeof SCENARIOS;
@@ -92,12 +96,6 @@ const YT_DLP_UPGRADE_WITH_EXTRAS_COMMAND = 'pip install -U "yt-dlp[default]"';
 const JS_CHALLENGE_FAILURE_SUMMARY = 'YouTube 要求 yt-dlp 解 JS 挑战，但当前 yt-dlp 缺少 EJS 解题脚本';
 
 const JS_CHALLENGE_UPGRADE_HINT = `请在终端运行 ${YT_DLP_UPGRADE_WITH_EXTRAS_COMMAND}（会一并安装 yt-dlp-ejs）后重试。`;
-
-const JS_CHALLENGE_CONSEQUENCE: Record<YtDlpScenario, string> = {
-  inspect: '。',
-  download: '，无法下载。',
-  cookieTest: '，无法完成 Cookies 有效性检测。',
-};
 
 function mentionsJsChallenge(line: string): boolean {
   return JS_CHALLENGE_FAILURE_PATTERNS.some((re) => re.test(line));
@@ -190,7 +188,7 @@ const RULES: readonly FailureRule[] = [
     kind: 'js_challenge_unsolved',
     matches: (ctx) => isJsChallengeFailure(ctx.output),
     describe: (ctx) => ({
-      message: `${JS_CHALLENGE_FAILURE_SUMMARY}${JS_CHALLENGE_CONSEQUENCE[ctx.scenario]}`,
+      message: `${JS_CHALLENGE_FAILURE_SUMMARY}${SCENARIOS[ctx.scenario].jsChallengeEnding}`,
       hint: JS_CHALLENGE_UPGRADE_HINT,
     }),
   },

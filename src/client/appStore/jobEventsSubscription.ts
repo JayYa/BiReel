@@ -1,5 +1,5 @@
-import { isJobSseEvent } from '../shared/payloadGuards.js';
-import type { JobSseEvent } from '../shared/types.js';
+import { isJobSseEvent } from '../../shared/payloadGuards.js';
+import type { JobSseEvent } from '../../shared/types.js';
 
 function parseSseData(raw: string): JobSseEvent | null {
   try {

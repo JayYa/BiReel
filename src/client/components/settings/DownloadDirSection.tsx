@@ -3,29 +3,23 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/f
 import { Input } from '@ui-sdk/react/input';
 import { AlertCircle, FolderOpen } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { PublicSettings } from '../../../shared/types.js';
-import type { BiReelApiClient } from '../../api.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 
 export interface DownloadDirSectionProps {
-  api: BiReelApiClient;
-  settings: PublicSettings | null;
   defaultDownloadDir: string;
   onDefaultDownloadDirChange: (value: string) => void;
 }
 
-export function DownloadDirSection({
-  api,
-  settings,
-  defaultDownloadDir,
-  onDefaultDownloadDirChange,
-}: DownloadDirSectionProps) {
+export function DownloadDirSection({ defaultDownloadDir, onDefaultDownloadDirChange }: DownloadDirSectionProps) {
+  const store = useAppStore();
+  const { settings } = useAppStoreSnapshot();
   const headingId = useId();
   const [pickError, setPickError] = useState<string | null>(null);
 
   const handlePickFolder = async () => {
     setPickError(null);
     try {
-      const result = await api.pickFolder(defaultDownloadDir || undefined);
+      const result = await store.pickFolder(defaultDownloadDir || undefined);
       if (!result.cancelled && result.path) {
         onDefaultDownloadDirChange(result.path);
       }

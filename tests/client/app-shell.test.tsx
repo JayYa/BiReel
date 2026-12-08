@@ -365,4 +365,33 @@ describe('App shell', () => {
     expect(screen.getByText('2026.09.15')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '环境待配置' })).not.toBeInTheDocument();
   });
+
+  it('resets page-local state when apiBaseUrl changes to another backend', async () => {
+    const user = userEvent.setup();
+    const backend1 = await createTestApp();
+    const backend2 = await createTestApp();
+    harnesses.push(backend1, backend2);
+
+    const { rerender } = render(<App apiBaseUrl={backend1.baseUrl} />);
+    await screen.findByRole('button', { name: '翻译未配置' });
+    await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://www.youtube.com/watch?v=jNQXAC9IVRw');
+
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    await user.click(within(nav).getByRole('button', { name: '设置' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend1.defaultDownloadDir);
+    });
+    await user.type(screen.getByLabelText('DeepSeek API Key'), 'sk-backend1-draft');
+
+    rerender(<App apiBaseUrl={backend2.baseUrl} />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend2.defaultDownloadDir);
+    });
+    expect(screen.getByLabelText('DeepSeek API Key')).toHaveValue('');
+
+    await user.click(
+      within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '工作台' }),
+    );
+    expect(screen.getByLabelText('YouTube 视频链接')).toHaveValue('');
+  });
 });

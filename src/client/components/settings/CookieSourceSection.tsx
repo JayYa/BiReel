@@ -8,17 +8,14 @@ import {
   SUPPORTED_BROWSER_OPTIONS,
   type CookiesTestResponse,
   type CookieSource,
-  type PublicSettings,
   type SupportedBrowser,
 } from '../../../shared/types.js';
-import type { BiReelApiClient } from '../../api.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
 import { buildSelectedCookieSource, describeCookieSource } from './cookieSource.js';
 
 export interface CookieSourceSectionProps {
-  api: BiReelApiClient;
-  settings: PublicSettings | null;
   ytDlpPath: string;
   cookieMode: CookieSource['mode'];
   cookieBrowser: SupportedBrowser;
@@ -33,14 +30,14 @@ const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string
 ];
 
 export function CookieSourceSection({
-  api,
-  settings,
   ytDlpPath,
   cookieMode,
   cookieBrowser,
   onSelectCookieMode,
   onSelectCookieBrowser,
 }: CookieSourceSectionProps) {
+  const store = useAppStore();
+  const { settings } = useAppStoreSnapshot();
   const [cookieTestResult, setCookieTestResult] = useState<CookiesTestResponse | null>(null);
   const [showMigrationNotice, setShowMigrationNotice] = useState(false);
   const [migrationNoticeShown, setMigrationNoticeShown] = useState(false);
@@ -52,9 +49,9 @@ export function CookieSourceSection({
 
   useEffect(() => {
     if (migrationNoticeShown) {
-      void api.markCookieMigrationNoticeSeen().catch(() => undefined);
+      store.acknowledgeCookieMigrationNotice().catch(() => undefined);
     }
-  }, [api, migrationNoticeShown]);
+  }, [store, migrationNoticeShown]);
 
   const selectCookieMode = (mode: CookieSource['mode']) => {
     onSelectCookieMode(mode);
@@ -65,7 +62,7 @@ export function CookieSourceSection({
   const handleTestCookies = async () => {
     setCookieTestResult(null);
     try {
-      const result = await api.testCookies({
+      const result = await store.testCookies({
         cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser),
         ...(ytDlpPath.trim() ? { ytDlpPath: ytDlpPath.trim() } : {}),
       });
@@ -131,7 +128,7 @@ export function CookieSourceSection({
         ))}
       </RadioGroup>
 
-      {cookieMode === 'extension' && <SyncedCookiesPanel api={api} syncedCookies={settings?.syncedCookies ?? null} />}
+      {cookieMode === 'extension' && <SyncedCookiesPanel syncedCookies={settings?.syncedCookies ?? null} />}
 
       {cookieMode === 'browser' && (
         <Field>

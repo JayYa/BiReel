@@ -6,6 +6,7 @@ import { AlertCircle, CheckCircle2, Copy, RefreshCw, Terminal } from 'lucide-rea
 import { useRef } from 'react';
 import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 
 const BINARY_PATH_EXAMPLES: Record<EnvironmentCheckResult['platform'], { ytDlp: string; ffmpeg: string }> = {
   win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
@@ -117,8 +118,6 @@ function UpgradeGuidance({ data }: { data: ToolCheck }) {
 }
 
 export interface EnvironmentCheckSectionProps {
-  environmentCheck: EnvironmentCheckResult | null;
-  onRecheckEnvironmentCheckUncached: () => Promise<void>;
   ytDlpPath: string;
   onYtDlpPathChange: (value: string) => void;
   ffmpegPath: string;
@@ -126,13 +125,13 @@ export interface EnvironmentCheckSectionProps {
 }
 
 export function EnvironmentCheckSection({
-  environmentCheck,
-  onRecheckEnvironmentCheckUncached,
   ytDlpPath,
   onYtDlpPathChange,
   ffmpegPath,
   onFfmpegPathChange,
 }: EnvironmentCheckSectionProps) {
+  const store = useAppStore();
+  const { environmentCheck } = useAppStoreSnapshot();
   const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
 
   return (
@@ -142,7 +141,7 @@ export function EnvironmentCheckSection({
         环境体检
       </h2>
       <p>检测本机 yt-dlp 与 ffmpeg 可用状态；如未加入 PATH，可在下方填写自定义可执行文件路径</p>
-      <Button onClick={onRecheckEnvironmentCheckUncached}>
+      <Button onClick={store.recheckEnvironmentCheckUncached}>
         <RefreshCw />
         重新检测
       </Button>

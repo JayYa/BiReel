@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { subscribeToJobEvents } from '../../src/client/sse.js';
+import { subscribeToJobEvents } from '../../src/client/appStore/index.js';
 import type { JobSseEvent } from '../../src/shared/types.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';

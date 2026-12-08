@@ -68,7 +68,6 @@ export interface VideoPreviewCardProps {
   deepseekModel: string;
   needsApiKey: boolean;
   submitError: ErrorNotice | null;
-  canStartDownload: boolean;
   onStartDownload: () => Promise<void>;
   onNavigateSettings: () => void;
 }
@@ -86,7 +85,6 @@ export function VideoPreviewCard({
   deepseekModel,
   needsApiKey,
   submitError,
-  canStartDownload,
   onStartDownload,
   onNavigateSettings,
 }: VideoPreviewCardProps) {
@@ -218,8 +216,7 @@ export function VideoPreviewCard({
         <Button
           data-variant="solid"
           onClick={onStartDownload}
-          disabled={!canStartDownload || !selectedQualityHeight}
-          title={!canStartDownload ? '下载队列将在后续步骤接入' : undefined}
+          disabled={!selectedQualityHeight}
           pendingAnnouncement="提交中"
         >
           <Download aria-hidden="true" />

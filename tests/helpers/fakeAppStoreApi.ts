@@ -1,0 +1,191 @@
+import type { BiReelApiClient } from '../../src/client/api.js';
+import type {
+  EnvironmentCheckResult,
+  Job,
+  JobSseEvent,
+  JobStatus,
+  PublicSettings,
+  ToolCheck,
+} from '../../src/shared/types.js';
+
+export interface GatedCall<Args extends unknown[], T> {
+  args: Args;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+}
+
+export interface GatedMethod<Args extends unknown[], T> {
+  fn: (...args: Args) => Promise<T>;
+  calls: GatedCall<Args, T>[];
+  last: () => GatedCall<Args, T>;
+}
+
+function gated<Args extends unknown[], T>(): GatedMethod<Args, T> {
+  const calls: GatedCall<Args, T>[] = [];
+  return {
+    calls,
+    fn: (...args) => {
+      const { promise, resolve, reject } = Promise.withResolvers<T>();
+      calls.push({ args, resolve, reject });
+      return promise;
+    },
+    last: () => {
+      const call = calls.at(-1);
+      if (!call) throw new Error('expected the API method to have been called');
+      return call;
+    },
+  };
+}
+
+type GatedApi = {
+  [K in Exclude<keyof BiReelApiClient, 'getEventsUrl'>]: GatedMethod<
+    Parameters<BiReelApiClient[K]>,
+    Awaited<ReturnType<BiReelApiClient[K]>>
+  >;
+};
+
+export const FAKE_EVENTS_URL = 'http://bireel.test/api/events';
+
+export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
+  const gates: GatedApi = {
+    fetchEnvironmentCheck: gated(),
+    fetchSettings: gated(),
+    updateSettings: gated(),
+    pickFolder: gated(),
+    testDeepSeek: gated(),
+    inspectVideo: gated(),
+    markCookieMigrationNoticeSeen: gated(),
+    testCookies: gated(),
+    fetchJobs: gated(),
+    createJob: gated(),
+    cancelJob: gated(),
+    retryJobDownload: gated(),
+    retryJobTranslation: gated(),
+    deleteJob: gated(),
+    openVideoFolder: gated(),
+    openCompanionExtensionFolder: gated(),
+  };
+  const client: BiReelApiClient = {
+    fetchEnvironmentCheck: gates.fetchEnvironmentCheck.fn,
+    fetchSettings: gates.fetchSettings.fn,
+    updateSettings: gates.updateSettings.fn,
+    pickFolder: gates.pickFolder.fn,
+    testDeepSeek: gates.testDeepSeek.fn,
+    inspectVideo: gates.inspectVideo.fn,
+    markCookieMigrationNoticeSeen: gates.markCookieMigrationNoticeSeen.fn,
+    testCookies: gates.testCookies.fn,
+    fetchJobs: gates.fetchJobs.fn,
+    createJob: gates.createJob.fn,
+    cancelJob: gates.cancelJob.fn,
+    retryJobDownload: gates.retryJobDownload.fn,
+    retryJobTranslation: gates.retryJobTranslation.fn,
+    deleteJob: gates.deleteJob.fn,
+    openVideoFolder: gates.openVideoFolder.fn,
+    openCompanionExtensionFolder: gates.openCompanionExtensionFolder.fn,
+    getEventsUrl: () => FAKE_EVENTS_URL,
+  };
+  return { ...gates, client };
+}
+
+export interface FakeJobEvents {
+  subscribe: (eventsUrl: string, onEvent: (event: JobSseEvent) => void) => () => void;
+  emit: (event: JobSseEvent) => void;
+  subscribedUrls: string[];
+  isOpen: () => boolean;
+}
+
+export function createFakeJobEvents(): FakeJobEvents {
+  const subscribedUrls: string[] = [];
+  let listener: ((event: JobSseEvent) => void) | null = null;
+  return {
+    subscribedUrls,
+    subscribe: (eventsUrl, onEvent) => {
+      subscribedUrls.push(eventsUrl);
+      listener = onEvent;
+      return () => {
+        listener = null;
+      };
+    },
+    emit: (event) => listener?.(event),
+    isOpen: () => listener !== null,
+  };
+}
+
+export function makeSettings(overrides: Partial<PublicSettings> = {}): PublicSettings {
+  return {
+    defaultDownloadDir: '/downloads',
+    dataDir: '/data',
+    deepseek: {
+      hasApiKey: true,
+      apiKeyMasked: 'sk-****',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
+    },
+    translationConfigured: true,
+    binaries: { ytDlpPath: '', ffmpegPath: '' },
+    cookieSource: { mode: 'none' },
+    syncedCookies: null,
+    cookieMigrationNotice: false,
+    ...overrides,
+  };
+}
+
+function makeToolCheck(version: string): ToolCheck {
+  return {
+    available: true,
+    version,
+    resolvedPath: '/usr/bin/tool',
+    customPath: '',
+    installCommand: null,
+    installInstruction: '',
+    installHint: '',
+    outdated: false,
+    versionBaseline: null,
+    upgradeCommand: null,
+    upgradeInstruction: '',
+    upgradeNote: '',
+  };
+}
+
+export function makeEnvironmentCheck(ytDlpVersion = '2026.01.01'): EnvironmentCheckResult {
+  return {
+    status: 'ready',
+    platform: 'linux',
+    ytDlp: makeToolCheck(ytDlpVersion),
+    ffmpeg: makeToolCheck('7.0'),
+    deepseek: { configured: true, model: 'deepseek-flash' },
+  };
+}
+
+export function makeJob(id: string, status: JobStatus, revision: number, createdAt = '2026-01-01T00:00:00.000Z'): Job {
+  return {
+    id,
+    videoId: 'jlVid000001',
+    canonicalUrl: 'https://www.youtube.com/watch?v=jlVid000001',
+    title: `Job ${id}`,
+    channel: null,
+    thumbnailUrl: null,
+    durationSeconds: 180,
+    durationText: '03:00',
+    qualityHeight: 1080,
+    qualityLabel: '1080p',
+    orientation: 'landscape',
+    subtitleTrack: null,
+    status,
+    downloadProgress: { percent: 0, speedText: null, totalSizeText: null, downloadedText: null, etaText: null },
+    translationProgress: null,
+    output: {
+      videoFolder: '',
+      baseFileName: '',
+      videoFilePath: null,
+      chineseSubtitlePath: null,
+      sourceSubtitlePath: null,
+      bilingualSubtitlePath: null,
+    },
+    errorMessage: null,
+    createdAt,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    completedAt: null,
+    revision,
+  };
+}

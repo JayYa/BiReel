@@ -1,4 +1,4 @@
-import type { Job } from '../shared/types.js';
+import type { Job } from '../../shared/types.js';
 
 export interface JobListState {
   readonly jobs: Job[];

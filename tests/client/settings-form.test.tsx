@@ -178,6 +178,36 @@ describe('设置页表单', () => {
     expect(within(region).getAllByText('设置已保存')).toHaveLength(1);
   });
 
+  it('shows the 设置已保存 toast as soon as saving succeeds without waiting for the follow-up Environment Check', async () => {
+    const user = userEvent.setup();
+    const gate = createDeferred();
+    let gated = false;
+    const backend = await renderSettings({
+      binaries: {
+        async ytDlp(command) {
+          if (gated) await gate.promise;
+          return ytDlpReporting('2026.08.19')(command);
+        },
+      },
+    });
+    gated = true;
+    const checksBefore = backend.binaryProbes.ytDlpPaths.length;
+
+    await clickWhenEnabled(user, saveButton());
+    await waitFor(() => {
+      expect(backend.binaryProbes.ytDlpPaths.length).toBe(checksBefore + 1);
+    });
+
+    const region = await screen.findByRole('region', { name: '通知' });
+    expect(await within(region).findByText('设置已保存')).toBeInTheDocument();
+    expect(saveButton()).toHaveAttribute('aria-busy', 'true');
+
+    gate.resolve();
+    await waitFor(() => {
+      expect(saveButton()).not.toHaveAttribute('aria-busy');
+    });
+  });
+
   it('ignores repeated 选择文件夹 presses while the picker is open', async () => {
     const user = userEvent.setup();
     const gate = createDeferred<string | null>();

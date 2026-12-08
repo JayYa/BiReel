@@ -1,15 +1,13 @@
 import { RefreshCw } from 'lucide-react';
 import type { SyncedCookiesStatus } from '../../../shared/types.js';
-import type { BiReelApiClient } from '../../api.js';
 import { CompanionExtensionInstallGuide } from './CompanionExtensionInstallGuide.js';
 import { formatSyncedAt } from './cookieSource.js';
 
 export interface SyncedCookiesPanelProps {
-  api: BiReelApiClient;
   syncedCookies: SyncedCookiesStatus | null;
 }
 
-export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelProps) {
+export function SyncedCookiesPanel({ syncedCookies }: SyncedCookiesPanelProps) {
   return (
     <div className="stack-tight">
       <div className="media-row">
@@ -38,7 +36,7 @@ export function SyncedCookiesPanel({ api, syncedCookies }: SyncedCookiesPanelPro
           </p>
         </div>
       </div>
-      <CompanionExtensionInstallGuide api={api} />
+      <CompanionExtensionInstallGuide />
     </div>
   );
 }

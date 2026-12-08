@@ -5,17 +5,10 @@ import { Input } from '@ui-sdk/react/input';
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/react/password-input';
 import { AlertCircle, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import {
-  DEFAULT_DEEPSEEK_BASE_URL,
-  DEFAULT_DEEPSEEK_MODEL,
-  type DeepSeekTestResponse,
-  type PublicSettings,
-} from '../../../shared/types.js';
-import type { BiReelApiClient } from '../../api.js';
+import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL, type DeepSeekTestResponse } from '../../../shared/types.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 
 export interface DeepSeekSectionProps {
-  api: BiReelApiClient;
-  settings: PublicSettings | null;
   apiKeyInput: string;
   onApiKeyInputChange: (value: string) => void;
   clearSavedApiKey: boolean;
@@ -27,8 +20,6 @@ export interface DeepSeekSectionProps {
 }
 
 export function DeepSeekSection({
-  api,
-  settings,
   apiKeyInput,
   onApiKeyInputChange,
   clearSavedApiKey,
@@ -38,13 +29,15 @@ export function DeepSeekSection({
   model,
   onModelChange,
 }: DeepSeekSectionProps) {
+  const store = useAppStore();
+  const { settings } = useAppStoreSnapshot();
   const [testResult, setTestResult] = useState<DeepSeekTestResponse | null>(null);
   const hasSavedKey = Boolean(settings?.deepseek.hasApiKey) && !clearSavedApiKey;
 
   const handleTestDeepSeek = async () => {
     setTestResult(null);
     try {
-      const result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
+      const result = await store.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
       setTestResult(result);
     } catch (err) {
       setTestResult({

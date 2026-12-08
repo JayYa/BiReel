@@ -1,4 +1,4 @@
-import type { JobLifecycleErrorCode, JobLifecycleRejection } from '../../shared/jobLifecycle.js';
+import type { JobCommandErrorCode, JobCommandRejection } from '../../shared/jobLifecycle.js';
 import { CodedError } from '../codedError.js';
 
 export class JobNotFoundError extends CodedError<'JOB_NOT_FOUND'> {
@@ -7,8 +7,8 @@ export class JobNotFoundError extends CodedError<'JOB_NOT_FOUND'> {
   }
 }
 
-export class JobLifecycleError extends CodedError<JobLifecycleErrorCode> {
-  constructor(rejection: JobLifecycleRejection) {
+export class JobLifecycleError extends CodedError<JobCommandErrorCode> {
+  constructor(rejection: JobCommandRejection) {
     super(rejection.code, rejection.message);
   }
 }

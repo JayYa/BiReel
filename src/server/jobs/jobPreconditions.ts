@@ -11,8 +11,9 @@ import {
   type BeginTranslationFacts,
   type DownloadFacts,
   type FactsUnavailable,
-  type JobLifecycleRejection,
+  type JobCommandRejection,
   type JobTransition,
+  type StageTransition,
 } from '../../shared/jobLifecycle.js';
 import type { CreateJobRequest, Job } from '../../shared/types.js';
 import { isTranslationConfigured, type SettingsStore } from '../settings/index.js';
@@ -21,6 +22,8 @@ import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.j
 export type ConfigReader = Pick<SettingsStore, 'getConfig'>;
 
 export type GatheredTransition = (current: Job) => JobTransition;
+
+export type GatheredStageTransition = (current: Job) => StageTransition | JobChangedRejection;
 
 export interface JobPreconditionsOptions {
   settingsStore: ConfigReader;
@@ -41,8 +44,8 @@ export interface NewJob {
 export interface JobPreconditions {
   createJob(newJob: NewJob): Promise<JobTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
-  beginDownload(job: Job): Promise<GatheredTransition>;
-  beginTranslation(job: Job): Promise<GatheredTransition>;
+  beginDownload(job: Job): Promise<GatheredStageTransition>;
+  beginTranslation(job: Job): Promise<GatheredStageTransition>;
   retryTranslation(job: Job): Promise<GatheredTransition>;
   openVideoFolder(job: Job): Promise<GatheredTransition>;
   deleteJob(job: Job, options: { deleteFiles: boolean }): Promise<GatheredDeletion>;
@@ -134,13 +137,19 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   };
 }
 
-const JOB_CHANGED: JobLifecycleRejection = {
+const JOB_CHANGED = {
   ok: false,
   code: 'JOB_CHANGED',
   message: '任务状态已变化，请刷新后重试',
-};
-function unlessJobChanged(gatheredFrom: Job, command: GatheredTransition): GatheredTransition {
-  return (current) => (current.revision === gatheredFrom.revision ? command(current) : JOB_CHANGED);
+} as const satisfies JobCommandRejection;
+
+type JobChangedRejection = typeof JOB_CHANGED;
+
+function unlessJobChanged<Result extends JobTransition | StageTransition>(
+  gatheredFrom: Job,
+  transition: (current: Job) => Result,
+): (current: Job) => Result | JobChangedRejection {
+  return (current) => (current.revision === gatheredFrom.revision ? transition(current) : JOB_CHANGED);
 }
 
 function factsUnavailable(err: unknown): FactsUnavailable {

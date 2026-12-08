@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { DeleteJobResponse, Job } from '../../shared/types.js';
-import { type JobLifecycleRejection, type JobTransition } from '../../shared/jobLifecycle.js';
+import { type JobCommandRejection, type JobTransition } from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { DesktopShell } from '../desktopShell.js';
 import type { YtDlp } from '../ytDlp/index.js';
@@ -27,7 +27,7 @@ export interface JobOrchestratorOptions {
   clock: Clock;
 }
 
-function appliedJob(written: JobLedgerWrite<JobLifecycleRejection>): Job {
+function appliedJob(written: JobLedgerWrite<JobCommandRejection>): Job {
   if (written.kind === 'not_found') {
     throw new JobNotFoundError();
   }

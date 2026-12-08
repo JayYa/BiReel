@@ -24,8 +24,7 @@ import {
   type FetchLatestYtDlpRelease,
 } from './environmentCheck/index.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
-import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
-import { errorResponseOf } from './errorResponse.js';
+import { ApiRouteNotFoundError, errorResponseOf } from './errorResponse.js';
 import { createJobs, type Jobs } from './jobs/index.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf, validateCookieSourceInput } from './settings/index.js';

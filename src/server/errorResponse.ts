@@ -1,16 +1,18 @@
 import type { ApiErrorCode } from '../shared/apiErrors.js';
 import type { ApiErrorResponse, YtDlpFailureKind } from '../shared/types.js';
-import { isCodedError, type CodedApiErrorCode } from './codedError.js';
+import { CodedError, isCodedError, type CodedApiErrorCode } from './codedError.js';
 import { VideoFolderError, type VideoFolderErrorKind } from './videoFolder/index.js';
 import { YtDlpError } from './ytDlp/index.js';
+
+export class ApiRouteNotFoundError extends CodedError<'API_ROUTE_NOT_FOUND'> {
+  constructor() {
+    super('API_ROUTE_NOT_FOUND', '接口不存在');
+  }
+}
 
 const API_ERROR_STATUS: Record<CodedApiErrorCode, number> = {
   JOB_NOT_CANCELLABLE: 409,
   JOB_IS_ACTIVE: 409,
-  JOB_NOT_QUEUED_FOR_DOWNLOAD: 409,
-  JOB_NOT_DOWNLOADING: 409,
-  JOB_NOT_QUEUED_FOR_TRANSLATION: 409,
-  JOB_NOT_TRANSLATING: 409,
   VIDEO_FOLDER_NOT_FOUND: 404,
   TRANSLATION_NOT_APPLICABLE: 400,
   MISSING_DEEPSEEK_API_KEY: 400,
@@ -29,7 +31,6 @@ const API_ERROR_STATUS: Record<CodedApiErrorCode, number> = {
   FOLDER_PICKER_UNAVAILABLE: 503,
   SETTINGS_SAVE_FAILED: 400,
   INVALID_COOKIE_SOURCE: 400,
-  PRE_ANALYSIS_FAILED: 502,
   INVALID_COOKIE_PUSH: 400,
   UNTRUSTED_COOKIE_PUSH_ORIGIN: 403,
   NON_LOOPBACK_HOST: 403,

@@ -139,8 +139,8 @@ describe('BiReel React UI integration (against real backend)', () => {
     });
 
     await user.click(screen.getByRole('button', { name: '保存设置' }));
+    expect(await screen.findByText(/设置已保存/)).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByText(/设置已保存/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '保存设置' })).toBeEnabled();
     });
 

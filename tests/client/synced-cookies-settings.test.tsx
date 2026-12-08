@@ -29,8 +29,8 @@ describe('Settings page extension sync Cookie Source (against real backend)', ()
     await user.click(screen.getByRole('radio', { name: /扩展同步/ }));
     expect(screen.getByText(/尚未收到配套扩展同步的 Cookies/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '保存设置' }));
+    expect(await screen.findByText(/设置已保存/)).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByText(/设置已保存/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '保存设置' })).toBeEnabled();
     });
     unmount();

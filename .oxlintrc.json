@@ -136,7 +136,7 @@
       }
     },
     {
-      "files": ["src/server/stage/**/*.ts", "src/server/jobOrchestrator.ts"],
+      "files": ["src/server/jobs/**/*.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -167,6 +167,28 @@
               {
                 "name": "fs/promises",
                 "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/jobs/jobLedger.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "node:os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
+              { "name": "os", "message": "Read host details from HostPlatform (src/server/hostPlatform.ts)." },
+              {
+                "name": "node:timers",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
+              },
+              {
+                "name": "node:timers/promises",
+                "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
               }
             ]
           }

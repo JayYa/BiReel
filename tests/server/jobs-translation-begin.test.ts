@@ -123,7 +123,7 @@ describe('Translation Stage begin', () => {
     await app.blockerReachedDeepSeek.promise;
     const created = await createTranslationJob(app.harness, videoId);
     const queued = await waitForJob(app.harness.baseUrl, created.id, (job) => job.status === 'queued_translation');
-    await app.harness.app.jobLedger.flush();
+    await app.harness.app.jobs.flush();
     return { ...app, blocker, queued };
   }
 

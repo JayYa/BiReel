@@ -26,8 +26,7 @@ import {
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { ApiRouteNotFoundError } from './apiRouteNotFound.js';
 import { errorResponseOf } from './errorResponse.js';
-import { JobOrchestrator } from './jobOrchestrator.js';
-import { JobLedger } from './jobLedger.js';
+import { createJobs, type Jobs } from './jobs/index.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf, validateCookieSourceInput } from './settings/index.js';
 import { normalizeYouTubeUrl } from './sourceVideo.js';
@@ -49,8 +48,7 @@ export interface BiReelApp {
   server: http.Server;
   dataDir: string;
   settingsStore: SettingsStore;
-  jobLedger: JobLedger;
-  jobOrchestrator: JobOrchestrator;
+  jobs: Jobs;
   desktopShell: DesktopShell;
   environmentCheck: EnvironmentCheck;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
@@ -71,9 +69,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const desktopShell = options.desktopShell ?? createSystemDesktopShell(hostPlatform);
   const ytDlp = createYtDlp({ hostPlatform, settingsStore });
-  const jobLedger = new JobLedger(settingsStore.dataDir, hostPlatform.clock);
-  const jobOrchestrator = new JobOrchestrator({
-    jobLedger,
+  const jobs = createJobs({
+    dataDir: settingsStore.dataDir,
     settingsStore,
     openFolder: (folderPath) => desktopShell.openFolder(folderPath),
     ytDlp,
@@ -156,30 +153,30 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, desktopShell);
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
-    res.json(await jobOrchestrator.listJobs());
+    res.json(await jobs.listJobs());
   });
 
   expressApp.post('/api/jobs', async (req: Request, res: Response<Job>) => {
     const body: unknown = req.body;
-    const job = await jobOrchestrator.createJob(body);
+    const job = await jobs.createJob(body);
     res.status(201).json(job);
   });
 
   expressApp.post('/api/jobs/:id/cancel', async (req: Request, res: Response<Job>) => {
     const jobId = jobIdParamOf(req);
-    const job = await jobOrchestrator.cancelJob(jobId);
+    const job = await jobs.cancelJob(jobId);
     res.json(job);
   });
 
   expressApp.post('/api/jobs/:id/retry-download', async (req: Request, res: Response<Job>) => {
     const jobId = jobIdParamOf(req);
-    const job = await jobOrchestrator.retryDownloadJob(jobId);
+    const job = await jobs.retryDownloadJob(jobId);
     res.json(job);
   });
 
   expressApp.post('/api/jobs/:id/retry-translation', async (req: Request, res: Response<Job>) => {
     const jobId = jobIdParamOf(req);
-    const job = await jobOrchestrator.retryTranslationJob(jobId);
+    const job = await jobs.retryTranslationJob(jobId);
     res.json(job);
   });
 
@@ -191,18 +188,18 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       rawQuery === 'true' ||
       rawQuery === '1' ||
       (typeof body === 'object' && body !== null && 'deleteFiles' in body && body.deleteFiles === true);
-    const result = await jobOrchestrator.deleteJob(jobId, { deleteFiles });
+    const result = await jobs.deleteJob(jobId, { deleteFiles });
     res.json(result);
   });
 
   expressApp.post('/api/jobs/:id/open-folder', async (req: Request, res: Response<OpenVideoFolderResponse>) => {
     const jobId = jobIdParamOf(req);
-    const folderPath = await jobOrchestrator.openVideoFolder(jobId);
+    const folderPath = await jobs.openVideoFolder(jobId);
     res.json({ ok: true, folderPath });
   });
 
   expressApp.get('/api/events', async (_req: Request, res: Response) => {
-    await jobOrchestrator.attachSseClient(res);
+    await jobs.attachSseClient(res);
   });
 
   if (options.staticDir && fs.existsSync(options.staticDir)) {
@@ -232,7 +229,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const start = async (port = 3179, host = '127.0.0.1'): Promise<{ url: string; port: number }> => {
     await settingsStore.ensureDataDir();
     await settingsStore.ensureLoaded();
-    await jobLedger.ensureLoaded();
+    await jobs.ensureLoaded();
     await ytDlp.pruneExpiredInspectionSnapshots();
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {
@@ -258,7 +255,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   };
 
   const stop = async (): Promise<void> => {
-    await jobOrchestrator.shutdown();
+    await jobs.shutdown();
     if (!server.listening) {
       return;
     }
@@ -274,8 +271,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     server,
     dataDir: settingsStore.dataDir,
     settingsStore,
-    jobLedger,
-    jobOrchestrator,
+    jobs,
     desktopShell,
     environmentCheck,
     start,

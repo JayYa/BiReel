@@ -7,8 +7,8 @@ describe('Environment Check module lint boundaries', () => {
   it('rejects importing an Environment Check internal file from outside the module', async () => {
     await writeSource('src/server/app.ts', "export { toolGuidanceFor } from './environmentCheck/toolGuidance.js';\n");
     await writeSource(
-      'src/server/stage/downloadStage.ts',
-      "export { assessYtDlpVersion } from '../environmentCheck/toolVersions.js';\n",
+      'src/server/jobs/stage/downloadStage.ts',
+      "export { assessYtDlpVersion } from '../../environmentCheck/toolVersions.js';\n",
     );
     await writeSource(
       'src/server/subtitles/pipeline.ts',
@@ -18,7 +18,7 @@ describe('Environment Check module lint boundaries', () => {
     const diagnostics = importDiagnostics();
     expect(diagnostics.map((d) => d.filename)).toEqual([
       'src/server/app.ts',
-      'src/server/stage/downloadStage.ts',
+      'src/server/jobs/stage/downloadStage.ts',
       'src/server/subtitles/pipeline.ts',
     ]);
     for (const d of diagnostics) {

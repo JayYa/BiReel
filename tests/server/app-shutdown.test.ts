@@ -54,7 +54,7 @@ describe('Closing the app', () => {
 
     await harness.app.stop();
     await downloadExited.promise;
-    await harness.app.jobLedger.flush();
+    await harness.app.jobs.flush();
 
     const persisted = await readPersistedJob(harness, job.id);
     expect(persisted?.status).toBe('downloading');
@@ -115,7 +115,7 @@ describe('Closing the app', () => {
 
     await harness.app.stop();
     await deepSeekAborted.promise;
-    await harness.app.jobLedger.flush();
+    await harness.app.jobs.flush();
 
     const persisted = await readPersistedJob(harness, job.id);
     expect(persisted?.status).toBe('translating');

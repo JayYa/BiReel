@@ -1,20 +1,20 @@
-import type { JobTranslationProgress } from '../../shared/types.js';
+import type { JobTranslationProgress } from '../../../shared/types.js';
 import {
   SOURCE_SUBTITLE_MISSING_MESSAGE,
   translationOutcomeTransition,
   translationProgressTransition,
   type TranslationOutcome,
-} from '../../shared/jobLifecycle.js';
+} from '../../../shared/jobLifecycle.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
-import type { SettingsStore } from '../settings/index.js';
-import type { Clock } from '../clock.js';
-import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
-import { buildBilingualSubtitle, type SubtitleFontFiles } from '../subtitles/index.js';
-import { createDeepSeekAdapter } from '../deepseek.js';
+import type { SettingsStore } from '../../settings/index.js';
+import type { Clock } from '../../clock.js';
+import { SourceSubtitleMissingError, type VideoFolders } from '../../videoFolder/index.js';
+import { buildBilingualSubtitle, type SubtitleFontFiles } from '../../subtitles/index.js';
+import { createDeepSeekAdapter } from '../../deepseek.js';
 import type { StageDefinition } from './stage.js';
 
 export interface TranslationStageDeps {
-  settingsStore: SettingsStore;
+  settingsStore: Pick<SettingsStore, 'getConfig'>;
   preconditions: JobPreconditions;
   clock: Clock;
   videoFolders: VideoFolders;

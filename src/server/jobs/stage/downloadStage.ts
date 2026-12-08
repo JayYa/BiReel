@@ -3,12 +3,12 @@ import {
   downloadOutcomeTransition,
   downloadProgressTransition,
   type DownloadOutcome,
-} from '../../shared/jobLifecycle.js';
-import type { JobDownloadProgress } from '../../shared/types.js';
-import type { Clock } from '../clock.js';
+} from '../../../shared/jobLifecycle.js';
+import type { JobDownloadProgress } from '../../../shared/types.js';
+import type { Clock } from '../../clock.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
-import type { VideoFolders } from '../videoFolder/index.js';
-import { YtDlpError, type YtDlp, type YtDlpProgress } from '../ytDlp/index.js';
+import type { VideoFolders } from '../../videoFolder/index.js';
+import { YtDlpError, type YtDlp, type YtDlpProgress } from '../../ytDlp/index.js';
 import type { StageDefinition } from './stage.js';
 
 export interface DownloadEnqueueOptions {

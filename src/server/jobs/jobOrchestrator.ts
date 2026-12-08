@@ -1,28 +1,28 @@
 import crypto from 'node:crypto';
 import type { Response } from 'express';
-import type { DeleteJobResponse, Job, JobsListResponse } from '../shared/types.js';
-import { type JobLifecycleRejection, type JobTransition } from '../shared/jobLifecycle.js';
-import { isoNow, type Clock } from './clock.js';
-import type { DesktopShell } from './desktopShell.js';
-import type { YtDlp } from './ytDlp/index.js';
-import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
+import type { DeleteJobResponse, Job, JobsListResponse } from '../../shared/types.js';
+import { type JobLifecycleRejection, type JobTransition } from '../../shared/jobLifecycle.js';
+import { isoNow, type Clock } from '../clock.js';
+import type { DesktopShell } from '../desktopShell.js';
+import type { YtDlp } from '../ytDlp/index.js';
+import type { HostPlatform } from '../hostPlatform.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type GatheredTransition, type JobPreconditions } from './jobPreconditions.js';
 import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
 import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
-import type { SettingsStore } from './settings/index.js';
-import type { SubtitleFontFiles } from './subtitles/index.js';
-import type { VideoFolders } from './videoFolder/index.js';
+import type { SettingsStore } from '../settings/index.js';
+import type { SubtitleFontFiles } from '../subtitles/index.js';
+import type { VideoFolders } from '../videoFolder/index.js';
 
 export interface JobOrchestratorOptions {
   jobLedger: JobLedger;
-  settingsStore: SettingsStore;
+  settingsStore: Pick<SettingsStore, 'getConfig'>;
   openFolder: DesktopShell['openFolder'];
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
-  hostPlatform?: HostPlatform;
+  hostPlatform: HostPlatform;
 }
 
 function appliedJob(written: JobLedgerWrite<JobLifecycleRejection>): Job {
@@ -49,7 +49,7 @@ type JobCommit =
 
 export class JobOrchestrator {
   private readonly jobLedger: JobLedger;
-  private readonly settingsStore: SettingsStore;
+  private readonly settingsStore: Pick<SettingsStore, 'getConfig'>;
   private readonly openFolder: DesktopShell['openFolder'];
   private readonly videoFolders: VideoFolders;
   private readonly hostPlatform: HostPlatform;
@@ -62,7 +62,7 @@ export class JobOrchestrator {
     this.settingsStore = options.settingsStore;
     this.openFolder = options.openFolder;
     this.videoFolders = options.videoFolders;
-    this.hostPlatform = options.hostPlatform ?? currentHostPlatform();
+    this.hostPlatform = options.hostPlatform;
     this.clock = this.hostPlatform.clock;
     this.preconditions = createJobPreconditions({
       settingsStore: this.settingsStore,

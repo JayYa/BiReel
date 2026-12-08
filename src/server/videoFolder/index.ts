@@ -1,7 +1,8 @@
-import type { VideoFolderLocation } from '../../shared/jobLifecycle.js';
+import type { DownloadDirCheck, VideoFolderLocation } from '../../shared/jobLifecycle.js';
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { removeVideoFolder, type RemoveOptions } from './deletion.js';
+import { prepareDownloadDir } from './downloadDir.js';
 import { receiveDownload, type DownloadRun, type ReceivedDownload } from './download.js';
 import { locateVideoFolder, pathsOf, type VideoIdentity } from './naming.js';
 import { cleanupPartials } from './partials.js';
@@ -32,6 +33,7 @@ export interface VideoFolderAddress extends VideoFolderLocation {
 }
 
 export interface VideoFolders {
+  prepareDownloadDir(rawDir: string): Promise<DownloadDirCheck>;
   locate(downloadDir: string, video: VideoIdentity): VideoFolderLocation;
   at(location: VideoFolderAddress): VideoFolder;
 }
@@ -39,6 +41,7 @@ export interface VideoFolders {
 export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
   const deletion = { host: options.host, dataDir: options.dataDir };
   return {
+    prepareDownloadDir,
     locate: locateVideoFolder,
     at(location) {
       const paths = pathsOf(location);

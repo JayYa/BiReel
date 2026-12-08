@@ -7,8 +7,8 @@ describe('Settings module lint boundaries', () => {
   it('rejects importing a Settings internal file from outside the module', async () => {
     await writeSource('src/server/app.ts', "export { SettingsStore } from './settings/settingsStore.js';\n");
     await writeSource(
-      'src/server/stage/downloadStage.ts',
-      "export type { SyncedCookiesStore } from '../settings/syncedCookies.js';\n",
+      'src/server/jobs/stage/downloadStage.ts',
+      "export type { SyncedCookiesStore } from '../../settings/syncedCookies.js';\n",
     );
     await writeSource(
       'src/server/subtitles/pipeline.ts',
@@ -18,7 +18,7 @@ describe('Settings module lint boundaries', () => {
     const diagnostics = importDiagnostics();
     expect(diagnostics.map((d) => d.filename)).toEqual([
       'src/server/app.ts',
-      'src/server/stage/downloadStage.ts',
+      'src/server/jobs/stage/downloadStage.ts',
       'src/server/subtitles/pipeline.ts',
     ]);
     for (const d of diagnostics) {
@@ -29,8 +29,8 @@ describe('Settings module lint boundaries', () => {
   it('allows the entry from outside and internal files from inside the module', async () => {
     await writeSource('src/server/app.ts', "export { SettingsStore } from './settings/index.js';\n");
     await writeSource(
-      'src/server/stage/jobPipeline.ts',
-      "export type { SettingsStore } from '../settings/index.js';\n",
+      'src/server/jobs/stage/jobPipeline.ts',
+      "export type { SettingsStore } from '../../settings/index.js';\n",
     );
     await writeSource('src/server/settings/index.ts', "export { SettingsStore } from './settingsStore.js';\n");
     await writeSource(

@@ -1,11 +1,11 @@
-import { cancelTransition, type JobLifecycleRejection } from '../../shared/jobLifecycle.js';
-import type { Clock } from '../clock.js';
+import { cancelTransition, type JobLifecycleRejection } from '../../../shared/jobLifecycle.js';
+import type { Clock } from '../../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
 import type { JobPreconditions } from '../jobPreconditions.js';
-import type { SettingsStore } from '../settings/index.js';
-import type { SubtitleFontFiles } from '../subtitles/index.js';
-import type { VideoFolders } from '../videoFolder/index.js';
-import type { YtDlp } from '../ytDlp/index.js';
+import type { SettingsStore } from '../../settings/index.js';
+import type { SubtitleFontFiles } from '../../subtitles/index.js';
+import type { VideoFolders } from '../../videoFolder/index.js';
+import type { YtDlp } from '../../ytDlp/index.js';
 import { downloadStageDefinition, type DownloadEnqueueOptions } from './downloadStage.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
@@ -14,7 +14,7 @@ export type { DownloadEnqueueOptions } from './downloadStage.js';
 
 export interface JobPipelineOptions {
   jobLedger: JobLedger;
-  settingsStore: SettingsStore;
+  settingsStore: Pick<SettingsStore, 'getConfig'>;
   preconditions: JobPreconditions;
   ytDlp: YtDlp;
   videoFolders: VideoFolders;

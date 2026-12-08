@@ -1,6 +1,6 @@
-import type { JobLifecycleRejection, JobTransition } from '../../shared/jobLifecycle.js';
-import type { Job, JobStatus } from '../../shared/types.js';
-import { isoNow, type Clock } from '../clock.js';
+import type { JobLifecycleRejection, JobTransition } from '../../../shared/jobLifecycle.js';
+import type { Job, JobStatus } from '../../../shared/types.js';
+import { isoNow, type Clock } from '../../clock.js';
 import type { JobLedger } from '../jobLedger.js';
 
 export interface Stage<EnqueueOptions> {

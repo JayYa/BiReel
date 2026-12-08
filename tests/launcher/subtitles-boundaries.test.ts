@@ -6,8 +6,8 @@ const { writeSource, importDiagnostics } = useImportBoundaryLint('bireel-subtitl
 describe('subtitles module lint boundaries', () => {
   it('rejects importing a subtitles internal file from outside the module', async () => {
     await writeSource(
-      'src/server/stage/translationStage.ts',
-      "export { renderBilingualAss } from '../subtitles/pipeline.js';\n",
+      'src/server/jobs/stage/translationStage.ts',
+      "export { renderBilingualAss } from '../../subtitles/pipeline.js';\n",
     );
     await writeSource(
       'src/server/videoFolder/download.ts',
@@ -21,7 +21,7 @@ describe('subtitles module lint boundaries', () => {
     const diagnostics = importDiagnostics();
     expect(diagnostics.map((d) => d.filename)).toEqual([
       'src/server/app.ts',
-      'src/server/stage/translationStage.ts',
+      'src/server/jobs/stage/translationStage.ts',
       'src/server/videoFolder/download.ts',
     ]);
     for (const d of diagnostics) {
@@ -31,8 +31,8 @@ describe('subtitles module lint boundaries', () => {
 
   it('allows the entry from outside and internal files from inside the module', async () => {
     await writeSource(
-      'src/server/stage/translationStage.ts',
-      "export { buildBilingualSubtitle } from '../subtitles/index.js';\n",
+      'src/server/jobs/stage/translationStage.ts',
+      "export { buildBilingualSubtitle } from '../../subtitles/index.js';\n",
     );
     await writeSource('src/server/subtitles/translator.ts', "export type { SubtitleCue } from './pipeline.js';\n");
 

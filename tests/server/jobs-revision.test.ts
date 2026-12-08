@@ -251,7 +251,7 @@ describe('Job revision (integration)', () => {
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
-    await harness.app.jobLedger.flush();
+    await harness.app.jobs.flush();
     const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
     const legacyJobs = jobs.map(({ revision: _revision, ...job }) => job);
     await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, jobs: legacyJobs }), 'utf8');
@@ -270,7 +270,7 @@ describe('Job revision (integration)', () => {
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
-    await harness.app.jobLedger.flush();
+    await harness.app.jobs.flush();
     const jobsFilePath = path.join(harness.dataDir, 'jobs.json');
     const aheadJobs = jobs.map((job) => ({ ...job, revision: 40 }));
     await fs.writeFile(jobsFilePath, JSON.stringify({ version: 1, revision: 3, jobs: aheadJobs }), 'utf8');

@@ -60,6 +60,22 @@ describe('appStore Job list', () => {
     expect(store.getSnapshot().jobs).toEqual([kept]);
   });
 
+  it('keeps applying later updates to the other Jobs after one is deleted', async () => {
+    const { jobEvents, store } = await loadedStore({
+      jobs: {
+        jobs: [makeJob('job-1', 'downloading', 2), makeJob('job-2', 'queued_download', 1)],
+        revision: 2,
+      },
+    });
+    store.start();
+    jobEvents.emit({ type: 'job_deleted', jobId: 'job-1' });
+
+    const keptUpdate = makeJob('job-2', 'downloading', 3);
+    jobEvents.emit({ type: 'job_updated', job: keptUpdate });
+
+    expect(store.getSnapshot().jobs).toEqual([keptUpdate]);
+  });
+
   it('merges a stale snapshot: keeps newer local Jobs and drops Jobs the server no longer lists', async () => {
     const { jobEvents, store } = await loadedStore({
       jobs: { jobs: [makeJob('job-gone', 'completed', 2)], revision: 2 },

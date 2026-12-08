@@ -54,6 +54,17 @@
           {
             "allowConstantExport": true
           }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/appStore/*", "!**/appStore/index.js"],
+                "message": "Import the appStore module only through its entry (src/client/appStore/index.ts)."
+              }
+            ]
+          }
         ]
       }
     },

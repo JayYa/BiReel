@@ -1,6 +1,5 @@
 import { isRecord } from '../../shared/guards.js';
 import type { Clock } from '../clock.js';
-import { CodedError } from '../codedError.js';
 import type { DeepSeekMessage, DeepSeekPort } from './deepSeekPort.js';
 import {
   MalformedReplyError,
@@ -11,9 +10,10 @@ import {
 } from './deepSeekRequest.js';
 import type { SubtitleCue } from './pipeline.js';
 
-export class PreAnalysisFailedError extends CodedError<'PRE_ANALYSIS_FAILED'> {
+export class PreAnalysisFailedError extends Error {
   constructor(detail: string, options?: ErrorOptions) {
-    super('PRE_ANALYSIS_FAILED', `全文预分析失败：${detail}`, options);
+    super(`全文预分析失败：${detail}`, options);
+    this.name = 'PreAnalysisFailedError';
   }
 }
 

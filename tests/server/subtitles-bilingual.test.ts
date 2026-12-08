@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
+import { PreAnalysisFailedError, buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
 import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeDeepSeek, deepSeekFailure, preAnalysisReply, translationsReply } from '../helpers/fakeDeepSeek.js';
@@ -375,10 +375,10 @@ describe('Pre-analysis before translation', () => {
       await clock.advance(delay);
     }
 
-    expect(await outcome).toMatchObject({
-      code: 'PRE_ANALYSIS_FAILED',
-      message: '全文预分析失败：DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败',
-    });
+    const error = await outcome;
+    expect(error).toBeInstanceOf(PreAnalysisFailedError);
+    expect(error).not.toHaveProperty('code');
+    expect(error).toMatchObject({ message: '全文预分析失败：DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败' });
     expect(deepSeek.preAnalysisCalls).toHaveLength(4);
     expect(deepSeek.calls).toHaveLength(0);
   });

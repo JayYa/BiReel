@@ -2,7 +2,7 @@ import { AlertTriangle, Clapperboard, LayoutDashboard, Settings } from 'lucide-r
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { type BiReelApiClient, createApiClient } from './api.js';
+import { createApiClient } from './api.js';
 import { type AppStore, AppStoreProvider, createAppStore, useAppStore, useAppStoreSnapshot } from './appStore/index.js';
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
 import { SettingsPage } from './components/SettingsPage.js';
@@ -15,14 +15,9 @@ export interface AppProps {
   initialTab?: NavTab;
 }
 
-interface AppConnection {
-  api: BiReelApiClient;
-  store: AppStore;
-}
-
 function createConnectionHolder() {
   const listeners = new Set<() => void>();
-  let current: AppConnection | null = null;
+  let current: AppStore | null = null;
   return {
     getSnapshot: () => current,
     subscribe: (listener: () => void) => {
@@ -32,17 +27,16 @@ function createConnectionHolder() {
       };
     },
     connect: (apiBaseUrl: string): (() => void) => {
-      const api = createApiClient(apiBaseUrl);
-      const store = createAppStore({ api });
+      const store = createAppStore({ api: createApiClient(apiBaseUrl) });
       store.start();
-      current = { api, store };
+      current = store;
       for (const listener of listeners) listener();
       return () => store.dispose();
     },
   };
 }
 
-function useAppConnection(apiBaseUrl: string): AppConnection | null {
+function useAppConnection(apiBaseUrl: string): AppStore | null {
   const [holder] = useState(createConnectionHolder);
   useEffect(() => holder.connect(apiBaseUrl), [holder, apiBaseUrl]);
   return useSyncExternalStore(holder.subscribe, holder.getSnapshot);
@@ -50,22 +44,21 @@ function useAppConnection(apiBaseUrl: string): AppConnection | null {
 
 export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
-  const connection = useAppConnection(apiBaseUrl);
-  if (!connection) return null;
+  const store = useAppConnection(apiBaseUrl);
+  if (!store) return null;
   return (
-    <AppStoreProvider store={connection.store}>
-      <AppShell api={connection.api} activeTab={activeTab} onSelectTab={setActiveTab} />
+    <AppStoreProvider store={store}>
+      <AppShell activeTab={activeTab} onSelectTab={setActiveTab} />
     </AppStoreProvider>
   );
 }
 
 interface AppShellProps {
-  api: BiReelApiClient;
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
 }
 
-function AppShell({ api, activeTab, onSelectTab }: AppShellProps) {
+function AppShell({ activeTab, onSelectTab }: AppShellProps) {
   const store = useAppStore();
   const { environmentCheck, settings, loadError } = useAppStoreSnapshot();
 
@@ -122,7 +115,7 @@ function AppShell({ api, activeTab, onSelectTab }: AppShellProps) {
           <WorkbenchPage onNavigateSettings={() => onSelectTab('settings')} />
         </div>
 
-        {activeTab === 'settings' && <SettingsPage api={api} />}
+        {activeTab === 'settings' && <SettingsPage />}
       </main>
 
       <ToastRegion aria-label="通知" />

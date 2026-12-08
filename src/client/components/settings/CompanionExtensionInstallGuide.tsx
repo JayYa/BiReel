@@ -1,19 +1,16 @@
 import { Button } from '@ui-sdk/react/button';
 import { AlertCircle, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
-import type { BiReelApiClient } from '../../api.js';
+import { useAppStore } from '../../appStore/index.js';
 
-export interface CompanionExtensionInstallGuideProps {
-  api: BiReelApiClient;
-}
-
-export function CompanionExtensionInstallGuide({ api }: CompanionExtensionInstallGuideProps) {
+export function CompanionExtensionInstallGuide() {
+  const store = useAppStore();
   const [openError, setOpenError] = useState<string | null>(null);
 
   const handleOpenFolder = async () => {
     setOpenError(null);
     try {
-      await api.openCompanionExtensionFolder();
+      await store.openCompanionExtensionFolder();
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : '打开扩展文件夹失败');
     }

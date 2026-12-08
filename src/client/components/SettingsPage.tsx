@@ -3,7 +3,6 @@ import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, Save } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 import { type CookieSource, type PublicSettings, type SupportedBrowser } from '../../shared/types.js';
-import type { BiReelApiClient } from '../api.js';
 import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
 import { CookieSourceSection } from './settings/CookieSourceSection.js';
 import { buildSelectedCookieSource } from './settings/cookieSource.js';
@@ -11,13 +10,9 @@ import { DeepSeekSection } from './settings/DeepSeekSection.js';
 import { DownloadDirSection } from './settings/DownloadDirSection.js';
 import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
 
-interface SettingsPageProps {
-  api: BiReelApiClient;
-}
-
-export function SettingsPage({ api }: SettingsPageProps) {
+export function SettingsPage() {
   const store = useAppStore();
-  const { environmentCheck, settings } = useAppStoreSnapshot();
+  const { settings } = useAppStoreSnapshot();
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
@@ -77,24 +72,15 @@ export function SettingsPage({ api }: SettingsPageProps) {
   return (
     <form className="stack" onSubmit={(event) => event.preventDefault()}>
       <EnvironmentCheckSection
-        environmentCheck={environmentCheck}
-        onRecheckEnvironmentCheckUncached={store.recheckEnvironmentCheckUncached}
         ytDlpPath={ytDlpPath}
         onYtDlpPathChange={setYtDlpPath}
         ffmpegPath={ffmpegPath}
         onFfmpegPathChange={setFfmpegPath}
       />
 
-      <DownloadDirSection
-        api={api}
-        settings={settings}
-        defaultDownloadDir={defaultDownloadDir}
-        onDefaultDownloadDirChange={setDefaultDownloadDir}
-      />
+      <DownloadDirSection defaultDownloadDir={defaultDownloadDir} onDefaultDownloadDirChange={setDefaultDownloadDir} />
 
       <DeepSeekSection
-        api={api}
-        settings={settings}
         apiKeyInput={apiKeyInput}
         onApiKeyInputChange={setApiKeyInput}
         clearSavedApiKey={clearSavedApiKey}
@@ -106,8 +92,6 @@ export function SettingsPage({ api }: SettingsPageProps) {
       />
 
       <CookieSourceSection
-        api={api}
-        settings={settings}
         ytDlpPath={ytDlpPath}
         cookieMode={cookieMode}
         cookieBrowser={cookieBrowser}

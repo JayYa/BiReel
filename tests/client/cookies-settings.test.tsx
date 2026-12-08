@@ -151,4 +151,30 @@ describe('SettingsPage Cookie Source UI integration (against real backend)', () 
     });
     expect(screen.queryByRole('note', { name: 'Cookie Source 已迁移' })).not.toBeInTheDocument();
   });
+
+  it('does not show the migration notice again after switching to the workbench and back', async () => {
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    await fs.writeFile(
+      path.join(backend.dataDir, 'settings.json'),
+      JSON.stringify({ version: 1, cookieSource: { mode: 'file', fileName: 'cookies.txt', uploadedAt: '' } }),
+      'utf8',
+    );
+    await backend.restart();
+    const user = userEvent.setup();
+
+    render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await screen.findByRole('note', { name: 'Cookie Source 已迁移' });
+    await waitFor(async () => {
+      const settings = await readJson(await fetch(`${backend.baseUrl}/api/settings`), isPublicSettings);
+      expect(settings.cookieMigrationNotice).toBe(false);
+    });
+
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    await user.click(within(nav).getByRole('button', { name: '工作台' }));
+    await user.click(within(nav).getByRole('button', { name: '设置' }));
+
+    expect(await screen.findByRole('radio', { name: /不使用/ })).toBeChecked();
+    expect(screen.queryByRole('note', { name: 'Cookie Source 已迁移' })).not.toBeInTheDocument();
+  });
 });

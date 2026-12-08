@@ -6,31 +6,26 @@ import { createVideoFolders } from '../../src/server/videoFolder/index.js';
 import type { AppConfig, Job } from '../../src/shared/types.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { EN_TRACK } from '../helpers/videoFolderFixture.js';
-import { createYtDlpModuleHarness, type YtDlpModuleHarness } from '../helpers/ytDlpModule.js';
+import { createYtDlpModuleHarness } from '../helpers/ytDlpModule.js';
 
 const SETTINGS_READ_FAILURE = 'settings.json 读取失败';
 
-interface StartedJobs {
-  jobs: Jobs;
-  harness: YtDlpModuleHarness;
-}
-
-const started: StartedJobs[] = [];
+const cleanups: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
-  while (started.length > 0) {
-    const entry = started.pop();
-    if (!entry) continue;
-    await entry.jobs.shutdown();
-    await entry.harness.cleanup();
+  while (cleanups.length > 0) {
+    const cleanup = cleanups.pop();
+    if (cleanup) {
+      await cleanup();
+    }
   }
 });
 
 async function startJobsWithFailingSettings(
   seed: (defaultDownloadDir: string) => Promise<Job>,
-  options: { readsBeforeFailure: number },
 ): Promise<{ jobs: Jobs; job: Job }> {
   const harness = await createYtDlpModuleHarness();
+  cleanups.push(() => harness.cleanup());
   await harness.settingsStore.update({ deepseek: { apiKey: 'sk-test' } });
   const dataDir = harness.settingsStore.dataDir;
   const { defaultDownloadDir } = await harness.settingsStore.getConfig();
@@ -45,7 +40,7 @@ async function startJobsWithFailingSettings(
   const failingSettings = {
     getConfig: async (): Promise<AppConfig> => {
       reads += 1;
-      if (reads > options.readsBeforeFailure) {
+      if (reads > 1) {
         throw new Error(SETTINGS_READ_FAILURE);
       }
       return harness.settingsStore.getConfig();
@@ -60,17 +55,15 @@ async function startJobsWithFailingSettings(
     openFolder: async () => {},
     loadSubtitleFonts: async () => ({ chinese: Buffer.alloc(0), source: Buffer.alloc(0) }),
   });
-  started.push({ jobs, harness });
+  cleanups.push(() => jobs.shutdown());
   await jobs.ensureLoaded();
   return { jobs, job };
 }
 
 describe('Jobs: settings read failure at Stage begin', () => {
   it('turns a settings read failure at begin download into download_failed with the reason', async () => {
-    const { jobs, job } = await startJobsWithFailingSettings(
-      async (defaultDownloadDir) =>
-        makeSeedJob({ id: 'job-1', videoId: 'vid00000001', defaultDownloadDir, status: 'download_failed' }),
-      { readsBeforeFailure: 1 },
+    const { jobs, job } = await startJobsWithFailingSettings(async (defaultDownloadDir) =>
+      makeSeedJob({ id: 'job-1', videoId: 'vid00000001', defaultDownloadDir, status: 'download_failed' }),
     );
 
     const retried = await jobs.retryDownloadJob(job.id);
@@ -81,22 +74,19 @@ describe('Jobs: settings read failure at Stage begin', () => {
   });
 
   it('turns a settings read failure at begin translation into translation_failed with the reason', async () => {
-    const { jobs, job } = await startJobsWithFailingSettings(
-      async (defaultDownloadDir) => {
-        const seeded = makeSeedJob({
-          id: 'job-1',
-          videoId: 'vid00000001',
-          defaultDownloadDir,
-          status: 'translation_failed',
-          subtitleTrack: EN_TRACK,
-        });
-        const sourceSubtitlePath = path.join(seeded.output.videoFolder, `${seeded.output.baseFileName}.en.srt`);
-        await fs.mkdir(seeded.output.videoFolder, { recursive: true });
-        await fs.writeFile(sourceSubtitlePath, '1\n00:00:00,000 --> 00:00:01,000\nHello\n', 'utf8');
-        return { ...seeded, output: { ...seeded.output, sourceSubtitlePath } };
-      },
-      { readsBeforeFailure: 1 },
-    );
+    const { jobs, job } = await startJobsWithFailingSettings(async (defaultDownloadDir) => {
+      const seeded = makeSeedJob({
+        id: 'job-1',
+        videoId: 'vid00000001',
+        defaultDownloadDir,
+        status: 'translation_failed',
+        subtitleTrack: EN_TRACK,
+      });
+      const sourceSubtitlePath = path.join(seeded.output.videoFolder, `${seeded.output.baseFileName}.en.srt`);
+      await fs.mkdir(seeded.output.videoFolder, { recursive: true });
+      await fs.writeFile(sourceSubtitlePath, '1\n00:00:00,000 --> 00:00:01,000\nHello\n', 'utf8');
+      return { ...seeded, output: { ...seeded.output, sourceSubtitlePath } };
+    });
 
     const retried = await jobs.retryTranslationJob(job.id);
     expect(retried.status).toBe('queued_translation');

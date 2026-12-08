@@ -27,12 +27,12 @@ function changeEvents(events: JobSseEvent[]): JobSseEvent[] {
   return events.filter((event) => event.type !== 'snapshot');
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('Job Ledger (HTTP + SSE)', () => {
   const { harnesses } = trackLifecycleResources();
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it('emits exactly one job_updated per applied write, with increasing revisions and updatedAt from the clock', async () => {
     const clock = createFakeClock();

@@ -1,8 +1,7 @@
 import { cancelTransition, type JobLifecycleRejection } from '../../../shared/jobLifecycle.js';
 import type { Clock } from '../../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
-import type { JobPreconditions } from '../jobPreconditions.js';
-import type { SettingsStore } from '../../settings/index.js';
+import type { ConfigReader, JobPreconditions } from '../jobPreconditions.js';
 import type { SubtitleFontFiles } from '../../subtitles/index.js';
 import type { VideoFolders } from '../../videoFolder/index.js';
 import type { YtDlp } from '../../ytDlp/index.js';
@@ -14,7 +13,7 @@ export type { DownloadEnqueueOptions } from './downloadStage.js';
 
 export interface JobPipelineOptions {
   jobLedger: JobLedger;
-  settingsStore: Pick<SettingsStore, 'getConfig'>;
+  settingsStore: ConfigReader;
   preconditions: JobPreconditions;
   ytDlp: YtDlp;
   videoFolders: VideoFolders;

@@ -1,28 +1,30 @@
 import crypto from 'node:crypto';
-import type { Response } from 'express';
-import type { DeleteJobResponse, Job, JobsListResponse } from '../../shared/types.js';
+import type { DeleteJobResponse, Job } from '../../shared/types.js';
 import { type JobLifecycleRejection, type JobTransition } from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { DesktopShell } from '../desktopShell.js';
 import type { YtDlp } from '../ytDlp/index.js';
-import type { HostPlatform } from '../hostPlatform.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
-import { createJobPreconditions, type GatheredTransition, type JobPreconditions } from './jobPreconditions.js';
+import {
+  createJobPreconditions,
+  type ConfigReader,
+  type GatheredTransition,
+  type JobPreconditions,
+} from './jobPreconditions.js';
 import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
 import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
-import type { SettingsStore } from '../settings/index.js';
 import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 
 export interface JobOrchestratorOptions {
   jobLedger: JobLedger;
-  settingsStore: Pick<SettingsStore, 'getConfig'>;
+  settingsStore: ConfigReader;
   openFolder: DesktopShell['openFolder'];
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
-  hostPlatform: HostPlatform;
+  clock: Clock;
 }
 
 function appliedJob(written: JobLedgerWrite<JobLifecycleRejection>): Job {
@@ -49,47 +51,31 @@ type JobCommit =
 
 export class JobOrchestrator {
   private readonly jobLedger: JobLedger;
-  private readonly settingsStore: Pick<SettingsStore, 'getConfig'>;
   private readonly openFolder: DesktopShell['openFolder'];
   private readonly videoFolders: VideoFolders;
-  private readonly hostPlatform: HostPlatform;
   private readonly clock: Clock;
   private readonly jobPipeline: JobPipeline;
   private readonly preconditions: JobPreconditions;
 
   constructor(options: JobOrchestratorOptions) {
     this.jobLedger = options.jobLedger;
-    this.settingsStore = options.settingsStore;
     this.openFolder = options.openFolder;
     this.videoFolders = options.videoFolders;
-    this.hostPlatform = options.hostPlatform;
-    this.clock = this.hostPlatform.clock;
+    this.clock = options.clock;
     this.preconditions = createJobPreconditions({
-      settingsStore: this.settingsStore,
+      settingsStore: options.settingsStore,
       videoFolders: this.videoFolders,
       jobs: this.jobLedger,
     });
     this.jobPipeline = createJobPipeline({
       jobLedger: this.jobLedger,
-      settingsStore: this.settingsStore,
+      settingsStore: options.settingsStore,
       preconditions: this.preconditions,
       ytDlp: options.ytDlp,
       videoFolders: this.videoFolders,
       clock: this.clock,
       loadSubtitleFonts: options.loadSubtitleFonts,
     });
-  }
-
-  async attachSseClient(res: Response): Promise<void> {
-    await this.jobLedger.attachSseClient(res);
-  }
-
-  async listJobs(): Promise<JobsListResponse> {
-    return this.jobLedger.snapshot();
-  }
-
-  async getJob(id: string): Promise<Job | null> {
-    return this.jobLedger.getById(id);
   }
 
   private async requireJob(jobId: string): Promise<Job> {
@@ -166,10 +152,8 @@ export class JobOrchestrator {
     );
   }
 
-  async deleteJob(jobId: string, options: { deleteFiles?: boolean } = {}): Promise<DeleteJobResponse> {
-    const gathered = await this.preconditions.deleteJob(await this.requireJob(jobId), {
-      deleteFiles: options.deleteFiles === true,
-    });
+  async deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse> {
+    const gathered = await this.preconditions.deleteJob(await this.requireJob(jobId), options);
     const deleting = await this.decideOn(jobId, gathered.transition);
     const deletedFiles = gathered.deleteFiles
       ? await this.videoFolders

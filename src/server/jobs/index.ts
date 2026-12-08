@@ -2,16 +2,16 @@ import type { Response } from 'express';
 import type { DeleteJobResponse, Job, JobsListResponse } from '../../shared/types.js';
 import type { DesktopShell } from '../desktopShell.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import type { SettingsStore } from '../settings/index.js';
 import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import { JobLedger } from './jobLedger.js';
 import { JobOrchestrator } from './jobOrchestrator.js';
+import type { ConfigReader } from './jobPreconditions.js';
 
 export interface CreateJobsOptions {
   dataDir: string;
-  settingsStore: Pick<SettingsStore, 'getConfig'>;
+  settingsStore: ConfigReader;
   hostPlatform: HostPlatform;
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
@@ -27,7 +27,7 @@ export interface Jobs {
   cancelJob(jobId: string): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;
   retryTranslationJob(jobId: string): Promise<Job>;
-  deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
+  deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<string>;
   attachSseClient(res: Response): Promise<void>;
   flush(): Promise<void>;
@@ -43,21 +43,21 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     ytDlp: options.ytDlp,
     videoFolders: options.videoFolders,
     loadSubtitleFonts: options.loadSubtitleFonts,
-    hostPlatform: options.hostPlatform,
+    clock: options.hostPlatform.clock,
   });
   return {
     ensureLoaded: async () => {
       await jobLedger.ensureLoaded();
     },
-    listJobs: () => orchestrator.listJobs(),
-    getJob: (id) => orchestrator.getJob(id),
+    listJobs: () => jobLedger.snapshot(),
+    getJob: (id) => jobLedger.getById(id),
     createJob: (rawInput) => orchestrator.createJob(rawInput),
     cancelJob: (jobId) => orchestrator.cancelJob(jobId),
     retryDownloadJob: (jobId) => orchestrator.retryDownloadJob(jobId),
     retryTranslationJob: (jobId) => orchestrator.retryTranslationJob(jobId),
     deleteJob: (jobId, deleteOptions) => orchestrator.deleteJob(jobId, deleteOptions),
     openVideoFolder: (jobId) => orchestrator.openVideoFolder(jobId),
-    attachSseClient: (res) => orchestrator.attachSseClient(res),
+    attachSseClient: (res) => jobLedger.attachSseClient(res),
     flush: () => jobLedger.flush(),
     shutdown: () => orchestrator.shutdown(),
   };

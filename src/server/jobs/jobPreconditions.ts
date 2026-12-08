@@ -18,10 +18,12 @@ import type { CreateJobRequest, Job } from '../../shared/types.js';
 import { isTranslationConfigured, type SettingsStore } from '../settings/index.js';
 import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
 
+export type ConfigReader = Pick<SettingsStore, 'getConfig'>;
+
 export type GatheredTransition = (current: Job) => JobTransition;
 
 export interface JobPreconditionsOptions {
-  settingsStore: Pick<SettingsStore, 'getConfig'>;
+  settingsStore: ConfigReader;
   videoFolders: VideoFolders;
   jobs: { list(): Promise<Job[]> };
 }
@@ -69,7 +71,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
     const config = await settingsStore.getConfig();
     return {
       translationConfigured: isTranslationConfigured(config),
-      downloadDir: await videoFolders.prepareDownloadDir(config.defaultDownloadDir),
+      downloadDir: await videoFolders.prepareDownloadRoot(config.defaultDownloadDir),
     };
   };
 

@@ -5,8 +5,7 @@ import {
   translationProgressTransition,
   type TranslationOutcome,
 } from '../../../shared/jobLifecycle.js';
-import type { JobPreconditions } from '../jobPreconditions.js';
-import type { SettingsStore } from '../../settings/index.js';
+import type { ConfigReader, JobPreconditions } from '../jobPreconditions.js';
 import type { Clock } from '../../clock.js';
 import { SourceSubtitleMissingError, type VideoFolders } from '../../videoFolder/index.js';
 import { buildBilingualSubtitle, type SubtitleFontFiles } from '../../subtitles/index.js';
@@ -14,7 +13,7 @@ import { createDeepSeekAdapter } from '../../deepseek.js';
 import type { StageDefinition } from './stage.js';
 
 export interface TranslationStageDeps {
-  settingsStore: Pick<SettingsStore, 'getConfig'>;
+  settingsStore: ConfigReader;
   preconditions: JobPreconditions;
   clock: Clock;
   videoFolders: VideoFolders;

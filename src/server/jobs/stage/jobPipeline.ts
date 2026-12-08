@@ -1,4 +1,4 @@
-import { cancelTransition, type JobLifecycleRejection } from '../../../shared/jobLifecycle.js';
+import { cancelTransition, type JobCommandRejection } from '../../../shared/jobLifecycle.js';
 import type { Clock } from '../../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
 import type { ConfigReader, JobPreconditions } from '../jobPreconditions.js';
@@ -24,7 +24,7 @@ export interface JobPipelineOptions {
 export interface JobPipeline {
   enqueueDownload(jobId: string, options: DownloadEnqueueOptions): void;
   enqueueTranslation(jobId: string): void;
-  cancel(jobId: string): Promise<JobLedgerWrite<JobLifecycleRejection>>;
+  cancel(jobId: string): Promise<JobLedgerWrite<JobCommandRejection>>;
   shutdown(): Promise<void>;
 }
 
@@ -69,7 +69,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
         return { kind: 'rejected', rejection: precheck };
       }
       cancelling.set(jobId, (cancelling.get(jobId) ?? 0) + 1);
-      let written: JobLedgerWrite<JobLifecycleRejection> | null = null;
+      let written: JobLedgerWrite<JobCommandRejection> | null = null;
       try {
         await Promise.all([downloadStage.cancel(jobId), translationStage.cancel(jobId)]);
         written = await jobLedger.transition(jobId, cancelTransition);

@@ -8,31 +8,49 @@ import type {
   SubtitleTrack,
 } from './types.js';
 
-export type JobLifecycleErrorCode =
-  | 'JOB_NOT_CANCELLABLE'
-  | 'JOB_IS_ACTIVE'
-  | 'JOB_NOT_QUEUED_FOR_DOWNLOAD'
-  | 'JOB_NOT_DOWNLOADING'
-  | 'JOB_NOT_QUEUED_FOR_TRANSLATION'
-  | 'JOB_NOT_TRANSLATING'
-  | 'VIDEO_FOLDER_NOT_FOUND'
-  | 'TRANSLATION_NOT_APPLICABLE'
-  | 'MISSING_DEEPSEEK_API_KEY'
-  | 'JOB_RETRY_DOWNLOAD_NOT_ALLOWED'
-  | 'SOURCE_SUBTITLE_MISSING'
-  | 'INVALID_DOWNLOAD_DIR'
-  | 'JOB_CHANGED'
-  | 'VIDEO_FOLDER_IN_USE';
+export const JOB_COMMAND_ERROR_CODES = [
+  'JOB_CHANGED',
+  'JOB_NOT_CANCELLABLE',
+  'JOB_IS_ACTIVE',
+  'VIDEO_FOLDER_NOT_FOUND',
+  'TRANSLATION_NOT_APPLICABLE',
+  'MISSING_DEEPSEEK_API_KEY',
+  'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
+  'SOURCE_SUBTITLE_MISSING',
+  'INVALID_DOWNLOAD_DIR',
+  'VIDEO_FOLDER_IN_USE',
+] as const;
 
-export interface JobLifecycleRejection {
+export type JobCommandErrorCode = (typeof JOB_COMMAND_ERROR_CODES)[number];
+
+export interface JobCommandRejection {
   ok: false;
-  code: JobLifecycleErrorCode;
+  code: JobCommandErrorCode;
   message: string;
 }
 
-export type JobTransition = { ok: true; job: Job } | JobLifecycleRejection;
+type StageRejectionCode =
+  | 'JOB_NOT_QUEUED_FOR_DOWNLOAD'
+  | 'JOB_NOT_DOWNLOADING'
+  | 'JOB_NOT_QUEUED_FOR_TRANSLATION'
+  | 'JOB_NOT_TRANSLATING';
 
-export type JobCheck = { ok: true } | JobLifecycleRejection;
+export interface StageRejection {
+  ok: false;
+  code: StageRejectionCode;
+  message: string;
+}
+
+interface JobApplied {
+  ok: true;
+  job: Job;
+}
+
+export type JobTransition = JobApplied | JobCommandRejection;
+
+export type StageTransition = JobApplied | StageRejection;
+
+export type JobCheck = { ok: true } | JobCommandRejection;
 
 export type DownloadDirCheck = { ok: true; path: string } | { ok: false; message: string };
 
@@ -103,7 +121,11 @@ export function isActiveJob(job: Job): boolean {
   return ACTIVE_JOB_STATUSES.has(job.status);
 }
 
-function reject(code: JobLifecycleErrorCode, message: string): JobLifecycleRejection {
+function reject(code: JobCommandErrorCode, message: string): JobCommandRejection {
+  return { ok: false, code, message };
+}
+
+function rejectStage(code: StageRejectionCode, message: string): StageRejection {
   return { ok: false, code, message };
 }
 
@@ -134,7 +156,7 @@ export function deleteTransition(job: Job, facts: DeleteFacts): JobTransition {
   return { ok: true, job };
 }
 
-function missingDeepSeekKey(blockedAction: string): JobLifecycleRejection {
+function missingDeepSeekKey(blockedAction: string): JobCommandRejection {
   return reject(
     'MISSING_DEEPSEEK_API_KEY',
     `尚未配置 DeepSeek API Key，${blockedAction}。请先前往「设置」页填写并保存 DeepSeek API Key。`,
@@ -170,7 +192,7 @@ export function emptyDownloadProgress(): JobDownloadProgress {
 export function translationKeyCheck(
   subtitleTrack: SubtitleTrack | null,
   translationConfigured: boolean,
-): JobLifecycleRejection | null {
+): JobCommandRejection | null {
   if (subtitleTrack && !subtitleTrack.isChinese && !translationConfigured) {
     return missingDeepSeekKey('无法翻译非中文字幕');
   }
@@ -181,7 +203,7 @@ function downloadPreconditions(
   subtitleTrack: SubtitleTrack | null,
   facts: DownloadFacts,
   resolveLayout: VideoFolderResolver,
-): { ok: true; layout: VideoFolderLocation } | JobLifecycleRejection {
+): { ok: true; layout: VideoFolderLocation } | JobCommandRejection {
   const missingKey = translationKeyCheck(subtitleTrack, facts.translationConfigured);
   if (missingKey) {
     return missingKey;
@@ -304,9 +326,9 @@ export function beginDownloadTransition(
   job: Job,
   facts: BeginDownloadFacts | FactsUnavailable,
   resolveLayout: VideoFolderResolver,
-): JobTransition {
+): StageTransition {
   if (job.status !== 'queued_download') {
-    return reject('JOB_NOT_QUEUED_FOR_DOWNLOAD', '任务已不在下载队列中，不再开始下载。');
+    return rejectStage('JOB_NOT_QUEUED_FOR_DOWNLOAD', '任务已不在下载队列中，不再开始下载。');
   }
   if (factsUnavailable(facts)) {
     return {
@@ -329,9 +351,9 @@ export function beginDownloadTransition(
   };
 }
 
-export function downloadProgressTransition(job: Job, downloadProgress: JobDownloadProgress): JobTransition {
+export function downloadProgressTransition(job: Job, downloadProgress: JobDownloadProgress): StageTransition {
   if (job.status !== 'downloading') {
-    return reject('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载进度不再写入。');
+    return rejectStage('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载进度不再写入。');
   }
   return { ok: true, job: { ...job, downloadProgress } };
 }
@@ -346,9 +368,9 @@ export type DownloadOutcome =
   | ({ kind: 'source_subtitle'; sourceSubtitlePath: string } & DownloadedFiles)
   | { kind: 'failed'; errorMessage: string; produced: DownloadedFiles | null };
 
-export function downloadOutcomeTransition(job: Job, outcome: DownloadOutcome, now: string): JobTransition {
+export function downloadOutcomeTransition(job: Job, outcome: DownloadOutcome, now: string): StageTransition {
   if (job.status !== 'downloading') {
-    return reject('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载结果不再写入。');
+    return rejectStage('JOB_NOT_DOWNLOADING', '任务已不在下载中，下载结果不再写入。');
   }
   if (outcome.kind === 'failed') {
     return {
@@ -394,9 +416,9 @@ export function openVideoFolderTransition(job: Job, facts: OpenVideoFolderFacts)
   return { ok: true, job };
 }
 
-export function beginTranslationTransition(job: Job, facts: BeginTranslationFacts | FactsUnavailable): JobTransition {
+export function beginTranslationTransition(job: Job, facts: BeginTranslationFacts | FactsUnavailable): StageTransition {
   if (job.status !== 'queued_translation') {
-    return reject('JOB_NOT_QUEUED_FOR_TRANSLATION', '任务已不在翻译队列中，不再开始翻译。');
+    return rejectStage('JOB_NOT_QUEUED_FOR_TRANSLATION', '任务已不在翻译队列中，不再开始翻译。');
   }
   if (factsUnavailable(facts)) {
     return {
@@ -419,9 +441,9 @@ export function beginTranslationTransition(job: Job, facts: BeginTranslationFact
   };
 }
 
-export function translationProgressTransition(job: Job, translationProgress: JobTranslationProgress): JobTransition {
+export function translationProgressTransition(job: Job, translationProgress: JobTranslationProgress): StageTransition {
   if (job.status !== 'translating') {
-    return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译进度不再写入。');
+    return rejectStage('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译进度不再写入。');
   }
   return { ok: true, job: { ...job, translationProgress } };
 }
@@ -430,9 +452,9 @@ export type TranslationOutcome =
   | { kind: 'completed'; bilingualSubtitlePath: string; totalCues: number }
   | { kind: 'failed'; errorMessage: string };
 
-export function translationOutcomeTransition(job: Job, outcome: TranslationOutcome, now: string): JobTransition {
+export function translationOutcomeTransition(job: Job, outcome: TranslationOutcome, now: string): StageTransition {
   if (job.status !== 'translating') {
-    return reject('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译结果不再写入。');
+    return rejectStage('JOB_NOT_TRANSLATING', '任务已不在翻译中，翻译结果不再写入。');
   }
   if (outcome.kind === 'failed') {
     return {

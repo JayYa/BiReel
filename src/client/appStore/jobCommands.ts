@@ -2,7 +2,7 @@ import {
   cancelTransition,
   deleteTransition,
   type JobCheck,
-  type JobLifecycleErrorCode,
+  type JobCommandErrorCode,
   openVideoFolderTransition,
   optimisticClientFacts,
   retryDownloadTransition,
@@ -15,7 +15,7 @@ import type { JobListInput } from './jobList.js';
 export type JobCommand = 'cancel' | 'retryDownload' | 'retryTranslation' | 'openVideoFolder' | 'delete';
 
 export interface JobCommandDisabledReason {
-  code: JobLifecycleErrorCode;
+  code: JobCommandErrorCode;
   message: string;
 }
 

@@ -1,4 +1,4 @@
-import type { JobLifecycleRejection, JobTransition } from '../../../shared/jobLifecycle.js';
+import type { JobCommandRejection, StageRejection, StageTransition } from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../../shared/types.js';
 import { isoNow, type Clock } from '../../clock.js';
 import type { JobLedger } from '../jobLedger.js';
@@ -16,15 +16,15 @@ export interface StageWorkHandle<Progress> {
 }
 
 export interface StageTransitions<Progress, Outcome> {
-  progress: (job: Job, progress: Progress) => JobTransition;
-  settle: (job: Job, outcome: Outcome, now: string) => JobTransition;
+  progress: (job: Job, progress: Progress) => StageTransition;
+  settle: (job: Job, outcome: Outcome, now: string) => StageTransition;
 }
 
 export interface StageDefinition<EnqueueOptions, Progress, Outcome> {
   name: string;
   runningStatus: Extract<JobStatus, 'downloading' | 'translating'>;
   transitions: StageTransitions<Progress, Outcome>;
-  begin(job: Job): Promise<(current: Job) => JobTransition>;
+  begin(job: Job): Promise<(current: Job) => StageTransition | JobCommandRejection>;
   work(job: Job, handle: StageWorkHandle<Progress>, options: EnqueueOptions): Promise<Outcome | 'stopped'>;
   failureOutcome(err: unknown): Outcome;
   onCancelled: (job: Job) => Promise<void>;
@@ -88,9 +88,10 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
 
   const runJob = async (initialJob: Job, enqueued: EnqueueOptions, signal: AbortSignal): Promise<void> => {
     const stopped = () => signal.aborted;
-    const commit = async (transition: (current: Job) => JobTransition): Promise<Job | null> => {
-      const written = await jobLedger.transition<JobLifecycleRejection | StageStopped>(initialJob.id, (current) =>
-        stopped() ? STAGE_STOPPED : transition(current),
+    const commit = async (transition: (current: Job) => StageTransition | JobCommandRejection): Promise<Job | null> => {
+      const written = await jobLedger.transition<StageRejection | JobCommandRejection | StageStopped>(
+        initialJob.id,
+        (current) => (stopped() ? STAGE_STOPPED : transition(current)),
       );
       return written.kind === 'applied' ? written.job : null;
     };

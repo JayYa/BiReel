@@ -1,59 +1,35 @@
-import type { JobLifecycleErrorCode } from './jobLifecycle.js';
+import { JOB_COMMAND_ERROR_CODES } from './jobLifecycle.js';
 import type { YtDlpFailure, YtDlpFailureKind } from './types.js';
 
-export type ApiErrorCode =
-  | JobLifecycleErrorCode
-  | 'JOB_NOT_FOUND'
-  | 'JOB_VALIDATION_ERROR'
-  | 'INVALID_VIDEO_URL'
-  | 'INVALID_SOURCE_VIDEO'
-  | 'INVALID_SUBTITLE_TRACK'
-  | 'UNSAFE_VIDEO_FOLDER_PATH'
-  | 'DELETE_FILES_FAILED'
-  | 'FOLDER_PICKER_UNAVAILABLE'
-  | 'SETTINGS_SAVE_FAILED'
-  | 'INVALID_COOKIE_SOURCE'
-  | 'INVALID_COOKIE_PUSH'
-  | 'UNTRUSTED_COOKIE_PUSH_ORIGIN'
-  | 'NON_LOOPBACK_HOST'
-  | 'CROSS_SITE_REQUEST'
-  | 'API_ROUTE_NOT_FOUND'
-  | 'YT_DLP_FAILURE'
-  | 'INTERNAL_ERROR';
+const API_ERROR_CODES = [
+  ...JOB_COMMAND_ERROR_CODES,
+  'JOB_NOT_FOUND',
+  'JOB_VALIDATION_ERROR',
+  'INVALID_VIDEO_URL',
+  'INVALID_SOURCE_VIDEO',
+  'INVALID_SUBTITLE_TRACK',
+  'UNSAFE_VIDEO_FOLDER_PATH',
+  'DELETE_FILES_FAILED',
+  'FOLDER_PICKER_UNAVAILABLE',
+  'SETTINGS_SAVE_FAILED',
+  'INVALID_COOKIE_SOURCE',
+  'INVALID_COOKIE_PUSH',
+  'UNTRUSTED_COOKIE_PUSH_ORIGIN',
+  'NON_LOOPBACK_HOST',
+  'CROSS_SITE_REQUEST',
+  'API_ROUTE_NOT_FOUND',
+  'YT_DLP_FAILURE',
+  'INTERNAL_ERROR',
+] as const;
 
-const NEEDS_SETTINGS_FIX: Record<ApiErrorCode, boolean> = {
-  JOB_NOT_CANCELLABLE: false,
-  JOB_IS_ACTIVE: false,
-  JOB_NOT_QUEUED_FOR_DOWNLOAD: false,
-  JOB_NOT_DOWNLOADING: false,
-  JOB_NOT_QUEUED_FOR_TRANSLATION: false,
-  JOB_NOT_TRANSLATING: false,
-  VIDEO_FOLDER_NOT_FOUND: false,
-  TRANSLATION_NOT_APPLICABLE: false,
-  MISSING_DEEPSEEK_API_KEY: true,
-  JOB_RETRY_DOWNLOAD_NOT_ALLOWED: false,
-  SOURCE_SUBTITLE_MISSING: false,
-  INVALID_DOWNLOAD_DIR: true,
-  JOB_CHANGED: false,
-  VIDEO_FOLDER_IN_USE: false,
-  JOB_NOT_FOUND: false,
-  JOB_VALIDATION_ERROR: false,
-  INVALID_VIDEO_URL: false,
-  INVALID_SOURCE_VIDEO: false,
-  INVALID_SUBTITLE_TRACK: false,
-  UNSAFE_VIDEO_FOLDER_PATH: false,
-  DELETE_FILES_FAILED: false,
-  FOLDER_PICKER_UNAVAILABLE: false,
-  SETTINGS_SAVE_FAILED: false,
-  INVALID_COOKIE_SOURCE: false,
-  INVALID_COOKIE_PUSH: false,
-  UNTRUSTED_COOKIE_PUSH_ORIGIN: false,
-  NON_LOOPBACK_HOST: false,
-  CROSS_SITE_REQUEST: false,
-  API_ROUTE_NOT_FOUND: false,
-  YT_DLP_FAILURE: false,
-  INTERNAL_ERROR: false,
-};
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+const API_ERROR_CODE_SET: ReadonlySet<string> = new Set<string>(API_ERROR_CODES);
+
+const NEEDS_SETTINGS_FIX: ReadonlySet<ApiErrorCode> = new Set<ApiErrorCode>([
+  'MISSING_DEEPSEEK_API_KEY',
+  'INVALID_DOWNLOAD_DIR',
+]);
 
 const YT_DLP_FAILURE_NEEDS_SETTINGS_FIX: Record<YtDlpFailureKind, boolean> = {
   yt_dlp_missing: true,
@@ -68,7 +44,7 @@ const YT_DLP_FAILURE_NEEDS_SETTINGS_FIX: Record<YtDlpFailureKind, boolean> = {
 };
 
 export function isApiErrorCode(value: unknown): value is ApiErrorCode {
-  return typeof value === 'string' && Object.hasOwn(NEEDS_SETTINGS_FIX, value);
+  return typeof value === 'string' && API_ERROR_CODE_SET.has(value);
 }
 
 export interface ErrorNotice {
@@ -78,7 +54,7 @@ export interface ErrorNotice {
 }
 
 export function errorNoticeForCode(code: ApiErrorCode | undefined, message: string): ErrorNotice {
-  return { message, needsSettingsFix: code === undefined ? false : NEEDS_SETTINGS_FIX[code] };
+  return { message, needsSettingsFix: code !== undefined && NEEDS_SETTINGS_FIX.has(code) };
 }
 
 export function errorNoticeForYtDlpFailure(failure: YtDlpFailure): ErrorNotice {

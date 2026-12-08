@@ -33,6 +33,17 @@ export function evidencePath(id, file) {
   return out;
 }
 
+async function readNetworkEntries(page, urlFilter) {
+  const { result } = await page.send('Runtime.evaluate', {
+    expression: 'Promise.resolve().then(() => window.__bireelVerifyNetwork ?? [])',
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  let entries = Array.isArray(result.value) ? result.value : [];
+  if (urlFilter) entries = entries.filter((e) => e.url.includes(urlFilter));
+  return entries;
+}
+
 function assertNotMsysPath(value, flag) {
   if (/^[A-Za-z]:[\\/]/.test(value)) {
     die(
@@ -130,14 +141,21 @@ export async function browserCmd() {
           log('cleared network log');
           break;
         }
-        if (opts.url && opts.url !== true) assertNotMsysPath(opts.url, '--url');
-        const { result } = await page.send('Runtime.evaluate', {
-          expression: 'Promise.resolve().then(() => window.__bireelVerifyNetwork ?? [])',
-          awaitPromise: true,
-          returnByValue: true,
-        });
-        let entries = Array.isArray(result.value) ? result.value : [];
-        if (opts.url && opts.url !== true) entries = entries.filter((e) => e.url.includes(opts.url));
+        const urlFilter = opts.url && opts.url !== true ? opts.url : null;
+        if (urlFilter) assertNotMsysPath(urlFilter, '--url');
+        let entries = await readNetworkEntries(page, urlFilter);
+        if (opts.wait && entries.length === 0) {
+          const deadline = Date.now() + timeout;
+          while (entries.length === 0 && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 100));
+            entries = await readNetworkEntries(page, urlFilter);
+          }
+          if (entries.length === 0) {
+            die(
+              `timed out after ${timeout}ms waiting for network entry matching ${urlFilter ? JSON.stringify(urlFilter) : 'any request'}`,
+            );
+          }
+        }
         if (opts.last !== undefined && opts.last !== true) {
           const count = Number(opts.last);
           if (!Number.isInteger(count) || count < 1) die('--last needs a positive integer');
@@ -153,7 +171,7 @@ export async function browserCmd() {
       }
       default:
         die(
-          'browser subcommands: goto [path] | snapshot [--out f] | text [--out f] | screenshot --out f [--full] | click | fill --value v | press --key k | wait [--gone] | count | network [--last N] [--url s] [--clear] [--out f]',
+          'browser subcommands: goto [path] | snapshot [--out f] | text [--out f] | screenshot --out f [--full] | click | fill --value v | press --key k | wait [--gone] | count | network [--wait] [--timeout ms] [--last N] [--url s] [--clear] [--out f]',
         );
     }
   });

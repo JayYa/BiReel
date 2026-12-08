@@ -38,6 +38,13 @@ Create a GitHub issue.
 
 Read it as in **Read an issue** above.
 
+## Specs and ticket splits
+
+`pnpm run knip` fails on any unused file or unused export (`knip.json` ignores only same-file exports). When writing specs or splitting expand–contract tickets:
+
+- List only symbols with cross-module callers on a module's `index.ts` entry; keep module-internal types, errors, and helpers unexported at the entry.
+- Give every new exported symbol a caller in the same ticket, and delete replaced files in the same ticket that migrates their last caller instead of deferring dead files to a cleanup-only ticket.
+
 ## Wayfinding operations
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.

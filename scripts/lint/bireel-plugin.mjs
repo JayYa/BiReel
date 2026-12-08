@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 const noComments = {
   meta: {
     type: 'suggestion',
@@ -134,6 +136,72 @@ const noDirectErrorStatus = {
   },
 };
 
+const DEEP_MODULES = [
+  { dir: 'src/server/ytDlp', label: 'yt-dlp' },
+  { dir: 'src/server/videoFolder', label: 'Video Folder' },
+  { dir: 'src/server/stage', label: 'Stage' },
+  { dir: 'src/server/environmentCheck', label: 'Environment Check' },
+  { dir: 'src/server/settings', label: 'Settings' },
+  { dir: 'src/server/subtitles', label: 'subtitles' },
+  { dir: 'src/client/appStore', label: 'appStore' },
+];
+
+function toPosixRelative(cwd, filePath) {
+  const rel = path.isAbsolute(filePath) ? path.relative(cwd, filePath) : filePath;
+  return rel.replaceAll('\\', '/');
+}
+
+function stripExtension(modulePath) {
+  return modulePath.replace(/\.(?:[cm]?js|[cm]?ts|tsx|jsx)$/, '');
+}
+
+const moduleEntryOnly = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Requires importing deep modules through their index.ts entry only.' },
+  },
+  create(context) {
+    const importerRel = toPosixRelative(context.cwd, context.filename);
+    const importerDir = path.posix.dirname(importerRel);
+
+    const checkSource = (sourceNode) => {
+      if (!sourceNode || sourceNode.type !== 'Literal' || typeof sourceNode.value !== 'string') return;
+      const specifier = sourceNode.value;
+      if (!specifier.startsWith('.')) return;
+
+      const resolved = path.posix.normalize(path.posix.join(importerDir, specifier));
+      const resolvedNoExt = stripExtension(resolved);
+
+      for (const mod of DEEP_MODULES) {
+        const prefix = `${mod.dir}/`;
+        if (importerRel.startsWith(prefix)) continue;
+        if (resolvedNoExt.startsWith(prefix) && resolvedNoExt !== `${prefix}index`) {
+          context.report({
+            node: sourceNode,
+            message: `Import the ${mod.label} module only through its entry (${mod.dir}/index.ts).`,
+          });
+          return;
+        }
+      }
+    };
+
+    return {
+      ImportDeclaration(node) {
+        checkSource(node.source);
+      },
+      ExportNamedDeclaration(node) {
+        checkSource(node.source);
+      },
+      ExportAllDeclaration(node) {
+        checkSource(node.source);
+      },
+      ImportExpression(node) {
+        checkSource(node.source);
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'bireel' },
   rules: {
@@ -142,5 +210,6 @@ export default {
     'no-definite-assignment': noDefiniteAssignment,
     'no-ytdlp-flags-outside-module': noYtDlpFlagsOutsideModule,
     'no-direct-error-status': noDirectErrorStatus,
+    'module-entry-only': moduleEntryOnly,
   },
 };

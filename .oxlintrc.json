@@ -42,6 +42,12 @@
       }
     },
     {
+      "files": ["src/**/*.{ts,tsx}"],
+      "rules": {
+        "bireel/module-entry-only": "error"
+      }
+    },
+    {
       "files": ["src/client/**/*.{ts,tsx}"],
       "env": {
         "browser": true
@@ -53,17 +59,6 @@
           "warn",
           {
             "allowConstantExport": true
-          }
-        ],
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["**/appStore/*", "!**/appStore/index.js"],
-                "message": "Import the appStore module only through its entry (src/client/appStore/index.ts)."
-              }
-            ]
           }
         ]
       }
@@ -113,32 +108,6 @@
               {
                 "name": "node:timers/promises",
                 "message": "Schedule through the Clock (HostPlatform.clock, src/server/clock.ts)."
-              }
-            ],
-            "patterns": [
-              {
-                "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
-                "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
-              },
-              {
-                "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
-                "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
-              },
-              {
-                "group": ["**/stage/*", "!**/stage/index.js"],
-                "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
-              },
-              {
-                "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
-                "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
-              },
-              {
-                "group": ["**/settings/*", "!**/settings/index.js"],
-                "message": "Import the Settings module only through its entry (src/server/settings/index.ts)."
-              },
-              {
-                "group": ["**/subtitles/*", "!**/subtitles/index.js"],
-                "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
               }
             ]
           }
@@ -199,32 +168,6 @@
                 "name": "fs/promises",
                 "message": "Touch the Video Folder through its handle (src/server/videoFolder/index.ts)."
               }
-            ],
-            "patterns": [
-              {
-                "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
-                "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
-              },
-              {
-                "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
-                "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
-              },
-              {
-                "group": ["**/stage/*", "!**/stage/index.js"],
-                "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
-              },
-              {
-                "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
-                "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
-              },
-              {
-                "group": ["**/settings/*", "!**/settings/index.js"],
-                "message": "Import the Settings module only through its entry (src/server/settings/index.ts)."
-              },
-              {
-                "group": ["**/subtitles/*", "!**/subtitles/index.js"],
-                "message": "Import the subtitles module only through its entry (src/server/subtitles/index.ts)."
-              }
             ]
           }
         ]
@@ -268,28 +211,6 @@
               {
                 "name": "fs/promises",
                 "message": "The subtitles module works on text only; let its caller read and write files."
-              }
-            ],
-            "patterns": [
-              {
-                "group": ["**/ytDlp/*", "!**/ytDlp/index.js"],
-                "message": "Import the yt-dlp module only through its entry (src/server/ytDlp/index.ts)."
-              },
-              {
-                "group": ["**/videoFolder/*", "!**/videoFolder/index.js"],
-                "message": "Import the Video Folder module only through its entry (src/server/videoFolder/index.ts)."
-              },
-              {
-                "group": ["**/stage/*", "!**/stage/index.js"],
-                "message": "Import the Stage module only through its entry (src/server/stage/index.ts)."
-              },
-              {
-                "group": ["**/environmentCheck/*", "!**/environmentCheck/index.js"],
-                "message": "Import the Environment Check module only through its entry (src/server/environmentCheck/index.ts)."
-              },
-              {
-                "group": ["**/settings/*", "!**/settings/index.js"],
-                "message": "Import the Settings module only through its entry (src/server/settings/index.ts)."
               }
             ]
           }

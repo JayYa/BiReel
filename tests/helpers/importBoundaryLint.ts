@@ -56,7 +56,7 @@ export function useImportBoundaryLint(tempPrefix: string): ImportBoundaryLint {
         'oxlint report',
       );
       return report.diagnostics
-        .filter((d) => d.code.includes('no-restricted-imports'))
+        .filter((d) => d.code.includes('no-restricted-imports') || d.code.includes('module-entry-only'))
         .map((d) => ({ filename: d.filename.replaceAll('\\', '/'), message: `${d.message} ${d.help ?? ''}` }))
         .sort((a, b) => a.filename.localeCompare(b.filename));
     },

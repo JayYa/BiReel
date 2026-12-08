@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type OfferedJobCommands, offeredJobCommands } from '../../src/client/jobCommands.js';
+import { type OfferedJobCommands, offeredJobCommands } from '../../src/client/appStore/index.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 

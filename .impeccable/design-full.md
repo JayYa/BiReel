@@ -182,6 +182,14 @@ BiReel 的界面像一段正在播放的影片：画面安静、中性、偏暖�
 
 控件层全部是 ui-sdk（ADR-0019）：`src/client/theme.css` 覆盖 `--ui-*` 颜色变量并管颜色、字号、字重和边线；`src/client/styles.css` 只管排列、间距、尺寸。样式挂在 ui-sdk 的 `data-slot`、`data-variant` 和状态属性上，不改组件。
 
+**Key Characteristics:**
+
+- 一个强调色：浅色深琥珀、深色字幕黄；其余全是偏暖中性色。
+- 每屏最多一个实心琥珀主操作。
+- 状态各有其色：进行中中性墨、完成绿、失败红、需留意用正文墨加细框；琥珀不表示状态。
+- 平面、直角、细线分隔，没有卡片和阴影。
+- 进度是两段式流水线（下载 | 翻译），失败原因和恢复按钮就放在失败的那一段下面。
+
 ## Colors
 
 一套偏暖的中性色，一个只在关键处亮起的字幕琥珀，加三种只表达状态的颜色。全部定义在 `src/client/theme.css`，浅色与深色成对出现。
@@ -333,6 +341,7 @@ BiReel 的界面像一段正在播放的影片：画面安静、中性、偏暖�
 ### Do:
 
 - **Do** 改颜色时只改 `src/client/theme.css` 里的变量（`--ui-*` 与 `--bireel-*`），两种模式一起改，用 `light-dark()` 写在同一行。
+- **Do** 把排列、间距、尺寸写在 `src/client/styles.css`，颜色、字号、字重、边线写在 `src/client/theme.css`（ADR-0019）。
 - **Do** 每屏最多一个 `data-variant="solid"`；次要操作用默认描边，可逆或有确认的次要操作用 `data-variant="ghost"`。
 - **Do** 用 1px `--ui-border` 细线分隔列表行和区块，用留白分组。
 - **Do** 进行中用 `--bireel-progress`，完成用 `--bireel-success`，失败用 `--ui-destructive`，需要留意用正文色加 `--ui-input` 细框。
@@ -347,3 +356,5 @@ BiReel 的界面像一段正在播放的影片：画面安静、中性、偏暖�
 - **Don't** 把绿色用作强调色或装饰，它只表示完成或通过。
 - **Don't** 把 YouTube 红、DeepSeek 蓝、FFmpeg 绿用作界面色或强调色。
 - **Don't** 给页面内容加阴影、卡片底色或圆角。
+- **Don't** 在 `src/client/styles.css` 里写颜色、字体、圆角或阴影。
+- **Don't** 加 hero、说明段落或卡片网格；页面就是链接 → 解析 → 任务这条流水线。

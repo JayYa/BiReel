@@ -18,16 +18,23 @@ async function readFontFile(fontDir: string, fileName: string): Promise<Buffer> 
   }
 }
 
+async function readBothFonts(fontDir: string): Promise<SubtitleFontFiles> {
+  const [chinese, source] = await Promise.allSettled([
+    readFontFile(fontDir, CHINESE_FONT_FILE),
+    readFontFile(fontDir, SOURCE_FONT_FILE),
+  ]);
+  if (chinese.status === 'rejected') throw chinese.reason;
+  if (source.status === 'rejected') throw source.reason;
+  return { chinese: chinese.value, source: source.value };
+}
+
 export function createSubtitleFontLoader(fontDir = resolveSubtitleFontDir()): () => Promise<SubtitleFontFiles> {
   let loading: Promise<SubtitleFontFiles> | null = null;
   return () => {
-    loading ??= Promise.all([readFontFile(fontDir, CHINESE_FONT_FILE), readFontFile(fontDir, SOURCE_FONT_FILE)]).then(
-      ([chinese, source]) => ({ chinese, source }),
-      (err: unknown) => {
-        loading = null;
-        throw err;
-      },
-    );
+    loading ??= readBothFonts(fontDir).catch((err: unknown) => {
+      loading = null;
+      throw err;
+    });
     return loading;
   };
 }

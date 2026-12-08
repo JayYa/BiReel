@@ -42,11 +42,14 @@ type CreateTestAppOptions = {
   staticDir?: string;
   hostPlatform?: HostPlatform;
   freshInstall?: boolean;
-  jobs?: (paths: { defaultDownloadDir: string }) => Job[];
 } & (
-  | { fakeYtDlp: FakeYtDlp; binaries?: { ytDlp?: never; ffmpeg?: FakeBinaryProbe } }
-  | { fakeYtDlp?: undefined; binaries?: FakeManagedBinaries }
-);
+  | { jobs?: (paths: { defaultDownloadDir: string }) => Job[]; jobsFile?: never }
+  | { jobs?: never; jobsFile?: (paths: { defaultDownloadDir: string }) => unknown }
+) &
+  (
+    | { fakeYtDlp: FakeYtDlp; binaries?: { ytDlp?: never; ffmpeg?: FakeBinaryProbe } }
+    | { fakeYtDlp?: undefined; binaries?: FakeManagedBinaries }
+  );
 
 function buildTestHostPlatform(options?: CreateTestAppOptions): {
   hostPlatform: HostPlatform;
@@ -85,6 +88,8 @@ export async function createTestApp(options?: CreateTestAppOptions): Promise<Tes
   let desktopShell: FakeDesktopShell = createFakeDesktopShell(options?.desktopShell);
   if (options?.jobs) {
     await seedJobsFile(dataDir, options.jobs({ defaultDownloadDir }));
+  } else if (options?.jobsFile) {
+    await writeJobsFile(dataDir, options.jobsFile({ defaultDownloadDir }));
   }
 
   let instance = createApp({
@@ -140,9 +145,13 @@ export async function createTestApp(options?: CreateTestAppOptions): Promise<Tes
 }
 
 async function seedJobsFile(dataDir: string, jobs: Job[]): Promise<void> {
-  await fs.mkdir(dataDir, { recursive: true });
   const revision = jobs.reduce((max, job) => Math.max(max, job.revision), 0);
-  await fs.writeFile(path.join(dataDir, 'jobs.json'), JSON.stringify({ version: 1, revision, jobs }, null, 2), 'utf8');
+  await writeJobsFile(dataDir, { version: 1, revision, jobs });
+}
+
+async function writeJobsFile(dataDir: string, contents: unknown): Promise<void> {
+  await fs.mkdir(dataDir, { recursive: true });
+  await fs.writeFile(path.join(dataDir, 'jobs.json'), JSON.stringify(contents, null, 2), 'utf8');
 }
 
 interface RecordedHttpRequest {

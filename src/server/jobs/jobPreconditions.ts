@@ -23,7 +23,7 @@ export type ConfigReader = Pick<SettingsStore, 'getConfig'>;
 
 export type GatheredTransition = (current: Job) => JobTransition;
 
-type GatheredStageTransition = (current: Job) => StageTransition | JobCommandRejection;
+export type GatheredStageTransition = (current: Job) => StageTransition | JobChangedRejection;
 
 export interface JobPreconditionsOptions {
   settingsStore: ConfigReader;
@@ -137,16 +137,19 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   };
 }
 
-const JOB_CHANGED: JobCommandRejection = {
+const JOB_CHANGED = {
   ok: false,
   code: 'JOB_CHANGED',
   message: '任务状态已变化，请刷新后重试',
-};
+} as const satisfies JobCommandRejection;
+
+type JobChangedRejection = typeof JOB_CHANGED;
+
 function unlessJobChanged<Result extends JobTransition | StageTransition>(
   gatheredFrom: Job,
-  command: (current: Job) => Result,
-): (current: Job) => Result | JobCommandRejection {
-  return (current) => (current.revision === gatheredFrom.revision ? command(current) : JOB_CHANGED);
+  transition: (current: Job) => Result,
+): (current: Job) => Result | JobChangedRejection {
+  return (current) => (current.revision === gatheredFrom.revision ? transition(current) : JOB_CHANGED);
 }
 
 function factsUnavailable(err: unknown): FactsUnavailable {

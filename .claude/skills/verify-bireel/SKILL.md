@@ -50,7 +50,7 @@ node .claude/skills/verify-bireel/scripts/bireel-verify.mjs launch --run $RUN
 
 What it does, in order:
 
-1. Rebuilds `dist/` with `pnpm run build` if it is missing or older than `src/`. It uses the same staleness rule as `scripts/launch.mjs`. Force a rebuild with `--rebuild`. Run `pnpm install` once before the first launch.
+1. Rebuilds `dist/` with `pnpm run build` if it is stale. It shares the rule in `scripts/build-staleness.mjs` with `scripts/launch.mjs`: `dist/server/index.js` or `dist/client/index.html` is missing, or any of `src/`, `index.html`, `package.json` or `vite.config.ts` is newer than the older of the two. A dependency bump in `package.json` alone makes `dist/` stale. Force a rebuild with `--rebuild`. Run `pnpm install` once before the first launch.
 2. Creates the scratch dirs and seeds `data/settings.json` with `{"defaultDownloadDir": "<scratch>/downloads"}`. This is verification scaffolding that keeps the user's `~/Downloads/BiReel` untouched. Everything else starts from defaults: no DeepSeek key, cookie source `不使用`, no custom tool paths, and no jobs.
 3. Starts `node dist/server/index.js --no-open` detached with `BIREEL_DATA_DIR=<scratch>/data`, `PORT=0` (a random free port), and `BIREEL_NO_OPEN=1`. Pass `--port N` to pin a port.
 4. The server is ready when all of these hold:
@@ -81,7 +81,7 @@ Doctor exits 0 only if every line is `OK`:
 - `/api/settings` reports this run's download dir. This proves the port is _ours_, not the user's instance.
 - The Environment Check summary loads.
 - `server.log` names this run's data dir.
-- `dist` is not stale compared with `src`. A stale build means you are testing old code. Run `cleanup`, then `launch --rebuild` with a new run id.
+- `dist` is not stale under the same rule as launch step 1. A stale build means you are testing old code. Run `cleanup`, then `launch --rebuild` with a new run id.
 - The browser pid is alive.
 - The CDP page is on the app URL.
 

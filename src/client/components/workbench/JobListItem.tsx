@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import type { Job } from '../../../shared/types.js';
-import type { ExecutableJobCommand, JobCommandAvailability, OfferedJobCommands } from '../../jobCommands.js';
+import type { ExecutableJobCommand, JobCommandAvailability, OfferedJobCommands } from '../../appStore/index.js';
 import { formatJobSubtitleSummary, JOB_STATUS_LABEL } from './jobDisplay.js';
 
 function disabledNotice(availability: JobCommandAvailability | undefined): ErrorNotice | undefined {

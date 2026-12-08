@@ -1,1 +1,1 @@
-export { initialJobListState, type JobListInput, reduceJobList, selectJobs } from './appStore/jobList.js';
+export { initialJobListState, reduceJobList, selectJobs } from './appStore/jobList.js';

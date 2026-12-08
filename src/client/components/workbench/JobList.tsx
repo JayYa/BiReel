@@ -1,16 +1,16 @@
 import { ListVideo } from 'lucide-react';
 import type { Job } from '../../../shared/types.js';
-import type { JobCommands } from '../../jobCommands.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { JobListItem } from './JobListItem.js';
 
 export interface JobListProps {
-  jobs: Job[];
-  jobCommands: JobCommands;
   onRequestDelete: (job: Job) => void;
   onNavigateSettings: () => void;
 }
 
-export function JobList({ jobs, jobCommands, onRequestDelete, onNavigateSettings }: JobListProps) {
+export function JobList({ onRequestDelete, onNavigateSettings }: JobListProps) {
+  const store = useAppStore();
+  const { jobs, jobCommandErrors } = useAppStoreSnapshot();
   return (
     <section aria-label="任务列表">
       <h2>
@@ -28,12 +28,12 @@ export function JobList({ jobs, jobCommands, onRequestDelete, onNavigateSettings
             <JobListItem
               key={job.id}
               job={job}
-              commands={jobCommands.offeredFor(job)}
-              commandError={jobCommands.commandErrorFor(job.id)}
+              commands={store.offeredJobCommandsFor(job)}
+              commandError={jobCommandErrors[job.id]}
               onNavigateSettings={onNavigateSettings}
-              onRun={(command) => jobCommands.run(job.id, command)}
+              onRun={(command) => store.runJobCommand(job.id, command)}
               onDelete={() => {
-                jobCommands.clearCommandError(job.id);
+                store.clearJobCommandError(job.id);
                 onRequestDelete(job);
               }}
             />

@@ -2,13 +2,9 @@ import { Button } from '@ui-sdk/react/button';
 import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, Save } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
-import {
-  type CookieSource,
-  type EnvironmentCheckResult,
-  type PublicSettings,
-  type SupportedBrowser,
-} from '../../shared/types.js';
+import { type CookieSource, type PublicSettings, type SupportedBrowser } from '../../shared/types.js';
 import type { BiReelApiClient } from '../api.js';
+import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
 import { CookieSourceSection } from './settings/CookieSourceSection.js';
 import { buildSelectedCookieSource } from './settings/cookieSource.js';
 import { DeepSeekSection } from './settings/DeepSeekSection.js';
@@ -17,21 +13,11 @@ import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
 
 interface SettingsPageProps {
   api: BiReelApiClient;
-  environmentCheck: EnvironmentCheckResult | null;
-  settings: PublicSettings | null;
-  onReloadEnvironmentCheck: () => Promise<void>;
-  onRecheckEnvironmentCheckUncached: () => Promise<void>;
-  onSettingsSaved: (updated: PublicSettings) => void;
 }
 
-export function SettingsPage({
-  api,
-  environmentCheck,
-  settings,
-  onReloadEnvironmentCheck,
-  onRecheckEnvironmentCheckUncached,
-  onSettingsSaved,
-}: SettingsPageProps) {
+export function SettingsPage({ api }: SettingsPageProps) {
+  const store = useAppStore();
+  const { environmentCheck, settings } = useAppStoreSnapshot();
   const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
@@ -70,7 +56,7 @@ export function SettingsPage({
     setSaveError(null);
 
     try {
-      const updated = await api.updateSettings({
+      await store.saveSettings({
         defaultDownloadDir: defaultDownloadDir.trim(),
         deepseek: { apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey },
         binaries: {
@@ -80,11 +66,9 @@ export function SettingsPage({
         cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser),
       });
       setCookieModeTouched(false);
-      onSettingsSaved(updated);
       setApiKeyInput('');
       setClearSavedApiKey(false);
       toast.success('设置已保存');
-      await onReloadEnvironmentCheck();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : '保存设置失败');
     }
@@ -94,7 +78,7 @@ export function SettingsPage({
     <form className="stack" onSubmit={(event) => event.preventDefault()}>
       <EnvironmentCheckSection
         environmentCheck={environmentCheck}
-        onRecheckEnvironmentCheckUncached={onRecheckEnvironmentCheckUncached}
+        onRecheckEnvironmentCheckUncached={store.recheckEnvironmentCheckUncached}
         ytDlpPath={ytDlpPath}
         onYtDlpPathChange={setYtDlpPath}
         ffmpegPath={ffmpegPath}

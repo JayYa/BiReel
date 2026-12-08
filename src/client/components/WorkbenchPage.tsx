@@ -2,51 +2,23 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
-import { type Dispatch, useMemo, useState } from 'react';
-import {
-  DEFAULT_DEEPSEEK_MODEL,
-  type EnvironmentCheckResult,
-  type Job,
-  type PublicSettings,
-  type SourceVideo,
-  type SubtitleTrack,
-} from '../../shared/types.js';
+import { useMemo, useState } from 'react';
+import { DEFAULT_DEEPSEEK_MODEL, type Job, type SourceVideo, type SubtitleTrack } from '../../shared/types.js';
 import { translationKeyCheck } from '../../shared/jobLifecycle.js';
 import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
-import { type BiReelApiClient, errorNotice } from '../api.js';
-import { useJobCommands } from '../jobCommands.js';
-import type { JobListInput } from '../jobList.js';
+import { errorNotice } from '../api.js';
+import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { NO_SUBTITLE_VALUE, VideoPreviewCard } from './workbench/VideoPreviewCard.js';
 
-export interface StartDownloadSelection {
-  video: SourceVideo;
-  qualityHeight: number;
-  subtitleTrack: SubtitleTrack | null;
-}
-
 export interface WorkbenchPageProps {
-  api: BiReelApiClient;
-  environmentCheck: EnvironmentCheckResult | null;
-  settings: PublicSettings | null;
-  jobs?: Job[];
   onNavigateSettings: () => void;
-  dispatchJobList: Dispatch<JobListInput>;
-  onStartDownload?: (selection: StartDownloadSelection) => void | Promise<void>;
 }
 
-export function WorkbenchPage({
-  api,
-  environmentCheck,
-  settings,
-  jobs = [],
-  onNavigateSettings,
-  dispatchJobList,
-  onStartDownload,
-}: WorkbenchPageProps) {
-  const translationConfigured = settings?.translationConfigured ?? true;
-  const jobCommands = useJobCommands({ api, dispatchJobList, translationConfigured });
+export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
+  const store = useAppStore();
+  const { environmentCheck, settings, translationConfigured } = useAppStoreSnapshot();
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const [submitError, setSubmitError] = useState<ErrorNotice | null>(null);
@@ -86,7 +58,7 @@ export function WorkbenchPage({
     }
 
     try {
-      const inspected = await api.inspectVideo(trimmed);
+      const inspected = await store.inspectVideo(trimmed);
       setVideo(inspected);
       setSelectedQualityHeight(inspected.defaultQualityHeight !== null ? String(inspected.defaultQualityHeight) : '');
       setSelectedSubtitleId(inspected.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
@@ -96,7 +68,7 @@ export function WorkbenchPage({
   };
 
   const handleStartDownload = async () => {
-    if (!video || !onStartDownload || !selectedQualityHeight) {
+    if (!video || !selectedQualityHeight) {
       return;
     }
     const qualityHeight = Number(selectedQualityHeight);
@@ -109,7 +81,7 @@ export function WorkbenchPage({
     }
     setSubmitError(null);
     try {
-      await onStartDownload({
+      await store.createJob({
         video,
         qualityHeight,
         subtitleTrack: selectedTrack,
@@ -123,7 +95,7 @@ export function WorkbenchPage({
     if (!deleteTargetJob) {
       return;
     }
-    await jobCommands.deleteJob(deleteTargetJob.id, options);
+    await store.deleteJob(deleteTargetJob.id, options);
   };
 
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
@@ -203,18 +175,12 @@ export function WorkbenchPage({
           deepseekModel={deepseekModel}
           needsApiKey={needsApiKey}
           submitError={submitError}
-          canStartDownload={Boolean(onStartDownload)}
           onStartDownload={handleStartDownload}
           onNavigateSettings={onNavigateSettings}
         />
       )}
 
-      <JobList
-        jobs={jobs}
-        jobCommands={jobCommands}
-        onRequestDelete={setDeleteTargetJob}
-        onNavigateSettings={onNavigateSettings}
-      />
+      <JobList onRequestDelete={setDeleteTargetJob} onNavigateSettings={onNavigateSettings} />
 
       <DeleteJobDialog job={deleteTargetJob} onClose={() => setDeleteTargetJob(null)} onConfirm={handleConfirmDelete} />
     </div>

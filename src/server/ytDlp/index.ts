@@ -9,7 +9,7 @@ import type {
 import { resolveFfmpegLocation, resolveManagedBinary } from '../managedBinaries.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import type { SettingsStore } from '../settings/index.js';
-import type { NormalizedYouTubeUrl } from '../sourceVideo.js';
+import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import { cookieTestArgv, downloadArgv, inspectArgv, versionArgv, type DownloadSource } from './argv.js';
 import { cookieSourceProfile } from './cookieSource.js';
 import { createInspectionSnapshots } from './inspectionSnapshots.js';
@@ -62,7 +62,7 @@ export interface CookieTestOverrides {
 }
 
 export interface YtDlp {
-  inspect(url: NormalizedYouTubeUrl, options?: { signal?: AbortSignal }): Promise<SourceVideo>;
+  inspect(rawUrl: string, options?: { signal?: AbortSignal }): Promise<SourceVideo>;
   testCookies(overrides?: CookieTestOverrides): Promise<CookiesTestResponse>;
   download(request: YtDlpDownloadRequest, options: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
   pruneExpiredInspectionSnapshots(): Promise<void>;
@@ -110,9 +110,10 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       await snapshots.pruneExpired().catch(() => {});
     },
 
-    async inspect(url, options = {}) {
+    async inspect(rawUrl, options = {}) {
       const { signal } = options;
       throwIfAborted(signal);
+      const url = normalizeYouTubeUrl(rawUrl);
       const config = await settingsStore.getConfig();
       const { cookieSource } = config;
       const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);

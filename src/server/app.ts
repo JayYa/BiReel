@@ -28,7 +28,6 @@ import { ApiRouteNotFoundError, errorResponseOf } from './errorResponse.js';
 import { createJobs, type Jobs } from './jobs/index.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore, settingsUpdateInputOf, validateCookieSourceInput } from './settings/index.js';
-import { normalizeYouTubeUrl } from './sourceVideo.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp } from './ytDlp/index.js';
@@ -143,7 +142,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     const rawUrl =
       typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
 
-    res.json(await ytDlp.inspect(normalizeYouTubeUrl(rawUrl)));
+    res.json(await ytDlp.inspect(rawUrl));
   };
 
   expressApp.post('/api/inspect', handleInspectVideo);

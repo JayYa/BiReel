@@ -1,4 +1,3 @@
-/* 版式：只放分栏、间距、对齐、尺寸与列表排列，不含颜色、字体、圆角、阴影；那些在 theme.css（ADR-0019）。 */
 @layer ui-sdk;
 
 body {
@@ -20,7 +19,41 @@ body {
   white-space: nowrap;
 }
 
-/* 文字间的图标：ui-sdk 控件自己管图标尺寸，这里只管非控件里的 lucide 图标。 */
+[data-slot='button-icon'] {
+  display: inline-grid;
+  flex-shrink: 0;
+}
+
+[data-slot='button-icon'] > svg {
+  grid-area: 1 / 1;
+  transition: opacity 0s linear 0.3s;
+}
+
+[data-pending] > [data-slot='button-icon'] > svg {
+  transition-delay: 0.15s;
+}
+
+:not([data-pending]) > [data-slot='button-icon'] > [data-show='pending'],
+[data-pending] > [data-slot='button-icon'] > [data-show='idle'] {
+  opacity: 0;
+}
+
+[data-slot='button-icon'] > [data-show='pending'] {
+  animation: button-icon-spin 0.9s linear infinite;
+}
+
+@keyframes button-icon-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='button-icon'] > [data-show='pending'] {
+    animation-duration: 2.4s;
+  }
+}
+
 .app :not([data-slot]) > svg.lucide {
   width: 1.1em;
   height: 1.1em;
@@ -33,7 +66,7 @@ body {
   margin: 0;
 }
 
-.app :is(code, pre) {
+:is(.app, [data-slot='alert-dialog-content']) :is(code, pre) {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -44,7 +77,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* 通用排列 */
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -76,7 +108,6 @@ body {
   min-width: 0;
 }
 
-/* 顶栏：字标和导航在左，环境状态在右，下面一条细线 */
 .topbar {
   display: flex;
   flex-wrap: wrap;
@@ -106,7 +137,6 @@ body {
   margin-inline-start: auto;
 }
 
-/* Environment Check 悬浮卡：两组（检测项、当前配置）上下排列，每项「标记 名称 值」一行，长路径可换行 */
 .environment-check-card {
   display: grid;
   gap: 0.5rem;
@@ -132,7 +162,6 @@ body {
   margin-top: 0.5rem;
 }
 
-/* 页面 */
 .page,
 .workbench {
   display: flex;
@@ -152,7 +181,6 @@ body {
   flex: 1 1 100%;
 }
 
-/* 链接栏：输入框和按钮同行，标签与说明在上，窄屏按钮换行 */
 .app [data-slot='field']:has(> [data-slot='button']) {
   flex-flow: row wrap;
   align-items: center;
@@ -191,7 +219,6 @@ body {
   align-self: stretch;
 }
 
-/* 解析结果：缩略图在左，标题、选择、结果说明、开始下载在右；窄屏上下排 */
 .choice {
   display: grid;
   grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
@@ -255,7 +282,6 @@ body {
   }
 }
 
-/* 任务列表 */
 .jobs {
   display: flex;
   flex-direction: column;
@@ -281,23 +307,53 @@ body {
   justify-content: flex-end;
 }
 
+.jobs-foot > [data-variant='ghost'],
+.job[data-compact] > .job-actions > [data-variant='ghost']:last-child {
+  margin-inline-end: calc(var(--ui-spacing) * -3);
+}
+
 .job-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 4.5rem 2.75rem minmax(0, 1fr) auto;
+  column-gap: 1.25rem;
+  container-type: inline-size;
 }
 
 .job {
   display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: start;
-  gap: 1rem 1.25rem;
+  row-gap: 1rem;
   padding-block: 1.25rem;
 }
 
+.job > .job-thumb {
+  grid-column: 1 / 3;
+}
+
+.job > .job-body {
+  grid-column: 3 / -1;
+}
+
 .job[data-compact] {
-  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
   align-items: center;
+  row-gap: 0.625rem;
   padding-block: 0.75rem;
+}
+
+.job[data-compact] > .job-thumb {
+  grid-column: 1;
+}
+
+.job[data-compact] > .job-body {
+  grid-column: 2 / 4;
+}
+
+.job[data-compact] > .job-actions {
+  grid-column: 4;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
 }
 
 .job-thumb {
@@ -342,11 +398,13 @@ body {
   white-space: nowrap;
 }
 
-.job-meta {
+.app .job-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem 0;
+  margin-inline-start: -1.25em;
+  clip-path: inset(0 0 0 1.25em);
 }
 
 .job-meta > span {
@@ -354,9 +412,10 @@ body {
   align-items: center;
 }
 
-.job-meta > span + span::before {
+.job-meta > span::before {
   content: '·';
-  margin-inline: 0.5em;
+  flex: 0 0 1.25em;
+  text-align: center;
 }
 
 .job-actions {
@@ -379,7 +438,6 @@ body {
   flex: 1 1 20rem;
 }
 
-/* 失败块放在失败的那一段下面：原因、说明、恢复操作上下排 */
 .stage > .job-alert {
   flex-direction: column;
   align-items: stretch;
@@ -390,10 +448,24 @@ body {
   flex: none;
 }
 
-@media (width < 36rem) {
-  .job,
-  .job[data-compact] {
-    grid-template-columns: 4.5rem minmax(0, 1fr);
+@container (width < 44rem) {
+  .job[data-compact] > :is(.job-body, .job-actions) {
+    grid-column: 2 / -1;
+  }
+
+  .job[data-compact] > .job-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+@container (width < 33rem) {
+  .job > .job-thumb {
+    grid-column: 1;
+  }
+
+  .job > .job-body {
+    grid-column: 2 / -1;
   }
 
   .job[data-compact] > .job-actions {
@@ -401,7 +473,6 @@ body {
   }
 }
 
-/* 两段进度：下载 | 翻译，等宽并排，窄屏上下排 */
 .pipeline {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -410,7 +481,7 @@ body {
   list-style: none;
 }
 
-@media (width < 36rem) {
+@container (width < 33rem) {
   .pipeline {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -448,7 +519,6 @@ body {
   inset: 0;
 }
 
-/* 设置清单：每项一行结论，展开后是配置 */
 .settings {
   display: flex;
   flex-direction: column;
@@ -507,7 +577,6 @@ body {
   padding-block: 1.5rem;
 }
 
-/* 单选项：圆点在左，标签和说明在右 */
 .app [data-slot='radio-group'] > [data-slot='field'] {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -527,7 +596,6 @@ body {
   margin-block-start: 0.75rem;
 }
 
-/* 确认对话框：标题与说明一组，按钮靠右 */
 [data-slot='alert-dialog-content'] {
   display: grid;
   gap: 1.25rem;
@@ -544,4 +612,22 @@ body {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
+}
+
+[data-slot='alert-dialog-content'] > [data-slot='field'] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.625rem;
+}
+
+[data-slot='alert-dialog-content'] > [data-slot='field'] > [data-slot='checkbox'] {
+  margin-block-start: 0.125rem;
+}
+
+[data-slot='alert-dialog-content'] [data-slot='field-description'] code {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block-start: 0.375rem;
 }

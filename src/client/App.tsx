@@ -1,4 +1,4 @@
-import { AlertTriangle, Clapperboard } from 'lucide-react';
+import { AlertTriangle, Clapperboard, RotateCw } from 'lucide-react';
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -7,6 +7,7 @@ import { type AppStore, AppStoreProvider, createAppStore, useAppStore, useAppSto
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
 import { SettingsPage } from './components/SettingsPage.js';
 import { WorkbenchPage } from './components/WorkbenchPage.js';
+import { ButtonIcon } from './components/ButtonIcon.js';
 
 export type NavTab = 'workbench' | 'settings';
 
@@ -108,7 +109,10 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
               <AlertTriangle aria-hidden="true" />
               {loadError}
             </p>
-            <Button onClick={store.loadInitialData}>重试</Button>
+            <Button onClick={store.loadInitialData}>
+              <ButtonIcon icon={RotateCw} />
+              重试
+            </Button>
           </div>
         )}
 

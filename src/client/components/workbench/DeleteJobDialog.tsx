@@ -11,6 +11,7 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Job } from '../../../shared/types.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 type ConfirmDelete = (options: { deleteFiles: boolean }) => void | Promise<void>;
 
@@ -66,7 +67,7 @@ function DeleteJobDialogBody({ job, pending, onConfirm }: { job: Job; pending: b
       <div data-slot="stack">
         <AlertDialogTitle>删除任务记录</AlertDialogTitle>
         <AlertDialogDescription>
-          确定要删除任务「<strong>{job.title}</strong>」吗？ 默认仅删除历史记录，保留本地磁盘上的视频与字幕文件。
+          确定要删除任务「<strong>{job.title}</strong>」吗？默认仅删除历史记录，保留本地磁盘上的视频与字幕文件。
         </AlertDialogDescription>
       </div>
 
@@ -97,7 +98,7 @@ function DeleteJobDialogBody({ job, pending, onConfirm }: { job: Job; pending: b
       <div data-slot="row">
         <AlertDialogClose>取消</AlertDialogClose>
         <AlertDialogClose data-variant="destructive" value="confirm" action={confirmDelete}>
-          <Trash2 />
+          <ButtonIcon icon={Trash2} />
           确认删除
         </AlertDialogClose>
       </div>

@@ -100,6 +100,20 @@ describe('yt-dlp module download', () => {
     ]);
   });
 
+  it('keeps the estimated size, speed and ETA when yt-dlp pads the size after the tilde', async () => {
+    const h = await harness({
+      download: (_call, ctx) => ({
+        lines: [{ stream: 'stdout', text: '[download]  12.3% of ~  12.30MiB at    1.10MiB/s ETA 00:09 (frag 3/50)' }],
+        files: { [ctx.outputPath('mp4')]: 'video' },
+      }),
+    });
+    const progress: unknown[] = [];
+
+    await h.ytDlp.download(request(h), runOptions({ onProgress: (p) => progress.push(p) }));
+
+    expect(progress).toEqual([{ percent: 12.3, totalSizeText: '~12.30MiB', speedText: '1.10MiB/s', etaText: '00:09' }]);
+  });
+
   it('reports MKV when yt-dlp merges into MKV on its own', async () => {
     const h = await harness({
       download: (_call, ctx) => ({

@@ -24,6 +24,7 @@ import {
   type StageView,
   translationStage,
 } from './jobDisplay.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 function disabledNotice(availability: JobCommandAvailability | undefined): ErrorNotice | undefined {
   return availability?.disabled ? errorNoticeForCode(availability.reason.code, availability.reason.message) : undefined;
@@ -97,7 +98,7 @@ function RetryDownloadButton({ commands, onRun, onlyEnabled }: RetryProps) {
   if (!commands.retryDownload || (onlyEnabled && commands.retryDownload.disabled)) return null;
   return (
     <Button disabled={commands.retryDownload.disabled} onClick={() => onRun('retryDownload')}>
-      <RotateCcw aria-hidden="true" />
+      <ButtonIcon icon={RotateCcw} />
       重试下载
     </Button>
   );
@@ -107,7 +108,7 @@ function RetryTranslationButton({ commands, onRun, onlyEnabled }: RetryProps) {
   if (!commands.retryTranslation || (onlyEnabled && commands.retryTranslation.disabled)) return null;
   return (
     <Button disabled={commands.retryTranslation.disabled} onClick={() => onRun('retryTranslation')}>
-      <RefreshCw aria-hidden="true" />
+      <ButtonIcon icon={RefreshCw} />
       仅重试翻译
     </Button>
   );
@@ -117,7 +118,7 @@ function OpenFolderButton({ commands, onRun }: Pick<JobListItemProps, 'commands'
   if (!commands.openVideoFolder) return null;
   return (
     <Button onClick={() => onRun('openVideoFolder')}>
-      <FolderOpen aria-hidden="true" />
+      <ButtonIcon icon={FolderOpen} />
       打开所在文件夹
     </Button>
   );
@@ -330,7 +331,7 @@ function ActiveJobItem({ job, commands, commandError, onRun, onDelete, onNavigat
         <div className="job-actions">
           {commands.cancel && (
             <Button onClick={() => onRun('cancel')}>
-              <Ban aria-hidden="true" />
+              <ButtonIcon icon={Ban} />
               取消
             </Button>
           )}

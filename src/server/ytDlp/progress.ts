@@ -6,7 +6,7 @@ export interface YtDlpProgress {
 }
 
 const YT_DLP_PROGRESS_RE =
-  /^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+(~?\S+)(?:\s+in\s+\S+)?(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?/i;
+  /^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+(~?\s*\S+)(?:\s+in\s+\S+)?(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?/i;
 
 export function parseProgressLine(rawLine: string): YtDlpProgress | null {
   const trimmed = rawLine.trim();
@@ -20,7 +20,8 @@ export function parseProgressLine(rawLine: string): YtDlpProgress | null {
     return null;
   }
 
-  const totalSizeText = match[2] && match[2] !== 'N/A' ? match[2] : undefined;
+  const sizeText = match[2]?.replace(/\s+/g, '');
+  const totalSizeText = sizeText && sizeText !== 'N/A' ? sizeText : undefined;
   const speedText = match[3] && match[3] !== 'Unknown' && match[3] !== 'N/A' ? match[3] : undefined;
   const etaText = match[4] && match[4] !== 'Unknown' && match[4] !== 'N/A' ? match[4] : undefined;
 

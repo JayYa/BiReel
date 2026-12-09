@@ -319,23 +319,56 @@ body {
   justify-content: flex-end;
 }
 
+/* 行尾的透明按钮让文字而不是内边距对齐右缘 */
+.jobs-foot > [data-variant='ghost'],
+.job[data-compact] > .job-actions > [data-variant='ghost']:last-child {
+  margin-inline-end: calc(var(--ui-spacing) * -3);
+}
+
+/* 任务行共用一套列：进行中的行缩略图跨前两列（8.5rem），已完成的行只占第一列（4.5rem），
+   操作列由所有已完成行共同撑宽，状态和按钮在各行竖向对齐 */
 .job-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 4.5rem 2.75rem minmax(0, 1fr) auto;
+  column-gap: 1.25rem;
+  container-type: inline-size;
 }
 
 .job {
   display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: start;
-  gap: 1rem 1.25rem;
+  row-gap: 1rem;
   padding-block: 1.25rem;
 }
 
+.job > .job-thumb {
+  grid-column: 1 / 3;
+}
+
+.job > .job-body {
+  grid-column: 3 / -1;
+}
+
 .job[data-compact] {
-  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
   align-items: center;
+  row-gap: 0.625rem;
   padding-block: 0.75rem;
+}
+
+.job[data-compact] > .job-thumb {
+  grid-column: 1;
+}
+
+.job[data-compact] > .job-body {
+  grid-column: 2 / 4;
+}
+
+.job[data-compact] > .job-actions {
+  grid-column: 4;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
 }
 
 .job-thumb {
@@ -380,11 +413,14 @@ body {
   white-space: nowrap;
 }
 
-.job-meta {
+/* 每项前都带分隔点，整行向左让出一个点位再裁掉，换行后行首不会出现孤立的点 */
+.app .job-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem 0;
+  margin-inline-start: -1.25em;
+  clip-path: inset(0 0 0 1.25em);
 }
 
 .job-meta > span {
@@ -392,9 +428,10 @@ body {
   align-items: center;
 }
 
-.job-meta > span + span::before {
+.job-meta > span::before {
   content: '·';
-  margin-inline: 0.5em;
+  flex: 0 0 1.25em;
+  text-align: center;
 }
 
 .job-actions {
@@ -428,10 +465,25 @@ body {
   flex: none;
 }
 
-@media (width < 36rem) {
-  .job,
-  .job[data-compact] {
-    grid-template-columns: 4.5rem minmax(0, 1fr);
+/* 列表变窄：已完成行的按钮换到标题下方；再窄则缩略图统一缩小，按钮占满整行 */
+@container (width < 44rem) {
+  .job[data-compact] > :is(.job-body, .job-actions) {
+    grid-column: 2 / -1;
+  }
+
+  .job[data-compact] > .job-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+@container (width < 33rem) {
+  .job > .job-thumb {
+    grid-column: 1;
+  }
+
+  .job > .job-body {
+    grid-column: 2 / -1;
   }
 
   .job[data-compact] > .job-actions {
@@ -448,7 +500,7 @@ body {
   list-style: none;
 }
 
-@media (width < 36rem) {
+@container (width < 33rem) {
   .pipeline {
     grid-template-columns: minmax(0, 1fr);
   }

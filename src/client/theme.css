@@ -14,6 +14,12 @@
     --ui-ring-border: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
     --ui-destructive: light-dark(oklch(0.552 0.224 25.5), oklch(0.712 0.181 22.8));
     --ui-font-size: 0.875rem;
+    /* 西文和数字走系统 UI 字体（等宽数字），中文明确指定各平台的界面黑体，不交给浏览器兜底 */
+    --ui-font-sans:
+      ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB',
+      'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
+    --ui-font-mono:
+      ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei UI', monospace;
 
     /* 完成色：绿色，只表示「已完成 / 通过」，不作强调色（DESIGN.md「状态不是品牌」）。浅色对白底 4.9:1。 */
     --bireel-success: light-dark(oklch(0.5 0.12 150), oklch(0.78 0.14 150));
@@ -38,6 +44,16 @@ body {
   font-size: var(--ui-font-size);
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
+  text-autospace: normal;
+}
+
+/* 断行：标题（视频标题常很长）两行均衡，说明文字避免末行孤字 */
+.app :is(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+.app p {
+  text-wrap: pretty;
 }
 
 /* 字号阶梯：产品界面用 1.125–1.25 的小比例 */

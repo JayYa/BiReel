@@ -31,52 +31,52 @@ colors:
   failure-red-night: 'oklch(0.712 0.181 22.8)'
 typography:
   headline:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '1.375rem'
     fontWeight: 650
     lineHeight: 1.6
   title-lg:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '1.125rem'
     fontWeight: 650
     lineHeight: 1.4
   title:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '1.0625rem'
     fontWeight: 650
     lineHeight: 1.4
   title-sm:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '0.9375rem'
     fontWeight: 600
     lineHeight: 1.45
   wordmark:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '1rem'
     fontWeight: 700
     letterSpacing: '-0.01em'
   body:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '0.875rem'
     fontWeight: 400
     lineHeight: 1.6
     fontFeature: 'tnum'
   control:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '0.875rem'
     fontWeight: 500
   meta:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '0.8125rem'
     fontWeight: 400
     fontFeature: 'tnum'
   status:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC, sans-serif'
     fontSize: '0.8125rem'
     fontWeight: 600
     fontFeature: 'tnum'
   code:
-    fontFamily: 'ui-monospace, SF Mono, Menlo, Consolas, monospace'
+    fontFamily: 'ui-monospace, SF Mono, Cascadia Mono, Menlo, Consolas, PingFang SC, Microsoft YaHei UI, monospace'
     fontSize: '0.92em'
 rounded:
   none: '0'

@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
+import { COMPANION_EXTENSION_ORIGIN } from '../../src/server/companionExtension.js';
 import { createFakeYtDlp, NO_SUBTITLE_VIDEO_JSON } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 import { instanceOf } from '../helpers/narrow.js';
@@ -154,9 +155,9 @@ describe('Workbench video inspect & preview card UI', () => {
       }),
     });
     harnesses.push(backend);
-    await backend.app.settingsStore.syncedCookies.save([
-      { domain: '.youtube.com', path: '/', name: 'SID', value: 'expired', secure: true, httpOnly: true },
-    ]);
+    await backend.app.settingsStore.syncedCookies.receivePush(COMPANION_EXTENSION_ORIGIN, {
+      cookies: [{ domain: '.youtube.com', path: '/', name: 'SID', value: 'expired', secure: true, httpOnly: true }],
+    });
     await backend.app.settingsStore.update({ cookieSource: { mode: 'extension' } });
 
     render(<App apiBaseUrl={backend.baseUrl} />);

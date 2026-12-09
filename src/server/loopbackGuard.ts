@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { CodedError } from './codedError.js';
-import { COMPANION_EXTENSION_ORIGIN } from './settings/index.js';
+import { COMPANION_EXTENSION_ORIGIN } from './companionExtension.js';
 
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
 

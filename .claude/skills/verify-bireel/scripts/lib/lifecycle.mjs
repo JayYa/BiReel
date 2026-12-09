@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { waitFor, withPage } from './cdp.mjs';
+import { assertMockUpstreams, startMockUpstreams, upstreamPaths } from './upstreams.mjs';
 import {
   die,
   fetchJson,
@@ -40,23 +41,24 @@ export async function launch() {
   if (!existsSync(settingsFile))
     writeFileSync(settingsFile, JSON.stringify({ defaultDownloadDir: p.downloads }, null, 2));
 
+  const state = { runId: id, repoRoot, dataDir: p.data, downloadDir: p.downloads, evidenceDir: p.evidence };
+  let serverEnv = { ...process.env, BIREEL_DATA_DIR: p.data, PORT: String(opts.port ?? 0), BIREEL_NO_OPEN: '1' };
+  if (opts['mock-upstreams']) {
+    writeState(id, state);
+    serverEnv = await startMockUpstreams(p.scratch, state, serverEnv);
+    writeState(id, state);
+  }
+
   const serverOut = openSync(p.serverLog, 'a');
   const server = spawn(process.execPath, [path.join(repoRoot, 'dist/server/index.js'), '--no-open'], {
     cwd: repoRoot,
-    env: { ...process.env, BIREEL_DATA_DIR: p.data, PORT: String(opts.port ?? 0), BIREEL_NO_OPEN: '1' },
+    env: serverEnv,
     detached: true,
     stdio: ['ignore', serverOut, serverOut],
     windowsHide: true,
   });
   server.unref();
-  const state = {
-    runId: id,
-    repoRoot,
-    serverPid: server.pid,
-    dataDir: p.data,
-    downloadDir: p.downloads,
-    evidenceDir: p.evidence,
-  };
+  state.serverPid = server.pid;
   writeState(id, state);
 
   let url;
@@ -72,6 +74,10 @@ export async function launch() {
   const environmentCheck = await fetchJson(`${url}/api/environment-check`);
   const identity = await fetchJson(`${url}/api/extension/identity`);
   if (identity.body.app !== 'BiReel') die(`unexpected identity at ${url}: ${JSON.stringify(identity.body)}`);
+  if (state.mockUpstreams) {
+    const problems = await assertMockUpstreams(state, environmentCheck.body);
+    if (problems.length > 0) die(`mock upstreams not in place; run cleanup:\n  ${problems.join('\n  ')}`);
+  }
 
   const browserOut = openSync(p.browserLog, 'a');
   const exe = findBrowser();
@@ -114,6 +120,10 @@ export async function launch() {
   log(`data dir:     ${p.data}`);
   log(`download dir: ${p.downloads}`);
   log(`evidence dir: ${p.evidence}`);
+  if (state.mockUpstreams) {
+    log(`mock upstreams: fake yt-dlp ${state.fakeYtDlp}`);
+    log(`mock DeepSeek Base URL: ${state.mockDeepSeekUrl}`);
+  }
 }
 
 export async function doctor() {
@@ -137,6 +147,14 @@ export async function doctor() {
       true,
       `status=${environmentCheck.body.status} ytDlp=${environmentCheck.body.ytDlp.available} ffmpeg=${environmentCheck.body.ffmpeg.available}`,
     );
+    if (s.mockUpstreams) {
+      const problems = await assertMockUpstreams(s, environmentCheck.body);
+      add(
+        'mock upstreams in place (fake yt-dlp + mock DeepSeek)',
+        problems.length === 0,
+        problems.join('; ') || s.mockDeepSeekUrl,
+      );
+    }
   } catch (err) {
     add('port answers as BiReel', false, `${s.url}: ${err.message}`);
   }
@@ -177,8 +195,10 @@ export async function cleanup() {
     }
     if (killTree(s.browserPid)) log(`stopped browser pid ${s.browserPid}`);
     if (killTree(s.serverPid)) log(`stopped server pid ${s.serverPid}`);
+    if (killTree(s.mockDeepSeekPid)) log(`stopped mock DeepSeek pid ${s.mockDeepSeekPid}`);
     mkdirSync(p.evidence, { recursive: true });
-    for (const f of [p.serverLog, p.state])
+    const u = upstreamPaths(p.scratch);
+    for (const f of [p.serverLog, p.state, u.ytDlpLog, u.deepSeekLog])
       if (existsSync(f)) writeFileSync(path.join(p.evidence, path.basename(f)), readFileSync(f));
   }
   if (!opts['keep-scratch']) {

@@ -2,18 +2,18 @@
 
 This directory is the maintained source for verifying the user-facing behavior of BiReel. Read the index before you drive the app, then use the matching feature file as the recipe.
 
-Source reviewed at: cf0d51e
+Source reviewed at: 730b7e5
 
 ## Baseline preconditions
 
-- Launch with `node .claude/skills/verify-bireel/scripts/bireel-verify.mjs launch --run $RUN` using a fresh `RUN_ID`.
+- Launch with `node .claude/skills/verify-bireel/scripts/bireel-verify.mjs launch --run $RUN` using a fresh `RUN_ID`. Add `--mock-upstreams` for the features marked **mock run** below.
 - The run has its own data dir and download dir under `<os.tmpdir()>/bireel-verify/$RUN/`. `settings.json` is seeded only with `defaultDownloadDir`, which points at that download dir. There is no DeepSeek key, the cookie source is `不使用`, there are no custom tool paths, and there are no jobs.
 - `doctor --run $RUN` exits 0.
 - Never drive an instance that this verification run did not start.
 
 ## Scope
 
-Only local behavior is in this map. YouTube inspect and download, jobs, DeepSeek configuration and translation, the cookie check, and the companion extension are **manual-only**. See the Scope table in `../SKILL.md`. Do not add feature files for them. When a change touches them, report it for human testing.
+The app must never reach the real YouTube or DeepSeek. Features that would are driven only in a mock run, against the fake yt-dlp and the mock DeepSeek. Report them as verified against mock upstreams. The companion extension sync stays **manual-only**. See the Scope table in `../SKILL.md`.
 
 ## Driving conventions
 
@@ -23,6 +23,7 @@ Only local behavior is in this map. YouTube inspect and download, jobs, DeepSeek
 - Use `wait` with a timeout instead of `sleep`.
 - Leaving `设置` discards its unsaved form input, because the settings page remounts on return. `工作台` stays mounted but hidden while `设置` is open, so its link field and other state survive the round trip. Its handles are absent from snapshots until you switch back.
 - Read stored state from the run's data dir (`paths --run $RUN`) or with a read-only `GET /api/settings` or `GET /api/environment-check`. Never cause a change through the API.
+- Settings sections are collapsible, and a collapsed section's controls are absent from snapshots. Expand one with `$B click --role button --name-contains <title> --within "region:<title>"`. On a fresh page, only sections that need attention are open.
 
 ## Evidence and skip reporting
 
@@ -31,6 +32,7 @@ Only local behavior is in this map. YouTube inspect and download, jobs, DeepSeek
 - Record the feature ID and entry point in each artifact's file name.
 - Report an unreachable path with the attempted command and the unmet precondition.
 - Report a manual-only path as manual-only. Do not report it as verified or skipped.
+- Label mock-run evidence as "against mock upstreams" and attach `fake-yt-dlp.log` / `mock-deepseek.log` from the evidence dir.
 - Do not report a skipped entry point as verified through a different path.
 
 ## Feature entry contract
@@ -49,3 +51,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [App shell and Environment Check badge](./app-shell.md) covers the main navigation, the environment badge, and the load-error retry.
 - [Settings](./settings.md) covers editing, saving, and persisting the download path and cookie source mode, and the required-field check. This feature was proven end to end when the map was written.
 - [Environment check](./environment-check.md) covers yt-dlp and ffmpeg detection, custom binary paths, re-checking, and the missing-tool warnings.
+- [Video inspect and download jobs](./video-jobs.md) (**mock run**) covers `解析`, the preview, `开始下载`, progress, cancel, download failures, retry, and delete.
+- [DeepSeek configuration and translation](./translation.md) (**mock run**) covers the key, Base URL, `测试连通性`, the `翻译` stage, its failure, and `仅重试翻译`.
+- [YouTube cookie check](./cookie-check.md) (**mock run**) covers `检测 Cookies`.

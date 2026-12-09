@@ -1,0 +1,267 @@
+import { describe, expect, it } from 'vitest';
+import { createSettingsDraft } from '../../src/client/settingsDraft/index.js';
+import { loadedStore, resolveInitialLoad, setup } from '../helpers/appStoreHarness.js';
+import { makeEnvironmentCheck, makeSettings } from '../helpers/fakeAppStoreApi.js';
+import { loadedDraft, persistedSettings } from '../helpers/settingsDraftHarness.js';
+
+describe('Settings Draft hydration', () => {
+  it('keeps any field edited before persisted settings arrive and hydrates every untouched field', async () => {
+    type DraftSnapshot = ReturnType<ReturnType<typeof createSettingsDraft>['getSnapshot']>;
+    const hydratedFromPersisted: Partial<DraftSnapshot> = {
+      defaultDownloadDir: '/persisted',
+      apiKeyInput: '',
+      clearSavedApiKey: false,
+      baseUrl: 'https://persisted.test',
+      model: 'persisted-model',
+      ytDlpPath: '/persisted/yt-dlp',
+      ffmpegPath: '/persisted/ffmpeg',
+      cookieMode: 'browser',
+      cookieBrowser: 'firefox',
+    };
+
+    const cases: Array<{
+      apply: (draft: ReturnType<typeof createSettingsDraft>) => void;
+      expected: Partial<DraftSnapshot>;
+    }> = [
+      { apply: (d) => d.setDefaultDownloadDir('/early'), expected: { defaultDownloadDir: '/early' } },
+      { apply: (d) => d.setApiKeyInput('sk-early'), expected: { apiKeyInput: 'sk-early' } },
+      { apply: (d) => d.markSavedApiKeyForRemoval(), expected: { clearSavedApiKey: true } },
+      { apply: (d) => d.setBaseUrl('https://early.test'), expected: { baseUrl: 'https://early.test' } },
+      { apply: (d) => d.setModel('early-model'), expected: { model: 'early-model' } },
+      { apply: (d) => d.setYtDlpPath('/early/yt-dlp'), expected: { ytDlpPath: '/early/yt-dlp' } },
+      { apply: (d) => d.setFfmpegPath('/early/ffmpeg'), expected: { ffmpegPath: '/early/ffmpeg' } },
+      { apply: (d) => d.setCookieMode('extension'), expected: { cookieMode: 'extension' } },
+      { apply: (d) => d.setCookieBrowser('firefox'), expected: { cookieBrowser: 'firefox' } },
+    ];
+
+    for (const { apply, expected } of cases) {
+      const { api, store } = setup();
+      const draft = createSettingsDraft({ appStore: store });
+      const loading = store.loadInitialData();
+
+      apply(draft);
+      resolveInitialLoad(api, { settings: persistedSettings });
+      await loading;
+
+      expect(draft.getSnapshot()).toMatchObject({ ...hydratedFromPersisted, ...expected });
+    }
+  });
+
+  it('starts from already-loaded settings and ignores later background settings updates', async () => {
+    const { api, store } = await loadedStore({ settings: persistedSettings });
+    const draft = createSettingsDraft({ appStore: store });
+    expect(draft.getSnapshot()).toMatchObject({ defaultDownloadDir: '/persisted', cookieMode: 'browser' });
+
+    const reloading = store.loadInitialData();
+    resolveInitialLoad(api, { settings: makeSettings({ defaultDownloadDir: '/background' }) });
+    await reloading;
+
+    expect(store.getSnapshot().settings?.defaultDownloadDir).toBe('/background');
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('/persisted');
+  });
+});
+
+describe('Settings Draft save', () => {
+  it('saves the normalized draft in one request and resets every field from the returned settings', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setDefaultDownloadDir('  /new/root  ');
+    draft.setApiKeyInput('sk-new');
+    draft.setBaseUrl('https://draft.test');
+    draft.setModel('draft-model');
+    draft.setYtDlpPath('  /draft/yt-dlp ');
+    draft.setFfmpegPath(' /draft/ffmpeg ');
+    draft.setCookieMode('browser');
+    draft.setCookieBrowser('firefox');
+
+    const saving = draft.save();
+    expect(api.updateSettings.calls).toHaveLength(1);
+    expect(api.updateSettings.last().args).toEqual([
+      {
+        defaultDownloadDir: '/new/root',
+        deepseek: { apiKey: 'sk-new', baseUrl: 'https://draft.test', model: 'draft-model', clearApiKey: false },
+        binaries: { ytDlpPath: '/draft/yt-dlp', ffmpegPath: '/draft/ffmpeg' },
+        cookieSource: { mode: 'browser', browser: 'firefox' },
+      },
+    ]);
+    api.updateSettings
+      .last()
+      .resolve(makeSettings({ defaultDownloadDir: '/server/root', cookieSource: { mode: 'extension' } }));
+    const outcome = await saving;
+
+    expect(outcome.saved).toBe(true);
+    expect(api.fetchEnvironmentCheck.last().args).toEqual([{ refresh: false }]);
+    expect(draft.getSnapshot()).toMatchObject({
+      defaultDownloadDir: '/server/root',
+      apiKeyInput: '',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
+      ytDlpPath: '',
+      ffmpegPath: '',
+      cookieMode: 'extension',
+      saveError: null,
+    });
+  });
+
+  it('resets edited fields to the saved settings and ignores a slower initial load that settles later', async () => {
+    const { api, store } = setup();
+    const draft = createSettingsDraft({ appStore: store });
+    const loading = store.loadInitialData();
+    const initialSettings = api.fetchSettings.last();
+    const initialCheck = api.fetchEnvironmentCheck.last();
+    draft.setDefaultDownloadDir('/early');
+
+    const saving = draft.save();
+    api.updateSettings.last().resolve(makeSettings({ defaultDownloadDir: '/saved' }));
+    await saving;
+    initialSettings.resolve(makeSettings({ defaultDownloadDir: '/stale' }));
+    initialCheck.resolve(makeEnvironmentCheck());
+    api.fetchJobs.last().resolve({ jobs: [], revision: 0 });
+    await loading;
+
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('/saved');
+  });
+
+  it('keeps unsaved edits and reports the save error until the next edit', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setModel('draft-model');
+
+    const saving = draft.save();
+    api.updateSettings.last().reject(new Error('下载目录不可写'));
+    const outcome = await saving;
+
+    expect(outcome.saved).toBe(false);
+    expect(draft.getSnapshot()).toMatchObject({ model: 'draft-model', saveError: '下载目录不可写' });
+    draft.setFfmpegPath('/other');
+    expect(draft.getSnapshot().saveError).toBeNull();
+  });
+
+  it('reports saved: false and drops a save response returning after newer edits, a newer save, or disposal', async () => {
+    const { api, draft } = await loadedDraft();
+    const overtakenByEdit = draft.save();
+    draft.setModel('newer-model');
+    api.updateSettings
+      .last()
+      .resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'saved-model' } }));
+    expect(await overtakenByEdit).toEqual({ saved: false });
+    expect(draft.getSnapshot().model).toBe('newer-model');
+
+    const olderSuccess = draft.save();
+    const olderSuccessCall = api.updateSettings.last();
+    const newerSave = draft.save();
+    api.updateSettings
+      .last()
+      .resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'latest-saved-model' } }));
+    const newerOutcome = await newerSave;
+    expect(newerOutcome.saved).toBe(true);
+    olderSuccessCall.resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'older-saved-model' } }));
+    expect(await olderSuccess).toEqual({ saved: false });
+    expect(draft.getSnapshot().model).toBe('latest-saved-model');
+
+    const olderFailure = draft.save();
+    const olderFailureCall = api.updateSettings.last();
+    const supersedingSave = draft.save();
+    api.updateSettings
+      .last()
+      .resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'final-saved-model' } }));
+    expect((await supersedingSave).saved).toBe(true);
+    olderFailureCall.reject(new Error('stale failure'));
+    expect(await olderFailure).toEqual({ saved: false });
+    expect(draft.getSnapshot()).toMatchObject({ model: 'final-saved-model', saveError: null });
+
+    const resolvedAfterDispose = draft.save();
+    draft.dispose();
+    api.updateSettings
+      .last()
+      .resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'after-dispose' } }));
+    expect(await resolvedAfterDispose).toEqual({ saved: false });
+    expect(draft.getSnapshot()).toMatchObject({ model: 'final-saved-model', saveError: null });
+
+    const second = await loadedDraft();
+    const rejectedAfterDispose = second.draft.save();
+    second.draft.dispose();
+    second.api.updateSettings.last().reject(new Error('late failure'));
+    expect(await rejectedAfterDispose).toEqual({ saved: false });
+    expect(second.draft.getSnapshot().saveError).toBeNull();
+  });
+});
+
+describe('Settings Draft folder picking', () => {
+  it('fills the Download Root with the picked folder so initial hydration preserves it, and ignores cancellation', async () => {
+    const { api, store } = setup();
+    const draft = createSettingsDraft({ appStore: store });
+    const loading = store.loadInitialData();
+
+    const cancelled = draft.pickFolder();
+    expect(api.pickFolder.last().args).toEqual([undefined]);
+    api.pickFolder.last().resolve({ cancelled: true, path: null });
+    await cancelled;
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('');
+
+    const picking = draft.pickFolder();
+    api.pickFolder.last().resolve({ cancelled: false, path: '/picked' });
+    await picking;
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('/picked');
+
+    resolveInitialLoad(api, { settings: persistedSettings });
+    await loading;
+    expect(draft.getSnapshot()).toMatchObject({
+      defaultDownloadDir: '/picked',
+      baseUrl: 'https://persisted.test',
+      model: 'persisted-model',
+      ffmpegPath: '/persisted/ffmpeg',
+    });
+
+    const cancelledAfterLoad = draft.pickFolder();
+    expect(api.pickFolder.last().args).toEqual(['/picked']);
+    api.pickFolder.last().resolve({ cancelled: true, path: null });
+    await cancelledAfterLoad;
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('/picked');
+
+    const saving = draft.save();
+    expect(api.updateSettings.last().args[0]).toMatchObject({ defaultDownloadDir: '/picked' });
+    api.updateSettings.last().resolve(persistedSettings);
+    await saving;
+    expect(store.getSnapshot().settings).toEqual(persistedSettings);
+  });
+
+  it('reports picker errors and clears them on retry or manual edit', async () => {
+    const { api, draft } = await loadedDraft();
+    const failing = draft.pickFolder();
+    api.pickFolder.last().reject(new Error('没有可用的文件夹选择器'));
+    await failing;
+    expect(draft.getSnapshot().pickError).toBe('没有可用的文件夹选择器');
+
+    const retry = draft.pickFolder();
+    expect(draft.getSnapshot().pickError).toBeNull();
+    api.pickFolder.last().reject(new Error('again'));
+    await retry;
+    expect(draft.getSnapshot().pickError).toBe('again');
+
+    draft.setDefaultDownloadDir('/typed');
+    expect(draft.getSnapshot().pickError).toBeNull();
+  });
+
+  it('drops picker responses that return after a manual edit, a newer pick, or disposal', async () => {
+    const { api, draft } = await loadedDraft();
+    const overtakenByEdit = draft.pickFolder();
+    draft.setDefaultDownloadDir('/typed');
+    api.pickFolder.last().resolve({ cancelled: false, path: '/late' });
+    await overtakenByEdit;
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('/typed');
+
+    const older = draft.pickFolder();
+    const olderCall = api.pickFolder.last();
+    const newer = draft.pickFolder();
+    api.pickFolder.last().resolve({ cancelled: false, path: '/newer' });
+    await newer;
+    olderCall.reject(new Error('older failure'));
+    await older;
+    expect(draft.getSnapshot()).toMatchObject({ defaultDownloadDir: '/newer', pickError: null });
+
+    const afterDispose = draft.pickFolder();
+    draft.dispose();
+    api.pickFolder.last().resolve({ cancelled: false, path: '/after-dispose' });
+    await afterDispose;
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('/newer');
+  });
+});

@@ -3,25 +3,11 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
 import { Info, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import {
-  SUPPORTED_BROWSER_OPTIONS,
-  type CookiesTestResponse,
-  type CookieSource,
-  type SupportedBrowser,
-} from '../../../shared/types.js';
-import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
+import { SUPPORTED_BROWSER_OPTIONS, type CookieSource } from '../../../shared/types.js';
+import { useAppStoreSnapshot } from '../../appStore/index.js';
+import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
-import { buildSelectedCookieSource } from './cookieSource.js';
-
-export interface CookieSourceSectionProps {
-  ytDlpPath: string;
-  cookieMode: CookieSource['mode'];
-  cookieBrowser: SupportedBrowser;
-  onSelectCookieMode: (mode: CookieSource['mode']) => void;
-  onSelectCookieBrowser: (browser: SupportedBrowser) => void;
-}
 
 const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string; description: string }[] = [
   { value: 'none', label: '不使用', description: '默认匿名访问，不向 yt-dlp 传递额外 Cookies 参数' },
@@ -29,68 +15,22 @@ const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string
   { value: 'browser', label: '从 Firefox 读取', description: '由 yt-dlp 直接读取本机 Firefox 中的 YouTube 登录态' },
 ];
 
-export function CookieSourceSection({
-  ytDlpPath,
-  cookieMode,
-  cookieBrowser,
-  onSelectCookieMode,
-  onSelectCookieBrowser,
-}: CookieSourceSectionProps) {
-  const store = useAppStore();
+export function CookieSourceSection() {
+  const draft = useSettingsDraft();
+  const { cookieMode, cookieBrowser, cookieTestResult, showCookieMigrationNotice } = useSettingsDraftSnapshot();
   const { settings } = useAppStoreSnapshot();
-  const [cookieTestResult, setCookieTestResult] = useState<CookiesTestResponse | null>(null);
-  const [showMigrationNotice, setShowMigrationNotice] = useState(false);
-  const [migrationNoticeShown, setMigrationNoticeShown] = useState(false);
-
-  if (settings?.cookieMigrationNotice && !migrationNoticeShown) {
-    setMigrationNoticeShown(true);
-    setShowMigrationNotice(true);
-  }
-
-  useEffect(() => {
-    if (migrationNoticeShown) {
-      store.acknowledgeCookieMigrationNotice().catch(() => undefined);
-    }
-  }, [store, migrationNoticeShown]);
-
-  const selectCookieMode = (mode: CookieSource['mode']) => {
-    onSelectCookieMode(mode);
-    setCookieTestResult(null);
-    setShowMigrationNotice(false);
-  };
-
-  const handleTestCookies = async () => {
-    setCookieTestResult(null);
-    try {
-      const result = await store.testCookies({
-        cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser),
-        ...(ytDlpPath.trim() ? { ytDlpPath: ytDlpPath.trim() } : {}),
-      });
-      setCookieTestResult(result);
-    } catch (err) {
-      setCookieTestResult({
-        ok: false,
-        mode: cookieMode,
-        failure: {
-          kind: 'unknown',
-          message: err instanceof Error ? err.message : 'Cookies 有效性检测失败',
-        },
-        latencyMs: 0,
-      });
-    }
-  };
 
   return (
     <div className="check-content">
       <div className="row">
         <p className="muted">遇到 YouTube 登录校验或人机验证时使用，配置后对所有解析和下载生效。</p>
-        <Button onClick={handleTestCookies} pendingAnnouncement="检测中">
+        <Button onClick={draft.testCookies} pendingAnnouncement="检测中">
           <ShieldCheck />
           检测 Cookies
         </Button>
       </div>
 
-      {showMigrationNotice && (
+      {showCookieMigrationNotice && (
         <div role="note" aria-label="Cookie Source 已迁移">
           <Info />
           <span>
@@ -105,7 +45,7 @@ export function CookieSourceSection({
         aria-label="YouTube Cookie Source 模式"
         value={cookieMode}
         onValueChange={(mode) => {
-          if (mode) selectCookieMode(mode);
+          if (mode) draft.setCookieMode(mode);
         }}
       >
         {COOKIE_MODE_OPTIONS.map((option) => (
@@ -128,9 +68,7 @@ export function CookieSourceSection({
             items={[...SUPPORTED_BROWSER_OPTIONS]}
             value={cookieBrowser}
             onValueChange={(browser) => {
-              if (!browser) return;
-              onSelectCookieBrowser(browser);
-              setCookieTestResult(null);
+              if (browser) draft.setCookieBrowser(browser);
             }}
           >
             <SelectTrigger>
@@ -153,7 +91,7 @@ export function CookieSourceSection({
       {cookieTestResult && (
         <CookieTestFeedback
           cookieTestResult={cookieTestResult}
-          onSwitchToExtensionMode={() => selectCookieMode('extension')}
+          onSwitchToExtensionMode={() => draft.setCookieMode('extension')}
         />
       )}
     </div>

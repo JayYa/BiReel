@@ -1,4 +1,10 @@
-import type { CookieSource, PublicSettings, SupportedBrowser } from '../../shared/types.js';
+import type {
+  CookieSource,
+  CookiesTestResponse,
+  DeepSeekTestResponse,
+  PublicSettings,
+  SupportedBrowser,
+} from '../../shared/types.js';
 import type { AppStore } from '../appStore/index.js';
 
 export interface SettingsDraftFields {
@@ -18,6 +24,9 @@ type FieldName = keyof SettingsDraftFields;
 export interface SettingsDraftSnapshot extends SettingsDraftFields {
   readonly saveError: string | null;
   readonly pickError: string | null;
+  readonly deepSeekTestResult: DeepSeekTestResponse | null;
+  readonly cookieTestResult: CookiesTestResponse | null;
+  readonly showCookieMigrationNotice: boolean;
 }
 
 export type SettingsDraftSaveOutcome =
@@ -30,7 +39,7 @@ export interface SettingsDraft {
   dispose: () => void;
   setDefaultDownloadDir: (value: string) => void;
   setApiKeyInput: (value: string) => void;
-  setClearSavedApiKey: (value: boolean) => void;
+  markSavedApiKeyForRemoval: () => void;
   setBaseUrl: (value: string) => void;
   setModel: (value: string) => void;
   setYtDlpPath: (value: string) => void;
@@ -39,6 +48,8 @@ export interface SettingsDraft {
   setCookieBrowser: (browser: SupportedBrowser) => void;
   save: () => Promise<SettingsDraftSaveOutcome>;
   pickFolder: () => Promise<void>;
+  testDeepSeek: () => Promise<void>;
+  testCookies: () => Promise<void>;
 }
 
 export interface SettingsDraftOptions {
@@ -56,6 +67,18 @@ const EMPTY_FIELDS: SettingsDraftFields = {
   cookieMode: 'none',
   cookieBrowser: 'firefox',
 };
+
+const FIELD_NAMES: readonly FieldName[] = [
+  'defaultDownloadDir',
+  'apiKeyInput',
+  'clearSavedApiKey',
+  'baseUrl',
+  'model',
+  'ytDlpPath',
+  'ffmpegPath',
+  'cookieMode',
+  'cookieBrowser',
+];
 
 function fieldsFrom(settings: PublicSettings, current: SettingsDraftFields): SettingsDraftFields {
   const { cookieSource } = settings;
@@ -84,13 +107,24 @@ function messageOf(err: unknown, fallback: string): string {
 
 export function createSettingsDraft({ appStore }: SettingsDraftOptions): SettingsDraft {
   const listeners = new Set<() => void>();
-  let snapshot: SettingsDraftSnapshot = { ...EMPTY_FIELDS, saveError: null, pickError: null };
+  let snapshot: SettingsDraftSnapshot = {
+    ...EMPTY_FIELDS,
+    saveError: null,
+    pickError: null,
+    deepSeekTestResult: null,
+    cookieTestResult: null,
+    showCookieMigrationNotice: false,
+  };
   const dirty = new Set<FieldName>();
   let disposed = false;
   let editRevision = 0;
   let saveRevision = 0;
   let pickRevision = 0;
+  let deepSeekRevision = 0;
+  let cookieRevision = 0;
   let stopHydration: (() => void) | null = null;
+  let stopNoticeWatch: (() => void) | null = null;
+  let noticeSeen = false;
 
   const publish = (next: Partial<SettingsDraftSnapshot>) => {
     if (disposed) return;
@@ -98,17 +132,30 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
     for (const listener of listeners) listener();
   };
 
-  const edit = <K extends FieldName>(
-    field: K,
-    value: SettingsDraftFields[K],
-    extra: Partial<SettingsDraftSnapshot> = {},
-  ) => {
+  const edit = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
     if (disposed) return;
     editRevision += 1;
-    dirty.add(field);
-    const changes: Partial<SettingsDraftFields> = {};
-    changes[field] = value;
+    for (const field of FIELD_NAMES) if (field in changes) dirty.add(field);
     publish({ ...extra, ...changes, saveError: null });
+  };
+
+  const editDeepSeek = (changes: Partial<SettingsDraftFields>) => {
+    deepSeekRevision += 1;
+    edit(changes, { deepSeekTestResult: null });
+  };
+
+  const editCookieSource = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
+    cookieRevision += 1;
+    edit(changes, { ...extra, cookieTestResult: null });
+  };
+
+  const watchMigrationNotice = () => {
+    if (noticeSeen || !appStore.getSnapshot().settings?.cookieMigrationNotice) return;
+    noticeSeen = true;
+    stopNoticeWatch?.();
+    stopNoticeWatch = null;
+    publish({ showCookieMigrationNotice: true });
+    appStore.acknowledgeCookieMigrationNotice().catch(() => undefined);
   };
 
   const hydrateUntouched = (settings: PublicSettings) => {
@@ -145,6 +192,9 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
     hydrateUntouched(settings);
   };
 
+  watchMigrationNotice();
+  if (!noticeSeen) stopNoticeWatch = appStore.subscribe(watchMigrationNotice);
+
   const initial = appStore.getSnapshot().settings;
   if (initial) {
     snapshot = { ...snapshot, ...fieldsFrom(initial, snapshot) };
@@ -166,21 +216,24 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
       if (disposed) return;
       disposed = true;
       finishHydration();
+      stopNoticeWatch?.();
+      stopNoticeWatch = null;
       listeners.clear();
     },
 
     setDefaultDownloadDir(value) {
       pickRevision += 1;
-      edit('defaultDownloadDir', value, { pickError: null });
+      edit({ defaultDownloadDir: value }, { pickError: null });
     },
-    setApiKeyInput: (value) => edit('apiKeyInput', value),
-    setClearSavedApiKey: (value) => edit('clearSavedApiKey', value),
-    setBaseUrl: (value) => edit('baseUrl', value),
-    setModel: (value) => edit('model', value),
-    setYtDlpPath: (value) => edit('ytDlpPath', value),
-    setFfmpegPath: (value) => edit('ffmpegPath', value),
-    setCookieMode: (mode) => edit('cookieMode', mode),
-    setCookieBrowser: (browser) => edit('cookieBrowser', browser),
+    setApiKeyInput: (value) =>
+      editDeepSeek(value.trim() ? { apiKeyInput: value, clearSavedApiKey: false } : { apiKeyInput: value }),
+    markSavedApiKeyForRemoval: () => editDeepSeek({ apiKeyInput: '', clearSavedApiKey: true }),
+    setBaseUrl: (value) => editDeepSeek({ baseUrl: value }),
+    setModel: (value) => editDeepSeek({ model: value }),
+    setYtDlpPath: (value) => editCookieSource({ ytDlpPath: value }),
+    setFfmpegPath: (value) => edit({ ffmpegPath: value }),
+    setCookieMode: (mode) => editCookieSource({ cookieMode: mode }, { showCookieMigrationNotice: false }),
+    setCookieBrowser: (browser) => editCookieSource({ cookieBrowser: browser }),
 
     async save() {
       if (disposed) return { saved: false };
@@ -221,11 +274,52 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
       try {
         const result = await appStore.pickFolder(snapshot.defaultDownloadDir || undefined);
         if (disposed || pickRevision !== revision) return;
-        if (!result.cancelled && result.path) edit('defaultDownloadDir', result.path);
+        if (!result.cancelled && result.path) edit({ defaultDownloadDir: result.path });
       } catch (err) {
         if (disposed || pickRevision !== revision) return;
         publish({ pickError: messageOf(err, '打开原生文件夹选择器失败') });
       }
+    },
+
+    async testDeepSeek() {
+      if (disposed) return;
+      deepSeekRevision += 1;
+      const revision = deepSeekRevision;
+      const { apiKeyInput, baseUrl, model, clearSavedApiKey } = snapshot;
+      publish({ deepSeekTestResult: null });
+      let result: DeepSeekTestResponse;
+      try {
+        result = await appStore.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
+      } catch (err) {
+        result = { ok: false, message: messageOf(err, '连通性测试失败'), model, baseUrl, latencyMs: 0 };
+      }
+      if (disposed || deepSeekRevision !== revision) return;
+      publish({ deepSeekTestResult: result });
+    },
+
+    async testCookies() {
+      if (disposed) return;
+      cookieRevision += 1;
+      const revision = cookieRevision;
+      const fields = snapshot;
+      const ytDlpPath = fields.ytDlpPath.trim();
+      publish({ cookieTestResult: null });
+      let result: CookiesTestResponse;
+      try {
+        result = await appStore.testCookies({
+          cookieSource: selectedCookieSource(fields),
+          ...(ytDlpPath ? { ytDlpPath } : {}),
+        });
+      } catch (err) {
+        result = {
+          ok: false,
+          mode: fields.cookieMode,
+          failure: { kind: 'unknown', message: messageOf(err, 'Cookies 有效性检测失败') },
+          latencyMs: 0,
+        };
+      }
+      if (disposed || cookieRevision !== revision) return;
+      publish({ cookieTestResult: result });
     },
   };
 }

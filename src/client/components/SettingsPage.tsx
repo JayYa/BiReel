@@ -5,9 +5,9 @@ import type { MouseEvent } from 'react';
 import type { EnvironmentCheckResult, PublicSettings } from '../../shared/types.js';
 import { useAppStoreSnapshot } from '../appStore/index.js';
 import { SettingsDraftProvider, useSettingsDraft, useSettingsDraftSnapshot } from '../settingsDraft/index.js';
+import { describeCookieSource } from './cookieSourceDescription.js';
 import { CookieSourceSection } from './settings/CookieSourceSection.js';
 import { type CheckState, ChecklistItem } from './settings/ChecklistItem.js';
-import { describeCookieSource } from './settings/cookieSource.js';
 import { DeepSeekSection } from './settings/DeepSeekSection.js';
 import { DownloadDirSection } from './settings/DownloadDirSection.js';
 import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
@@ -65,8 +65,7 @@ export function SettingsPage() {
 function SettingsForm() {
   const { settings, environmentCheck } = useAppStoreSnapshot();
   const draft = useSettingsDraft();
-  const { apiKeyInput, clearSavedApiKey, baseUrl, model, ytDlpPath, cookieMode, cookieBrowser, saveError } =
-    useSettingsDraftSnapshot();
+  const { saveError } = useSettingsDraftSnapshot();
   const tools = toolsConclusion(environmentCheck);
   const downloadDir = downloadDirConclusion(settings);
   const deepSeek = deepSeekConclusion(environmentCheck);
@@ -93,26 +92,11 @@ function SettingsForm() {
       </ChecklistItem>
 
       <ChecklistItem title="DeepSeek 翻译配置" {...deepSeek}>
-        <DeepSeekSection
-          apiKeyInput={apiKeyInput}
-          onApiKeyInputChange={draft.setApiKeyInput}
-          clearSavedApiKey={clearSavedApiKey}
-          onClearSavedApiKeyChange={draft.setClearSavedApiKey}
-          baseUrl={baseUrl}
-          onBaseUrlChange={draft.setBaseUrl}
-          model={model}
-          onModelChange={draft.setModel}
-        />
+        <DeepSeekSection />
       </ChecklistItem>
 
       <ChecklistItem title="YouTube Cookie Source" {...cookie}>
-        <CookieSourceSection
-          ytDlpPath={ytDlpPath}
-          cookieMode={cookieMode}
-          cookieBrowser={cookieBrowser}
-          onSelectCookieMode={draft.setCookieMode}
-          onSelectCookieBrowser={draft.setCookieBrowser}
-        />
+        <CookieSourceSection />
       </ChecklistItem>
 
       {saveError && (

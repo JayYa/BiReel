@@ -1,7 +1,14 @@
 import { RefreshCw } from 'lucide-react';
 import type { SyncedCookiesStatus } from '../../../shared/types.js';
 import { CompanionExtensionInstallGuide } from './CompanionExtensionInstallGuide.js';
-import { formatSyncedAt } from './cookieSource.js';
+
+function formatSyncedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleString('zh-CN', { hour12: false });
+}
 
 export interface SyncedCookiesPanelProps {
   syncedCookies: SyncedCookiesStatus | null;

@@ -1,5 +1,3 @@
-/* 主题：字幕琥珀（ADR-0019）。浅色用深琥珀（白字对比 4.8:1），深色用字幕黄（深字对比 10:1）。中性色微微偏暖。
-   这里放颜色、字号、字重、边线；排列与间距在 styles.css。 */
 @layer ui-sdk {
   :root {
     --ui-background: light-dark(oklch(0.99 0.004 80), oklch(0.16 0.006 70));
@@ -14,18 +12,14 @@
     --ui-ring-border: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
     --ui-destructive: light-dark(oklch(0.552 0.224 25.5), oklch(0.712 0.181 22.8));
     --ui-font-size: 0.875rem;
-    /* 西文和数字走系统 UI 字体（等宽数字），中文明确指定各平台的界面黑体，不交给浏览器兜底 */
     --ui-font-sans:
       ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB',
       'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
     --ui-font-mono:
       ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei UI', monospace;
 
-    /* 完成色：绿色，只表示「已完成 / 通过」，不作强调色（DESIGN.md「状态不是品牌」）。浅色对白底 4.9:1。 */
     --bireel-success: light-dark(oklch(0.5 0.12 150), oklch(0.78 0.14 150));
-    /* 进行中的进度条：中性墨色，不用琥珀。 */
     --bireel-progress: light-dark(oklch(0.3 0.012 70), oklch(0.86 0.01 85));
-    /* 未开始的进度轨：比分隔线更深，空着的一段也看得出是一根条 */
     --bireel-track: light-dark(oklch(0.88 0.01 80), oklch(0.34 0.01 70));
   }
 }
@@ -47,7 +41,6 @@ body {
   text-autospace: normal;
 }
 
-/* 断行：标题（视频标题常很长）两行均衡，说明文字避免末行孤字 */
 .app :is(h1, h2, h3) {
   text-wrap: balance;
 }
@@ -56,7 +49,6 @@ body {
   text-wrap: pretty;
 }
 
-/* 字号阶梯：产品界面用 1.125–1.25 的小比例 */
 .app h1 {
   font-size: 1.375rem;
   font-weight: 650;
@@ -95,7 +87,6 @@ body {
   font-size: 0.92em;
 }
 
-/* 顶栏 */
 .topbar {
   border-bottom: 1px solid var(--ui-border);
 }
@@ -109,7 +100,6 @@ body {
   color: var(--ui-primary);
 }
 
-/* 导航：去掉按钮外框，当前页用底部琥珀线，不用实心，把实心留给每页唯一的主操作 */
 .topbar nav [data-slot='button'] {
   border-color: transparent;
   border-bottom: 2px solid transparent;
@@ -127,7 +117,6 @@ body {
   color: var(--ui-foreground);
 }
 
-/* 环境状态：就绪时安静，只是一行带绿勾的文字；有问题时才有边框 */
 [data-environment-check] {
   border-color: transparent;
   background: transparent;
@@ -141,7 +130,6 @@ body {
   color: var(--bireel-success);
 }
 
-/* 翻译未配置 / 工具可更新：墨色细描边，提示「仍可使用，但有一项需要处理」。琥珀只留给主操作、当前导航和焦点 */
 [data-environment-check='translation_unconfigured'],
 [data-environment-check='tools_outdated'] {
   border-color: var(--ui-input);
@@ -153,7 +141,6 @@ body {
   color: var(--ui-destructive);
 }
 
-/* 次要操作：无框按钮 */
 .app [data-slot='button'][data-variant='ghost'] {
   border-color: transparent;
   background: transparent;
@@ -165,7 +152,6 @@ body {
   }
 }
 
-/* 失败提示：红色细框 + 极淡红底，图标和文字用红 */
 :is(.banner, .job-alert)[data-tone='failed'] {
   border: 1px solid color-mix(in oklab, var(--ui-destructive) 35%, var(--ui-background));
   background: color-mix(in oklab, var(--ui-destructive) 6%, var(--ui-background));
@@ -191,12 +177,10 @@ body {
   color: var(--ui-foreground);
 }
 
-/* 链接栏 */
 .link-bar [data-slot='input'] {
   font-size: 0.9375rem;
 }
 
-/* 解析结果：上下细线分组，不用卡片 */
 .choice {
   border-block: 1px solid var(--ui-border);
 }
@@ -211,7 +195,6 @@ body {
   font-size: 1.125rem;
 }
 
-/* 任务列表 */
 .jobs-count {
   font-weight: 500;
 }
@@ -237,7 +220,6 @@ body {
   color: var(--ui-muted-foreground);
 }
 
-/* 两段进度 */
 .stage-name {
   font-weight: 600;
 }
@@ -293,7 +275,6 @@ body {
   font-weight: 500;
 }
 
-/* 设置清单 */
 .check + .check {
   border-top: 1px solid var(--ui-border);
 }

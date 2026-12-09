@@ -17,3 +17,5 @@ dist/** linguist-generated
 .claude/agents/impeccable-*.md linguist-generated
 
 *.otf binary
+.impeccable/design.json linguist-generated
+.impeccable/design-full.md linguist-generated

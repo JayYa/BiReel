@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
@@ -75,6 +76,7 @@ describe('Outdated Tool in the Environment Check', () => {
       binaries: { ffmpeg: outdatedFfmpeg },
     });
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
 
     const ffmpeg = await screen.findByRole('region', { name: 'ffmpeg' });
     expect(await within(ffmpeg).findByText('可更新')).toBeInTheDocument();
@@ -93,6 +95,7 @@ describe('Outdated Tool in the Environment Check', () => {
       binaries: { ffmpeg: outdatedFfmpeg },
     });
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
 
     const ffmpeg = await screen.findByRole('region', { name: 'ffmpeg' });
     expect(await within(ffmpeg).findByText(/用发行版包管理器升级/)).toBeInTheDocument();
@@ -107,6 +110,7 @@ describe('Outdated Tool in the Environment Check', () => {
     });
     await saveDeepSeekKey(backend, 'sk-outdated-test-key');
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
     expect(await screen.findByRole('button', { name: '工具可更新' })).toBeInTheDocument();
 
     installedVersion = '7.1.1';
@@ -143,6 +147,7 @@ describe('Outdated Tool in the Environment Check', () => {
         fetchLatestYtDlpRelease: async () => '2025.11.12',
       });
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+      await expandSettingsChecklist(userEvent.setup());
 
       const ytDlp = await screen.findByRole('region', { name: 'yt-dlp' });
       expect(await within(ytDlp).findByText('可更新')).toBeInTheDocument();
@@ -162,6 +167,7 @@ describe('Outdated Tool in the Environment Check', () => {
       });
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+      await expandSettingsChecklist(userEvent.setup());
       expect(await screen.findByRole('button', { name: '工具可更新' })).toBeInTheDocument();
 
       installedVersion = '2025.11.12';
@@ -196,6 +202,7 @@ describe('Outdated Tool in the Environment Check', () => {
         fetchLatestYtDlpRelease: async () => null,
       });
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+      await expandSettingsChecklist(userEvent.setup());
 
       const ytDlp = await screen.findByRole('region', { name: 'yt-dlp' });
       expect(await within(ytDlp).findByText('可更新')).toBeInTheDocument();
@@ -225,6 +232,7 @@ describe('Outdated Tool in the Environment Check', () => {
       await saveDeepSeekKey(backend, 'sk-outdated-test-key');
       await fetch(`${backend.baseUrl}/api/environment-check`);
       render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+      await expandSettingsChecklist(userEvent.setup());
       expect(await screen.findByRole('button', { name: '环境就绪' })).toBeInTheDocument();
       expect(backend.latestYtDlpReleaseFetches).toBe(1);
 

@@ -13,7 +13,7 @@ import { createTestApp } from '../helpers/testEnv.js';
 import { chooseOption } from '../helpers/uiSelect.js';
 import { clickWhenEnabled } from '../helpers/uiActions.js';
 
-const MISSING_KEY_HINT = /尚未配置 DeepSeek API Key，提交非中文字幕翻译前请先完成配置/;
+const MISSING_KEY_HINT = /还没有配置 DeepSeek API Key，翻译非中文字幕前需要先配置/;
 const RETRY_BLOCKED_HINT = /尚未配置 DeepSeek API Key，无法重试翻译/;
 
 function videoMetadata(videoId: string, title: string): string {

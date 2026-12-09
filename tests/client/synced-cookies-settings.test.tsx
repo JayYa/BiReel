@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
 import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
@@ -22,6 +23,8 @@ describe('Settings page extension sync Cookie Source (against real backend)', ()
     harnesses.push(backend);
 
     const { unmount } = render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });
@@ -37,6 +40,7 @@ describe('Settings page extension sync Cookie Source (against real backend)', ()
 
     expect((await pushCookies(backend.baseUrl, LOGIN_COOKIES, await companionExtensionOrigin())).status).toBe(200);
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+    await expandSettingsChecklist(userEvent.setup());
 
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /扩展同步/ })).toBeChecked();
@@ -51,6 +55,8 @@ describe('Settings page extension sync Cookie Source (against real backend)', ()
     harnesses.push(backend);
 
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
+
+    await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /不使用/ })).toBeChecked();
     });

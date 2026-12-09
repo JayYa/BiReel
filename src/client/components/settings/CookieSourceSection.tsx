@@ -2,7 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
-import { Cookie, Info, ShieldCheck } from 'lucide-react';
+import { Info, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   SUPPORTED_BROWSER_OPTIONS,
@@ -13,7 +13,7 @@ import {
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
-import { buildSelectedCookieSource, describeCookieSource } from './cookieSource.js';
+import { buildSelectedCookieSource } from './cookieSource.js';
 
 export interface CookieSourceSectionProps {
   ytDlpPath: string;
@@ -81,22 +81,13 @@ export function CookieSourceSection({
   };
 
   return (
-    <section>
-      <div className="section-head">
-        <div>
-          <h2>
-            <Cookie />
-            YouTube Cookie Source
-          </h2>
-          <p>用于应对 YouTube 登录校验或人机风控；配置后将自动应用于所有解析与下载任务，无需手填本地路径</p>
-        </div>
-        <div className="row">
-          <span>{describeCookieSource(settings?.cookieSource)}</span>
-          <Button onClick={handleTestCookies} pendingAnnouncement="检测中">
-            <ShieldCheck />
-            检测 Cookies
-          </Button>
-        </div>
+    <div className="check-content">
+      <div className="row">
+        <p className="muted">遇到 YouTube 登录校验或人机验证时使用，配置后对所有解析和下载生效。</p>
+        <Button onClick={handleTestCookies} pendingAnnouncement="检测中">
+          <ShieldCheck />
+          检测 Cookies
+        </Button>
       </div>
 
       {showMigrationNotice && (
@@ -165,6 +156,6 @@ export function CookieSourceSection({
           onSwitchToExtensionMode={() => selectCookieMode('extension')}
         />
       )}
-    </section>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
 import {
   createDeepSeekStubServer,
@@ -110,6 +111,7 @@ describe('BiReel React UI integration (against real backend)', () => {
       expect(screen.getByText('winget install Gyan.FFmpeg')).toBeInTheDocument();
     });
 
+    await expandSettingsChecklist(user);
     expect(screen.queryByText(/请手动输入路径/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '选择文件夹' }));
     const downloadDirInput = instanceOf(screen.getByLabelText('默认下载路径'), HTMLInputElement);

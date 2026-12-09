@@ -2,7 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { toast } from '@ui-sdk/react/toast';
-import { AlertCircle, CheckCircle2, Copy, RefreshCw, Terminal } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Copy, RefreshCw } from 'lucide-react';
 import { useRef } from 'react';
 import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
@@ -135,12 +135,8 @@ export function EnvironmentCheckSection({
   const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
 
   return (
-    <section>
-      <h2>
-        <Terminal />
-        环境体检
-      </h2>
-      <p>检测本机 yt-dlp 与 ffmpeg 可用状态；如未加入 PATH，可在下方填写自定义可执行文件路径</p>
+    <div className="check-content">
+      <p className="muted">如果 yt-dlp 或 ffmpeg 没有加入 PATH，可以在下面填写可执行文件的路径。</p>
       <Button onClick={store.recheckEnvironmentCheckUncached}>
         <RefreshCw />
         重新检测
@@ -165,6 +161,6 @@ export function EnvironmentCheckSection({
           placeholder={binaryPathPlaceholder(pathExamples?.ffmpeg)}
         />
       </Field>
-    </section>
+    </div>
   );
 }

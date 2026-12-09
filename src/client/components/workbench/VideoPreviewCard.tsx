@@ -12,10 +12,19 @@ import {
   Info,
   Languages,
 } from 'lucide-react';
-import type { ErrorNotice } from '../../../shared/apiErrors.js';
-import type { PublicSettings, SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
+import { useState } from 'react';
+import { errorNoticeForCode, type ErrorNotice } from '../../../shared/apiErrors.js';
+import { translationKeyCheck } from '../../../shared/jobLifecycle.js';
+import {
+  DEFAULT_DEEPSEEK_MODEL,
+  type SourceVideo,
+  type SubtitleTrack,
+  type VideoQuality,
+} from '../../../shared/types.js';
+import { errorNotice } from '../../api.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 
-export const NO_SUBTITLE_VALUE = 'none';
+const NO_SUBTITLE_VALUE = 'none';
 
 function formatQualityOptionLabel(quality: VideoQuality): string {
   const parts = [quality.label];
@@ -56,37 +65,57 @@ function subtitleItems(manualTracks: SubtitleTrack[], autoTracks: SubtitleTrack[
 
 export interface VideoPreviewCardProps {
   video: SourceVideo;
-  settings: PublicSettings | null;
-  manualTracks: SubtitleTrack[];
-  autoTracks: SubtitleTrack[];
-  selectedQualityHeight: string;
-  onSelectQualityHeight: (value: string) => void;
-  selectedSubtitleId: string;
-  onSelectSubtitleId: (value: string) => void;
-  selectedTrack: SubtitleTrack | null;
-  deepseekModel: string;
-  needsApiKey: boolean;
-  submitError: ErrorNotice | null;
-  onStartDownload: () => Promise<void>;
+  onJobCreated: () => void;
   onNavigateSettings: () => void;
 }
 
-export function VideoPreviewCard({
-  video,
-  settings,
-  manualTracks,
-  autoTracks,
-  selectedQualityHeight,
-  onSelectQualityHeight,
-  selectedSubtitleId,
-  onSelectSubtitleId,
-  selectedTrack,
-  deepseekModel,
-  needsApiKey,
-  submitError,
-  onStartDownload,
-  onNavigateSettings,
-}: VideoPreviewCardProps) {
+export function VideoPreviewCard({ video, onJobCreated, onNavigateSettings }: VideoPreviewCardProps) {
+  const store = useAppStore();
+  const { settings, translationConfigured } = useAppStoreSnapshot();
+  const [selectedQualityHeight, setSelectedQualityHeight] = useState(
+    video.defaultQualityHeight !== null ? String(video.defaultQualityHeight) : '',
+  );
+  const [selectedSubtitleId, setSelectedSubtitleId] = useState(video.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
+  const [submitError, setSubmitError] = useState<ErrorNotice | null>(null);
+
+  const manualTracks = video.subtitleTracks.filter((track) => track.origin === 'manual');
+  const autoTracks = video.subtitleTracks.filter((track) => track.origin === 'auto');
+  const selectedTrack =
+    selectedSubtitleId === NO_SUBTITLE_VALUE
+      ? null
+      : (video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null);
+  const missingApiKey = translationKeyCheck(selectedTrack, translationConfigured);
+  const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
+
+  const selectQualityHeight = (value: string) => {
+    setSelectedQualityHeight(value);
+    setSubmitError(null);
+  };
+
+  const selectSubtitleId = (value: string) => {
+    setSelectedSubtitleId(value);
+    setSubmitError(null);
+  };
+
+  const startDownload = async () => {
+    const qualityHeight = Number(selectedQualityHeight);
+    if (!selectedQualityHeight || !Number.isFinite(qualityHeight) || qualityHeight <= 0) {
+      return;
+    }
+    if (missingApiKey) {
+      setSubmitError(errorNoticeForCode(missingApiKey.code, missingApiKey.message));
+      return;
+    }
+    setSubmitError(null);
+    try {
+      await store.createJob({ video, qualityHeight, subtitleTrack: selectedTrack });
+    } catch (err) {
+      setSubmitError(errorNotice(err, '创建下载任务失败，请稍后重试'));
+      return;
+    }
+    onJobCreated();
+  };
+
   return (
     <section aria-label="视频解析预览" className="choice">
       {video.thumbnailUrl ? (
@@ -125,7 +154,7 @@ export function VideoPreviewCard({
               items={qualityItems(video)}
               value={selectedQualityHeight || null}
               onValueChange={(value) => {
-                if (typeof value === 'string') onSelectQualityHeight(value);
+                if (typeof value === 'string') selectQualityHeight(value);
               }}
               placeholder="未检测到可用视频清晰度"
             >
@@ -143,7 +172,7 @@ export function VideoPreviewCard({
               items={subtitleItems(manualTracks, autoTracks)}
               value={selectedSubtitleId}
               onValueChange={(value) => {
-                if (typeof value === 'string') onSelectSubtitleId(value);
+                if (typeof value === 'string') selectSubtitleId(value);
               }}
             >
               <SelectTrigger>
@@ -183,7 +212,7 @@ export function VideoPreviewCard({
             保存到 <code>{settings?.defaultDownloadDir ?? '默认下载目录'}</code>
           </p>
 
-          {needsApiKey && (
+          {missingApiKey && (
             <p className="choice-warning">
               <AlertTriangle aria-hidden="true" />
               还没有配置 DeepSeek API Key，翻译非中文字幕前需要先配置。{' '}
@@ -213,7 +242,7 @@ export function VideoPreviewCard({
         <div className="choice-submit">
           <Button
             data-variant="solid"
-            onClick={onStartDownload}
+            onClick={startDownload}
             disabled={!selectedQualityHeight}
             pendingAnnouncement="提交中"
           >

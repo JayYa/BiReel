@@ -3,7 +3,7 @@ import { Button } from '@ui-sdk/react/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@ui-sdk/react/hover-card';
 import { type ReactNode, useId } from 'react';
 import type { ToolCheck, EnvironmentCheckResult, EnvironmentCheckStatus, PublicSettings } from '../../shared/types.js';
-import { describeCookieSource } from './settings/cookieSource.js';
+import { describeCookieSource } from './cookieSourceDescription.js';
 import { versionBaselineLabel } from '../../shared/toolVersionBaseline.js';
 
 const BADGE_BY_STATUS: Record<EnvironmentCheckStatus, { label: string; Icon: LucideIcon }> = {

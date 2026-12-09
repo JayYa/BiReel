@@ -4,51 +4,15 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/react/password-input';
 import { AlertCircle, CheckCircle2, ChevronDown, Eye, EyeOff, Sparkles, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL, type DeepSeekTestResponse } from '../../../shared/types.js';
-import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
+import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../../shared/types.js';
+import { useAppStoreSnapshot } from '../../appStore/index.js';
+import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
 
-export interface DeepSeekSectionProps {
-  apiKeyInput: string;
-  onApiKeyInputChange: (value: string) => void;
-  clearSavedApiKey: boolean;
-  onClearSavedApiKeyChange: (value: boolean) => void;
-  baseUrl: string;
-  onBaseUrlChange: (value: string) => void;
-  model: string;
-  onModelChange: (value: string) => void;
-}
-
-export function DeepSeekSection({
-  apiKeyInput,
-  onApiKeyInputChange,
-  clearSavedApiKey,
-  onClearSavedApiKeyChange,
-  baseUrl,
-  onBaseUrlChange,
-  model,
-  onModelChange,
-}: DeepSeekSectionProps) {
-  const store = useAppStore();
+export function DeepSeekSection() {
+  const draft = useSettingsDraft();
+  const { apiKeyInput, clearSavedApiKey, baseUrl, model, deepSeekTestResult: testResult } = useSettingsDraftSnapshot();
   const { settings } = useAppStoreSnapshot();
-  const [testResult, setTestResult] = useState<DeepSeekTestResponse | null>(null);
   const hasSavedKey = Boolean(settings?.deepseek.hasApiKey) && !clearSavedApiKey;
-
-  const handleTestDeepSeek = async () => {
-    setTestResult(null);
-    try {
-      const result = await store.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
-      setTestResult(result);
-    } catch (err) {
-      setTestResult({
-        ok: false,
-        message: err instanceof Error ? err.message : '连通性测试失败',
-        model,
-        baseUrl,
-        latencyMs: 0,
-      });
-    }
-  };
 
   return (
     <div className="check-content">
@@ -63,16 +27,7 @@ export function DeepSeekSection({
 
       <Field>
         <FieldLabel>DeepSeek API Key</FieldLabel>
-        <PasswordInput
-          value={apiKeyInput}
-          autoComplete="off"
-          onValueChange={(value) => {
-            onApiKeyInputChange(value);
-            if (value.trim()) {
-              onClearSavedApiKeyChange(false);
-            }
-          }}
-        >
+        <PasswordInput value={apiKeyInput} autoComplete="off" onValueChange={draft.setApiKeyInput}>
           <PasswordInputControl
             placeholder={
               hasSavedKey ? '已保存密钥（留空保持不变，输入新密钥可覆盖）' : '请输入 sk- 开头的 DeepSeek API Key'
@@ -82,17 +37,12 @@ export function DeepSeekSection({
             {(state) => (state.visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />)}
           </PasswordInputToggle>
         </PasswordInput>
-        <Button onClick={handleTestDeepSeek}>
+        <Button onClick={draft.testDeepSeek}>
           <Sparkles />
           测试连通性
         </Button>
         {hasSavedKey && (
-          <Button
-            onClick={() => {
-              onApiKeyInputChange('');
-              onClearSavedApiKeyChange(true);
-            }}
-          >
+          <Button onClick={draft.markSavedApiKeyForRemoval}>
             <Trash2 />
             清除
           </Button>
@@ -118,16 +68,12 @@ export function DeepSeekSection({
         <CollapsiblePanel>
           <Field>
             <FieldLabel>DeepSeek Base URL</FieldLabel>
-            <Input
-              value={baseUrl}
-              onValueChange={(value) => onBaseUrlChange(value)}
-              placeholder={DEFAULT_DEEPSEEK_BASE_URL}
-            />
+            <Input value={baseUrl} onValueChange={draft.setBaseUrl} placeholder={DEFAULT_DEEPSEEK_BASE_URL} />
             <FieldDescription>默认 {DEFAULT_DEEPSEEK_BASE_URL}，兼容 /v1 中转地址</FieldDescription>
           </Field>
           <Field>
             <FieldLabel>模型名称</FieldLabel>
-            <Input value={model} onValueChange={(value) => onModelChange(value)} placeholder={DEFAULT_DEEPSEEK_MODEL} />
+            <Input value={model} onValueChange={draft.setModel} placeholder={DEFAULT_DEEPSEEK_MODEL} />
             <FieldDescription>默认 {DEFAULT_DEEPSEEK_MODEL}（翻译请求自动关闭思考模式）</FieldDescription>
           </Field>
         </CollapsiblePanel>

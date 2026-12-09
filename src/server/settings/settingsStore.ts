@@ -85,6 +85,11 @@ function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
   };
 }
 
+interface CookieTestDraft {
+  cookieSource: CookieSource;
+  ytDlpPath: string;
+}
+
 interface SettingsStoreOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
@@ -235,15 +240,13 @@ export class SettingsStore {
     return resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
   }
 
-  async resolveCookieTestDraft(input: unknown): Promise<{ cookieSource: CookieSource; ytDlpPath: string }> {
-    const saved = await this.ensureLoaded();
+  async resolveCookieTestDraft(input: unknown): Promise<CookieTestDraft> {
     const raw = recordOf(input);
+    const draftSource = raw.cookieSource !== undefined ? validateCookieSourceInput(raw.cookieSource) : undefined;
     const draftPath = typeof raw.ytDlpPath === 'string' ? raw.ytDlpPath.trim() : '';
+    const saved = await this.ensureLoaded();
     return {
-      cookieSource:
-        raw.cookieSource !== undefined
-          ? validateCookieSourceInput(raw.cookieSource)
-          : structuredClone(saved.cookieSource),
+      cookieSource: draftSource ?? structuredClone(saved.cookieSource),
       ytDlpPath: draftPath || saved.binaries.ytDlpPath,
     };
   }

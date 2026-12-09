@@ -67,7 +67,7 @@ function DeleteJobDialogBody({ job, pending, onConfirm }: { job: Job; pending: b
       <div data-slot="stack">
         <AlertDialogTitle>删除任务记录</AlertDialogTitle>
         <AlertDialogDescription>
-          确定要删除任务「<strong>{job.title}</strong>」吗？ 默认仅删除历史记录，保留本地磁盘上的视频与字幕文件。
+          确定要删除任务「<strong>{job.title}</strong>」吗？默认仅删除历史记录，保留本地磁盘上的视频与字幕文件。
         </AlertDialogDescription>
       </div>
 

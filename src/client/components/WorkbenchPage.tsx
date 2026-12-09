@@ -2,7 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Job, SourceVideo } from '../../shared/types.js';
 import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
 import { errorNotice } from '../api.js';
@@ -21,7 +21,8 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
-  const [inspected, setInspected] = useState<{ key: number; video: SourceVideo } | null>(null);
+  const [inspected, setInspected] = useState<{ inspectionId: number; video: SourceVideo } | null>(null);
+  const latestInspectionId = useRef(0);
 
   const missingTools: string[] = [];
   if (environmentCheck && !environmentCheck.ytDlp.available) missingTools.push('yt-dlp');
@@ -38,13 +39,15 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
 
     try {
       const video = await store.inspectVideo(trimmed);
-      setInspected((previous) => ({ key: (previous?.key ?? 0) + 1, video }));
+      latestInspectionId.current += 1;
+      setInspected({ inspectionId: latestInspectionId.current, video });
     } catch (err) {
       setInspectError(errorNotice(err, '解析视频信息失败，请稍后重试'));
     }
   };
 
-  const handleJobCreated = () => {
+  const handleJobCreated = (inspectionId: number) => {
+    if (inspectionId !== latestInspectionId.current) return;
     setInspected(null);
     setUrlInput('');
   };
@@ -113,9 +116,9 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
 
       {inspected && (
         <VideoPreviewCard
-          key={inspected.key}
+          key={inspected.inspectionId}
           video={inspected.video}
-          onJobCreated={handleJobCreated}
+          onJobCreated={() => handleJobCreated(inspected.inspectionId)}
           onNavigateSettings={onNavigateSettings}
         />
       )}

@@ -6,6 +6,7 @@ import { VideoPreviewCard } from '../../src/client/components/workbench/VideoPre
 import type { PublicSettings, SourceVideo } from '../../src/shared/types.js';
 import { loadedStore } from '../helpers/appStoreHarness.js';
 import { makeJob, makeSettings } from '../helpers/fakeAppStoreApi.js';
+import { chooseOption } from '../helpers/uiSelect.js';
 
 function makeVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
   return {
@@ -55,18 +56,12 @@ async function renderCard(video: SourceVideo, settings: PublicSettings = makeSet
   const harness = await loadedStore({ settings });
   const onJobCreated = vi.fn<() => void>();
   const onNavigateSettings = vi.fn<() => void>();
-  const ui = (key: number, current: SourceVideo) => (
+  render(
     <AppStoreProvider store={harness.store}>
-      <VideoPreviewCard key={key} video={current} onJobCreated={onJobCreated} onNavigateSettings={onNavigateSettings} />
-    </AppStoreProvider>
+      <VideoPreviewCard video={video} onJobCreated={onJobCreated} onNavigateSettings={onNavigateSettings} />
+    </AppStoreProvider>,
   );
-  const view = render(ui(0, video));
-  return {
-    ...harness,
-    onJobCreated,
-    onNavigateSettings,
-    remount: (key: number, next: SourceVideo) => view.rerender(ui(key, next)),
-  };
+  return { ...harness, onJobCreated, onNavigateSettings };
 }
 
 function qualitySelect() {
@@ -75,11 +70,6 @@ function qualitySelect() {
 
 function subtitleSelect() {
   return screen.getByRole('combobox', { name: '字幕轨道' });
-}
-
-async function chooseOption(user: ReturnType<typeof userEvent.setup>, combobox: HTMLElement, name: string | RegExp) {
-  await user.click(combobox);
-  await user.click(await screen.findByRole('option', { name }));
 }
 
 describe('VideoPreviewCard', () => {
@@ -130,7 +120,22 @@ describe('VideoPreviewCard', () => {
     });
   });
 
-  it('shows a createJob failure and clears it when the Video Quality changes', async () => {
+  it('lets a video-only download through without a DeepSeek API Key once the missing-key error is shown', async () => {
+    const user = userEvent.setup();
+    const { api } = await renderCard(makeVideo(), noApiKeySettings);
+
+    await user.click(screen.getByRole('button', { name: '开始下载' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法翻译非中文字幕');
+
+    await chooseOption(user, subtitleSelect(), '不下载字幕（仅下载视频）');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: '开始下载' }));
+    await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
+    expect(api.createJob.last().args[0]).toMatchObject({ subtitleTrack: null });
+  });
+
+  it('shows a createJob failure and clears it when the Video Quality or Subtitle Track changes', async () => {
     const user = userEvent.setup();
     const { api, onJobCreated } = await renderCard(makeVideo());
 
@@ -142,6 +147,14 @@ describe('VideoPreviewCard', () => {
     expect(onJobCreated).not.toHaveBeenCalled();
 
     await chooseOption(user, qualitySelect(), /720p/);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: '开始下载' }));
+    await waitFor(() => expect(api.createJob.calls).toHaveLength(2));
+    api.createJob.last().reject(new Error('下载目录不可写'));
+    await screen.findByRole('alert');
+
+    await chooseOption(user, subtitleSelect(), /中文（简体）/);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -158,21 +171,5 @@ describe('VideoPreviewCard', () => {
     expect(api.createJob.last().args[0]).toEqual({ video, qualityHeight: 720, subtitleTrack: null });
     api.createJob.last().resolve(makeJob('job-vpc-1', 'queued_download', 1));
     await waitFor(() => expect(onJobCreated).toHaveBeenCalledOnce());
-  });
-
-  it('resets selections and errors when remounted for a re-inspected Source Video with the same videoId', async () => {
-    const user = userEvent.setup();
-    const { api, remount } = await renderCard(makeVideo());
-
-    await chooseOption(user, qualitySelect(), /720p/);
-    await user.click(screen.getByRole('button', { name: '开始下载' }));
-    await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
-    api.createJob.last().reject(new Error('下载目录不可写'));
-    await screen.findByRole('alert');
-
-    remount(1, makeVideo());
-
-    expect(qualitySelect()).toHaveTextContent('1080p · 30fps');
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import { useRef } from 'react';
 import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
+import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
 
 const BINARY_PATH_EXAMPLES: Record<EnvironmentCheckResult['platform'], { ytDlp: string; ffmpeg: string }> = {
   win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
@@ -117,19 +118,9 @@ function UpgradeGuidance({ data }: { data: ToolCheck }) {
   );
 }
 
-export interface EnvironmentCheckSectionProps {
-  ytDlpPath: string;
-  onYtDlpPathChange: (value: string) => void;
-  ffmpegPath: string;
-  onFfmpegPathChange: (value: string) => void;
-}
-
-export function EnvironmentCheckSection({
-  ytDlpPath,
-  onYtDlpPathChange,
-  ffmpegPath,
-  onFfmpegPathChange,
-}: EnvironmentCheckSectionProps) {
+export function EnvironmentCheckSection() {
+  const draft = useSettingsDraft();
+  const { ytDlpPath, ffmpegPath } = useSettingsDraftSnapshot();
   const store = useAppStore();
   const { environmentCheck } = useAppStoreSnapshot();
   const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
@@ -149,7 +140,7 @@ export function EnvironmentCheckSection({
         <FieldLabel>自定义 yt-dlp 路径（可选）</FieldLabel>
         <Input
           value={ytDlpPath}
-          onValueChange={(value) => onYtDlpPathChange(value)}
+          onValueChange={draft.setYtDlpPath}
           placeholder={binaryPathPlaceholder(pathExamples?.ytDlp)}
         />
       </Field>
@@ -157,7 +148,7 @@ export function EnvironmentCheckSection({
         <FieldLabel>自定义 ffmpeg 路径（可选）</FieldLabel>
         <Input
           value={ffmpegPath}
-          onValueChange={(value) => onFfmpegPathChange(value)}
+          onValueChange={draft.setFfmpegPath}
           placeholder={binaryPathPlaceholder(pathExamples?.ffmpeg)}
         />
       </Field>

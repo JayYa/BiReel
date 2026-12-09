@@ -2,6 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { AlertCircle, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
 import { useAppStore } from '../../appStore/index.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 export function CompanionExtensionInstallGuide() {
   const store = useAppStore();
@@ -21,7 +22,7 @@ export function CompanionExtensionInstallGuide() {
       <div className="row">
         <strong>安装配套扩展</strong>
         <Button onClick={handleOpenFolder}>
-          <FolderOpen />
+          <ButtonIcon icon={FolderOpen} />
           打开扩展文件夹
         </Button>
       </div>

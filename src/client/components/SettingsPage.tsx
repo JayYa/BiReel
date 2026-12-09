@@ -11,6 +11,7 @@ import { type CheckState, ChecklistItem } from './settings/ChecklistItem.js';
 import { DeepSeekSection } from './settings/DeepSeekSection.js';
 import { DownloadDirSection } from './settings/DownloadDirSection.js';
 import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
+import { ButtonIcon } from './ButtonIcon.js';
 
 interface CheckConclusion {
   state: CheckState;
@@ -107,7 +108,7 @@ function SettingsForm() {
       )}
       <div className="settings-submit">
         <Button type="submit" data-variant="solid" onClick={handleSave}>
-          <Save />
+          <ButtonIcon icon={Save} />
           保存设置
         </Button>
       </div>

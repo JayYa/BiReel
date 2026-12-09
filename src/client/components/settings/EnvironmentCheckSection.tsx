@@ -8,6 +8,7 @@ import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 const BINARY_PATH_EXAMPLES: Record<EnvironmentCheckResult['platform'], { ytDlp: string; ffmpeg: string }> = {
   win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
@@ -54,7 +55,7 @@ function InstallCommandBox({ command }: { command: string }) {
     <div className="row">
       <code ref={codeRef}>{command}</code>
       <Button onClick={handleCopy}>
-        <Copy />
+        <ButtonIcon icon={Copy} />
         复制命令
       </Button>
     </div>
@@ -124,12 +125,17 @@ export function EnvironmentCheckSection() {
   const store = useAppStore();
   const { environmentCheck } = useAppStoreSnapshot();
   const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
+  const handleRecheck = async () => {
+    const before = store.getSnapshot().environmentCheck;
+    await store.recheckEnvironmentCheckUncached();
+    if (store.getSnapshot().environmentCheck !== before) toast.success('已重新检测');
+  };
 
   return (
     <div className="check-content">
       <p className="muted">如果 yt-dlp 或 ffmpeg 没有加入 PATH，可以在下面填写可执行文件的路径。</p>
-      <Button onClick={store.recheckEnvironmentCheckUncached}>
-        <RefreshCw />
+      <Button onClick={handleRecheck} pendingAnnouncement="检测中">
+        <ButtonIcon icon={RefreshCw} />
         重新检测
       </Button>
 

@@ -23,6 +23,7 @@ import {
 } from '../../../shared/types.js';
 import { errorNotice } from '../../api.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 const NO_SUBTITLE_VALUE = 'none';
 
@@ -246,7 +247,7 @@ export function VideoPreviewCard({ video, onJobCreated, onNavigateSettings }: Vi
             disabled={!selectedQualityHeight}
             pendingAnnouncement="提交中"
           >
-            <Download aria-hidden="true" />
+            <ButtonIcon icon={Download} />
             开始下载
           </Button>
         </div>

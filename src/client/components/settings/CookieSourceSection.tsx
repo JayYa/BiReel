@@ -8,6 +8,7 @@ import { useAppStoreSnapshot } from '../../appStore/index.js';
 import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
 import { CookieTestFeedback } from './CookieTestFeedback.js';
 import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string; description: string }[] = [
   { value: 'none', label: '不使用', description: '默认匿名访问，不向 yt-dlp 传递额外 Cookies 参数' },
@@ -25,7 +26,7 @@ export function CookieSourceSection() {
       <div className="row">
         <p className="muted">遇到 YouTube 登录校验或人机验证时使用，配置后对所有解析和下载生效。</p>
         <Button onClick={draft.testCookies} pendingAnnouncement="检测中">
-          <ShieldCheck />
+          <ButtonIcon icon={ShieldCheck} />
           检测 Cookies
         </Button>
       </div>

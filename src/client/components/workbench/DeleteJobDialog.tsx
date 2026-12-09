@@ -11,6 +11,7 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Job } from '../../../shared/types.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 type ConfirmDelete = (options: { deleteFiles: boolean }) => void | Promise<void>;
 
@@ -97,7 +98,7 @@ function DeleteJobDialogBody({ job, pending, onConfirm }: { job: Job; pending: b
       <div data-slot="row">
         <AlertDialogClose>取消</AlertDialogClose>
         <AlertDialogClose data-variant="destructive" value="confirm" action={confirmDelete}>
-          <Trash2 />
+          <ButtonIcon icon={Trash2} />
           确认删除
         </AlertDialogClose>
       </div>

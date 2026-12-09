@@ -4,6 +4,7 @@ import { Input } from '@ui-sdk/react/input';
 import { AlertCircle, FolderOpen } from 'lucide-react';
 import { useAppStoreSnapshot } from '../../appStore/index.js';
 import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 export function DownloadDirSection() {
   const draft = useSettingsDraft();
@@ -23,7 +24,7 @@ export function DownloadDirSection() {
           required
         />
         <Button onClick={draft.pickFolder}>
-          <FolderOpen />
+          <ButtonIcon icon={FolderOpen} />
           选择文件夹
         </Button>
         {pickError && (

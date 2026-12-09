@@ -10,6 +10,7 @@ import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { VideoPreviewCard } from './workbench/VideoPreviewCard.js';
+import { ButtonIcon } from './ButtonIcon.js';
 
 export interface WorkbenchPageProps {
   onNavigateSettings: () => void;
@@ -96,7 +97,7 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
               onClick={handleInspect}
               pendingAnnouncement="解析中"
             >
-              <Search aria-hidden="true" />
+              <ButtonIcon icon={Search} />
               解析
             </Button>
             {inspectError && (

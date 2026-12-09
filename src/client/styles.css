@@ -20,6 +20,44 @@ body {
   white-space: nowrap;
 }
 
+/* 异步按钮的前置图标（ButtonIcon）：两枚图标叠在同一格，等待时原位换成转圈，按钮宽度不变。
+   尺寸沿用 ui-sdk 的 [data-slot] > svg；节奏跟 ui-sdk 的 pending 变淡一致：
+   150ms 后才换，结束后至少再留 300ms，快的操作不闪。 */
+[data-slot='button-icon'] {
+  display: inline-grid;
+  flex-shrink: 0;
+}
+
+[data-slot='button-icon'] > svg {
+  grid-area: 1 / 1;
+  transition: opacity 0s linear 0.3s;
+}
+
+[data-pending] > [data-slot='button-icon'] > svg {
+  transition-delay: 0.15s;
+}
+
+:not([data-pending]) > [data-slot='button-icon'] > [data-show='pending'],
+[data-pending] > [data-slot='button-icon'] > [data-show='idle'] {
+  opacity: 0;
+}
+
+[data-slot='button-icon'] > [data-show='pending'] {
+  animation: button-icon-spin 0.9s linear infinite;
+}
+
+@keyframes button-icon-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='button-icon'] > [data-show='pending'] {
+    animation-duration: 2.4s;
+  }
+}
+
 /* 文字间的图标：ui-sdk 控件自己管图标尺寸，这里只管非控件里的 lucide 图标。 */
 .app :not([data-slot]) > svg.lucide {
   width: 1.1em;

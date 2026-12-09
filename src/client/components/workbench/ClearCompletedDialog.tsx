@@ -6,8 +6,9 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, ListX } from 'lucide-react';
 import { useState } from 'react';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 export interface ClearCompletedDialogProps {
   open: boolean;
@@ -57,6 +58,7 @@ export function ClearCompletedDialog({ open, count, onClose, onConfirm }: ClearC
         <div data-slot="row">
           <AlertDialogClose>取消</AlertDialogClose>
           <AlertDialogClose data-variant="solid" value="confirm" action={confirm}>
+            <ButtonIcon icon={ListX} />
             清除 {count} 个
           </AlertDialogClose>
         </div>

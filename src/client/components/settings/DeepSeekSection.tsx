@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, ChevronDown, Eye, EyeOff, Sparkles, Trash2 }
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../../shared/types.js';
 import { useAppStoreSnapshot } from '../../appStore/index.js';
 import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
+import { ButtonIcon } from '../ButtonIcon.js';
 
 export function DeepSeekSection() {
   const draft = useSettingsDraft();
@@ -38,7 +39,7 @@ export function DeepSeekSection() {
           </PasswordInputToggle>
         </PasswordInput>
         <Button onClick={draft.testDeepSeek}>
-          <Sparkles />
+          <ButtonIcon icon={Sparkles} />
           测试连通性
         </Button>
         {hasSavedKey && (

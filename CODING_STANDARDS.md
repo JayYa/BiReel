@@ -22,7 +22,7 @@ The judgement calls no check makes. Everything mechanical is a check in `pnpm ch
 
 ## Async State & Concurrency
 
-- **Preserve live state during initial loads**: Apply async initialization results (`Promise.all`, initial settings/jobs fetches) only to untouched state slices so live SSE events and user edits win. Gate post-`await` state setters on mount status.
+- **Preserve live state across async boundaries**: Apply async initialization results (`Promise.all`, initial settings/jobs fetches) only to untouched state slices so live SSE events and user edits win. Guard post-`await` callbacks, global side effects (toasts), and parent state updates against stale request tokens or unmount (React 19 ignores `setState` on an unmounted component, so local `setState` alone does not need a mount guard).
 - **Return pre-persist snapshots**: Capture a clone of the mutated record before `await persist()` and return that snapshot.
 - **Order post-persist side effects**: Trigger SSE broadcasts, `queueMicrotask` hooks, queue advancement, and temp-file cleanup strictly after `persist()` settles.
 

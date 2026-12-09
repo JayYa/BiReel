@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { waitFor, withPage } from './cdp.mjs';
-import { assertMockUpstreams, startMockUpstreams, upstreamPaths } from './upstreams.mjs';
+import { applyMockUpstreamEnv, assertMockUpstreams, startMockUpstreams, upstreamPaths } from './upstreams.mjs';
 import {
   die,
   fetchJson,
@@ -20,13 +20,7 @@ import {
   writeState,
 } from './runtime.mjs';
 
-export async function launch() {
-  const id = runId();
-  const p = paths(id);
-  if (existsSync(p.state)) {
-    const s = JSON.parse(readFileSync(p.state, 'utf8'));
-    if (pidAlive(s.serverPid)) die(`run "${id}" already has a live server (pid ${s.serverPid}); pick a new --run id`);
-  }
+async function buildDistIfNeeded() {
   const { isBuildStale } = await import(pathToFileURL(path.join(repoRoot, 'scripts/build-staleness.mjs')).href);
   if (opts.rebuild || isBuildStale({ rootDir: repoRoot })) {
     log('dist is stale or missing; running pnpm run build');
@@ -36,19 +30,10 @@ export async function launch() {
         : spawnSync('pnpm', ['run', 'build'], { cwd: repoRoot, stdio: 'inherit' });
     if (b.status !== 0) die('pnpm run build failed');
   }
-  for (const d of [p.data, p.downloads, p.profile, p.evidence]) mkdirSync(d, { recursive: true });
-  const settingsFile = path.join(p.data, 'settings.json');
-  if (!existsSync(settingsFile))
-    writeFileSync(settingsFile, JSON.stringify({ defaultDownloadDir: p.downloads }, null, 2));
+}
 
-  const state = { runId: id, repoRoot, dataDir: p.data, downloadDir: p.downloads, evidenceDir: p.evidence };
-  let serverEnv = { ...process.env, BIREEL_DATA_DIR: p.data, PORT: String(opts.port ?? 0), BIREEL_NO_OPEN: '1' };
-  if (opts['mock-upstreams']) {
-    writeState(id, state);
-    serverEnv = await startMockUpstreams(p.scratch, state, serverEnv);
-    writeState(id, state);
-  }
-
+async function startServerAndVerify(id, p, state, serverEnv) {
+  const logOffset = existsSync(p.serverLog) ? readFileSync(p.serverLog, 'utf8').length : 0;
   const serverOut = openSync(p.serverLog, 'a');
   const server = spawn(process.execPath, [path.join(repoRoot, 'dist/server/index.js'), '--no-open'], {
     cwd: repoRoot,
@@ -64,7 +49,8 @@ export async function launch() {
   let url;
   for (let i = 0; i < 150 && !url; i += 1) {
     await sleep(200);
-    const m = /BiReel 本地服务已启动：(http:\/\/127\.0\.0\.1:\d+)/.exec(readFileSync(p.serverLog, 'utf8'));
+    const tail = readFileSync(p.serverLog, 'utf8').slice(logOffset);
+    const m = /BiReel 本地服务已启动：(http:\/\/127\.0\.0\.1:\d+)/.exec(tail);
     if (m) url = m[1];
     else if (!pidAlive(server.pid)) die(`server exited during startup; see ${p.serverLog}`);
   }
@@ -78,6 +64,31 @@ export async function launch() {
     const problems = await assertMockUpstreams(state, environmentCheck.body);
     if (problems.length > 0) die(`mock upstreams not in place; run cleanup:\n  ${problems.join('\n  ')}`);
   }
+  return { url, environmentCheck };
+}
+
+export async function launch() {
+  const id = runId();
+  const p = paths(id);
+  if (existsSync(p.state)) {
+    const s = JSON.parse(readFileSync(p.state, 'utf8'));
+    if (pidAlive(s.serverPid)) die(`run "${id}" already has a live server (pid ${s.serverPid}); pick a new --run id`);
+  }
+  await buildDistIfNeeded();
+  for (const d of [p.data, p.downloads, p.profile, p.evidence]) mkdirSync(d, { recursive: true });
+  const settingsFile = path.join(p.data, 'settings.json');
+  if (!existsSync(settingsFile))
+    writeFileSync(settingsFile, JSON.stringify({ defaultDownloadDir: p.downloads }, null, 2));
+
+  const state = { runId: id, repoRoot, dataDir: p.data, downloadDir: p.downloads, evidenceDir: p.evidence };
+  let serverEnv = { ...process.env, BIREEL_DATA_DIR: p.data, PORT: String(opts.port ?? 0), BIREEL_NO_OPEN: '1' };
+  if (opts['mock-upstreams']) {
+    writeState(id, state);
+    serverEnv = await startMockUpstreams(p.scratch, state, serverEnv);
+    writeState(id, state);
+  }
+
+  const { url, environmentCheck } = await startServerAndVerify(id, p, state, serverEnv);
 
   const browserOut = openSync(p.browserLog, 'a');
   const exe = findBrowser();
@@ -124,6 +135,33 @@ export async function launch() {
     log(`mock upstreams: fake yt-dlp ${state.fakeYtDlp}`);
     log(`mock DeepSeek Base URL: ${state.mockDeepSeekUrl}`);
   }
+}
+
+export async function restart() {
+  const id = runId();
+  const p = paths(id);
+  const state = readState(id);
+  if (killTree(state.serverPid)) {
+    log(`stopped server pid ${state.serverPid}`);
+    for (let i = 0; i < 25 && pidAlive(state.serverPid); i += 1) await sleep(200);
+  }
+  await buildDistIfNeeded();
+
+  let serverEnv = { ...process.env, BIREEL_DATA_DIR: p.data, PORT: String(opts.port ?? 0), BIREEL_NO_OPEN: '1' };
+  if (state.mockUpstreams) serverEnv = applyMockUpstreamEnv(p.scratch, serverEnv);
+
+  const { url, environmentCheck } = await startServerAndVerify(id, p, state, serverEnv);
+  if (!state.cdpPort || !pidAlive(state.browserPid)) {
+    die(`browser pid ${state.browserPid} is not alive; run cleanup and launch a fresh run`);
+  }
+  await withPage(state, async (page) => {
+    await page.goto(url);
+    await waitFor(page, { role: 'navigation', name: '主导航' }, 15000);
+  });
+  log(`restarted: ${url}`);
+  log(
+    `environmentCheck.status=${environmentCheck.body.status} ytDlp=${environmentCheck.body.ytDlp.available} ffmpeg=${environmentCheck.body.ffmpeg.available}`,
+  );
 }
 
 export async function doctor() {

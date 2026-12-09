@@ -91,7 +91,7 @@ Isolation: any number of runs can coexist. Each has its own port, data dir, down
 
 - **Mock DeepSeek** (`fakes/mock-deepseek.mjs`) is an OpenAI-style `POST /chat/completions` server on `127.0.0.1:<random>`. Launch prints its URL as `mock DeepSeek Base URL: http://127.0.0.1:<port>`; it is also `mockDeepSeekUrl` in `<scratch>/state.json`. The API key typed into the UI picks the scenario. A key containing `401` gets an authentication error. A key containing `slow` waits 2 s per reply, so `翻译中` stays on screen. Any other key (use `sk-mock-ok`) succeeds. Translations come back as `（模拟译文 <index>）<source text>`, and the pre-analysis summary is fixed.
 
-Launch refuses to report ready unless the server's Environment Check resolves yt-dlp to this run's fake at version `2099.01.01` and the mock DeepSeek answers `GET /health`. Call logs: `<scratch>/fake-yt-dlp.log` and `<scratch>/mock-deepseek.log`, one JSON line per call (action, URL, cookie source, sub langs; or kind `test`/`preAnalysis`/`translation` and HTTP status). Cleanup copies both into the evidence dir. They are your proof that a flow hit the mocks and nothing else.
+Launch refuses to report ready unless the server's Environment Check resolves yt-dlp to this run's fake at version `2099.01.01` and the mock DeepSeek answers `GET /health`. Call logs: `<scratch>/fake-yt-dlp.log` and `<scratch>/mock-deepseek.log`, one JSON line per call (action, URL, cookie source, sub langs; or kind `test`/`preAnalysis`/`translation` and HTTP status). Cleanup copies both into the evidence dir. They are your proof that a flow hit the mocks and nothing else. For visual screenshots of active, failed, or translating states, drive these mock scenarios (`mockslow001`, `mockbot0001`, `slow` DeepSeek key) rather than hand-rolling a temporary mock API proxy.
 
 ## Doctor
 
@@ -108,7 +108,7 @@ Doctor exits 0 only if every line is `OK`:
 - `/api/settings` reports this run's download dir. This proves the port is _ours_, not the user's instance.
 - The Environment Check summary loads.
 - `server.log` names this run's data dir.
-- `dist` is not stale under the same rule as launch step 1. A stale build means you are testing old code. Run `cleanup`, then `launch --rebuild` with a new run id.
+- `dist` is not stale under the same rule as launch step 1. A stale build means you are testing old code. Run `restart --run $RUN` (keeps the run's `data/` and mock upstreams, rebuilds `dist/`, restarts the server, and reloads the browser) or `cleanup` then `launch --rebuild`.
 - The browser pid is alive.
 - The CDP page is on the app URL.
 - Mock runs only: the server still resolves yt-dlp to the fake, and the mock DeepSeek answers.
@@ -164,6 +164,7 @@ Relative `--out` paths land in `<os.tmpdir()>/bireel-verify-evidence/<RUN_ID>/`.
 - Verify side effects alongside what is visible. After a save, read `settings.json` in the run's data dir. Get its path from `paths --run $RUN`.
 - Prove persistence with a reload: run `$B goto`, then check again.
 - Record the feature ID and entry point with each artifact. A file name prefix is enough.
+- In a PR's `## Evidence` section (or a PR comment), record text evidence only: the verified flows (label mock-run flows **verified against mock upstreams**), the `browser network` responses, and the manual-only items (companion extension sync, plus a real-network check whenever the change depends on YouTube or DeepSeek behavior). Show local screenshots in chat only.
 
 ## Cleanup
 
@@ -175,7 +176,7 @@ Cleanup closes the browser through CDP `Browser.close`. Then it kills the browse
 
 ## Helpers
 
-`scripts/bireel-verify.mjs` is the only entry point; `scripts/lib/upstreams.mjs` and `scripts/fakes/` are what `--mock-upstreams` installs, and you never run them directly. Its commands are `launch`, `doctor`, `browser <goto|snapshot|text|screenshot|click|fill|press|wait|count|network>`, `cleanup`, and `paths`. Each takes `--run <id>`, or you can set `BIREEL_VERIFY_RUN` in the environment instead.
+`scripts/bireel-verify.mjs` is the only entry point; `scripts/lib/upstreams.mjs` and `scripts/fakes/` are what `--mock-upstreams` installs, and you never run them directly. Its commands are `launch`, `restart`, `doctor`, `browser <goto|snapshot|text|screenshot|click|fill|press|wait|count|network>`, `cleanup`, and `paths`. Each takes `--run <id>`, or you can set `BIREEL_VERIFY_RUN` in the environment instead.
 
 ## Known environment facts
 

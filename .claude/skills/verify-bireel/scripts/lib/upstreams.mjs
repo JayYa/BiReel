@@ -45,6 +45,17 @@ function installFakeYtDlp(bin) {
   return sh;
 }
 
+export function applyMockUpstreamEnv(scratch, baseEnv) {
+  const u = upstreamPaths(scratch);
+  const env = { ...baseEnv };
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  env[pathKey] = `${u.bin}${path.delimiter}${env[pathKey] ?? ''}`;
+  env.BIREEL_VERIFY_NODE = process.execPath;
+  env.BIREEL_VERIFY_FAKE_YTDLP = path.join(fakesDir, 'fake-yt-dlp.mjs');
+  env.BIREEL_VERIFY_FAKE_LOG = u.ytDlpLog;
+  return env;
+}
+
 export async function startMockUpstreams(scratch, state, baseEnv) {
   const u = upstreamPaths(scratch);
   state.fakeYtDlp = installFakeYtDlp(u.bin);
@@ -63,13 +74,7 @@ export async function startMockUpstreams(scratch, state, baseEnv) {
   state.mockDeepSeekUrl = `http://127.0.0.1:${readFileSync(u.deepSeekPortFile, 'utf8').trim()}`;
   state.mockUpstreams = true;
 
-  const env = { ...baseEnv };
-  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-  env[pathKey] = `${u.bin}${path.delimiter}${env[pathKey] ?? ''}`;
-  env.BIREEL_VERIFY_NODE = process.execPath;
-  env.BIREEL_VERIFY_FAKE_YTDLP = path.join(fakesDir, 'fake-yt-dlp.mjs');
-  env.BIREEL_VERIFY_FAKE_LOG = u.ytDlpLog;
-  return env;
+  return applyMockUpstreamEnv(scratch, baseEnv);
 }
 
 export async function assertMockUpstreams(state, environmentCheck) {

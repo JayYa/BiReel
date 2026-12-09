@@ -63,20 +63,6 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
   return (
     <div className="workbench">
       <h1 className="visually-hidden">工作台</h1>
-      {missingTools.length > 0 && (
-        <div role="alert" className="banner" data-tone="failed">
-          <p>
-            <AlertTriangle aria-hidden="true" />
-            <strong>本机缺少必要依赖：{missingTools.join('、')}</strong>
-          </p>
-          <p>下载和封装视频需要本机的 yt-dlp 和 ffmpeg。在设置里可以看到安装方法，或填写它们的路径。</p>
-          <Button onClick={onNavigateSettings}>
-            前往设置
-            <ArrowRight aria-hidden="true" />
-          </Button>
-        </div>
-      )}
-
       <section aria-label="解析链接" className="link-bar">
         <form onSubmit={(event) => event.preventDefault()}>
           <Field invalid={inspectError ? true : undefined}>
@@ -114,6 +100,20 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
           )}
         </form>
       </section>
+
+      {missingTools.length > 0 && (
+        <div role="alert" className="banner" data-tone="failed">
+          <p>
+            <AlertTriangle aria-hidden="true" />
+            <strong>本机缺少必要依赖：{missingTools.join('、')}</strong>
+          </p>
+          <p>下载和封装视频需要本机的 yt-dlp 和 ffmpeg。在设置里可以看到安装方法，或填写它们的路径。</p>
+          <Button onClick={onNavigateSettings}>
+            前往设置
+            <ArrowRight aria-hidden="true" />
+          </Button>
+        </div>
+      )}
 
       {inspected && (
         <VideoPreviewCard

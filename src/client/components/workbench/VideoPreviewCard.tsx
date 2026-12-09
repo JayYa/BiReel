@@ -78,6 +78,7 @@ export function VideoPreviewCard({ video, onJobCreated, onNavigateSettings }: Vi
   );
   const [selectedSubtitleId, setSelectedSubtitleId] = useState(video.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
   const [submitError, setSubmitError] = useState<ErrorNotice | null>(null);
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
 
   const manualTracks = video.subtitleTracks.filter((track) => track.origin === 'manual');
   const autoTracks = video.subtitleTracks.filter((track) => track.origin === 'auto');
@@ -119,8 +120,13 @@ export function VideoPreviewCard({ video, onJobCreated, onNavigateSettings }: Vi
 
   return (
     <section aria-label="视频解析预览" className="choice">
-      {video.thumbnailUrl ? (
-        <img src={video.thumbnailUrl} alt={video.title} className="choice-thumb" />
+      {video.thumbnailUrl && !thumbnailFailed ? (
+        <img
+          src={video.thumbnailUrl}
+          alt={video.title}
+          className="choice-thumb"
+          onError={() => setThumbnailFailed(true)}
+        />
       ) : (
         <div role="img" aria-label="暂无封面" className="choice-thumb" data-empty="">
           <Film aria-hidden="true" />
@@ -129,7 +135,7 @@ export function VideoPreviewCard({ video, onJobCreated, onNavigateSettings }: Vi
 
       <div className="choice-body">
         <div className="choice-title">
-          <h2>{video.title}</h2>
+          <h2 dir="auto">{video.title}</h2>
           <p className="job-meta">
             {video.channel && <span>{video.channel}</span>}
             <span>

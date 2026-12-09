@@ -4,7 +4,7 @@ import type { Job } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ClearCompletedDialog } from './ClearCompletedDialog.js';
 import { JobListItem } from './JobListItem.js';
-import { sortJobsForAttention } from './jobDisplay.js';
+import { formatCount, sortJobsForAttention } from './jobDisplay.js';
 
 export interface JobListProps {
   setupNeeded: boolean;
@@ -14,7 +14,8 @@ export interface JobListProps {
 
 export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: JobListProps) {
   const store = useAppStore();
-  const { jobs, jobCommandErrors } = useAppStoreSnapshot();
+  const { jobs, jobCommandErrors, settings, loadError } = useAppStoreSnapshot();
+  const loaded = settings !== null || loadError !== null;
   const [clearOpen, setClearOpen] = useState(false);
   const sorted = sortJobsForAttention(jobs);
   const completed = jobs.filter((job) => job.status === 'completed');
@@ -23,10 +24,14 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
     <section aria-label="任务列表" className="jobs">
       <div className="jobs-head">
         <h2>任务</h2>
-        {jobs.length > 0 && <span className="jobs-count">{jobs.length}</span>}
+        {loaded && jobs.length > 0 && <span className="jobs-count">{formatCount(jobs.length)}</span>}
       </div>
 
-      {jobs.length === 0 ? (
+      {!loaded ? (
+        <div className="jobs-empty">
+          <p className="muted">正在读取任务…</p>
+        </div>
+      ) : jobs.length === 0 ? (
         setupNeeded ? (
           <div className="jobs-empty">
             <p>还没有任务。下载前需要先按上方提示完成设置。</p>
@@ -56,10 +61,10 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
         </div>
       )}
 
-      {completed.length >= 2 && (
+      {loaded && completed.length >= 2 && (
         <div className="jobs-foot">
           <Button data-variant="ghost" onClick={() => setClearOpen(true)}>
-            清除已完成（{completed.length}）
+            清除已完成（{formatCount(completed.length)}）
           </Button>
         </div>
       )}

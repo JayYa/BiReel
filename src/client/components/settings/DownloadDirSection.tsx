@@ -2,30 +2,13 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertCircle, FolderOpen } from 'lucide-react';
-import { useState } from 'react';
-import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
+import { useAppStoreSnapshot } from '../../appStore/index.js';
+import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
 
-export interface DownloadDirSectionProps {
-  defaultDownloadDir: string;
-  onDefaultDownloadDirChange: (value: string) => void;
-}
-
-export function DownloadDirSection({ defaultDownloadDir, onDefaultDownloadDirChange }: DownloadDirSectionProps) {
-  const store = useAppStore();
+export function DownloadDirSection() {
+  const draft = useSettingsDraft();
+  const { defaultDownloadDir, pickError } = useSettingsDraftSnapshot();
   const { settings } = useAppStoreSnapshot();
-  const [pickError, setPickError] = useState<string | null>(null);
-
-  const handlePickFolder = async () => {
-    setPickError(null);
-    try {
-      const result = await store.pickFolder(defaultDownloadDir || undefined);
-      if (!result.cancelled && result.path) {
-        onDefaultDownloadDirChange(result.path);
-      }
-    } catch (err) {
-      setPickError(err instanceof Error ? err.message : '打开原生文件夹选择器失败');
-    }
-  };
 
   return (
     <div className="check-content">
@@ -35,14 +18,11 @@ export function DownloadDirSection({ defaultDownloadDir, onDefaultDownloadDirCha
         <FieldLabel>默认下载路径</FieldLabel>
         <Input
           value={defaultDownloadDir}
-          onValueChange={(value) => {
-            setPickError(null);
-            onDefaultDownloadDirChange(value);
-          }}
+          onValueChange={draft.setDefaultDownloadDir}
           placeholder="例如 D:\Videos\BiReel"
           required
         />
-        <Button onClick={handlePickFolder}>
+        <Button onClick={draft.pickFolder}>
           <FolderOpen />
           选择文件夹
         </Button>

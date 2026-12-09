@@ -1,17 +1,13 @@
 import { Button } from '@ui-sdk/react/button';
 import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, Save } from 'lucide-react';
-import { useState, type MouseEvent } from 'react';
-import {
-  type CookieSource,
-  type EnvironmentCheckResult,
-  type PublicSettings,
-  type SupportedBrowser,
-} from '../../shared/types.js';
-import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
+import type { MouseEvent } from 'react';
+import type { EnvironmentCheckResult, PublicSettings } from '../../shared/types.js';
+import { useAppStoreSnapshot } from '../appStore/index.js';
+import { SettingsDraftProvider, useSettingsDraft, useSettingsDraftSnapshot } from '../settingsDraft/index.js';
 import { CookieSourceSection } from './settings/CookieSourceSection.js';
 import { type CheckState, ChecklistItem } from './settings/ChecklistItem.js';
-import { buildSelectedCookieSource, describeCookieSource } from './settings/cookieSource.js';
+import { describeCookieSource } from './settings/cookieSource.js';
 import { DeepSeekSection } from './settings/DeepSeekSection.js';
 import { DownloadDirSection } from './settings/DownloadDirSection.js';
 import { EnvironmentCheckSection } from './settings/EnvironmentCheckSection.js';
@@ -59,102 +55,53 @@ function cookieConclusion(settings: PublicSettings | null): CheckConclusion {
 }
 
 export function SettingsPage() {
-  const store = useAppStore();
+  return (
+    <SettingsDraftProvider>
+      <SettingsForm />
+    </SettingsDraftProvider>
+  );
+}
+
+function SettingsForm() {
   const { settings, environmentCheck } = useAppStoreSnapshot();
+  const draft = useSettingsDraft();
+  const { apiKeyInput, clearSavedApiKey, baseUrl, model, ytDlpPath, cookieMode, cookieBrowser, saveError } =
+    useSettingsDraftSnapshot();
   const tools = toolsConclusion(environmentCheck);
   const downloadDir = downloadDirConclusion(settings);
   const deepSeek = deepSeekConclusion(environmentCheck);
   const cookie = cookieConclusion(settings);
-  const [defaultDownloadDir, setDefaultDownloadDir] = useState('');
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
-  const [baseUrl, setBaseUrl] = useState('');
-  const [model, setModel] = useState('');
-  const [ytDlpPath, setYtDlpPath] = useState('');
-  const [ffmpegPath, setFfmpegPath] = useState('');
-
-  const [cookieMode, setCookieMode] = useState<CookieSource['mode']>('none');
-  const [cookieBrowser, setCookieBrowser] = useState<SupportedBrowser>('firefox');
-  const [cookieModeTouched, setCookieModeTouched] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
-
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  const applySettingsToDraft = (next: PublicSettings, options: { preserveCookieSelection: boolean }) => {
-    setDefaultDownloadDir(next.defaultDownloadDir);
-    setBaseUrl(next.deepseek.baseUrl);
-    setModel(next.deepseek.model);
-    setYtDlpPath(next.binaries.ytDlpPath);
-    setFfmpegPath(next.binaries.ffmpegPath);
-    if (!options.preserveCookieSelection) {
-      setCookieMode(next.cookieSource.mode);
-      if (next.cookieSource.mode === 'browser') {
-        setCookieBrowser(next.cookieSource.browser);
-      }
-    }
-    setApiKeyInput('');
-    setClearSavedApiKey(false);
-  };
-
-  if (settings && !hydrated) {
-    setHydrated(true);
-    applySettingsToDraft(settings, { preserveCookieSelection: cookieModeTouched });
-  }
 
   const handleSave = async (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
     if (!event.currentTarget.closest('form')?.reportValidity()) return;
-    setSaveError(null);
-
-    try {
-      const { settings: updated, environmentCheck } = await store.saveSettings({
-        defaultDownloadDir: defaultDownloadDir.trim(),
-        deepseek: { apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey },
-        binaries: {
-          ytDlpPath: ytDlpPath.trim(),
-          ffmpegPath: ffmpegPath.trim(),
-        },
-        cookieSource: buildSelectedCookieSource(cookieMode, cookieBrowser),
-      });
-      setHydrated(true);
-      setCookieModeTouched(false);
-      applySettingsToDraft(updated, { preserveCookieSelection: false });
-      toast.success('设置已保存');
-      await environmentCheck;
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : '保存设置失败');
-    }
+    const outcome = await draft.save();
+    if (!outcome.saved) return;
+    toast.success('设置已保存');
+    await outcome.environmentCheck;
   };
 
   return (
     <form className="settings" onSubmit={(event) => event.preventDefault()}>
       <h1 className="visually-hidden">设置</h1>
       <ChecklistItem title="环境体检" {...tools}>
-        <EnvironmentCheckSection
-          ytDlpPath={ytDlpPath}
-          onYtDlpPathChange={setYtDlpPath}
-          ffmpegPath={ffmpegPath}
-          onFfmpegPathChange={setFfmpegPath}
-        />
+        <EnvironmentCheckSection />
       </ChecklistItem>
 
       <ChecklistItem title="下载与数据目录" {...downloadDir}>
-        <DownloadDirSection
-          defaultDownloadDir={defaultDownloadDir}
-          onDefaultDownloadDirChange={setDefaultDownloadDir}
-        />
+        <DownloadDirSection />
       </ChecklistItem>
 
       <ChecklistItem title="DeepSeek 翻译配置" {...deepSeek}>
         <DeepSeekSection
           apiKeyInput={apiKeyInput}
-          onApiKeyInputChange={setApiKeyInput}
+          onApiKeyInputChange={draft.setApiKeyInput}
           clearSavedApiKey={clearSavedApiKey}
-          onClearSavedApiKeyChange={setClearSavedApiKey}
+          onClearSavedApiKeyChange={draft.setClearSavedApiKey}
           baseUrl={baseUrl}
-          onBaseUrlChange={setBaseUrl}
+          onBaseUrlChange={draft.setBaseUrl}
           model={model}
-          onModelChange={setModel}
+          onModelChange={draft.setModel}
         />
       </ChecklistItem>
 
@@ -163,14 +110,8 @@ export function SettingsPage() {
           ytDlpPath={ytDlpPath}
           cookieMode={cookieMode}
           cookieBrowser={cookieBrowser}
-          onSelectCookieMode={(mode) => {
-            setCookieModeTouched(true);
-            setCookieMode(mode);
-          }}
-          onSelectCookieBrowser={(browser) => {
-            setCookieModeTouched(true);
-            setCookieBrowser(browser);
-          }}
+          onSelectCookieMode={draft.setCookieMode}
+          onSelectCookieBrowser={draft.setCookieBrowser}
         />
       </ChecklistItem>
 

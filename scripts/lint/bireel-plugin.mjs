@@ -145,6 +145,7 @@ const DEEP_MODULES = [
   { dir: 'src/server/settings', label: 'Settings' },
   { dir: 'src/server/subtitles', label: 'subtitles' },
   { dir: 'src/client/appStore', label: 'appStore' },
+  { dir: 'src/client/settingsDraft', label: 'Settings Draft' },
 ];
 
 function toPosixRelative(cwd, filePath) {

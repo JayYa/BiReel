@@ -21,6 +21,7 @@ function useArrivalAnimation(listRef: RefObject<HTMLDivElement | null>, ids: rea
     for (const id of arrived) known.add(id);
     const list = listRef.current;
     if (!list || arrived.length === 0 || arrived.length > MAX_ANIMATED_ARRIVALS) return;
+    if (!('animate' in list) || !('matchMedia' in window)) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const easing = getComputedStyle(list).getPropertyValue('--bireel-ease-out').trim() || 'ease-out';
     for (const id of arrived) {

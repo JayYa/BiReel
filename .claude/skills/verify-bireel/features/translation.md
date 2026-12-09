@@ -5,7 +5,7 @@ In the `DeepSeek 翻译配置` section of settings, the user enters an API key, 
 ## Sub-features
 
 - `deepseek-configure` saves the key, Base URL, and model. `settings.json` stores them under `deepseek`.
-- `deepseek-test` uses `测试连通性` to show `连接成功，模型 <model> 响应正常`, or the classified error.
+- `deepseek-test` uses `测试连通性` to show `连接成功，模型 <model> 响应正常（耗时 N ms）`, or the classified error.
 - `translate-run` runs the `翻译` stage to `已完成` with `双语字幕 N / N 条`.
 - `translate-failed` shows a `翻译失败：…` alert with `仅重试翻译`.
 - `translate-retry` uses `仅重试翻译` to rerun only the translation, keeping the downloaded video.
@@ -22,12 +22,12 @@ Preconditions:
 
 - Mock run, and `doctor` passes. Read the mock URL with `node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1])).mockDeepSeekUrl)" <scratch>/state.json`.
 
-- **Point at the mock first.** Choose `设置`, then run `$B click --role button --name 高级选项（Base URL 与模型名称）` and `$B fill --role textbox --name "DeepSeek Base URL" --value "$MOCK_URL"`. Only then run `$B fill --role textbox --name "DeepSeek API Key" --value sk-mock-ok`.
-- **Test.** Run `$B network --clear` and `$B click --role button --name 测试连通性`, then `$B wait --name-contains 连接成功`. The section shows `连接成功，模型 deepseek-flash 响应正常`. `network --url api/settings/deepseek/test` shows status 200, and `mock-deepseek.log` gains a line with `"kind":"test"`.
+- **Point at the mock first.** Choose `设置`, then run `$B click --role button --name "高级选项（Base URL 与模型名称）"` (quote it: the name contains spaces) and `$B fill --role textbox --name "DeepSeek Base URL" --value "$MOCK_URL"`. Only then run `$B fill --role textbox --name "DeepSeek API Key" --value sk-mock-ok`.
+- **Test.** Run `$B network --clear` and `$B click --role button --name 测试连通性`, then `$B wait --name-contains 连接成功`. The section shows `连接成功，模型 deepseek-flash 响应正常（耗时 N ms）`. `network --url api/settings/deepseek/test` shows status 200, and `mock-deepseek.log` gains a line with `"kind":"test"`.
 - **Save.** Run `$B click --role button --name 保存设置` and `$B wait --name-contains 设置已保存`. `settings.json` has `deepseek: { apiKey: "sk-mock-ok", baseUrl: "<mock url>", model: "deepseek-flash" }`.
 - **Translate.** Download `mockok00001` as in [video-jobs](./video-jobs.md). The job reaches `已完成` with `双语字幕 6 / 6 条`. The log shows a `preAnalysis` line, then `translation` with `"cues":6`. The `.ass` file's `Dialogue:` lines carry `（模拟译文 1）Welcome to this fake video.` above the English source.
 - **Failure.** Re-expand `DeepSeek 翻译配置` (it is collapsed once a key is saved), set the key to `sk-mock-401`, and save. On the completed job, run `$B click --role button --name 仅重试翻译 --within "article:任务 BiReel 模拟视频 mockok00001"`. The job's `alert` reads `翻译失败：全文预分析失败：DeepSeek 认证失败（HTTP 401）：请前往「设置」页检查 DeepSeek API Key 是否正确（…）` with `仅重试翻译`.
-- **In-progress state.** With key `sk-mock-slow`, each reply takes 2 s, so the `翻译` stage stays visible long enough to snapshot. This step had not been driven when the map was written.
+- **In-progress state.** Save the key `sk-mock-slow` (each reply takes 2 s), then click `仅重试翻译` on the completed job and run `$B wait --name-contains 翻译中 --within "article:任务 BiReel 模拟视频 mockok00001"`. The job shows `翻译中`, the `下载` stage reads `完成`, and the `翻译` stage is `progressbar "翻译进度"` with `正在分析全文…`. The job then returns to `已完成` with `双语字幕 6 / 6 条`.
 
 ## Gotchas
 

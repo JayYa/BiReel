@@ -12,7 +12,7 @@ On `工作台` the user pastes a YouTube link and chooses `解析`. A preview sh
 - `jobs-cancel` uses `取消` on a running job. Both stages show `已停止`, and the job shows `已取消` with `重试下载`.
 - `jobs-download-failed` shows the stage `失败` with an `alert` (`下载失败：…`) and `重试下载`.
 - `jobs-delete` uses `删除` to open `alertdialog "删除任务记录"`. The checkbox `同时删除本地文件夹` also removes the folder. Confirm with `确认删除`.
-- `jobs-clear-completed` shows `清除已完成（N）` under the list once 2 or more jobs are completed. It removes their records and keeps the files.
+- `jobs-clear-completed` shows `清除已完成（N）` under the list once 2 or more jobs are completed. It asks for confirmation in `alertdialog "清除已完成任务"`, then removes their records and keeps the files.
 
 ## How to get to it (user POV)
 
@@ -31,11 +31,12 @@ Preconditions:
 - **Inspect.** Run `$B fill --role textbox --name "YouTube 视频链接" --value "https://www.youtube.com/watch?v=mockok00001"`, `$B click --role button --name 解析`, then `$B wait --role heading --name "BiReel 模拟视频 mockok00001" --within "region:视频解析预览"`. The preview shows `combobox "视频清晰度"` with value `1080p · 60fps · 约 392.9 MB` and `combobox "字幕轨道"` with value `[人工] 英语 (en)`. `fake-yt-dlp.log` gains an `inspect` line.
 - **Inspect error.** Use `https://youtu.be/mockpriv001`. `$B text` contains `无法访问该视频（可能为私享视频、会员专享、已删除或受地区限制）。`
 - **Chinese track.** Inspect `mockzhsub01`. `status "字幕处理模式提示"` reads `中文字幕：直接下载原始 .srt，跳过翻译。`
-- **Download.** Run `$B network --clear`, `$B click --role button --name 开始下载`, then `$B wait --name 已完成 --within "$J" --timeout 30000`. The finished job shows `双语字幕 6 / 6 条` when translation is configured. On disk, `<download dir>/BiReel 模拟视频 mockok00001 [mockok00001]/` holds the `.mp4`, the `.ass`, and `source/…en.srt`. The `download` log line names `--load-info-json …/inspection-snapshots/<id>.info.json`, which proves the download reused the inspect snapshot.
+- **Download.** Run `$B network --clear`, `$B click --role button --name 开始下载`, then `$B wait --name 已完成 --within "$J" --timeout 30000`. The finished job shows `双语字幕 6 / 6 条` when translation is configured. On disk, `<download dir>/BiReel 模拟视频 mockok00001 [mockok00001]/` holds the `.mp4`, the `.ass`, and `source/…en.srt`. The `download` log line has `"snapshot": "…/inspection-snapshots/<id>.info.json"` (the `--load-info-json` file), which proves the download reused the inspect snapshot.
 - **Progress and cancel.** Inspect and download `mockslow001`. A few seconds later the snapshot shows `progressbar "下载进度" value="…"` inside the job. Run `$B click --role button --name 取消 --within "$J"`. The job shows `已取消`, both stages show `已停止`, and `重试下载` appears. No `yt-dlp.exe` process is left (`tasklist /FI "IMAGENAME eq yt-dlp.exe"`).
 - **Download failed.** Inspect and download `mockbot0001`. Run `$B wait --name 下载失败 --within "$J"`. The job's `alert` reads `下载失败：YouTube 触发了登录或人机验证，无法下载。请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试。` and offers `重试下载`.
 - **Retry.** Clicking `重试下载` reruns the download stage. The fake reads its script on every call, so a fixed fake takes effect without a relaunch.
 - **Delete.** Run `$B click --role button --name 删除 --within "$J"`. `alertdialog "删除任务记录"` shows the folder path, `checkbox "同时删除本地文件夹"`, `取消`, and `确认删除`. Check the box, then run `$B click --role button --name 确认删除`. `$B count --role article --name "任务 BiReel 模拟视频 <id>"` prints `0`, and the folder is gone from the download dir.
+- **Clear completed.** With 2 completed jobs (for example `mockok00001` and `mockzhsub01`), run `$B click --role button --name-contains 清除已完成`. `alertdialog "清除已完成任务"` reads `从列表中移除 2 个已完成的任务。本地的视频和字幕文件会保留。` with `取消` and `清除 2 个`. Run `$B click --role button --name "清除 2 个"`. Both articles are gone, and their folders remain in the download dir.
 
 ## Gotchas
 

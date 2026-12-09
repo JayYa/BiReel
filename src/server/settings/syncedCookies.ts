@@ -2,24 +2,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isRecord } from '../../shared/guards.js';
 import type { SyncedCookiesStatus } from '../../shared/types.js';
+import { COMPANION_EXTENSION_ORIGIN, type PushedCookie } from '../companionExtension.js';
 import type { Clock } from '../clock.js';
 import { CodedError } from '../codedError.js';
 import { isoNow } from '../clock.js';
 import { ensurePrivateDir, type PrivateFileModes } from '../filePermissions.js';
 import { atomicWriteText } from '../atomicWrite.js';
-
-const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
-export const COMPANION_EXTENSION_ORIGIN = `chrome-extension://${COMPANION_EXTENSION_ID}`;
-
-export interface PushedCookie {
-  domain: string;
-  path: string;
-  name: string;
-  value: string;
-  secure: boolean;
-  httpOnly: boolean;
-  expirationDate?: number;
-}
 
 class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
   constructor(message: string) {
@@ -27,7 +15,7 @@ class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
   }
 }
 
-export class CookiePushOriginError extends CodedError<'UNTRUSTED_COOKIE_PUSH_ORIGIN'> {
+class CookiePushOriginError extends CodedError<'UNTRUSTED_COOKIE_PUSH_ORIGIN'> {
   constructor() {
     super('UNTRUSTED_COOKIE_PUSH_ORIGIN', '只接受来自 BiReel 配套扩展的 Cookies 推送');
   }
@@ -67,7 +55,7 @@ function parsePushedCookie(input: unknown): PushedCookie {
   };
 }
 
-export function parseCookiePush(body: unknown): PushedCookie[] {
+function parseCookiePush(body: unknown): PushedCookie[] {
   if (!body || typeof body !== 'object' || !('cookies' in body) || !Array.isArray(body.cookies)) {
     throw new SyncedCookiesInputError('请求体需要包含 cookies 数组');
   }
@@ -129,7 +117,14 @@ export class SyncedCookiesStore {
     this.statusPath = path.join(options.dataDir, 'synced-cookies.json');
   }
 
-  async save(cookies: PushedCookie[]): Promise<SyncedCookiesStatus> {
+  async receivePush(origin: string | undefined, body: unknown): Promise<SyncedCookiesStatus> {
+    if (origin !== COMPANION_EXTENSION_ORIGIN) {
+      throw new CookiePushOriginError();
+    }
+    return this.save(parseCookiePush(body));
+  }
+
+  private async save(cookies: PushedCookie[]): Promise<SyncedCookiesStatus> {
     const run = this.saveChain.then(() => this.write(cookies));
     this.saveChain = run.then(
       () => undefined,

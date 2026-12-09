@@ -35,7 +35,7 @@ describe('Settings module lint boundaries', () => {
     await writeSource('src/server/settings/index.ts', "export { SettingsStore } from './settingsStore.js';\n");
     await writeSource(
       'src/server/settings/settingsStore.ts',
-      "export { parseCookiePush } from './syncedCookies.js';\n",
+      "export { SyncedCookiesStore } from './syncedCookies.js';\n",
     );
 
     expect(importDiagnostics()).toEqual([]);

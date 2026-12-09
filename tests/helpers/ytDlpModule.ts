@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { COMPANION_EXTENSION_ORIGIN } from '../../src/server/companionExtension.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import { SettingsStore } from '../../src/server/settings/index.js';
 import { createYtDlp, type YtDlp } from '../../src/server/ytDlp/index.js';
@@ -41,9 +42,11 @@ export async function createYtDlpModuleHarness(
       await settingsStore.update({ cookieSource });
     },
     async syncCookies() {
-      await settingsStore.syncedCookies.save([
-        { domain: '.youtube.com', path: '/', name: 'SID', value: 'synced-sid', secure: true, httpOnly: true },
-      ]);
+      await settingsStore.syncedCookies.receivePush(COMPANION_EXTENSION_ORIGIN, {
+        cookies: [
+          { domain: '.youtube.com', path: '/', name: 'SID', value: 'synced-sid', secure: true, httpOnly: true },
+        ],
+      });
     },
     async cleanup() {
       await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

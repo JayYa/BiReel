@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import { isRecord } from '../shared/guards.js';
 import type {
+  CompanionExtensionIdentity,
   CookiesTestResponse,
   DeepSeekTestResponse,
   DeleteJobResponse,
@@ -11,11 +11,13 @@ import type {
   InspectVideoResponse,
   Job,
   JobsListResponse,
+  OpenCompanionExtensionFolderResponse,
   OpenVideoFolderResponse,
   PickFolderResponse,
   PublicSettings,
+  SyncedCookiesStatus,
 } from '../shared/types.js';
-import { registerCompanionExtensionRoutes } from './companionExtensionRoutes.js';
+import { resolveCompanionExtensionDir } from './companionExtension.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell.js';
 import {
@@ -27,7 +29,7 @@ import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { ApiRouteNotFoundError, errorResponseOf } from './errorResponse.js';
 import { createJobs, type Jobs } from './jobs/index.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsStore, settingsUpdateInputOf, validateCookieSourceInput } from './settings/index.js';
+import { SettingsStore } from './settings/index.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp } from './ytDlp/index.js';
@@ -100,7 +102,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.put('/api/settings', async (req: Request, res: Response<PublicSettings>) => {
-    res.json(await settingsStore.update(settingsUpdateInputOf(req.body)));
+    res.json(await settingsStore.update(req.body));
   });
 
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {
@@ -126,10 +128,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   );
 
   expressApp.post('/api/settings/cookies/test', async (req: Request, res: Response<CookiesTestResponse>) => {
-    const record = isRecord(req.body) ? req.body : {};
-    const cookieSource = record.cookieSource !== undefined ? validateCookieSourceInput(record.cookieSource) : undefined;
-    const ytDlpPath = typeof record.ytDlpPath === 'string' ? record.ytDlpPath : undefined;
-    res.json(await ytDlp.testCookies({ cookieSource, ytDlpPath }));
+    const draft = await settingsStore.resolveCookieTestDraft(req.body);
+    res.json(await ytDlp.testCookies(draft));
   });
 
   expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
@@ -148,7 +148,25 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/inspect', handleInspectVideo);
   expressApp.post('/api/videos/inspect', handleInspectVideo);
 
-  registerCompanionExtensionRoutes(expressApp, settingsStore.syncedCookies, desktopShell);
+  expressApp.post(
+    '/api/extension/open-folder',
+    async (_req: Request, res: Response<OpenCompanionExtensionFolderResponse>) => {
+      const folderPath = resolveCompanionExtensionDir();
+      await desktopShell.openFolder(folderPath).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        throw new Error(`打开扩展文件夹失败：${message}`, { cause: err });
+      });
+      res.json({ ok: true, folderPath });
+    },
+  );
+
+  expressApp.get('/api/extension/identity', (_req: Request, res: Response<CompanionExtensionIdentity>) => {
+    res.json({ app: 'BiReel', protocol: 1 });
+  });
+
+  expressApp.post('/api/extension/cookies', async (req: Request, res: Response<SyncedCookiesStatus>) => {
+    res.json(await settingsStore.syncedCookies.receivePush(req.get('origin'), req.body));
+  });
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
     res.json(await jobs.listJobs());

@@ -5,6 +5,7 @@ import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
   type AppConfig,
+  type CookieSource,
   type DeepSeekConfig,
   type PublicSettings,
   type SettingsUpdateInput,
@@ -72,7 +73,7 @@ function stringFields<K extends string>(input: unknown, keys: readonly K[]): Par
   return fields;
 }
 
-export function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
+function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
   const raw = recordOf(body);
   const deepseek = isRecord(raw.deepseek) ? deepSeekDraftOf(raw.deepseek) : undefined;
   const binaries = stringFields(raw.binaries, ['ytDlpPath', 'ffmpegPath']);
@@ -234,7 +235,21 @@ export class SettingsStore {
     return resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
   }
 
-  async update(patch: SettingsUpdateInput): Promise<PublicSettings> {
+  async resolveCookieTestDraft(input: unknown): Promise<{ cookieSource: CookieSource; ytDlpPath: string }> {
+    const saved = await this.ensureLoaded();
+    const raw = recordOf(input);
+    const draftPath = typeof raw.ytDlpPath === 'string' ? raw.ytDlpPath.trim() : '';
+    return {
+      cookieSource:
+        raw.cookieSource !== undefined
+          ? validateCookieSourceInput(raw.cookieSource)
+          : structuredClone(saved.cookieSource),
+      ytDlpPath: draftPath || saved.binaries.ytDlpPath,
+    };
+  }
+
+  async update(input: unknown): Promise<PublicSettings> {
+    const patch = settingsUpdateInputOf(input);
     return this.runExclusive(async () => {
       const current = await this.ensureLoaded();
       const next: AppConfig = structuredClone(current);

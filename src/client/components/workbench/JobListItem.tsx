@@ -12,7 +12,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import type { Job } from '../../../shared/types.js';
 import type { ExecutableJobCommand, JobCommandAvailability, OfferedJobCommands } from '../../appStore/index.js';
@@ -147,6 +147,12 @@ function StageDetail({ children }: { children: string | null }) {
   );
 }
 
+function fillStyle(fraction: number | null): CSSProperties | undefined {
+  if (fraction === null || !Number.isFinite(fraction)) return undefined;
+  const style: CSSProperties & { '--bireel-fill': number } = { '--bireel-fill': Math.min(1, Math.max(0, fraction)) };
+  return style;
+}
+
 function StageBar({ stage }: { stage: StageView }) {
   return (
     <span className="stage-bar" data-stage-state={stage.state} aria-hidden="true">
@@ -175,7 +181,7 @@ function DownloadStage({ job, children }: { job: Job; children?: ReactNode }) {
         >
           <span className="stage-name">下载</span>
           {progress.percent === null ? <span className="stage-value">准备中…</span> : <ProgressValue />}
-          <ProgressTrack>
+          <ProgressTrack style={fillStyle(progress.percent === null ? null : progress.percent / 100)}>
             <ProgressIndicator />
           </ProgressTrack>
         </Progress>
@@ -205,7 +211,7 @@ function TranslationStage({ job, children }: { job: Job; children?: ReactNode })
         >
           <span className="stage-name">翻译</span>
           {counting ? <ProgressValue /> : <span className="stage-value">正在分析全文…</span>}
-          <ProgressTrack>
+          <ProgressTrack style={fillStyle(counting ? translation.completedCues / translation.totalCues : null)}>
             <ProgressIndicator />
           </ProgressTrack>
         </Progress>

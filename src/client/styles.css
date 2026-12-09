@@ -42,6 +42,19 @@ body {
   animation: button-icon-spin 0.9s linear infinite;
 }
 
+:not([data-pending]) > [data-slot='button-icon'] > [data-show='pending'] {
+  display: none;
+  transition:
+    opacity 0s linear 0.3s,
+    display 0s linear 0.3s allow-discrete;
+}
+
+[data-pending] > [data-slot='button-icon'] > [data-show='pending'] {
+  @starting-style {
+    opacity: 0;
+  }
+}
+
 @keyframes button-icon-spin {
   to {
     rotate: 1turn;

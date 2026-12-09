@@ -312,6 +312,28 @@ body {
 
 .check-panel[data-slot='collapsible-panel'] {
   color: var(--ui-foreground);
+  height: var(--collapsible-panel-height);
+  overflow: clip;
+  overflow-clip-margin: 0.25rem;
+  transition:
+    height 200ms var(--bireel-ease-out),
+    opacity 200ms var(--bireel-ease-out);
+
+  &:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+.choice {
+  transition:
+    opacity 200ms var(--bireel-ease-out),
+    translate 200ms var(--bireel-ease-out);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 8px;
+  }
 }
 
 .check[data-check-state='ok'] .check-icon {
@@ -341,12 +363,21 @@ body {
   transition-delay: 0.15s, 0s;
 }
 
-.app button[data-slot]:active:not([data-disabled], [aria-disabled='true']) {
-  scale: 0.97;
+@media (prefers-reduced-motion: no-preference) {
+  .app button[data-slot]:not([data-slot='collapsible-trigger']):active:not([data-disabled], [aria-disabled='true']) {
+    scale: 0.97;
+  }
 }
 
 .stage [data-slot='progress-indicator']:not([data-indeterminate]) {
-  transition: width 250ms linear;
+  min-width: 100%;
+  transform-origin: left center;
+  scale: var(--bireel-fill, 0) 1;
+  transition: scale 250ms linear;
+
+  &:dir(rtl) {
+    transform-origin: right center;
+  }
 }
 
 :is([data-slot='select-content'], [data-slot='hover-card-content']) {
@@ -404,22 +435,19 @@ body {
 
   &[data-ending-style] {
     opacity: 0;
+    translate: 0 100%;
     transition-duration: 200ms;
   }
 }
 
-[data-slot='toast-region'][data-side='top'] [data-slot='toast'][data-starting-style] {
+[data-side='top'] [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
   translate: 0 -100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .check-chevron,
-  .stage [data-slot='progress-indicator'] {
+  .stage [data-slot='progress-indicator']:not([data-indeterminate]) {
     transition: none;
-  }
-
-  .app button[data-slot]:active {
-    scale: none;
   }
 
   :is([data-slot='select-content'], [data-slot='hover-card-content'], [data-slot='alert-dialog-content']) {
@@ -428,7 +456,17 @@ body {
     }
   }
 
-  [data-slot='toast-region'] [data-slot='toast'][data-starting-style] {
+  [data-slot='toast-region'] [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
     translate: none;
+  }
+
+  .check-panel[data-slot='collapsible-panel'] {
+    transition-property: opacity;
+  }
+
+  .choice {
+    @starting-style {
+      translate: none;
+    }
   }
 }

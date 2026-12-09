@@ -7,7 +7,7 @@ import type {
 } from '../../shared/types.js';
 import type { AppStore } from '../appStore/index.js';
 
-export interface SettingsDraftFields {
+interface SettingsDraftFields {
   readonly defaultDownloadDir: string;
   readonly apiKeyInput: string;
   readonly clearSavedApiKey: boolean;
@@ -29,7 +29,7 @@ export interface SettingsDraftSnapshot extends SettingsDraftFields {
   readonly showCookieMigrationNotice: boolean;
 }
 
-export type SettingsDraftSaveOutcome =
+type SettingsDraftSaveOutcome =
   | { readonly saved: true; readonly environmentCheck: Promise<void> }
   | { readonly saved: false };
 
@@ -52,7 +52,7 @@ export interface SettingsDraft {
   testCookies: () => Promise<void>;
 }
 
-export interface SettingsDraftOptions {
+interface SettingsDraftOptions {
   appStore: AppStore;
 }
 
@@ -162,7 +162,7 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
     const persisted = fieldsFrom(settings, snapshot);
     const keep = <K extends FieldName>(field: K): SettingsDraftFields[K] =>
       dirty.has(field) ? snapshot[field] : persisted[field];
-    publish({
+    const next: SettingsDraftFields = {
       defaultDownloadDir: keep('defaultDownloadDir'),
       apiKeyInput: keep('apiKeyInput'),
       clearSavedApiKey: keep('clearSavedApiKey'),
@@ -172,6 +172,22 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
       ffmpegPath: keep('ffmpegPath'),
       cookieMode: keep('cookieMode'),
       cookieBrowser: keep('cookieBrowser'),
+    };
+    const deepSeekChanged =
+      next.apiKeyInput !== snapshot.apiKeyInput ||
+      next.clearSavedApiKey !== snapshot.clearSavedApiKey ||
+      next.baseUrl !== snapshot.baseUrl ||
+      next.model !== snapshot.model;
+    const cookieChanged =
+      next.cookieMode !== snapshot.cookieMode ||
+      next.cookieBrowser !== snapshot.cookieBrowser ||
+      next.ytDlpPath !== snapshot.ytDlpPath;
+    if (deepSeekChanged) deepSeekRevision += 1;
+    if (cookieChanged) cookieRevision += 1;
+    publish({
+      ...next,
+      ...(deepSeekChanged ? { deepSeekTestResult: null } : {}),
+      ...(cookieChanged ? { cookieTestResult: null } : {}),
     });
   };
 
@@ -255,10 +271,9 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
           binaries: { ytDlpPath: fields.ytDlpPath.trim(), ffmpegPath: fields.ffmpegPath.trim() },
           cookieSource: selectedCookieSource(fields),
         });
-        if (isCurrent()) {
-          finishHydration();
-          resetFrom(settings);
-        }
+        if (!isCurrent()) return { saved: false };
+        finishHydration();
+        resetFrom(settings);
         return { saved: true, environmentCheck };
       } catch (err) {
         if (isCurrent()) publish({ saveError: messageOf(err, '保存设置失败') });

@@ -12,12 +12,13 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import type { Job } from '../../../shared/types.js';
 import type { ExecutableJobCommand, JobCommandAvailability, OfferedJobCommands } from '../../appStore/index.js';
 import {
   downloadStage,
+  formatCount,
   formatJobSubtitleSummary,
   JOB_STATUS_LABEL,
   JOB_TONE,
@@ -44,8 +45,10 @@ export function JobListItem(props: JobListItemProps) {
 }
 
 function JobThumbnail({ job }: { job: Job }) {
-  return job.thumbnailUrl ? (
-    <img className="job-thumb" src={job.thumbnailUrl} alt="" loading="lazy" />
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const src = job.thumbnailUrl;
+  return src && src !== failedSrc ? (
+    <img className="job-thumb" src={src} alt="" loading="lazy" onError={() => setFailedSrc(src)} />
   ) : (
     <span className="job-thumb" data-empty="">
       <Film aria-hidden="true" />
@@ -134,6 +137,22 @@ function DeleteButton({ commands, onDelete }: Pick<JobListItemProps, 'commands' 
   );
 }
 
+function StageDetail({ children }: { children: string | null }) {
+  return children ? (
+    <p className="stage-detail">{children}</p>
+  ) : (
+    <p className="stage-detail" aria-hidden="true">
+      {'\u00a0'}
+    </p>
+  );
+}
+
+function fillStyle(fraction: number | null): CSSProperties | undefined {
+  if (fraction === null || !Number.isFinite(fraction)) return undefined;
+  const style: CSSProperties & { '--bireel-fill': number } = { '--bireel-fill': Math.min(1, Math.max(0, fraction)) };
+  return style;
+}
+
 function StageBar({ stage }: { stage: StageView }) {
   return (
     <span className="stage-bar" data-stage-state={stage.state} aria-hidden="true">
@@ -162,11 +181,11 @@ function DownloadStage({ job, children }: { job: Job; children?: ReactNode }) {
         >
           <span className="stage-name">下载</span>
           {progress.percent === null ? <span className="stage-value">准备中…</span> : <ProgressValue />}
-          <ProgressTrack>
+          <ProgressTrack style={fillStyle(progress.percent === null ? null : progress.percent / 100)}>
             <ProgressIndicator />
           </ProgressTrack>
         </Progress>
-        {detail.length > 0 && <p className="stage-detail">{detail.join(' · ')}</p>}
+        <StageDetail>{detail.length > 0 ? detail.join(' · ') : null}</StageDetail>
       </li>
     );
   }
@@ -192,21 +211,19 @@ function TranslationStage({ job, children }: { job: Job; children?: ReactNode })
         >
           <span className="stage-name">翻译</span>
           {counting ? <ProgressValue /> : <span className="stage-value">正在分析全文…</span>}
-          <ProgressTrack>
+          <ProgressTrack style={fillStyle(counting ? translation.completedCues / translation.totalCues : null)}>
             <ProgressIndicator />
           </ProgressTrack>
         </Progress>
-        {counting && (
-          <p className="stage-detail">
-            {translation.completedCues} / {translation.totalCues} 条
-          </p>
-        )}
+        <StageDetail>
+          {counting ? `${formatCount(translation.completedCues)} / ${formatCount(translation.totalCues)} 条` : null}
+        </StageDetail>
       </li>
     );
   }
   const partial =
     translation && stage.state !== 'done' && stage.state !== 'skipped'
-      ? `已翻译 ${translation.completedCues} / ${translation.totalCues} 条`
+      ? `已翻译 ${formatCount(translation.completedCues)} / ${formatCount(translation.totalCues)} 条`
       : null;
   return (
     <StaticStage name="翻译" stage={stage} detail={partial}>
@@ -233,7 +250,7 @@ function StaticStage({
         <span className="stage-value">{stage.label}</span>
       </div>
       <StageBar stage={stage} />
-      {detail && <p className="stage-detail">{detail}</p>}
+      {(detail || !children) && <StageDetail>{detail ?? null}</StageDetail>}
       {children}
     </li>
   );
@@ -301,7 +318,7 @@ function ActiveJobItem({ job, commands, commandError, onRun, onDelete, onNavigat
       <JobThumbnail job={job} />
       <div className="job-body">
         <div className="job-head">
-          <h3>{job.title}</h3>
+          <h3 dir="auto">{job.title}</h3>
           <StatusLabel job={job} />
         </div>
         <JobMeta job={job} />
@@ -353,13 +370,15 @@ function CompletedJobRow({ job, commands, commandError, onRun, onDelete, onNavig
       <JobThumbnail job={job} />
       <div className="job-body">
         <div className="job-head">
-          <h3>{job.title}</h3>
+          <h3 dir="auto" title={job.title}>
+            {job.title}
+          </h3>
           <StatusLabel job={job} />
         </div>
         <JobMeta job={job}>
           {translation && (
             <span>
-              双语字幕 {translation.completedCues} / {translation.totalCues} 条
+              双语字幕 {formatCount(translation.completedCues)} / {formatCount(translation.totalCues)} 条
             </span>
           )}
         </JobMeta>

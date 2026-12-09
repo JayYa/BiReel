@@ -42,6 +42,19 @@ body {
   animation: button-icon-spin 0.9s linear infinite;
 }
 
+:not([data-pending]) > [data-slot='button-icon'] > [data-show='pending'] {
+  display: none;
+  transition:
+    opacity 0s linear 0.3s,
+    display 0s linear 0.3s allow-discrete;
+}
+
+[data-pending] > [data-slot='button-icon'] > [data-show='pending'] {
+  @starting-style {
+    opacity: 0;
+  }
+}
+
 @keyframes button-icon-spin {
   to {
     rotate: 1turn;
@@ -134,6 +147,11 @@ body {
 }
 
 .topbar-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-inline-size: 7.5rem;
+  min-block-size: 2rem;
   margin-inline-start: auto;
 }
 
@@ -261,6 +279,13 @@ body {
   gap: 1rem 1.5rem;
 }
 
+.choice-fields [data-slot='select-value'] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 .choice-warning {
   display: flex;
   flex-wrap: wrap;
@@ -382,7 +407,12 @@ body {
   gap: 0.25rem 1rem;
 }
 
+.job-head {
+  flex-wrap: wrap;
+}
+
 .job-head h3 {
+  flex: 1 1 12rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -500,6 +530,10 @@ body {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 0.375rem 0.5rem;
+}
+
+.stage [data-slot='progress'] {
+  min-width: 0;
 }
 
 .stage [data-slot='progress-track'],

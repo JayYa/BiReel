@@ -11,6 +11,12 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   cancelled: '已取消',
 };
 
+const COUNT_FORMAT = new Intl.NumberFormat('zh-CN');
+
+export function formatCount(value: number): string {
+  return COUNT_FORMAT.format(value);
+}
+
 export function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
   if (!track) {
     return '不下载字幕';

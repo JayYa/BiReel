@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
+import { FolderPickerBusyError, FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
 import { isApiErrorResponse, isDeepSeekTestResponse, isPickFolderResponse } from '../../src/shared/payloadGuards.js';
 import { readJson, required } from '../helpers/narrow.js';
 import {
@@ -84,6 +84,43 @@ describe('POST /api/settings/pick-folder', () => {
     });
 
     expect((await readJson(res, isApiErrorResponse)).error).toContain('请手动输入路径');
+  });
+
+  it('returns 409 FOLDER_PICKER_BUSY when a folder picker dialog is already open', async () => {
+    const app = await createTestApp({
+      desktopShell: {
+        async pickFolder() {
+          throw new FolderPickerBusyError();
+        },
+      },
+    });
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/settings/pick-folder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(409);
+    const body = await readJson(res, isApiErrorResponse);
+    expect(body.code).toBe('FOLDER_PICKER_BUSY');
+    expect(body.error).toContain('已有文件夹选择窗口');
+  });
+
+  it('triggers folder picker warmup on POST /api/settings/pick-folder/warmup and disposes desktopShell on stop', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+
+    const res = await fetch(`${app.baseUrl}/api/settings/pick-folder/warmup`, {
+      method: 'POST',
+    });
+
+    expect(res.status).toBe(204);
+    expect(app.desktopShellCalls.warmupFolderPickerCount).toBe(1);
+
+    await app.app.stop();
+    expect(app.desktopShellCalls.disposedCount).toBe(1);
   });
 });
 

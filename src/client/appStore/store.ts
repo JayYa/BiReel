@@ -60,6 +60,7 @@ export interface AppStore {
   clearCompletedJobs: () => Promise<void>;
   inspectVideo: (url: string) => Promise<InspectVideoResponse>;
   pickFolder: (initialDir?: string) => Promise<PickFolderResponse>;
+  warmupFolderPicker: () => Promise<void>;
   testDeepSeek: (payload: DeepSeekTestRequest) => Promise<DeepSeekTestResponse>;
   testCookies: (payload: CookiesTestRequest) => Promise<CookiesTestResponse>;
   openCompanionExtensionFolder: () => Promise<OpenCompanionExtensionFolderResponse>;
@@ -271,6 +272,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
 
     inspectVideo: (url) => api.inspectVideo(url),
     pickFolder: (initialDir) => api.pickFolder(initialDir),
+    warmupFolderPicker: () => api.warmupFolderPicker(),
     testDeepSeek: (payload) => api.testDeepSeek(payload),
     testCookies: (payload) => api.testCookies(payload),
     openCompanionExtensionFolder: () => api.openCompanionExtensionFolder(),

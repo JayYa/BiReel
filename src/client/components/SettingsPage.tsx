@@ -1,9 +1,9 @@
 import { Button } from '@ui-sdk/react/button';
 import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, Save } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { useEffect, type MouseEvent } from 'react';
 import type { EnvironmentCheckResult, PublicSettings } from '../../shared/types.js';
-import { useAppStoreSnapshot } from '../appStore/index.js';
+import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
 import { SettingsDraftProvider, useSettingsDraft, useSettingsDraftSnapshot } from '../settingsDraft/index.js';
 import { describeCookieSource } from './cookieSourceDescription.js';
 import { CookieSourceSection } from './settings/CookieSourceSection.js';
@@ -56,6 +56,10 @@ function cookieConclusion(settings: PublicSettings | null): CheckConclusion {
 }
 
 export function SettingsPage() {
+  const appStore = useAppStore();
+  useEffect(() => {
+    void appStore.warmupFolderPicker().catch(() => {});
+  }, [appStore]);
   return (
     <SettingsDraftProvider>
       <SettingsForm />

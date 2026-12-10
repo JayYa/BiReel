@@ -15,7 +15,9 @@ interface RecordedCommand {
 }
 
 export interface FakeChildProcess extends ChildProcess {
+  readonly stdin: PassThrough;
   readonly killSignals: Array<NodeJS.Signals | number | undefined>;
+  readonly stdinChunks: string[];
   finish(code: number): void;
   writeStdout(text: string): void;
   writeStderr(text: string): void;
@@ -25,14 +27,21 @@ export function createFakeChildProcess(
   pid = 4242,
   hooks: { onKill?: (signal?: NodeJS.Signals | number) => void } = {},
 ): FakeChildProcess {
+  const stdin = new PassThrough();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
+  const stdinChunks: string[] = [];
+  stdin.on('data', (chunk: Buffer | string) => {
+    stdinChunks.push(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
+  });
   const state: { exitCode: number | null; killed: boolean } = { exitCode: null, killed: false };
   const killSignals: Array<NodeJS.Signals | number | undefined> = [];
   const child = Object.assign(new ChildProcess(), {
     pid,
+    stdin,
     stdout,
     stderr,
+    stdinChunks,
     killSignals,
     kill(signal?: NodeJS.Signals | number) {
       killSignals.push(signal);

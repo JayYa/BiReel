@@ -1,7 +1,13 @@
 import os from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { createSystemDesktopShell, FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
-import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import {
+  createSystemDesktopShell,
+  FolderPickerBusyError,
+  FolderPickerUnavailableError,
+} from '../../src/server/desktopShell.js';
+import { isRecord } from '../../src/shared/guards.js';
+import { createFakeClock } from '../helpers/fakeClock.js';
+import { createFakeCommandRunner, createFakeHostPlatform, type FakeChildProcess } from '../helpers/fakeHostPlatform.js';
 import { instanceOf, rejection, required } from '../helpers/narrow.js';
 
 const PROMPT = '选择 BiReel 默认下载目录';
@@ -77,46 +83,149 @@ describe('Folder picker on macOS', () => {
   });
 });
 
+function parseFakeWorkerRequest(line: string): { id: number; initialDir?: string } {
+  const parsed: unknown = JSON.parse(line);
+  if (!isRecord(parsed) || typeof parsed.id !== 'number') {
+    throw new Error(`Invalid fake worker request: ${line}`);
+  }
+  return typeof parsed.initialDir === 'string' ? { id: parsed.id, initialDir: parsed.initialDir } : { id: parsed.id };
+}
+
+function wireFakeWindowsWorker(
+  child: FakeChildProcess,
+  responder: (req: {
+    id: number;
+    initialDir?: string;
+  }) => { cancelled: boolean; path: string | null } | { crash: true },
+): Array<{ id: number; initialDir?: string }> {
+  const received: Array<{ id: number; initialDir?: string }> = [];
+  let buffer = '';
+  child.stdin.on('data', (chunk: Buffer | string) => {
+    buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    let newlineIndex = buffer.indexOf('\n');
+    while (newlineIndex !== -1) {
+      const line = buffer.slice(0, newlineIndex).trim();
+      buffer = buffer.slice(newlineIndex + 1);
+      if (line.length > 0) {
+        const req = parseFakeWorkerRequest(line);
+        received.push(req);
+        const reply = responder(req);
+        if ('crash' in reply) {
+          child.finish(1);
+        } else {
+          child.writeStdout(`${JSON.stringify({ id: req.id, ...reply })}\n`);
+        }
+      }
+      newlineIndex = buffer.indexOf('\n');
+    }
+  });
+  return received;
+}
+
 describe('Folder picker on Windows', () => {
-  it('runs the PowerShell folder picker with the initial directory in its environment', async () => {
-    const commands = createFakeCommandRunner({
-      async execFile() {
-        return { stdout: 'D:\\Videos\r\n', stderr: '' };
-      },
-    });
-    const host = createFakeHostPlatform('win32', { env: { PATH: 'C:\\Windows' }, commands });
+  it('reuses a warmed PowerShell STA helper across warmup and multiple pickFolder calls', async () => {
+    const host = createFakeHostPlatform('win32', { env: { PATH: 'C:\\Windows' } });
     const shell = createSystemDesktopShell(host);
 
-    const picked = await shell.pickFolder('D:\\Start');
-
-    expect(picked).toBe('D:\\Videos');
-    expect(commands.commands).toHaveLength(1);
-    expect(commands.commands[0]).toMatchObject({
+    shell.warmupFolderPicker();
+    expect(host.commands.commands).toHaveLength(1);
+    expect(host.commands.commands[0]).toMatchObject({
+      kind: 'spawn',
       command: 'powershell.exe',
-      args: ['-NoProfile', '-STA', '-Command', expect.any(String)],
-      options: { env: { PATH: 'C:\\Windows', BIREEL_INITIAL_DIR: 'D:\\Start' } },
+      args: ['-NoProfile', '-NoLogo', '-NonInteractive', '-STA', '-Command', expect.any(String)],
+      options: { env: { PATH: 'C:\\Windows' }, windowsHide: true },
     });
+
+    const worker = required(host.commands.children[0], 'windows worker');
+    const received = wireFakeWindowsWorker(worker, (req) =>
+      req.id === 1 ? { cancelled: false, path: 'D:\\Videos' } : { cancelled: true, path: null },
+    );
+
+    const first = await shell.pickFolder('D:\\Start');
+    const second = await shell.pickFolder();
+
+    expect(first).toBe('D:\\Videos');
+    expect(second).toBeNull();
+    expect(host.commands.commands).toHaveLength(1);
+    expect(received).toEqual([{ id: 1, initialDir: 'D:\\Start' }, { id: 2 }]);
+
+    await shell.dispose();
+    expect(worker.stdin.writableEnded).toBe(true);
   });
 
-  it('declares per-monitor V2 DPI awareness, with a system-aware fallback, before the first window is created', async () => {
-    const commands = createFakeCommandRunner({
-      async execFile() {
-        return { stdout: 'D:\\Videos', stderr: '' };
-      },
-    });
-    const host = createFakeHostPlatform('win32', { commands });
+  it('declares per-monitor V2 DPI awareness before UI init and uses IFileOpenDialog with FolderBrowserDialog fallback', async () => {
+    const host = createFakeHostPlatform('win32');
     const shell = createSystemDesktopShell(host);
 
-    await shell.pickFolder();
-
-    const { args } = required(commands.commands[0], 'picker command');
+    shell.warmupFolderPicker();
+    const { args } = required(host.commands.commands[0], 'picker command');
     const script = required(args[args.length - 1], 'powershell script');
-    const perMonitorV2 = script.indexOf('SetProcessDpiAwarenessContext($DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)');
-    const systemAwareFallback = script.lastIndexOf('SetProcessDPIAware()');
+    const perMonitorV2 = script.indexOf('SetProcessDpiAwarenessContext((IntPtr)(-4))');
+    const systemAwareFallback = script.indexOf('SetProcessDPIAware()');
     const firstWindow = script.indexOf('EnableVisualStyles');
     expect(perMonitorV2).toBeGreaterThanOrEqual(0);
     expect(systemAwareFallback).toBeGreaterThanOrEqual(0);
     expect(firstWindow).toBeGreaterThan(Math.max(perMonitorV2, systemAwareFallback));
+    expect(script).toContain('IFileOpenDialog');
+    expect(script).toContain('0x00000020');
+    expect(script).toContain('FolderBrowserDialog');
+
+    await shell.dispose();
+  });
+
+  it('rejects concurrent pickFolder requests with FOLDER_PICKER_BUSY while a dialog is already open', async () => {
+    const host = createFakeHostPlatform('win32');
+    const shell = createSystemDesktopShell(host);
+
+    const firstPick = shell.pickFolder('D:\\Start');
+    const worker = required(host.commands.children[0], 'windows worker');
+
+    const busyError = await rejection(shell.pickFolder('D:\\Other'));
+    expect(busyError).toBeInstanceOf(FolderPickerBusyError);
+    expect(busyError).toMatchObject({ code: 'FOLDER_PICKER_BUSY' });
+
+    worker.writeStdout(`${JSON.stringify({ id: 1, cancelled: false, path: 'D:\\Picked' })}\n`);
+    await expect(firstPick).resolves.toBe('D:\\Picked');
+    await shell.dispose();
+  });
+
+  it('transparently restarts the helper and retries once when it crashes mid-request', async () => {
+    const host = createFakeHostPlatform('win32');
+    const shell = createSystemDesktopShell(host);
+
+    shell.warmupFolderPicker();
+    const firstWorker = required(host.commands.children[0], 'first worker');
+    wireFakeWindowsWorker(firstWorker, () => ({ crash: true }));
+
+    const pickPromise = shell.pickFolder('D:\\Start');
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(host.commands.children).toHaveLength(2);
+    const secondWorker = required(host.commands.children[1], 'restarted worker');
+    secondWorker.writeStdout(`${JSON.stringify({ id: 2, cancelled: false, path: 'D:\\Recovered' })}\n`);
+
+    await expect(pickPromise).resolves.toBe('D:\\Recovered');
+    await shell.dispose();
+  });
+
+  it('reclaims the idle Windows helper after 5 minutes without activity', async () => {
+    const clock = createFakeClock();
+    const host = createFakeHostPlatform('win32', { clock });
+    const shell = createSystemDesktopShell(host);
+
+    shell.warmupFolderPicker();
+    const worker = required(host.commands.children[0], 'windows worker');
+
+    await clock.advance(5 * 60 * 1000 - 1);
+    expect(worker.stdin.writableEnded).toBe(false);
+
+    await clock.advance(1);
+    expect(worker.stdin.writableEnded).toBe(true);
+
+    worker.finish(0);
+    shell.warmupFolderPicker();
+    expect(host.commands.children).toHaveLength(2);
+    await shell.dispose();
   });
 });
 

@@ -105,6 +105,11 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await settingsStore.update(req.body));
   });
 
+  expressApp.post('/api/settings/pick-folder/warmup', (_req: Request, res: Response) => {
+    desktopShell.warmupFolderPicker();
+    res.status(204).end();
+  });
+
   expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {
     const body: unknown = req.body;
     const requestedDir =
@@ -271,7 +276,11 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   };
 
   const stop = async (): Promise<void> => {
-    await jobs.shutdown();
+    try {
+      await jobs.shutdown();
+    } finally {
+      await desktopShell.dispose();
+    }
     if (!server.listening) {
       return;
     }

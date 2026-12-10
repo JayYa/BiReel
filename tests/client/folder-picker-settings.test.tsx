@@ -76,4 +76,16 @@ describe('设置页选择文件夹失败', () => {
     await waitFor(() => expect(within(section).getByLabelText('默认下载路径')).toHaveValue('D:\\Media\\Picked'));
     expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('warms up the folder picker when entering the Settings tab, not while on Workbench', async () => {
+    const user = userEvent.setup();
+    const backend = await startBackend(async () => null);
+
+    render(<App apiBaseUrl={backend.baseUrl} initialTab="workbench" />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '设置' })).toBeEnabled());
+    expect(backend.desktopShellCalls.warmupFolderPickerCount).toBe(0);
+
+    await user.click(screen.getByRole('button', { name: '设置' }));
+    await waitFor(() => expect(backend.desktopShellCalls.warmupFolderPickerCount).toBe(1));
+  });
 });

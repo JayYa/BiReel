@@ -66,6 +66,7 @@ export interface BiReelApiClient {
   fetchSettings(): Promise<PublicSettings>;
   updateSettings(patch: SettingsUpdateInput): Promise<PublicSettings>;
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
+  warmupFolderPicker(): Promise<void>;
   testDeepSeek(payload: DeepSeekTestRequest): Promise<DeepSeekTestResponse>;
   inspectVideo(url: string): Promise<InspectVideoResponse>;
   markCookieMigrationNoticeSeen(): Promise<PublicSettings>;
@@ -130,6 +131,12 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
         body: JSON.stringify(initialDir ? { initialDir } : {}),
       });
       return parseJsonResponse(res, isPickFolderResponse);
+    },
+
+    async warmupFolderPicker() {
+      await fetch(`${prefix}/api/settings/pick-folder/warmup`, {
+        method: 'POST',
+      });
     },
 
     async testDeepSeek(payload) {

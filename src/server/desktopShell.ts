@@ -2,16 +2,21 @@ import fs from 'node:fs/promises';
 import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
+import { createWindowsFolderPicker } from './windowsFolderPicker.js';
 
 export interface DesktopShell {
   pickFolder(initialDir?: string): Promise<string | null>;
+  warmupFolderPicker(): void;
   openFolder(folderPath: string): Promise<void>;
   openBrowser(url: string): Promise<void>;
+  dispose(): Promise<void>;
 }
 
 export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
+export const FOLDER_PICKER_BUSY = 'FOLDER_PICKER_BUSY';
 
 const FOLDER_PICKER_UNAVAILABLE_MESSAGE = '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
+const FOLDER_PICKER_BUSY_MESSAGE = '已有文件夹选择窗口正在打开，请先完成或关闭当前窗口';
 
 const PICKER_PROMPT = '选择 BiReel 默认下载目录';
 
@@ -21,34 +26,11 @@ export class FolderPickerUnavailableError extends CodedError<typeof FOLDER_PICKE
   }
 }
 
-const WINDOWS_DPI_AWARENESS =
-  '$DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = [IntPtr]-4; ' +
-  'try { Add-Type -Namespace BiReel -Name Dpi -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();\'; ' +
-  '$dpiAware = [BiReel.Dpi]::SetProcessDpiAwarenessContext($DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } catch { $dpiAware = $false }; ' +
-  'if (-not $dpiAware) { try { [void][BiReel.Dpi]::SetProcessDPIAware() } catch {} }';
-
-const WINDOWS_FOLDER_PICKER_SCRIPT = [
-  WINDOWS_DPI_AWARENESS,
-  'Add-Type -AssemblyName System.Windows.Forms',
-  'Add-Type -AssemblyName System.Drawing',
-  '[System.Windows.Forms.Application]::EnableVisualStyles()',
-  '$owner = New-Object System.Windows.Forms.Form',
-  '$owner.TopMost = $true',
-  '$owner.ShowInTaskbar = $false',
-  '$owner.StartPosition = "Manual"',
-  '$owner.Location = New-Object System.Drawing.Point(-32000, -32000)',
-  '$owner.Size = New-Object System.Drawing.Size(1, 1)',
-  '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
-  `$dialog.Description = "${PICKER_PROMPT}"`,
-  '$dialog.ShowNewFolderButton = $true',
-  'if ($env:BIREEL_INITIAL_DIR -and (Test-Path -LiteralPath $env:BIREEL_INITIAL_DIR)) { $dialog.SelectedPath = $env:BIREEL_INITIAL_DIR }',
-  '$result = $dialog.ShowDialog($owner)',
-  '$owner.Dispose()',
-  'if ($result -eq [System.Windows.Forms.DialogResult]::OK) {',
-  '  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-  '  [Console]::Write($dialog.SelectedPath)',
-  '}',
-].join('; ');
+export class FolderPickerBusyError extends CodedError<typeof FOLDER_PICKER_BUSY> {
+  constructor(message = FOLDER_PICKER_BUSY_MESSAGE) {
+    super(FOLDER_PICKER_BUSY, message);
+  }
+}
 
 const MACOS_FOLDER_PICKER_SCRIPT = [
   'on run argv',
@@ -99,26 +81,6 @@ function toSelection(stdout: string): string | null {
   return selected.length > 0 ? stripTrailingSeparator(selected) : null;
 }
 
-async function pickFolderWindows(host: HostPlatform, initialDir?: string): Promise<string | null> {
-  const env: Record<string, string | undefined> = { ...host.env };
-  if (initialDir?.trim()) {
-    env.BIREEL_INITIAL_DIR = initialDir.trim();
-  } else {
-    delete env.BIREEL_INITIAL_DIR;
-  }
-
-  const { stdout } = await host.commands.execFile(
-    'powershell.exe',
-    ['-NoProfile', '-STA', '-Command', WINDOWS_FOLDER_PICKER_SCRIPT],
-    {
-      env,
-      windowsHide: true,
-      maxBuffer: 1024 * 1024,
-    },
-  );
-  return toSelection(stdout);
-}
-
 async function pickFolderMacOS(host: HostPlatform, initialDir?: string): Promise<string | null> {
   const startDir = await existingDirectory(initialDir);
   const args = MACOS_FOLDER_PICKER_SCRIPT.flatMap((line) => ['-e', line]);
@@ -162,12 +124,6 @@ async function pickFolderLinux(host: HostPlatform, initialDir?: string): Promise
     }
   }
   throw new FolderPickerUnavailableError();
-}
-
-function pickFolder(host: HostPlatform, initialDir?: string): Promise<string | null> {
-  if (host.platform === 'win32') return pickFolderWindows(host, initialDir);
-  if (host.platform === 'darwin') return pickFolderMacOS(host, initialDir);
-  return pickFolderLinux(host, initialDir);
 }
 
 function spawnDetached(
@@ -226,9 +182,30 @@ async function openBrowser(host: HostPlatform, url: string): Promise<void> {
 }
 
 export function createSystemDesktopShell(host: HostPlatform): DesktopShell {
+  const windowsPicker = host.platform === 'win32' ? createWindowsFolderPicker(host, PICKER_PROMPT) : null;
+  let pickInFlight = false;
+
   return {
-    pickFolder: (initialDir) => pickFolder(host, initialDir),
+    async pickFolder(initialDir) {
+      if (pickInFlight) {
+        throw new FolderPickerBusyError();
+      }
+      pickInFlight = true;
+      try {
+        if (windowsPicker) return await windowsPicker.pick(initialDir);
+        if (host.platform === 'darwin') return await pickFolderMacOS(host, initialDir);
+        return await pickFolderLinux(host, initialDir);
+      } finally {
+        pickInFlight = false;
+      }
+    },
+    warmupFolderPicker() {
+      windowsPicker?.warmup();
+    },
     openFolder: (folderPath) => openFolder(host, folderPath),
     openBrowser: (url) => openBrowser(host, url),
+    async dispose() {
+      await windowsPicker?.dispose();
+    },
   };
 }

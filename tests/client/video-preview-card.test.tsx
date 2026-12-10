@@ -2,66 +2,36 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppStoreProvider } from '../../src/client/appStore/index.js';
-import { VideoPreviewCard } from '../../src/client/components/workbench/VideoPreviewCard.js';
+import { WorkbenchPage } from '../../src/client/components/WorkbenchPage.js';
 import type { PublicSettings, SourceVideo } from '../../src/shared/types.js';
 import { loadedStore } from '../helpers/appStoreHarness.js';
-import { makeJob, makeSettings } from '../helpers/fakeAppStoreApi.js';
+import {
+  makeJob,
+  makeSettings,
+  makeSourceVideo,
+  makeUnconfiguredTranslationSettings,
+} from '../helpers/fakeAppStoreApi.js';
 import { chooseOption } from '../helpers/uiSelect.js';
 
-function makeVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
-  return {
-    videoId: 'vpcVideo001',
-    canonicalUrl: 'https://www.youtube.com/watch?v=vpcVideo001',
-    originalUrl: 'https://www.youtube.com/watch?v=vpcVideo001',
-    strippedPlaylist: false,
-    title: 'Preview Card Video',
-    channel: 'Card Channel',
-    thumbnailUrl: null,
-    durationSeconds: 60,
-    durationText: '01:00',
-    qualities: [
-      {
-        height: 1080,
-        orientation: 'landscape',
-        label: '1080p',
-        fps: 30,
-        estimatedSizeBytes: null,
-        estimatedSizeText: null,
-      },
-      {
-        height: 720,
-        orientation: 'landscape',
-        label: '720p',
-        fps: 30,
-        estimatedSizeBytes: null,
-        estimatedSizeText: null,
-      },
-    ],
-    defaultQualityHeight: 1080,
-    subtitleTracks: [
-      { id: 'manual:en', languageCode: 'en', languageName: 'English', origin: 'manual', isChinese: false },
-      { id: 'auto:zh-Hans', languageCode: 'zh-Hans', languageName: '中文（简体）', origin: 'auto', isChinese: true },
-    ],
-    defaultSubtitleTrackId: 'manual:en',
-    ...overrides,
-  };
-}
+const noApiKeySettings = makeUnconfiguredTranslationSettings();
 
-const noApiKeySettings = makeSettings({
-  translationConfigured: false,
-  deepseek: { hasApiKey: false, apiKeyMasked: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' },
-});
-
-async function renderCard(video: SourceVideo, settings: PublicSettings = makeSettings()) {
+async function renderInspectedCard(video: SourceVideo, settings: PublicSettings = makeSettings()) {
   const harness = await loadedStore({ settings });
-  const onJobCreated = vi.fn<() => void>();
   const onNavigateSettings = vi.fn<() => void>();
+  const user = userEvent.setup();
   render(
     <AppStoreProvider store={harness.store}>
-      <VideoPreviewCard video={video} onJobCreated={onJobCreated} onNavigateSettings={onNavigateSettings} />
+      <WorkbenchPage onNavigateSettings={onNavigateSettings} />
     </AppStoreProvider>,
   );
-  return { ...harness, onJobCreated, onNavigateSettings };
+
+  await user.type(await screen.findByLabelText('YouTube 视频链接'), video.canonicalUrl);
+  await user.click(screen.getByRole('button', { name: '解析' }));
+  await waitFor(() => expect(harness.api.inspectVideo.calls).toHaveLength(1));
+  harness.api.inspectVideo.last().resolve(video);
+  await screen.findByRole('region', { name: '视频解析预览' });
+
+  return { ...harness, user, onNavigateSettings };
 }
 
 function qualitySelect() {
@@ -78,7 +48,7 @@ describe('VideoPreviewCard', () => {
   });
 
   it('starts from the Source Video defaults and groups Subtitle Tracks by Subtitle Origin', async () => {
-    await renderCard(makeVideo());
+    await renderInspectedCard(makeSourceVideo());
 
     expect(qualitySelect()).toHaveTextContent('1080p · 30fps');
     expect(subtitleSelect()).toHaveTextContent('[人工] English');
@@ -88,8 +58,8 @@ describe('VideoPreviewCard', () => {
   });
 
   it('falls back to video-only without subtitles and disables download without any Video Quality', async () => {
-    await renderCard(
-      makeVideo({ subtitleTracks: [], defaultSubtitleTrackId: null, qualities: [], defaultQualityHeight: null }),
+    await renderInspectedCard(
+      makeSourceVideo({ subtitleTracks: [], defaultSubtitleTrackId: null, qualities: [], defaultQualityHeight: null }),
     );
 
     expect(subtitleSelect()).toHaveTextContent('不下载字幕（仅下载视频）');
@@ -98,8 +68,7 @@ describe('VideoPreviewCard', () => {
   });
 
   it('blocks a translating download without a DeepSeek API Key until a Chinese Subtitle is chosen', async () => {
-    const user = userEvent.setup();
-    const { api, onNavigateSettings } = await renderCard(makeVideo(), noApiKeySettings);
+    const { api, user, onNavigateSettings } = await renderInspectedCard(makeSourceVideo(), noApiKeySettings);
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
@@ -121,8 +90,7 @@ describe('VideoPreviewCard', () => {
   });
 
   it('lets a video-only download through without a DeepSeek API Key once the missing-key error is shown', async () => {
-    const user = userEvent.setup();
-    const { api } = await renderCard(makeVideo(), noApiKeySettings);
+    const { api, user } = await renderInspectedCard(makeSourceVideo(), noApiKeySettings);
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('无法翻译非中文字幕');
@@ -136,15 +104,14 @@ describe('VideoPreviewCard', () => {
   });
 
   it('shows a createJob failure and clears it when the Video Quality or Subtitle Track changes', async () => {
-    const user = userEvent.setup();
-    const { api, onJobCreated } = await renderCard(makeVideo());
+    const { api, user } = await renderInspectedCard(makeSourceVideo());
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
     await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
     api.createJob.last().reject(new Error('下载目录不可写'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('下载目录不可写');
-    expect(onJobCreated).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: '视频解析预览' })).toBeInTheDocument();
 
     await chooseOption(user, qualitySelect(), /720p/);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -158,10 +125,9 @@ describe('VideoPreviewCard', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('creates the Job with the chosen Video Quality and Subtitle Track and reports it', async () => {
-    const user = userEvent.setup();
-    const video = makeVideo();
-    const { api, onJobCreated } = await renderCard(video);
+  it('creates the Job with the chosen Video Quality and Subtitle Track and clears the preview', async () => {
+    const video = makeSourceVideo();
+    const { api, user } = await renderInspectedCard(video);
 
     await chooseOption(user, qualitySelect(), /720p/);
     await chooseOption(user, subtitleSelect(), '不下载字幕（仅下载视频）');
@@ -170,6 +136,6 @@ describe('VideoPreviewCard', () => {
     await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
     expect(api.createJob.last().args[0]).toEqual({ video, qualityHeight: 720, subtitleTrack: null });
     api.createJob.last().resolve(makeJob('job-vpc-1', 'queued_download', 1));
-    await waitFor(() => expect(onJobCreated).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole('region', { name: '视频解析预览' })).toBeNull());
   });
 });

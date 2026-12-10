@@ -5,6 +5,7 @@ import type {
   JobSseEvent,
   JobStatus,
   PublicSettings,
+  SourceVideo,
   ToolCheck,
 } from '../../src/shared/types.js';
 
@@ -188,4 +189,50 @@ export function makeJob(id: string, status: JobStatus, revision: number, created
     completedAt: null,
     revision,
   };
+}
+
+export function makeSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
+  return {
+    videoId: 'vidDemo0001',
+    canonicalUrl: 'https://www.youtube.com/watch?v=vidDemo0001',
+    originalUrl: 'https://www.youtube.com/watch?v=vidDemo0001',
+    strippedPlaylist: false,
+    title: 'Preview Video',
+    channel: 'Demo Channel',
+    thumbnailUrl: null,
+    durationSeconds: 60,
+    durationText: '01:00',
+    qualities: [
+      {
+        height: 1080,
+        orientation: 'landscape',
+        label: '1080p',
+        fps: 30,
+        estimatedSizeBytes: null,
+        estimatedSizeText: null,
+      },
+      {
+        height: 720,
+        orientation: 'landscape',
+        label: '720p',
+        fps: 30,
+        estimatedSizeBytes: null,
+        estimatedSizeText: null,
+      },
+    ],
+    defaultQualityHeight: 1080,
+    subtitleTracks: [
+      { id: 'manual:en', languageCode: 'en', languageName: 'English', origin: 'manual', isChinese: false },
+      { id: 'auto:zh-Hans', languageCode: 'zh-Hans', languageName: '中文（简体）', origin: 'auto', isChinese: true },
+    ],
+    defaultSubtitleTrackId: 'manual:en',
+    ...overrides,
+  };
+}
+
+export function makeUnconfiguredTranslationSettings(): PublicSettings {
+  return makeSettings({
+    translationConfigured: false,
+    deepseek: { hasApiKey: false, apiKeyMasked: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' },
+  });
 }

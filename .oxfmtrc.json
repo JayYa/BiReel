@@ -16,8 +16,10 @@
     "dist/**",
     "coverage/**",
     "node_modules/**",
-    ".claude/skills/impeccable/**",
-    ".agents/skills/impeccable/**",
+    ".claude/skills/*",
+    "!.claude/skills/verify-bireel",
+    ".agents/skills/*",
+    "!.agents/skills/verify-bireel",
     ".claude/agents/impeccable-*.md"
   ]
 }

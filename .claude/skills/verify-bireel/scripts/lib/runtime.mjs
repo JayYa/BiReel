@@ -8,7 +8,8 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const SCRATCH_ROOT = path.join(os.tmpdir(), 'bireel-verify');
 const EVIDENCE_ROOT = path.join(os.tmpdir(), 'bireel-verify-evidence');
 
-const argv = process.argv.slice(2);
+const rawArgv = process.argv.slice(2);
+const argv = rawArgv[0] === '--' ? rawArgv.slice(1) : rawArgv;
 export const command = argv[0];
 const rest = argv.slice(1);
 export const opts = {};

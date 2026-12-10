@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cleanGitEnv } from '../helpers/cleanGitEnv.js';
 
 const SCRIPT = resolve('scripts/check-file-size.mjs');
 const LIMIT_BYTES = 20_000;
@@ -10,7 +11,7 @@ const LIMIT_BYTES = 20_000;
 let repo: string;
 
 function git(...args: string[]): void {
-  execFileSync('git', args, { cwd: repo });
+  execFileSync('git', args, { cwd: repo, env: cleanGitEnv() });
 }
 
 async function write(relativePath: string, content: string | Buffer): Promise<void> {
@@ -25,7 +26,7 @@ async function stage(relativePath: string, content: string | Buffer): Promise<vo
 }
 
 function runHook(): { status: number | null; stderr: string } {
-  const result = spawnSync(process.execPath, [SCRIPT], { cwd: repo, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [SCRIPT], { cwd: repo, env: cleanGitEnv(), encoding: 'utf8' });
   return { status: result.status, stderr: result.stderr };
 }
 

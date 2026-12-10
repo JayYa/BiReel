@@ -3,13 +3,14 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cleanGitEnv } from '../helpers/cleanGitEnv.js';
 
 const SCRIPT = resolve('scripts/check-css-comments.mjs');
 
 let repo: string;
 
 function git(...args: string[]): void {
-  execFileSync('git', args, { cwd: repo });
+  execFileSync('git', args, { cwd: repo, env: cleanGitEnv() });
 }
 
 async function write(relativePath: string, content: string): Promise<void> {
@@ -19,7 +20,7 @@ async function write(relativePath: string, content: string): Promise<void> {
 }
 
 function runCheck(): { status: number | null; stderr: string } {
-  const result = spawnSync(process.execPath, [SCRIPT], { cwd: repo, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [SCRIPT], { cwd: repo, env: cleanGitEnv(), encoding: 'utf8' });
   return { status: result.status, stderr: result.stderr };
 }
 
@@ -60,5 +61,32 @@ describe('CSS comment check', () => {
     await write('dist/app.css', '/* built */\n');
 
     expect(runCheck()).toEqual({ status: 0, stderr: '' });
+  });
+
+  it('falls back to filesystem scanning when git cannot access the repository', async () => {
+    const brokenRepo = await mkdtemp(join(tmpdir(), 'bireel-css-fallback-'));
+    try {
+      await writeFile(join(brokenRepo, '.git'), 'gitdir: /nonexistent/worktree/gitdir\n');
+      await mkdir(join(brokenRepo, 'src'), { recursive: true });
+      await mkdir(join(brokenRepo, 'dist'), { recursive: true });
+      await mkdir(join(brokenRepo, 'node_modules', 'pkg'), { recursive: true });
+      await writeFile(join(brokenRepo, 'src', 'bad.css'), '/* comment */\n');
+      await writeFile(join(brokenRepo, 'dist', 'built.css'), '/* ignored */\n');
+      await writeFile(join(brokenRepo, 'node_modules', 'pkg', 'lib.css'), '/* ignored */\n');
+
+      const result = spawnSync(process.execPath, [SCRIPT], {
+        cwd: brokenRepo,
+        env: cleanGitEnv(),
+        encoding: 'utf8',
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('1 comment found');
+      expect(result.stderr).toContain('src/bad.css:1');
+      expect(result.stderr).not.toContain('dist/built.css');
+      expect(result.stderr).not.toContain('node_modules');
+    } finally {
+      await rm(brokenRepo, { recursive: true, force: true });
+    }
   });
 });

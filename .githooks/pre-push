@@ -15,5 +15,7 @@ if [ "$saw_ref" -eq 1 ] && [ "$has_push" -eq 0 ]; then
   exit 0
 fi
 
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
+
 pnpm run knip
 pnpm run test

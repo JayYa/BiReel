@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const FALLBACK_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.claude', '.agents', '.codex', 'coverage']);
 
 export function findCssComments(source) {
   const lines = [];
@@ -34,12 +36,34 @@ export function findCssComments(source) {
   return lines;
 }
 
+function walkCssFiles(root, dir, results) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!FALLBACK_SKIP_DIRS.has(entry.name)) {
+        walkCssFiles(root, join(dir, entry.name), results);
+      }
+    } else if (entry.isFile() && entry.name.endsWith('.css')) {
+      results.push(relative(root, join(dir, entry.name)).replaceAll('\\', '/'));
+    }
+  }
+  return results;
+}
+
 function trackedCssFiles(cwd) {
-  const output = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.css'], {
-    cwd,
-    encoding: 'utf8',
-  });
-  return output.split('\0').filter((path) => path !== '' && existsSync(join(cwd, path)));
+  try {
+    const output = execFileSync(
+      'git',
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.css'],
+      {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    return output.split('\0').filter((path) => path !== '' && existsSync(join(cwd, path)));
+  } catch {
+    return walkCssFiles(cwd, cwd, []);
+  }
 }
 
 export function findCommentedCss({ cwd }) {

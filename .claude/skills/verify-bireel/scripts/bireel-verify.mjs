@@ -11,5 +11,7 @@ const commands = {
   paths: async () => console.log(JSON.stringify(paths(runId()), null, 2)),
 };
 if (!commands[command])
-  die('commands: launch | restart | doctor | browser <sub> | cleanup | paths   (all need --run <id>)');
+  die(
+    `${command ? `unknown command "${command}". ` : ''}commands: launch | restart | doctor | browser <goto|snapshot|text|screenshot|click|fill|press|wait|count|network> | cleanup | paths   (all need --run <id> or BIREEL_VERIFY_RUN)`,
+  );
 commands[command]().catch((err) => die(err.stack ?? String(err)));

@@ -31,7 +31,7 @@ The headless browser blocks every host except `127.0.0.1` and `localhost` (`--ho
 
 ## Helper
 
-Everything goes through one zero-dependency helper. It needs Node ≥ 22 and uses the global `fetch` and `WebSocket`:
+Everything goes through one zero-dependency helper (also exposed as `pnpm run verify:bireel <command> ...`). It needs Node ≥ 22 and uses the global `fetch` and `WebSocket`:
 
 ```bash
 node .claude/skills/verify-bireel/scripts/bireel-verify.mjs <command> --run <RUN_ID> [options]
@@ -182,3 +182,4 @@ Cleanup closes the browser through CDP `Browser.close`. Then it kills the browse
 
 - yt-dlp and ffmpeg are resolved from `PATH` or from custom paths in settings. In a plain run only their `--version` output is used. In a mock run the fake yt-dlp handles every yt-dlp call, while the real ffmpeg is only probed with `--version`, because the fake writes the merged file itself. If either tool is missing, the badge reads `环境待配置`.
 - Edge may open an `edge://` sync page target in the background. The helper ignores `edge://` and `chrome://` targets and pins the app page.
+- Inside a Windows sandbox where background processes cannot outlive or be reached across separate shell invocations, run `launch`, every `browser` step, and `cleanup` inside a single command or one Node driver script (with `try`/`finally` calling `cleanup`) rather than separate tool calls.

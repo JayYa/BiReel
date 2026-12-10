@@ -185,6 +185,45 @@ describe('appStore Job Commands', () => {
     await expect(deleting).rejects.toThrow('删除失败');
     expect(store.getSnapshot().jobs).toEqual([job]);
   });
+
+  it('tracks jobsLoaded across initial load failure, initial load success, and SSE snapshot', async () => {
+    const failed = setup();
+    expect(failed.store.getSnapshot().jobsLoaded).toBe(false);
+    const loading = failed.store.loadInitialData();
+    failed.api.fetchJobs.last().reject(new Error('network down'));
+    await loading;
+    expect(failed.store.getSnapshot().jobsLoaded).toBe(false);
+    expect(failed.store.getSnapshot().loadError).toBe('network down');
+
+    const viaSse = setup();
+    viaSse.store.start();
+    expect(viaSse.store.getSnapshot().jobsLoaded).toBe(false);
+    viaSse.jobEvents.emit({ type: 'snapshot', jobs: [], revision: 1 });
+    expect(viaSse.store.getSnapshot().jobsLoaded).toBe(true);
+
+    const { store } = await loadedStore();
+    expect(store.getSnapshot().jobsLoaded).toBe(true);
+  });
+
+  it('clears completed Jobs sequentially without deleting files and stops on the first failure', async () => {
+    const completed1 = makeJob('job-c1', 'completed', 1, '2026-01-03T00:00:00.000Z');
+    const active = makeJob('job-a1', 'downloading', 1, '2026-01-02T00:00:00.000Z');
+    const completed2 = makeJob('job-c2', 'completed', 1, '2026-01-01T00:00:00.000Z');
+    const { api, store } = await loadedStore({
+      jobs: { jobs: [completed1, active, completed2], revision: 1 },
+    });
+
+    const clearing = store.clearCompletedJobs();
+    expect(api.deleteJob.last().args).toEqual(['job-c1', { deleteFiles: false }]);
+    api.deleteJob.last().resolve({ ok: true, jobId: 'job-c1', deletedFiles: false });
+
+    await expect.poll(() => api.deleteJob.calls.length).toBe(2);
+    expect(api.deleteJob.last().args).toEqual(['job-c2', { deleteFiles: false }]);
+    api.deleteJob.last().reject(new Error('第二条删除失败'));
+
+    await expect(clearing).rejects.toThrow('第二条删除失败');
+    expect(store.getSnapshot().jobs).toEqual([active, completed2]);
+  });
 });
 
 describe('appStore helpers that leave shared state alone', () => {

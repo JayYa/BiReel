@@ -1,13 +1,14 @@
 import { AlertTriangle, Clapperboard, RotateCw } from 'lucide-react';
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { createApiClient } from './api.js';
 import { type AppStore, AppStoreProvider, createAppStore, useAppStore, useAppStoreSnapshot } from './appStore/index.js';
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
 import { SettingsPage } from './components/SettingsPage.js';
 import { WorkbenchPage } from './components/WorkbenchPage.js';
 import { ButtonIcon } from './components/ButtonIcon.js';
+import { useExternalStoreLifecycle } from './externalStoreLifecycle.js';
 
 export type NavTab = 'workbench' | 'settings';
 
@@ -16,42 +17,15 @@ export interface AppProps {
   initialTab?: NavTab;
 }
 
-interface ActiveStore {
-  apiBaseUrl: string;
-  store: AppStore;
-}
-
-function createStoreHolder() {
-  const listeners = new Set<() => void>();
-  let current: ActiveStore | null = null;
-  return {
-    getSnapshot: () => current,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    connect: (apiBaseUrl: string): (() => void) => {
-      const store = createAppStore({ api: createApiClient(apiBaseUrl) });
-      store.start();
-      current = { apiBaseUrl, store };
-      for (const listener of listeners) listener();
-      return () => store.dispose();
-    },
-  };
-}
-
-function useAppStoreLifecycle(apiBaseUrl: string): AppStore | null {
-  const [holder] = useState(createStoreHolder);
-  useEffect(() => holder.connect(apiBaseUrl), [holder, apiBaseUrl]);
-  const active = useSyncExternalStore(holder.subscribe, holder.getSnapshot);
-  return active?.apiBaseUrl === apiBaseUrl ? active.store : null;
+function connectAppStore(apiBaseUrl: string): AppStore {
+  const store = createAppStore({ api: createApiClient(apiBaseUrl) });
+  store.start();
+  return store;
 }
 
 export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
-  const store = useAppStoreLifecycle(apiBaseUrl);
+  const store = useExternalStoreLifecycle(apiBaseUrl, connectAppStore);
   if (!store) return null;
   return (
     <AppStoreProvider store={store}>

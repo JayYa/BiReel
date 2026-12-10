@@ -2,56 +2,37 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
-import { useRef, useState } from 'react';
-import type { Job, SourceVideo } from '../../shared/types.js';
-import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
-import { errorNotice } from '../api.js';
+import { useState } from 'react';
+import type { Job } from '../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
+import { JobDraftProvider, useJobDraft, useJobDraftSnapshot } from '../jobDraft/index.js';
+import { ButtonIcon } from './ButtonIcon.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 import { VideoPreviewCard } from './workbench/VideoPreviewCard.js';
-import { ButtonIcon } from './ButtonIcon.js';
 
 export interface WorkbenchPageProps {
   onNavigateSettings: () => void;
 }
 
 export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
+  return (
+    <JobDraftProvider>
+      <WorkbenchContent onNavigateSettings={onNavigateSettings} />
+    </JobDraftProvider>
+  );
+}
+
+function WorkbenchContent({ onNavigateSettings }: WorkbenchPageProps) {
   const store = useAppStore();
   const { environmentCheck } = useAppStoreSnapshot();
-  const [urlInput, setUrlInput] = useState('');
-  const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
+  const draft = useJobDraft();
+  const { urlInput, inspectError, preview } = useJobDraftSnapshot();
   const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
-  const [inspected, setInspected] = useState<{ inspectionId: number; video: SourceVideo } | null>(null);
-  const latestInspectionId = useRef(0);
 
   const missingTools: string[] = [];
   if (environmentCheck && !environmentCheck.ytDlp.available) missingTools.push('yt-dlp');
   if (environmentCheck && !environmentCheck.ffmpeg.available) missingTools.push('ffmpeg');
-
-  const handleInspect = async () => {
-    setInspectError(null);
-
-    const trimmed = urlInput.trim();
-    if (!trimmed) {
-      setInspectError(errorNoticeForCode(undefined, '请输入 YouTube 视频链接'));
-      return;
-    }
-
-    try {
-      const video = await store.inspectVideo(trimmed);
-      latestInspectionId.current += 1;
-      setInspected({ inspectionId: latestInspectionId.current, video });
-    } catch (err) {
-      setInspectError(errorNotice(err, '解析视频信息失败，请稍后重试'));
-    }
-  };
-
-  const handleJobCreated = (inspectionId: number) => {
-    if (inspectionId !== latestInspectionId.current) return;
-    setInspected(null);
-    setUrlInput('');
-  };
 
   const handleConfirmDelete = async (options: { deleteFiles: boolean }) => {
     if (!deleteTargetJob) {
@@ -74,13 +55,13 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
               type="text"
               placeholder="https://www.youtube.com/watch?v=…"
               value={urlInput}
-              onValueChange={setUrlInput}
+              onValueChange={draft.setUrlInput}
               autoComplete="off"
             />
             <Button
               type="submit"
-              data-variant={inspected ? undefined : 'solid'}
-              onClick={handleInspect}
+              data-variant={preview ? undefined : 'solid'}
+              onClick={draft.inspect}
               pendingAnnouncement="解析中"
             >
               <ButtonIcon icon={Search} />
@@ -115,13 +96,8 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
         </div>
       )}
 
-      {inspected && (
-        <VideoPreviewCard
-          key={inspected.inspectionId}
-          video={inspected.video}
-          onJobCreated={() => handleJobCreated(inspected.inspectionId)}
-          onNavigateSettings={onNavigateSettings}
-        />
+      {preview && (
+        <VideoPreviewCard key={preview.inspectionId} preview={preview} onNavigateSettings={onNavigateSettings} />
       )}
 
       <JobList

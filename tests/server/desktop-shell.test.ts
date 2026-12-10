@@ -57,6 +57,7 @@ describe('Folder picker on macOS', () => {
   it.each([
     [{ env: { LC_ALL: 'zh_CN.UTF-8', LANG: 'en_US.UTF-8' } }, PROMPT_ZH_HANS],
     [{ env: { LANG: 'zh_SG.UTF-8' } }, PROMPT_ZH_HANS],
+    [{ env: { LANG: 'zh-Hans-HK' } }, PROMPT_ZH_HANS],
     [{ env: { LANG: 'zh_TW.UTF-8' } }, PROMPT_ZH_HANT],
     [{ env: { LC_MESSAGES: 'zh_HK.UTF-8' } }, PROMPT_ZH_HANT],
     [{ env: { LANG: 'zh-Hant-MO' } }, PROMPT_ZH_HANT],

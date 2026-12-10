@@ -116,6 +116,9 @@ function buildWindowsWorkerScript(prompts: FolderPickerPrompts, iconPath?: strin
     "      string[] parts = normalized.Split('-');",
     '      if (parts.Length == 0 || parts[0] != "zh") return fallbackEn;',
     '      for (int i = 1; i < parts.Length; i++) {',
+    '        if (parts[i] == "hans") return zhHans;',
+    '      }',
+    '      for (int i = 1; i < parts.Length; i++) {',
     '        if (parts[i] == "hant" || parts[i] == "tw" || parts[i] == "hk" || parts[i] == "mo") return zhHant;',
     '      }',
     '      return zhHans;',
@@ -236,12 +239,8 @@ function parseWorkerResponse(line: string): WorkerResponse | null {
   }
 }
 
-export function createWindowsFolderPicker(
-  host: HostPlatform,
-  prompts: FolderPickerPrompts,
-  iconPath: string | undefined = resolveDefaultFolderPickerIconPath(),
-): WindowsFolderPicker {
-  const script = buildWindowsWorkerScript(prompts, iconPath);
+export function createWindowsFolderPicker(host: HostPlatform, prompts: FolderPickerPrompts): WindowsFolderPicker {
+  const script = buildWindowsWorkerScript(prompts, resolveDefaultFolderPickerIconPath());
   let session: WorkerSession | null = null;
   let pending: PendingRequest | null = null;
   let idleTimer: ClockTimer | null = null;

@@ -12,7 +12,7 @@ export const FOLDER_PICKER_PROMPTS: FolderPickerPrompts = {
   en: 'Select BiReel Default Download Folder',
 };
 
-const TRADITIONAL_CHINESE_SUBTAGS = new Set(['hant', 'tw', 'hk', 'mo']);
+const TRADITIONAL_CHINESE_REGIONS = new Set(['tw', 'hk', 'mo']);
 
 function normalizeLocale(raw: string | undefined): string {
   if (!raw) return '';
@@ -31,7 +31,8 @@ export function resolveFolderPickerPrompt(locale: string | undefined): string {
   if (!normalized) return FOLDER_PICKER_PROMPTS.en;
   const subtags = normalized.split('-');
   if (subtags[0] !== 'zh') return FOLDER_PICKER_PROMPTS.en;
-  if (subtags.some((tag) => TRADITIONAL_CHINESE_SUBTAGS.has(tag))) {
+  if (subtags.includes('hans')) return FOLDER_PICKER_PROMPTS.zhHans;
+  if (subtags.includes('hant') || subtags.some((tag) => TRADITIONAL_CHINESE_REGIONS.has(tag))) {
     return FOLDER_PICKER_PROMPTS.zhHant;
   }
   return FOLDER_PICKER_PROMPTS.zhHans;

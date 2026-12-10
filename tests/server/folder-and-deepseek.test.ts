@@ -108,7 +108,7 @@ describe('POST /api/settings/pick-folder', () => {
     expect(body.error).toContain('已有文件夹选择窗口');
   });
 
-  it('triggers folder picker warmup on POST /api/settings/pick-folder/warmup and disposes desktopShell on stop', async () => {
+  it('warms up the folder picker on POST /api/settings/pick-folder/warmup and cleans up when the server stops', async () => {
     const app = await createTestApp();
     harnesses.push(app);
 

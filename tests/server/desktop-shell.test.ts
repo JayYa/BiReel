@@ -190,21 +190,101 @@ describe('Folder picker on Windows', () => {
   });
 
   it('transparently restarts the helper and retries once when it crashes mid-request', async () => {
+    const secondSpawned = Promise.withResolvers<FakeChildProcess>();
+    const baseCommands = createFakeCommandRunner();
+    const commands = {
+      ...baseCommands,
+      spawn(command: string, args: readonly string[], options: Parameters<typeof baseCommands.spawn>[2]) {
+        const child = baseCommands.spawn(command, args, options);
+        if (baseCommands.children.length === 2) {
+          secondSpawned.resolve(required(baseCommands.children[1], 'second worker'));
+        }
+        return child;
+      },
+    };
+    const host = createFakeHostPlatform('win32', { commands });
+    const shell = createSystemDesktopShell(host);
+
+    shell.warmupFolderPicker();
+    const firstWorker = required(baseCommands.children[0], 'first worker');
+    wireFakeWindowsWorker(firstWorker, () => ({ crash: true }));
+
+    const pickPromise = shell.pickFolder('D:\\Start');
+    const secondWorker = await secondSpawned.promise;
+
+    expect(baseCommands.children).toHaveLength(2);
+    secondWorker.writeStdout(`${JSON.stringify({ id: 2, cancelled: false, path: 'D:\\Recovered' })}\n`);
+
+    await expect(pickPromise).resolves.toBe('D:\\Recovered');
+    await shell.dispose();
+  });
+
+  it('ignores late close events from an idle-retired worker so a replacement pick succeeds', async () => {
+    const clock = createFakeClock();
+    const host = createFakeHostPlatform('win32', { clock });
+    const shell = createSystemDesktopShell(host);
+
+    shell.warmupFolderPicker();
+    const retiredWorker = required(host.commands.children[0], 'retired worker');
+    await clock.advance(5 * 60 * 1000);
+    expect(retiredWorker.stdin.writableEnded).toBe(true);
+
+    const pickPromise = shell.pickFolder('D:\\Start');
+    const replacementWorker = required(host.commands.children[1], 'replacement worker');
+
+    retiredWorker.finish(0);
+    replacementWorker.writeStdout(`${JSON.stringify({ id: 1, cancelled: false, path: 'D:\\Replacement' })}\n`);
+
+    await expect(pickPromise).resolves.toBe('D:\\Replacement');
+    await shell.dispose();
+  });
+
+  it('recovers when the warmed worker stdin is already ended instead of hanging', async () => {
+    const secondSpawned = Promise.withResolvers<FakeChildProcess>();
+    const baseCommands = createFakeCommandRunner();
+    const commands = {
+      ...baseCommands,
+      spawn(command: string, args: readonly string[], options: Parameters<typeof baseCommands.spawn>[2]) {
+        const child = baseCommands.spawn(command, args, options);
+        if (baseCommands.children.length === 2) {
+          secondSpawned.resolve(required(baseCommands.children[1], 'second worker'));
+        }
+        return child;
+      },
+    };
+    const host = createFakeHostPlatform('win32', { commands });
+    const shell = createSystemDesktopShell(host);
+
+    shell.warmupFolderPicker();
+    const deadStdinWorker = required(baseCommands.children[0], 'dead stdin worker');
+    deadStdinWorker.stdin.end();
+
+    const pickPromise = shell.pickFolder('D:\\Start');
+    const secondWorker = await secondSpawned.promise;
+    secondWorker.writeStdout(`${JSON.stringify({ id: 2, cancelled: false, path: 'D:\\Alive' })}\n`);
+
+    await expect(pickPromise).resolves.toBe('D:\\Alive');
+    await shell.dispose();
+  });
+
+  it('does not retry when the helper stays alive and reports a script error', async () => {
     const host = createFakeHostPlatform('win32');
     const shell = createSystemDesktopShell(host);
 
     shell.warmupFolderPicker();
-    const firstWorker = required(host.commands.children[0], 'first worker');
-    wireFakeWindowsWorker(firstWorker, () => ({ crash: true }));
+    const worker = required(host.commands.children[0], 'windows worker');
+    const received = wireFakeWindowsWorker(worker, () => ({ cancelled: false, path: null }));
+    worker.stdin.removeAllListeners('data');
+    let requestCount = 0;
+    worker.stdin.on('data', () => {
+      requestCount += 1;
+      worker.writeStdout(`${JSON.stringify({ id: requestCount, error: 'Dialog failed' })}\n`);
+    });
 
-    const pickPromise = shell.pickFolder('D:\\Start');
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(host.commands.children).toHaveLength(2);
-    const secondWorker = required(host.commands.children[1], 'restarted worker');
-    secondWorker.writeStdout(`${JSON.stringify({ id: 2, cancelled: false, path: 'D:\\Recovered' })}\n`);
-
-    await expect(pickPromise).resolves.toBe('D:\\Recovered');
+    await expect(shell.pickFolder('D:\\Start')).rejects.toThrow('Dialog failed');
+    expect(requestCount).toBe(1);
+    expect(received).toHaveLength(0);
+    expect(host.commands.children).toHaveLength(1);
     await shell.dispose();
   });
 

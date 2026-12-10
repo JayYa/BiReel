@@ -19,6 +19,14 @@ interface PendingRequest {
   reject: (reason: unknown) => void;
 }
 
+interface WorkerSession {
+  child: ChildProcess;
+  stdoutBuffer: string;
+  stderrTail: string;
+}
+
+class WorkerCrashError extends Error {}
+
 export interface WindowsFolderPicker {
   warmup(): void;
   pick(initialDir?: string): Promise<string | null>;
@@ -185,18 +193,12 @@ function parseWorkerResponse(line: string): WorkerResponse | null {
   }
 }
 
-export function createWindowsFolderPicker(
-  host: HostPlatform,
-  prompt: string,
-  idleTimeoutMs = WINDOWS_PICKER_IDLE_TIMEOUT_MS,
-): WindowsFolderPicker {
+export function createWindowsFolderPicker(host: HostPlatform, prompt: string): WindowsFolderPicker {
   const script = buildWindowsWorkerScript(prompt);
-  let worker: ChildProcess | null = null;
+  let session: WorkerSession | null = null;
   let pending: PendingRequest | null = null;
   let idleTimer: ClockTimer | null = null;
   let nextRequestId = 0;
-  let stdoutBuffer = '';
-  let stderrTail = '';
   let disposed = false;
 
   const cancelIdleTimer = () => {
@@ -204,7 +206,7 @@ export function createWindowsFolderPicker(
     idleTimer = null;
   };
 
-  const stopWorkerGracefully = (child: ChildProcess, forceKill: boolean) => {
+  const stopWorker = (child: ChildProcess, { forceKill }: { forceKill: boolean }) => {
     try {
       child.stdin?.end();
     } catch {
@@ -233,26 +235,21 @@ export function createWindowsFolderPicker(
 
   const scheduleIdleTimer = () => {
     cancelIdleTimer();
-    if (!worker || pending || disposed) return;
+    if (!session || pending || disposed) return;
     const timer = host.clock.setTimeout(() => {
       idleTimer = null;
-      if (!worker || pending) return;
-      const idleChild = worker;
-      worker = null;
-      stdoutBuffer = '';
-      stderrTail = '';
-      stopWorkerGracefully(idleChild, false);
-    }, idleTimeoutMs);
+      if (!session || pending) return;
+      const idleChild = session.child;
+      session = null;
+      stopWorker(idleChild, { forceKill: false });
+    }, WINDOWS_PICKER_IDLE_TIMEOUT_MS);
     timer.unref();
     idleTimer = timer;
   };
 
-  const failPendingFromWorker = (child: ChildProcess, reason: Error) => {
-    if (worker === child) {
-      worker = null;
-      stdoutBuffer = '';
-      stderrTail = '';
-    }
+  const failPendingFromWorker = (child: ChildProcess, reason: WorkerCrashError) => {
+    if (session?.child !== child) return;
+    session = null;
     cancelIdleTimer();
     const current = pending;
     if (current) {
@@ -262,12 +259,12 @@ export function createWindowsFolderPicker(
   };
 
   const handleStdoutChunk = (child: ChildProcess, chunk: Buffer | string) => {
-    if (worker !== child) return;
-    stdoutBuffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-    let newlineIndex = stdoutBuffer.indexOf('\n');
+    if (session?.child !== child) return;
+    session.stdoutBuffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    let newlineIndex = session.stdoutBuffer.indexOf('\n');
     while (newlineIndex !== -1) {
-      const line = stdoutBuffer.slice(0, newlineIndex).trim();
-      stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1);
+      const line = session.stdoutBuffer.slice(0, newlineIndex).trim();
+      session.stdoutBuffer = session.stdoutBuffer.slice(newlineIndex + 1);
       if (line.length > 0 && pending) {
         const response = parseWorkerResponse(line);
         if (response && response.id === pending.id) {
@@ -283,16 +280,14 @@ export function createWindowsFolderPicker(
           }
         }
       }
-      newlineIndex = stdoutBuffer.indexOf('\n');
+      newlineIndex = session.stdoutBuffer.indexOf('\n');
     }
   };
 
   const ensureWorker = (): ChildProcess => {
-    if (worker && worker.exitCode === null && !worker.killed) {
-      return worker;
+    if (session && session.child.exitCode === null && !session.child.killed) {
+      return session.child;
     }
-    stdoutBuffer = '';
-    stderrTail = '';
     const child = host.commands.spawn(
       'powershell.exe',
       ['-NoProfile', '-NoLogo', '-NonInteractive', '-STA', '-Command', script],
@@ -302,26 +297,29 @@ export function createWindowsFolderPicker(
         windowsHide: true,
       },
     );
-    worker = child;
+    const nextSession: WorkerSession = { child, stdoutBuffer: '', stderrTail: '' };
+    session = nextSession;
 
     child.stdout?.on('data', (chunk: Buffer | string) => handleStdoutChunk(child, chunk));
     child.stderr?.on('data', (chunk: Buffer | string) => {
-      if (worker !== child) return;
+      if (session !== nextSession) return;
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-      stderrTail = `${stderrTail}${text}`.slice(-1024);
+      nextSession.stderrTail = `${nextSession.stderrTail}${text}`.slice(-1024);
     });
     child.stdin?.on('error', (err) => {
-      failPendingFromWorker(child, err instanceof Error ? err : new Error(String(err)));
+      const message = err instanceof Error ? err.message : String(err);
+      failPendingFromWorker(child, new WorkerCrashError(message));
     });
     child.on('error', (err) => {
-      failPendingFromWorker(child, err instanceof Error ? err : new Error(String(err)));
+      const message = err instanceof Error ? err.message : String(err);
+      failPendingFromWorker(child, new WorkerCrashError(message));
     });
     child.on('close', (code) => {
-      const detail = stderrTail.trim();
+      const detail = nextSession.stderrTail.trim();
       const message = detail
         ? `Windows 文件夹选择器进程异常退出（退出码 ${code ?? 'unknown'}）：${detail}`
         : `Windows 文件夹选择器进程异常退出（退出码 ${code ?? 'unknown'}）`;
-      failPendingFromWorker(child, new Error(message));
+      failPendingFromWorker(child, new WorkerCrashError(message));
     });
 
     scheduleIdleTimer();
@@ -339,13 +337,12 @@ export function createWindowsFolderPicker(
     return new Promise<string | null>((resolve, reject) => {
       pending = { id, resolve, reject };
       if (!child.stdin || child.stdin.writableEnded || child.stdin.destroyed) {
-        pending = null;
-        failPendingFromWorker(child, new Error('Windows 文件夹选择器输入流不可用'));
+        failPendingFromWorker(child, new WorkerCrashError('Windows 文件夹选择器输入流不可用'));
         return;
       }
       child.stdin.write(`${JSON.stringify(payload)}\n`, 'utf8', (err) => {
         if (err && pending?.id === id) {
-          failPendingFromWorker(child, err);
+          failPendingFromWorker(child, new WorkerCrashError(err.message));
         }
       });
     });
@@ -364,7 +361,7 @@ export function createWindowsFolderPicker(
       try {
         return await sendPickOnce(initialDir);
       } catch (err) {
-        if (disposed) throw err;
+        if (disposed || !(err instanceof WorkerCrashError)) throw err;
         return await sendPickOnce(initialDir);
       }
     },
@@ -372,10 +369,8 @@ export function createWindowsFolderPicker(
     async dispose() {
       disposed = true;
       cancelIdleTimer();
-      const activeChild = worker;
-      worker = null;
-      stdoutBuffer = '';
-      stderrTail = '';
+      const activeChild = session?.child ?? null;
+      session = null;
       const hadPending = pending !== null;
       if (pending) {
         const current = pending;
@@ -383,7 +378,7 @@ export function createWindowsFolderPicker(
         current.reject(new Error('Windows 文件夹选择器已停止'));
       }
       if (activeChild) {
-        stopWorkerGracefully(activeChild, hadPending);
+        stopWorker(activeChild, { forceKill: hadPending });
       }
     },
   };

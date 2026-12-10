@@ -1,6 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { isRecord } from '../shared/guards.js';
 import type { ClockTimer } from './clock.js';
+import type { FolderPickerPrompts } from './folderPickerLocale.js';
 import type { HostPlatform } from './hostPlatform.js';
 
 export const WINDOWS_PICKER_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -33,11 +36,27 @@ export interface WindowsFolderPicker {
   dispose(): Promise<void>;
 }
 
-function buildWindowsWorkerScript(prompt: string): string {
-  const escapedPrompt = prompt.replaceAll('"', '`"');
+function escapePowerShellSingleQuoted(value: string): string {
+  return value.replaceAll("'", "''");
+}
+
+function resolveDefaultFolderPickerIconPath(): string | undefined {
+  const candidates = [
+    path.resolve(import.meta.dirname, '../../dist/client/favicon.ico'),
+    path.resolve(import.meta.dirname, '../../public/favicon.ico'),
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+function buildWindowsWorkerScript(prompts: FolderPickerPrompts, iconPath?: string): string {
+  const escapedZhHans = escapePowerShellSingleQuoted(prompts.zhHans);
+  const escapedZhHant = escapePowerShellSingleQuoted(prompts.zhHant);
+  const escapedEn = escapePowerShellSingleQuoted(prompts.en);
+  const escapedIconPath = escapePowerShellSingleQuoted(iconPath ?? '');
   return [
     'Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"',
     'using System;',
+    'using System.Drawing;',
     'using System.IO;',
     'using System.Runtime.InteropServices;',
     'using System.Windows.Forms;',
@@ -91,6 +110,16 @@ function buildWindowsWorkerScript(prompt: string): string {
     '      if (!dpiAware) { try { SetProcessDPIAware(); } catch {} }',
     '      Application.EnableVisualStyles();',
     '    }',
+    '    public static string ResolvePrompt(string uiCultureName, string zhHans, string zhHant, string fallbackEn) {',
+    '      if (string.IsNullOrWhiteSpace(uiCultureName)) return fallbackEn;',
+    "      string normalized = uiCultureName.Trim().ToLowerInvariant().Replace('_', '-');",
+    "      string[] parts = normalized.Split('-');",
+    '      if (parts.Length == 0 || parts[0] != "zh") return fallbackEn;',
+    '      for (int i = 1; i < parts.Length; i++) {',
+    '        if (parts[i] == "hant" || parts[i] == "tw" || parts[i] == "hk" || parts[i] == "mo") return zhHant;',
+    '      }',
+    '      return zhHans;',
+    '    }',
     '    private static string PickModern(IntPtr ownerHandle, string title, string initialDir) {',
     '      IFileOpenDialog dialog = (IFileOpenDialog)(new FileOpenDialogRCW());',
     '      IShellItem initialItem = null;',
@@ -133,31 +162,45 @@ function buildWindowsWorkerScript(prompt: string): string {
     '        return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.SelectedPath : null;',
     '      }',
     '    }',
-    '    public static string Pick(string title, string initialDir) {',
-    '      using (Form owner = new Form()) {',
-    '        owner.TopMost = true;',
-    '        owner.ShowInTaskbar = false;',
-    '        owner.StartPosition = FormStartPosition.Manual;',
-    '        owner.Location = new System.Drawing.Point(-32000, -32000);',
-    '        owner.Size = new System.Drawing.Size(1, 1);',
-    '        owner.Opacity = 0;',
-    '        owner.Show();',
-    '        try {',
-    '          try {',
-    '            return PickModern(owner.Handle, title, initialDir);',
-    '          } catch {',
-    '            return PickLegacy(owner, title, initialDir);',
+    '    public static string Pick(string title, string initialDir, string iconPath) {',
+    '      Icon ownerIcon = null;',
+    '      try {',
+    '        using (Form owner = new Form()) {',
+    '          owner.TopMost = true;',
+    '          owner.ShowInTaskbar = false;',
+    '          owner.StartPosition = FormStartPosition.Manual;',
+    '          owner.Location = new System.Drawing.Point(-32000, -32000);',
+    '          owner.Size = new System.Drawing.Size(1, 1);',
+    '          owner.Opacity = 0;',
+    '          if (!string.IsNullOrEmpty(iconPath) && File.Exists(iconPath)) {',
+    '            try {',
+    '              ownerIcon = new Icon(iconPath);',
+    '              owner.Icon = ownerIcon;',
+    '            } catch {',
+    '              ownerIcon = null;',
+    '            }',
     '          }',
-    '        } finally {',
-    '          owner.Close();',
+    '          owner.Show();',
+    '          try {',
+    '            try {',
+    '              return PickModern(owner.Handle, title, initialDir);',
+    '            } catch {',
+    '              return PickLegacy(owner, title, initialDir);',
+    '            }',
+    '          } finally {',
+    '            owner.Close();',
+    '          }',
     '        }',
+    '      } finally {',
+    '        if (ownerIcon != null) ownerIcon.Dispose();',
     '      }',
     '    }',
     '  }',
     '}',
     '"@',
     '[BiReel.FolderPicker]::Init()',
-    `$prompt = "${escapedPrompt}"`,
+    `$prompt = [BiReel.FolderPicker]::ResolvePrompt([System.Globalization.CultureInfo]::CurrentUICulture.Name, '${escapedZhHans}', '${escapedZhHant}', '${escapedEn}')`,
+    `$iconPath = '${escapedIconPath}'`,
     '$utf8 = [System.Text.UTF8Encoding]::new($false)',
     '$reader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)',
     '$writer = [System.IO.StreamWriter]::new([Console]::OpenStandardOutput(), $utf8)',
@@ -168,7 +211,7 @@ function buildWindowsWorkerScript(prompt: string): string {
     '  $req = $line | ConvertFrom-Json',
     '  try {',
     '    $initialDir = if ($null -ne $req.initialDir) { [string]$req.initialDir } else { "" }',
-    '    $selected = [BiReel.FolderPicker]::Pick($prompt, $initialDir)',
+    '    $selected = [BiReel.FolderPicker]::Pick($prompt, $initialDir, $iconPath)',
     '    $hasPath = -not [string]::IsNullOrWhiteSpace($selected)',
     '    $res = @{ id = $req.id; cancelled = (-not $hasPath); path = $(if ($hasPath) { $selected } else { $null }) }',
     '  } catch {',
@@ -193,8 +236,12 @@ function parseWorkerResponse(line: string): WorkerResponse | null {
   }
 }
 
-export function createWindowsFolderPicker(host: HostPlatform, prompt: string): WindowsFolderPicker {
-  const script = buildWindowsWorkerScript(prompt);
+export function createWindowsFolderPicker(
+  host: HostPlatform,
+  prompts: FolderPickerPrompts,
+  iconPath: string | undefined = resolveDefaultFolderPickerIconPath(),
+): WindowsFolderPicker {
+  const script = buildWindowsWorkerScript(prompts, iconPath);
   let session: WorkerSession | null = null;
   let pending: PendingRequest | null = null;
   let idleTimer: ClockTimer | null = null;

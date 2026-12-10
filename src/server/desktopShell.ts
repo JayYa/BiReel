@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
+import { FOLDER_PICKER_PROMPTS, resolveHostFolderPickerPrompt } from './folderPickerLocale.js';
 import { createWindowsFolderPicker } from './windowsFolderPicker.js';
 
 export interface DesktopShell {
@@ -18,8 +19,6 @@ export const FOLDER_PICKER_BUSY = 'FOLDER_PICKER_BUSY';
 const FOLDER_PICKER_UNAVAILABLE_MESSAGE = '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
 const FOLDER_PICKER_BUSY_MESSAGE = '已有文件夹选择窗口正在打开，请先完成或关闭当前窗口';
 
-const PICKER_PROMPT = '选择 BiReel 默认下载目录';
-
 export class FolderPickerUnavailableError extends CodedError<typeof FOLDER_PICKER_UNAVAILABLE> {
   constructor(message = FOLDER_PICKER_UNAVAILABLE_MESSAGE) {
     super(FOLDER_PICKER_UNAVAILABLE, message);
@@ -32,16 +31,19 @@ export class FolderPickerBusyError extends CodedError<typeof FOLDER_PICKER_BUSY>
   }
 }
 
-const MACOS_FOLDER_PICKER_SCRIPT = [
-  'on run argv',
-  `set promptText to "${PICKER_PROMPT}"`,
-  'if (count of argv) > 0 then',
-  'return POSIX path of (choose folder with prompt promptText default location (POSIX file (item 1 of argv)))',
-  'else',
-  'return POSIX path of (choose folder with prompt promptText)',
-  'end if',
-  'end run',
-];
+function macosFolderPickerScript(prompt: string): string[] {
+  const escaped = prompt.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+  return [
+    'on run argv',
+    `set promptText to "${escaped}"`,
+    'if (count of argv) > 0 then',
+    'return POSIX path of (choose folder with prompt promptText default location (POSIX file (item 1 of argv)))',
+    'else',
+    'return POSIX path of (choose folder with prompt promptText)',
+    'end if',
+    'end run',
+  ];
+}
 
 const LINUX_PICKER_TOOLS = ['zenity', 'kdialog'] as const;
 
@@ -83,7 +85,8 @@ function toSelection(stdout: string): string | null {
 
 async function pickFolderMacOS(host: HostPlatform, initialDir?: string): Promise<string | null> {
   const startDir = await existingDirectory(initialDir);
-  const args = MACOS_FOLDER_PICKER_SCRIPT.flatMap((line) => ['-e', line]);
+  const prompt = resolveHostFolderPickerPrompt(host);
+  const args = macosFolderPickerScript(prompt).flatMap((line) => ['-e', line]);
   if (startDir) args.push(startDir);
   try {
     const { stdout } = await host.commands.execFile('osascript', args, {
@@ -96,23 +99,19 @@ async function pickFolderMacOS(host: HostPlatform, initialDir?: string): Promise
   }
 }
 
-function linuxPickerArgs(tool: (typeof LINUX_PICKER_TOOLS)[number], startDir: string): string[] {
+function linuxPickerArgs(tool: (typeof LINUX_PICKER_TOOLS)[number], startDir: string, prompt: string): string[] {
   if (tool === 'zenity') {
-    return [
-      '--file-selection',
-      '--directory',
-      `--title=${PICKER_PROMPT}`,
-      `--filename=${startDir.replace(/\/*$/, '/')}`,
-    ];
+    return ['--file-selection', '--directory', `--title=${prompt}`, `--filename=${startDir.replace(/\/*$/, '/')}`];
   }
-  return ['--getexistingdirectory', startDir, '--title', PICKER_PROMPT];
+  return ['--getexistingdirectory', startDir, '--title', prompt];
 }
 
 async function pickFolderLinux(host: HostPlatform, initialDir?: string): Promise<string | null> {
   const startDir = (await existingDirectory(initialDir)) ?? host.homedir;
+  const prompt = resolveHostFolderPickerPrompt(host);
   for (const tool of LINUX_PICKER_TOOLS) {
     try {
-      const { stdout } = await host.commands.execFile(tool, linuxPickerArgs(tool, startDir), {
+      const { stdout } = await host.commands.execFile(tool, linuxPickerArgs(tool, startDir, prompt), {
         maxBuffer: 1024 * 1024,
       });
       return toSelection(stdout);
@@ -182,7 +181,7 @@ async function openBrowser(host: HostPlatform, url: string): Promise<void> {
 }
 
 export function createSystemDesktopShell(host: HostPlatform): DesktopShell {
-  const windowsPicker = host.platform === 'win32' ? createWindowsFolderPicker(host, PICKER_PROMPT) : null;
+  const windowsPicker = host.platform === 'win32' ? createWindowsFolderPicker(host, FOLDER_PICKER_PROMPTS) : null;
   let pickInFlight = false;
 
   return {

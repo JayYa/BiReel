@@ -1,15 +1,33 @@
 import type { HostEnv, HostPlatform } from './hostPlatform.js';
 
-export interface FolderPickerPrompts {
-  readonly zhHans: string;
-  readonly zhHant: string;
-  readonly en: string;
+export interface FolderPickerDialogLabels {
+  readonly title: string;
+  readonly okButtonLabel: string;
+  readonly fileNameLabel: string;
 }
 
-export const FOLDER_PICKER_PROMPTS: FolderPickerPrompts = {
-  zhHans: '选择 BiReel 默认下载目录',
-  zhHant: '選擇 BiReel 預設下載目錄',
-  en: 'Select BiReel Default Download Folder',
+export interface FolderPickerLabelsByLocale {
+  readonly zhHans: FolderPickerDialogLabels;
+  readonly zhHant: FolderPickerDialogLabels;
+  readonly en: FolderPickerDialogLabels;
+}
+
+export const FOLDER_PICKER_LABELS: FolderPickerLabelsByLocale = {
+  zhHans: {
+    title: '选择 BiReel 默认下载目录',
+    okButtonLabel: '选择文件夹',
+    fileNameLabel: '文件夹:',
+  },
+  zhHant: {
+    title: '選擇 BiReel 預設下載目錄',
+    okButtonLabel: '選擇資料夾',
+    fileNameLabel: '資料夾:',
+  },
+  en: {
+    title: 'Select BiReel Default Download Folder',
+    okButtonLabel: 'Select Folder',
+    fileNameLabel: 'Folder:',
+  },
 };
 
 const TRADITIONAL_CHINESE_REGIONS = new Set(['tw', 'hk', 'mo']);
@@ -28,14 +46,14 @@ function normalizeLocale(raw: string | undefined): string {
 
 export function resolveFolderPickerPrompt(locale: string | undefined): string {
   const normalized = normalizeLocale(locale);
-  if (!normalized) return FOLDER_PICKER_PROMPTS.en;
+  if (!normalized) return FOLDER_PICKER_LABELS.en.title;
   const subtags = normalized.split('-');
-  if (subtags[0] !== 'zh') return FOLDER_PICKER_PROMPTS.en;
-  if (subtags.includes('hans')) return FOLDER_PICKER_PROMPTS.zhHans;
+  if (subtags[0] !== 'zh') return FOLDER_PICKER_LABELS.en.title;
+  if (subtags.includes('hans')) return FOLDER_PICKER_LABELS.zhHans.title;
   if (subtags.includes('hant') || subtags.some((tag) => TRADITIONAL_CHINESE_REGIONS.has(tag))) {
-    return FOLDER_PICKER_PROMPTS.zhHant;
+    return FOLDER_PICKER_LABELS.zhHant.title;
   }
-  return FOLDER_PICKER_PROMPTS.zhHans;
+  return FOLDER_PICKER_LABELS.zhHans.title;
 }
 
 function localeFromEnv(env: HostEnv): string | undefined {

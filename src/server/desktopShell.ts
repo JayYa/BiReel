@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import type { HostPlatform } from './hostPlatform.js';
 import { isRecord } from '../shared/guards.js';
 import { CodedError } from './codedError.js';
-import { FOLDER_PICKER_PROMPTS, resolveHostFolderPickerPrompt } from './folderPickerLocale.js';
+import { FOLDER_PICKER_LABELS, resolveHostFolderPickerPrompt } from './folderPickerLocale.js';
 import { createWindowsFolderPicker } from './windowsFolderPicker.js';
 
 export interface DesktopShell {
@@ -181,7 +181,7 @@ async function openBrowser(host: HostPlatform, url: string): Promise<void> {
 }
 
 export function createSystemDesktopShell(host: HostPlatform): DesktopShell {
-  const windowsPicker = host.platform === 'win32' ? createWindowsFolderPicker(host, FOLDER_PICKER_PROMPTS) : null;
+  const windowsPicker = host.platform === 'win32' ? createWindowsFolderPicker(host, FOLDER_PICKER_LABELS) : null;
   let pickInFlight = false;
 
   return {

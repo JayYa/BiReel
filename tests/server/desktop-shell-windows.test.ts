@@ -101,7 +101,7 @@ describe('Folder picker on Windows', () => {
     await shell.dispose();
   });
 
-  it('resolves the Windows dialog title from CurrentUICulture and loads the shared BiReel icon', async () => {
+  it('resolves the Windows dialog labels from preferred user language, loads the shared BiReel icon, and brings the dialog to the foreground', async () => {
     const host = createFakeHostPlatform('win32');
     const shell = createSystemDesktopShell(host);
 
@@ -109,11 +109,21 @@ describe('Folder picker on Windows', () => {
     const { args } = required(host.commands.commands[0], 'picker command');
     const script = required(args[args.length - 1], 'powershell script');
 
+    expect(script).toContain('User Profile');
+    expect(script).toContain('CurrentCulture');
     expect(script).toContain('CurrentUICulture');
     expect(script).toContain(PROMPT_ZH_HANS);
     expect(script).toContain(PROMPT_ZH_HANT);
     expect(script).toContain(PROMPT_EN);
+    expect(script).toContain('SetOkButtonLabel');
+    expect(script).toContain('SetFileNameLabel');
+    expect(script).toContain('选择文件夹');
     expect(script).toContain('owner.Icon');
+    expect(script).toContain('WM_SETICON');
+    expect(script).toContain('GetLastActivePopup');
+    expect(script).toContain('SetWindowPos');
+    expect(script).toContain('SetForegroundWindow');
+    expect(script).toContain('AttachThreadInput');
     expect(script).toContain('favicon.ico');
 
     const repoIconPath = path.resolve(import.meta.dirname, '../../public/favicon.ico');

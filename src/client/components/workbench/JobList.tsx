@@ -46,16 +46,16 @@ export interface JobListProps {
 
 export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: JobListProps) {
   const store = useAppStore();
-  const { jobs, jobCommandErrors, settings, loadError } = useAppStoreSnapshot();
-  const loaded = settings !== null || loadError !== null;
+  const { jobs, jobsLoaded, jobCommandErrors, loadError } = useAppStoreSnapshot();
+  const loaded = jobsLoaded || loadError !== null;
   const [clearOpen, setClearOpen] = useState(false);
   const sorted = sortJobsForAttention(jobs);
-  const completed = jobs.filter((job) => job.status === 'completed');
+  const completedCount = jobs.filter((job) => job.status === 'completed').length;
   const listRef = useRef<HTMLDivElement>(null);
   useArrivalAnimation(
     listRef,
     sorted.map((job) => job.id),
-    settings !== null,
+    jobsLoaded,
   );
 
   return (
@@ -99,23 +99,19 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
         </div>
       )}
 
-      {loaded && completed.length >= 2 && (
+      {loaded && completedCount >= 2 && (
         <div className="jobs-foot">
           <Button data-variant="ghost" onClick={() => setClearOpen(true)}>
-            清除已完成（{formatCount(completed.length)}）
+            清除已完成（{formatCount(completedCount)}）
           </Button>
         </div>
       )}
 
       <ClearCompletedDialog
         open={clearOpen}
-        count={completed.length}
+        count={completedCount}
         onClose={() => setClearOpen(false)}
-        onConfirm={async () => {
-          for (const job of completed) {
-            await store.deleteJob(job.id, { deleteFiles: false });
-          }
-        }}
+        onConfirm={() => store.clearCompletedJobs()}
       />
     </section>
   );

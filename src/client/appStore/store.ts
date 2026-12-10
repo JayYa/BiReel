@@ -35,6 +35,7 @@ export interface AppStoreSnapshot {
   readonly settings: PublicSettings | null;
   readonly environmentCheck: EnvironmentCheckResult | null;
   readonly jobs: readonly Job[];
+  readonly jobsLoaded: boolean;
   readonly loadError: string | null;
   readonly jobCommandErrors: Readonly<Record<string, ErrorNotice>>;
   readonly translationConfigured: boolean;
@@ -56,6 +57,7 @@ export interface AppStore {
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
   clearJobCommandError: (jobId: string) => void;
   deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
+  clearCompletedJobs: () => Promise<void>;
   inspectVideo: (url: string) => Promise<InspectVideoResponse>;
   pickFolder: (initialDir?: string) => Promise<PickFolderResponse>;
   testDeepSeek: (payload: DeepSeekTestRequest) => Promise<DeepSeekTestResponse>;
@@ -84,6 +86,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     settings: null,
     environmentCheck: null,
     jobs: [],
+    jobsLoaded: false,
     loadError: null,
     jobCommandErrors: {},
     translationConfigured: true,
@@ -113,7 +116,10 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   const applyJobInput = (input: JobListInput) => {
     if (disposed) return;
     jobList = reduceJobList(jobList, input);
-    publish({ jobs: selectJobs(jobList) });
+    publish({
+      jobs: selectJobs(jobList),
+      ...(input.type === 'snapshot' ? { jobsLoaded: true } : {}),
+    });
   };
 
   const acceptSettings = (settings: PublicSettings) => {
@@ -158,6 +164,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
         initialLoadRevision === initialLoadRevisionAtStart && loadErrorRevision === loadErrorRevisionAtStart;
       publish({
         jobs: selectJobs(jobList),
+        jobsLoaded: true,
         ...(clearLoadError ? { loadError: null } : {}),
         ...(applySettings ? { settings } : {}),
         ...(environmentCheckRevision === environmentCheckRevisionAtStart ? { environmentCheck } : {}),
@@ -251,6 +258,15 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     async deleteJob(jobId, options) {
       await api.deleteJob(jobId, options);
       applyJobInput({ type: 'deleted', jobId });
+    },
+
+    async clearCompletedJobs() {
+      const completedIds = snapshot.jobs.filter((job) => job.status === 'completed').map((job) => job.id);
+      for (const jobId of completedIds) {
+        if (disposed) return;
+        await api.deleteJob(jobId, { deleteFiles: false });
+        applyJobInput({ type: 'deleted', jobId });
+      }
     },
 
     inspectVideo: (url) => api.inspectVideo(url),

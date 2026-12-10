@@ -5,7 +5,7 @@ Every page shares a top bar with the BiReel logo and name, a `主导航` navigat
 ## Sub-features
 
 - `shell-nav` switches between `工作台` and `设置`. The active button carries `aria-current="page"`.
-- `shell-badge-ready` shows the `环境就绪` button when both tools are available and DeepSeek is configured. Needs a DeepSeek key, so it is manual-only here.
+- `shell-badge-ready` shows the `环境就绪` button when both tools are available and DeepSeek is configured. In a plain run it is unreachable without a real key; in a mock run it appears after saving the mock DeepSeek key ([translation](./translation.md)).
 - `shell-badge-translation` shows the `翻译未配置` button when both tools are available and no DeepSeek key is saved and neither tool is outdated. This is the usual baseline state of a verify run.
 - `shell-badge-outdated` shows a `工具可更新` button when a tool is usable but outdated. Choosing it opens settings. It is the baseline instead of `翻译未配置` whenever the machine's yt-dlp is behind the latest GitHub release (or, with GitHub unreachable, dated more than 60 days ago) or its ffmpeg is older than 5.0. Otherwise it cannot be reached here and is manual-only.
 - `shell-badge-missing` shows a `环境待配置` button when a tool is missing. Choosing it opens settings.

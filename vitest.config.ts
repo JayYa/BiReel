@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     globals: false,
     maxWorkers: '50%',
+    testTimeout: 15_000,
     setupFiles: ['./tests/setup.ts'],
     projects: [
       {
@@ -13,7 +14,6 @@ export default defineConfig({
         test: {
           name: 'client',
           environment: 'jsdom',
-          testTimeout: 15_000,
           include: ['tests/client/**/*.test.{ts,tsx}'],
         },
       },

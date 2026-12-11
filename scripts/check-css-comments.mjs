@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const FALLBACK_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.claude', '.agents', '.codex', 'coverage']);
+const FALLBACK_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.agents', '.codex', 'coverage']);
 
 export function findCssComments(source) {
   const lines = [];

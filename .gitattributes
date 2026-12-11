@@ -12,9 +12,7 @@ yarn.lock linguist-generated
 *.map linguist-generated
 *.snap linguist-generated
 dist/** linguist-generated
-.claude/skills/impeccable/** linguist-generated
 .agents/skills/impeccable/** linguist-generated
-.claude/agents/impeccable-*.md linguist-generated
 
 *.otf binary
 .impeccable/design.json linguist-generated

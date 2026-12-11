@@ -6,7 +6,7 @@ Source reviewed at: 27fe77d
 
 ## Baseline preconditions
 
-- Launch with `node .claude/skills/verify-bireel/scripts/bireel-verify.mjs launch --run $RUN` using a fresh `RUN_ID`. Add `--mock-upstreams` for the features marked **mock run** below.
+- Launch with `node .agents/skills/verify-bireel/scripts/bireel-verify.mjs launch --run $RUN` using a fresh `RUN_ID`. Add `--mock-upstreams` for the features marked **mock run** below.
 - The run has its own data dir and download dir under `<os.tmpdir()>/bireel-verify/$RUN/`. `settings.json` is seeded only with `defaultDownloadDir`, which points at that download dir. There is no DeepSeek key, the cookie source is `不使用`, there are no custom tool paths, and there are no jobs.
 - `doctor --run $RUN` exits 0.
 - Never drive an instance that this verification run did not start.
@@ -17,7 +17,7 @@ The app must never reach the real YouTube or DeepSeek. Features that would are d
 
 ## Driving conventions
 
-- Set `B="node .claude/skills/verify-bireel/scripts/bireel-verify.mjs browser --run $RUN"` and run commands from the repo root.
+- Set `B="node .agents/skills/verify-bireel/scripts/bireel-verify.mjs browser --run $RUN"` and run commands from the repo root.
 - Start every recipe from the baseline state unless its preconditions say otherwise. Run `$B goto` to reset the page.
 - Use ARIA roles and exact accessible names with `--role`, `--name`, and `--within role:name`. Names are Chinese and must match exactly, including full-width punctuation such as `（` and `）`.
 - Use `wait` with a timeout instead of `sleep`.

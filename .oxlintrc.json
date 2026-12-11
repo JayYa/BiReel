@@ -5,15 +5,7 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": [
-    "dist/**",
-    "node_modules/**",
-    ".claude/skills/**",
-    "!.claude/skills/verify-bireel/**",
-    ".agents/skills/**",
-    "!.agents/skills/verify-bireel/**",
-    ".claude/agents/impeccable-*.md"
-  ],
+  "ignorePatterns": ["dist/**", "node_modules/**", ".agents/skills/**", "!.agents/skills/verify-bireel/**"],
   "rules": {
     "bireel/no-comments": "error",
     "bireel/no-definite-assignment": "error",

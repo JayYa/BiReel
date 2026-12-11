@@ -24,7 +24,7 @@
     "knip": "knip",
     "test": "vitest run --reporter=dot",
     "test:watch": "vitest",
-    "verify:bireel": "node .claude/skills/verify-bireel/scripts/bireel-verify.mjs",
+    "verify:bireel": "node .agents/skills/verify-bireel/scripts/bireel-verify.mjs",
     "check": "pnpm run format && pnpm run lint && pnpm run typecheck && pnpm run knip && pnpm run test"
   },
   "dependencies": {

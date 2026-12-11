@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "description": "BiReel - 面向个人用户的本地 YouTube 视频与双语字幕下载工具",
-  "packageManager": "pnpm@12.27.0",
+  "packageManager": "pnpm@12.28.0",
   "engines": {
-    "node": "26.14.0",
-    "pnpm": "12.27.0"
+    "node": "26.15.0",
+    "pnpm": "12.28.0"
   },
   "scripts": {
     "dev": "concurrently -k -n server,client -c cyan,magenta \"pnpm run dev:server\" \"pnpm run dev:client\"",
@@ -31,7 +31,7 @@
     "@ui-sdk/core": "0.1.0-beta.24",
     "@ui-sdk/react": "0.1.0-beta.24",
     "express": "5.3.0",
-    "lucide-react": "1.88.0",
+    "lucide-react": "1.89.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "subset-font": "2.10.0"
@@ -51,8 +51,8 @@
     "eventsource": "5.1.7",
     "jsdom": "31.0.1",
     "knip": "6.53.0",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "tsx": "4.23.15",
     "typescript": "7.0.2",

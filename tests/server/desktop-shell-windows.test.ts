@@ -120,7 +120,10 @@ describe('Folder picker on Windows', () => {
     expect(script).toContain('选择文件夹');
     expect(script).toContain('owner.Icon');
     expect(script).toContain('WM_SETICON');
-    expect(script).toContain('GetLastActivePopup');
+    expect(script).toContain('EnumThreadWindows');
+    expect(script).toContain('GW_OWNER');
+    expect(script).not.toContain('GetLastActivePopup');
+    expect(script).toContain('owner.TopMost = false');
     expect(script).toContain('SetWindowPos');
     expect(script).toContain('SetForegroundWindow');
     expect(script).toContain('AttachThreadInput');

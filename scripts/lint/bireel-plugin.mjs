@@ -144,6 +144,7 @@ const DEEP_MODULES = [
   { dir: 'src/server/environmentCheck', label: 'Environment Check' },
   { dir: 'src/server/settings', label: 'Settings' },
   { dir: 'src/server/subtitles', label: 'subtitles' },
+  { dir: 'src/server/desktopShell', label: 'Desktop Shell' },
   { dir: 'src/client/appStore', label: 'appStore' },
   { dir: 'src/client/settingsDraft', label: 'Settings Draft' },
   { dir: 'src/client/jobDraft', label: 'Job Draft' },

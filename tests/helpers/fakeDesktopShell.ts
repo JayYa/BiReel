@@ -1,4 +1,4 @@
-import type { DesktopShell } from '../../src/server/desktopShell.js';
+import type { DesktopShell } from '../../src/server/desktopShell/index.js';
 
 export interface DesktopShellCalls {
   pickFolderInitialDirs: Array<string | undefined>;

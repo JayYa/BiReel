@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type { FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
-import type { DesktopShell } from '../../src/server/desktopShell.js';
+import type { DesktopShell } from '../../src/server/desktopShell/index.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeDesktopShell, type DesktopShellCalls, type FakeDesktopShell } from './fakeDesktopShell.js';

@@ -8,8 +8,8 @@ function escapePowerShellSingleQuoted(value: string): string {
 
 function resolveDefaultFolderPickerIconPath(): string | undefined {
   const candidates = [
-    path.resolve(import.meta.dirname, '../../dist/client/favicon.ico'),
-    path.resolve(import.meta.dirname, '../../public/favicon.ico'),
+    path.resolve(import.meta.dirname, '../../../dist/client/favicon.ico'),
+    path.resolve(import.meta.dirname, '../../../public/favicon.ico'),
   ];
   return candidates.find((candidate) => fs.existsSync(candidate));
 }

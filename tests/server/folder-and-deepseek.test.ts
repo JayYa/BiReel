@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { FolderPickerBusyError, FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
+import { FolderPickerBusyError, FolderPickerUnavailableError } from '../../src/server/desktopShell/index.js';
 import { isApiErrorResponse, isDeepSeekTestResponse, isPickFolderResponse } from '../../src/shared/payloadGuards.js';
 import { readJson, required } from '../helpers/narrow.js';
 import {

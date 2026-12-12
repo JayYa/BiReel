@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
-import type { HostPlatform } from './hostPlatform.js';
-import { isRecord } from '../shared/guards.js';
-import { CodedError } from './codedError.js';
+import type { HostPlatform } from '../hostPlatform.js';
+import { isRecord } from '../../shared/guards.js';
+import { CodedError } from '../codedError.js';
 import { FOLDER_PICKER_LABELS, resolveHostFolderPickerPrompt } from './folderPickerLocale.js';
 import { createWindowsFolderPicker } from './windowsFolderPicker.js';
 
@@ -13,8 +13,8 @@ export interface DesktopShell {
   dispose(): Promise<void>;
 }
 
-export const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
-export const FOLDER_PICKER_BUSY = 'FOLDER_PICKER_BUSY';
+const FOLDER_PICKER_UNAVAILABLE = 'FOLDER_PICKER_UNAVAILABLE';
+const FOLDER_PICKER_BUSY = 'FOLDER_PICKER_BUSY';
 
 const FOLDER_PICKER_UNAVAILABLE_MESSAGE = '未检测到系统文件夹选择器（Linux 需安装 zenity 或 kdialog），请手动输入路径';
 const FOLDER_PICKER_BUSY_MESSAGE = '已有文件夹选择窗口正在打开，请先完成或关闭当前窗口';

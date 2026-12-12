@@ -1,11 +1,11 @@
 import type { ChildProcess } from 'node:child_process';
-import { isRecord } from '../shared/guards.js';
-import type { ClockTimer } from './clock.js';
+import { isRecord } from '../../shared/guards.js';
+import type { ClockTimer } from '../clock.js';
 import type { FolderPickerLabelsByLocale } from './folderPickerLocale.js';
-import type { HostPlatform } from './hostPlatform.js';
+import type { HostPlatform } from '../hostPlatform.js';
 import { buildWindowsWorkerScript } from './windowsFolderPickerScript.js';
 
-export const WINDOWS_PICKER_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const WINDOWS_PICKER_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const DISPOSE_KILL_GRACE_MS = 1000;
 
 interface WorkerResponse {
@@ -29,7 +29,7 @@ interface WorkerSession {
 
 class WorkerCrashError extends Error {}
 
-export interface WindowsFolderPicker {
+interface WindowsFolderPicker {
   warmup(): void;
   pick(initialDir?: string): Promise<string | null>;
   dispose(): Promise<void>;

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createSystemDesktopShell, FolderPickerBusyError } from '../../src/server/desktopShell.js';
+import { createSystemDesktopShell, FolderPickerBusyError } from '../../src/server/desktopShell/index.js';
 import { isRecord } from '../../src/shared/guards.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeCommandRunner, createFakeHostPlatform, type FakeChildProcess } from '../helpers/fakeHostPlatform.js';

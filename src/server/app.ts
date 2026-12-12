@@ -19,7 +19,7 @@ import type {
 } from '../shared/types.js';
 import { resolveCompanionExtensionDir } from './companionExtension.js';
 import { testDeepSeekConnection } from './deepseek.js';
-import { createSystemDesktopShell, type DesktopShell } from './desktopShell.js';
+import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
 import {
   createEnvironmentCheck,
   type EnvironmentCheck,

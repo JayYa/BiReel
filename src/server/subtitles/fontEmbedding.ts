@@ -11,23 +11,70 @@ export interface AssEmbeddedFont {
   data: Uint8Array;
 }
 
-const ASS_ESCAPE_GLYPHS = '｛｝⁠ ';
+const ASS_NON_BREAKING_SPACE = '\u00a0';
 const UUENCODE_LINE_LENGTH = 80;
+
+const SUBSET_FONT_OPTIONS = {
+  targetFormat: 'sfnt',
+  keepFeatures: [],
+  noHinting: true,
+  noLayoutClosure: true,
+  dropTables: ['GSUB', 'GPOS', 'GDEF', 'BASE', 'VORG', 'vmtx', 'vhea'],
+} as const;
+
+function collectAssRenderedChars(texts: readonly string[], extra = ''): string {
+  const chars = new Set<string>();
+  for (const raw of texts) {
+    for (const ch of raw) {
+      if (ch === '\r' || ch === '\n') {
+        continue;
+      }
+      if (ch === '{') {
+        chars.add('｛');
+      } else if (ch === '}') {
+        chars.add('｝');
+      } else if (ch === '\\') {
+        chars.add('\\');
+        chars.add('\u2060');
+      } else {
+        chars.add(ch);
+      }
+    }
+  }
+  for (const ch of extra) {
+    chars.add(ch);
+  }
+  return Array.from(chars).join('');
+}
 
 export async function subsetSubtitleFonts(
   fonts: SubtitleFontFiles,
   cues: readonly BilingualCue[],
 ): Promise<AssEmbeddedFont[]> {
-  const chineseText = cues.map((cue) => cue.translation).join('') + ASS_ESCAPE_GLYPHS;
-  const sourceText = cues.map((cue) => cue.text).join('') + ASS_ESCAPE_GLYPHS;
-  const [chinese, source] = await Promise.all([
-    subsetFont(fonts.chinese, chineseText, { targetFormat: 'sfnt' }),
-    subsetFont(fonts.source, sourceText, { targetFormat: 'sfnt' }),
-  ]);
-  return [
-    { fileName: 'SourceHanSansCN-Medium_0.otf', data: chinese },
-    { fileName: 'SourceSans3-Medium_0.otf', data: source },
-  ];
+  const chineseText = collectAssRenderedChars(
+    cues.map((cue) => cue.translation),
+    cues.length > 0 ? ASS_NON_BREAKING_SPACE : '',
+  );
+  const sourceText = collectAssRenderedChars(cues.map((cue) => cue.text));
+
+  const tasks: Array<Promise<AssEmbeddedFont>> = [];
+  if (chineseText.length > 0) {
+    tasks.push(
+      subsetFont(fonts.chinese, chineseText, SUBSET_FONT_OPTIONS).then((data) => ({
+        fileName: 'SourceHanSansCN-Medium_0.otf',
+        data,
+      })),
+    );
+  }
+  if (sourceText.length > 0) {
+    tasks.push(
+      subsetFont(fonts.source, sourceText, SUBSET_FONT_OPTIONS).then((data) => ({
+        fileName: 'SourceSans3-Medium_0.otf',
+        data,
+      })),
+    );
+  }
+  return Promise.all(tasks);
 }
 
 function uuencodeAssFont(data: Uint8Array): string[] {

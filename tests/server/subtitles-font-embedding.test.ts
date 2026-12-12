@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createSubtitleFontLoader, resolveSubtitleFontDir } from '../../src/server/subtitleFontFiles.js';
 import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
-import { assFontsSection, fontFamilyName } from '../helpers/assFonts.js';
+import { assFontsSection, fontFamilyName, fontTableTags } from '../helpers/assFonts.js';
 import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
 import { createFakeDeepSeek, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { required } from '../helpers/narrow.js';
@@ -48,6 +48,19 @@ describe('Bilingual Subtitle embedded fonts', () => {
 
     expect(required(short, 'short font').data.length).toBeLessThan(original.chinese.length / 100);
     expect(required(long, 'long font').data.length).toBeGreaterThan(required(short, 'short font').data.length);
+  });
+
+  it('strips unused OpenType layout and vertical metrics tables from embedded subsets', async () => {
+    const fonts = assFontsSection(await bilingualAss('这个工具可以下载视频和字幕。'));
+    const strippedTables = ['GSUB', 'GPOS', 'GDEF', 'BASE', 'VORG', 'vmtx', 'vhea'];
+    for (const font of fonts) {
+      const tags = fontTableTags(font.data);
+      for (const dropped of strippedTables) {
+        expect(tags).not.toContain(dropped);
+      }
+    }
+    const sourceFont = required(fonts[1], 'source font');
+    expect(sourceFont.data.length).toBeLessThan(4096);
   });
 });
 

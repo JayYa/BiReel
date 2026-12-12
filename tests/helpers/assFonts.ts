@@ -38,6 +38,16 @@ export function assFontsSection(ass: string): DecodedAssFont[] {
   return fonts.map((font) => ({ fileName: font.fileName, data: uudecode(font.encoded) }));
 }
 
+export function fontTableTags(font: Buffer): string[] {
+  const numTables = font.readUInt16BE(4);
+  const tags: string[] = [];
+  for (let table = 0; table < numTables; table += 1) {
+    const record = 12 + table * 16;
+    tags.push(font.toString('latin1', record, record + 4));
+  }
+  return tags;
+}
+
 export function fontFamilyName(font: Buffer): string {
   const numTables = font.readUInt16BE(4);
   for (let table = 0; table < numTables; table += 1) {

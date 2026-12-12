@@ -6,10 +6,23 @@ interface LineUnit {
 
 const NARROW_GLYPH_EMS = 0.6;
 const SPACE_EMS = 0.3;
-const WEAK_BREAK_PENALTY = 9;
+
+const SENTENCE_BREAK_PENALTY = 0;
+const CLAUSE_BREAK_PENALTY = 4;
+const OPENING_BREAK_PENALTY = 6;
+const SPACE_BREAK_PENALTY = 140;
+const WORD_BREAK_PENALTY = 160;
+const TRAILING_FUNCTION_WORD_EXTRA_PENALTY = 60;
+const LEADING_PARTICLE_EXTRA_PENALTY = 80;
+
 const CLOSING_PUNCTUATION = new Set(Array.from('，。、；：？！）》」』〉】”’…—,.;:?!)]%'));
 const OPENING_PUNCTUATION = new Set(Array.from('（《「『〈【“‘(['));
-const BREAK_AFTER_PUNCTUATION = new Set(Array.from('，。、；：？！,.;:?!'));
+const SENTENCE_END_PUNCTUATION = new Set(Array.from('。！？…!?.'));
+const CLAUSE_BREAK_PUNCTUATION = new Set(Array.from('，、；：—,;:'));
+const LEADING_PARTICLES = new Set(Array.from('的地得了着过吗呢吧啊呀嘛哦喔么们'));
+const TRAILING_FUNCTION_WORDS = new Set(Array.from('不没很最更太都就也还只再又把被给让对向从在这那每某一第'));
+
+const ZH_WORD_SEGMENTER = new Intl.Segmenter('zh-CN', { granularity: 'word' });
 
 function isWideGlyph(char: string): boolean {
   const code = char.codePointAt(0) ?? 0;
@@ -28,34 +41,92 @@ function glyphWidth(char: string): number {
   return isWideGlyph(char) ? 1 : NARROW_GLYPH_EMS;
 }
 
+function textWidth(text: string): number {
+  let width = 0;
+  for (const char of text) {
+    width += glyphWidth(char);
+  }
+  return width;
+}
+
+function lastCharOf(text: string): string {
+  return Array.from(text).at(-1) ?? '';
+}
+
+function firstCharOf(text: string): string {
+  return Array.from(text)[0] ?? '';
+}
+
+function isPureClosingPunctuation(segment: string): boolean {
+  for (const char of segment) {
+    if (!CLOSING_PUNCTUATION.has(char)) {
+      return false;
+    }
+  }
+  return segment.length > 0;
+}
+
+function isPureNarrowNonOpening(segment: string): boolean {
+  for (const char of segment) {
+    if (isWideGlyph(char) || OPENING_PUNCTUATION.has(char)) {
+      return false;
+    }
+  }
+  return segment.length > 0;
+}
+
 function splitIntoUnits(text: string): LineUnit[] {
   const units: LineUnit[] = [];
   let pendingSpace = false;
   let attachNext = false;
   let titleDepth = 0;
-  for (const char of text) {
-    if (/\s/.test(char)) {
+
+  for (const { segment } of ZH_WORD_SEGMENTER.segment(text)) {
+    if (/^\s+$/.test(segment)) {
       pendingSpace = units.length > 0;
       continue;
     }
+
     const previous = units.at(-1);
+    const prevLastChar = previous ? lastCharOf(previous.text) : '';
+    const firstChar = firstCharOf(segment);
+
     const joinsPrevious =
       previous !== undefined &&
       !pendingSpace &&
       (attachNext ||
-        CLOSING_PUNCTUATION.has(char) ||
-        (!isWideGlyph(char) && !OPENING_PUNCTUATION.has(char) && !isWideGlyph(Array.from(previous.text).at(-1) ?? '')));
+        isPureClosingPunctuation(segment) ||
+        (isPureNarrowNonOpening(segment) &&
+          !isWideGlyph(prevLastChar) &&
+          !SENTENCE_END_PUNCTUATION.has(prevLastChar) &&
+          !CLAUSE_BREAK_PUNCTUATION.has(prevLastChar)) ||
+        (isPureNarrowNonOpening(segment) && prevLastChar === '.' && /[0-9A-Za-z]/.test(firstChar)));
+
     if (previous && joinsPrevious) {
-      previous.text += char;
-      previous.width += glyphWidth(char);
+      previous.text += segment;
+      previous.width += textWidth(segment);
     } else {
-      units.push({ text: char, width: glyphWidth(char), spaceBefore: pendingSpace });
+      units.push({ text: segment, width: textWidth(segment), spaceBefore: pendingSpace });
     }
+
     pendingSpace = false;
-    titleDepth += char === '《' ? 1 : char === '》' ? -1 : 0;
-    attachNext = OPENING_PUNCTUATION.has(char) || titleDepth > 0;
+    for (const char of segment) {
+      if (char === '《') titleDepth += 1;
+      else if (char === '》') titleDepth = Math.max(0, titleDepth - 1);
+    }
+    const segLastChar = lastCharOf(segment);
+    attachNext = OPENING_PUNCTUATION.has(segLastChar) || titleDepth > 0;
   }
+
   return units;
+}
+
+function trailingStrippablePunctWidth(text: string): number {
+  const match = text.match(TRAILING_STRIP_PUNCT_RE);
+  if (!match || match[0].length >= text.length) {
+    return 0;
+  }
+  return textWidth(match[0]);
 }
 
 function lineWidth(units: readonly LineUnit[], start: number, end: number): number {
@@ -66,18 +137,40 @@ function lineWidth(units: readonly LineUnit[], start: number, end: number): numb
       width += unit.width + (index > start && unit.spaceBefore ? SPACE_EMS : 0);
     }
   }
-  return width;
+  const lastUnit = units[end - 1];
+  if (lastUnit) {
+    width -= trailingStrippablePunctWidth(lastUnit.text);
+  }
+  return Math.max(0, width);
 }
 
-function isStrongBreak(units: readonly LineUnit[], end: number): boolean {
+function breakPenalty(units: readonly LineUnit[], end: number): number {
   const next = units[end];
-  const lastChar = Array.from(units[end - 1]?.text ?? '').at(-1) ?? '';
-  return (
-    next === undefined ||
-    next.spaceBefore ||
-    BREAK_AFTER_PUNCTUATION.has(lastChar) ||
-    OPENING_PUNCTUATION.has(Array.from(next.text)[0] ?? '')
-  );
+  if (next === undefined) {
+    return 0;
+  }
+  const prev = units[end - 1];
+  const prevText = prev?.text ?? '';
+  const lastChar = lastCharOf(prevText);
+
+  if (SENTENCE_END_PUNCTUATION.has(lastChar)) {
+    return SENTENCE_BREAK_PENALTY;
+  }
+  if (CLAUSE_BREAK_PUNCTUATION.has(lastChar)) {
+    return CLAUSE_BREAK_PENALTY;
+  }
+  if (OPENING_PUNCTUATION.has(firstCharOf(next.text))) {
+    return OPENING_BREAK_PENALTY;
+  }
+
+  let penalty = next.spaceBefore ? SPACE_BREAK_PENALTY : WORD_BREAK_PENALTY;
+  if (LEADING_PARTICLES.has(firstCharOf(next.text))) {
+    penalty += LEADING_PARTICLE_EXTRA_PENALTY;
+  }
+  if (TRAILING_FUNCTION_WORDS.has(prevText)) {
+    penalty += TRAILING_FUNCTION_WORD_EXTRA_PENALTY;
+  }
+  return penalty;
 }
 
 function bestBreaks(units: readonly LineUnit[], lineCount: number, maxEms: number): number[] | null {
@@ -97,7 +190,7 @@ function bestBreaks(units: readonly LineUnit[], lineCount: number, maxEms: numbe
         if (before === Infinity || (width > maxEms && end - start > 1)) {
           continue;
         }
-        const penalty = isStrongBreak(units, end) ? 0 : WEAK_BREAK_PENALTY;
+        const penalty = breakPenalty(units, end);
         const cost = before + (width - target) ** 2 + penalty;
         const row = costs[line];
         if (row && cost < (row[end] ?? Infinity)) {
@@ -143,10 +236,24 @@ function breakParagraph(paragraph: string, maxEms: number): string[] {
   return [paragraph];
 }
 
+const TRAILING_STRIP_PUNCT_RE = /[，。、；：,;:]+$/;
+
+function addCjkLatinSpacing(text: string): string {
+  return text
+    .replace(/([\u3400-\u9fff\uf900-\ufaff])([A-Za-z0-9])/g, '$1 $2')
+    .replace(/([A-Za-z0-9%])([\u3400-\u9fff\uf900-\ufaff])/g, '$1 $2');
+}
+
+function stripTrailingLinePunctuation(line: string): string {
+  const stripped = line.replace(TRAILING_STRIP_PUNCT_RE, '').trimEnd();
+  return stripped.length > 0 ? stripped : line;
+}
+
 export function breakChineseLines(text: string, maxEms: number): string {
   return text
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .flatMap((paragraph) => breakParagraph(paragraph, maxEms))
+    .flatMap((paragraph) => breakParagraph(addCjkLatinSpacing(paragraph), maxEms))
+    .map(stripTrailingLinePunctuation)
     .join('\n');
 }

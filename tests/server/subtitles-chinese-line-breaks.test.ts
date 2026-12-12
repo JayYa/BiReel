@@ -23,18 +23,29 @@ describe('Bilingual Subtitle Chinese line breaking', () => {
     return chinese.split('\\N');
   }
 
-  it('keeps a translation that fits the canvas on one line', async () => {
-    expect(await chineseLines('这其实相当重要。', 'portrait')).toEqual(['这其实相当重要。']);
+  it('keeps a translation that fits the canvas on one line and strips trailing pause punctuation', async () => {
+    expect(await chineseLines('这其实相当重要。', 'portrait')).toEqual(['这其实相当重要']);
+    expect(await chineseLines('这太疯狂了！', 'portrait')).toEqual(['这太疯狂了！']);
+    expect(await chineseLines('有什么陷阱？', 'portrait')).toEqual(['有什么陷阱？']);
   });
 
-  it('breaks a long translation at punctuation instead of letting it run off the canvas', async () => {
+  it('adds spaces between Chinese and Latin/digits and breaks at punctuation without leaving trailing commas', async () => {
     expect(await chineseLines('任天堂悄悄发布了一则关于《时之笛》重制版的重大消息，', 'landscape')).toEqual([
-      '任天堂悄悄发布了一则关于',
-      '《时之笛》重制版的重大消息，',
+      '任天堂悄悄发布了一则关于《时之笛》重制版的重大消息',
+    ]);
+    expect(await chineseLines('任天堂今天悄悄发布了一则关于《时之笛》重制版的重大消息，', 'landscape')).toEqual([
+      '任天堂今天悄悄发布了一则关于',
+      '《时之笛》重制版的重大消息',
     ]);
     expect(await chineseLines('它被设计为Switch 2独占，这意味着它将以完整的', 'portrait')).toEqual([
-      '它被设计为Switch 2独占，',
+      '它被设计为 Switch 2 独占',
       '这意味着它将以完整的',
+    ]);
+    expect(await chineseLines('这在我的MacBook上稳定跑60帧，', 'landscape')).toEqual([
+      '这在我的 MacBook 上稳定跑 60 帧',
+    ]);
+    expect(await chineseLines('使用中，90%以上都会是这个模型。', 'landscape')).toEqual([
+      '使用中，90% 以上都会是这个模型',
     ]);
   });
 
@@ -43,12 +54,45 @@ describe('Bilingual Subtitle Chinese line breaking', () => {
     const lines = await chineseLines(translation, 'portrait');
 
     expect(lines.length).toBeGreaterThan(2);
-    expect(lines.join('').replaceAll(' ', '')).toBe(translation.replaceAll(' ', ''));
+    expect(lines.join('').replaceAll(/[ ，。]/g, '')).toBe(translation.replaceAll(/[ ，。]/g, ''));
     for (const line of lines) {
       expect(Array.from(line).length).toBeLessThanOrEqual(13);
       expect(line).not.toMatch(/^[，。》]|《$/);
+      expect(line).not.toMatch(/[，。、；：]$/);
     }
     expect(lines.some((line) => line.includes('Switch'))).toBe(true);
     expect(lines.some((line) => line.includes('HDR'))).toBe(true);
+  });
+
+  it('prefers sentence and clause punctuation over splitting a Chinese word near the midpoint', async () => {
+    expect(await chineseLines('OpenAI这次是真的回归了。这不是又一次失误。我一直在更用力地', 'landscape')).toEqual([
+      'OpenAI 这次是真的回归了',
+      '这不是又一次失误。我一直在更用力地',
+    ]);
+
+    expect(await chineseLines('那都结束了。我甚至不得不设置更多电脑，就为了不断看看', 'landscape')).toEqual([
+      '那都结束了。我甚至不得不设置更多电脑',
+      '就为了不断看看',
+    ]);
+
+    expect(await chineseLines('我真希望能在 T3 Code 的工作里用 Work OS，但它不适合', 'landscape')).toEqual([
+      '我真希望能在 T3 Code 的工作里用 Work OS',
+      '但它不适合',
+    ]);
+
+    const lines = await chineseLines('使用中，90%以上都会是这个模型来处理我的帖子。它就是我会', 'landscape');
+    expect(lines).toHaveLength(2);
+    expect(lines.some((line) => line.includes('模型'))).toBe(true);
+    expect(lines[0]).not.toMatch(/模$/);
+    expect(lines[0]).not.toMatch(/[，。]$/);
+  });
+
+  it('keeps Chinese words, version numbers, and URLs intact when wrapping without nearby punctuation', async () => {
+    const lines = await chineseLines('我迫不及待想把这款6.3模型生成的所有酷炫功能分享给你们看看', 'landscape');
+    expect(lines).toHaveLength(2);
+    expect(lines.some((line) => line.includes('6.3'))).toBe(true);
+    expect(lines.some((line) => line.includes('模型'))).toBe(true);
+    expect(lines.some((line) => line.includes('功能'))).toBe(true);
+    expect(lines[1]).not.toMatch(/^[的地得了着过]/);
   });
 });

@@ -27,7 +27,7 @@ export interface TranslateSubtitleCuesParams {
   onProgress: (progress: TranslationProgress) => void;
 }
 
-const BATCH_SIZE = 20;
+const BATCH_SIZE = 30;
 const BATCH_CONCURRENCY = 3;
 const CONTEXT_SIZE = 3;
 const REQUEST_TIMEOUT_MS = 45_000;
@@ -90,12 +90,12 @@ function buildTranslationMessages(params: {
     '你是一名专业视频字幕翻译专家，负责将外语视频字幕翻译为自然、准确、简洁的简体中文。',
     '要求：',
     '1. 仅翻译 TARGET_CUES_JSON 中的条目，前后文上下文仅用于理解语境与代词指代，切勿输出上下文条目。',
-    '2. 严格保持每条字幕的 index 编号与输入完全一一对应，不可合并、拆分、遗漏或重复任何编号。',
-    '3. 译文需符合口语与字幕阅读习惯，保留专有名词与技术术语的准确性，不要添加额外解释。',
+    '2. 严格保持每条字幕的 index 编号与输入完全一一对应，不可合并、拆分、遗漏或重复任何编号；严禁把前一条或后一条的内容提前或重复翻译到当前条目中。',
+    '3. 译文需符合地道中文口语与字幕阅读习惯，避免生硬直译和不必要的英文夹杂（如 literally 应意译而非保留英文）；遵循视频摘要中的术语统一译法，修正自动字幕中明显的语音识别同音错词，不要添加额外解释。',
     '4. 音效或画面标注译成中文并保留括号形式，例如 [Music] 译为 [音乐]、[Applause] 译为 [掌声]、(laughs) 译为 （笑）。',
     '5. 纯人名、数字、URL、代码、♪、emoji 这类条目原样返回。',
     '6. Yeah.、So— 这类短条目直接翻译，不要求补充上下文，也不与相邻条目合并。',
-    '7. 每条译文统一输出为一行，不要插入换行。',
+    '7. 每条译文统一输出为一行，不要插入换行；适当使用中文标点（逗号、句号等）清晰断句，便于字幕自然换行。',
     '8. 每条译文都不得返回空字符串；无需翻译时返回原文，译文与原文相同是合法的。',
     '9. 必须仅返回合法 JSON 对象，格式为：{"translations":[{"index":1,"text":"简体中文译文"}]}。',
   ].join('\n');
@@ -111,14 +111,14 @@ function buildTranslationMessages(params: {
 
   if (params.prevContext.length > 0) {
     sections.push(
-      '前文参考上下文（仅供语境理解，不要翻译输出）：\n' +
+      '前文上下文（勿输出）：\n' +
         params.prevContext.map((c) => `[${c.index}] ${c.text.replace(/\n+/g, ' ')}`).join('\n'),
     );
   }
 
   if (params.nextContext.length > 0) {
     sections.push(
-      '后文参考上下文（仅供语境理解，不要翻译输出）：\n' +
+      '后文上下文（勿输出）：\n' +
         params.nextContext.map((c) => `[${c.index}] ${c.text.replace(/\n+/g, ' ')}`).join('\n'),
     );
   }

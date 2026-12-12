@@ -1,7 +1,7 @@
 import { errorNoticeForCode, type ErrorNotice } from '../../shared/apiErrors.js';
 import { type JobCommandRejection, translationKeyCheck } from '../../shared/jobLifecycle.js';
 import { DEFAULT_DEEPSEEK_MODEL, type SourceVideo, type SubtitleTrack } from '../../shared/types.js';
-import { errorNotice } from '../api.js';
+import { type BiReelApiClient, errorNotice } from '../api.js';
 import type { AppStore, AppStoreSnapshot } from '../appStore/index.js';
 
 export const NO_SUBTITLE_VALUE = 'none';
@@ -35,8 +35,12 @@ export interface JobDraft {
   submit: () => Promise<void>;
 }
 
+export type JobDraftStore = Pick<AppStore, 'getSnapshot' | 'subscribe' | 'createJob'>;
+export type JobDraftApi = Pick<BiReelApiClient, 'inspectVideo'>;
+
 interface JobDraftOptions {
-  appStore: AppStore;
+  appStore: JobDraftStore;
+  api: JobDraftApi;
 }
 
 function resolveSelectedTrack(video: SourceVideo, selectedSubtitleId: string): SubtitleTrack | null {
@@ -73,7 +77,7 @@ function rejectionsEqual(a: JobCommandRejection | null, b: JobCommandRejection |
   return a.code === b.code && a.message === b.message;
 }
 
-export function createJobDraft({ appStore }: JobDraftOptions): JobDraft {
+export function createJobDraft({ appStore, api }: JobDraftOptions): JobDraft {
   const listeners = new Set<() => void>();
   let snapshot: JobDraftSnapshot = {
     urlInput: '',
@@ -154,7 +158,7 @@ export function createJobDraft({ appStore }: JobDraftOptions): JobDraft {
       }
 
       try {
-        const video = await appStore.inspectVideo(trimmed);
+        const video = await api.inspectVideo(trimmed);
         if (disposed || requestRevision !== inspectRevision) return;
         appliedInspectionId += 1;
         update({

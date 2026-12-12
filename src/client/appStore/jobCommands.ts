@@ -48,8 +48,13 @@ export function offeredJobCommands(job: Job, translationConfigured: boolean): Of
 
 export type ExecutableJobCommand = Exclude<JobCommand, 'delete'>;
 
+export type JobCommandApi = Pick<
+  BiReelApiClient,
+  'cancelJob' | 'retryJobDownload' | 'retryJobTranslation' | 'openVideoFolder'
+>;
+
 interface ExecutableJobCommandSpec {
-  execute: (api: BiReelApiClient, jobId: string) => Promise<JobListInput | null>;
+  execute: (api: JobCommandApi, jobId: string) => Promise<JobListInput | null>;
   fallbackError: string;
 }
 

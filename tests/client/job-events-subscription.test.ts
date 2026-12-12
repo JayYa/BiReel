@@ -1,18 +1,19 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { subscribeToJobEvents } from '../../src/client/appStore/index.js';
-import type { JobSseEvent } from '../../src/shared/types.js';
+import { createApiClient } from '../../src/client/api.js';
+import { type AppStore, createAppStore } from '../../src/client/appStore/index.js';
+import { createGatedApi, makeJob } from '../helpers/fakeAppStoreApi.js';
 import { listenOnFetchSafePort } from '../helpers/ports.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 describe('job events subscription', () => {
   let backend: TestAppHarness | null = null;
-  let unsubscribe: (() => void) | null = null;
+  let store: AppStore | null = null;
   let stubServer: http.Server | null = null;
 
   afterEach(async () => {
-    unsubscribe?.();
-    unsubscribe = null;
+    store?.dispose();
+    store = null;
     await backend?.cleanup();
     backend = null;
     const server = stubServer;
@@ -26,25 +27,37 @@ describe('job events subscription', () => {
   it('delivers the snapshot event from the server', async () => {
     const app = await createTestApp();
     backend = app;
-    const firstEvent = new Promise<JobSseEvent>((resolve) => {
-      unsubscribe = subscribeToJobEvents(`${app.baseUrl}/api/events`, resolve);
+    const api = createGatedApi();
+    store = createAppStore({
+      api: {
+        ...api.client,
+        getEventsUrl: () => createApiClient(app.baseUrl).getEventsUrl(),
+      },
     });
+    store.start();
 
-    await expect(firstEvent).resolves.toEqual({ type: 'snapshot', jobs: [], revision: 0 });
+    await expect.poll(() => store?.getSnapshot().jobsLoaded).toBe(true);
+    expect(store.getSnapshot().jobs).toEqual([]);
   });
 
   it('skips an event whose Job is malformed and keeps delivering later events', async () => {
+    const validJob = makeJob('job-2', 'queued_download', 1);
     const server = http.createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
       res.write(`event: job_updated\ndata: ${JSON.stringify({ type: 'job_updated', job: { id: 'job-1' } })}\n\n`);
-      res.write(`event: job_deleted\ndata: ${JSON.stringify({ type: 'job_deleted', jobId: 'job-1' })}\n\n`);
+      res.write(`event: job_updated\ndata: ${JSON.stringify({ type: 'job_updated', job: validJob })}\n\n`);
     });
     stubServer = server;
     const port = await listenOnFetchSafePort(server);
-    const firstEvent = new Promise<JobSseEvent>((resolve) => {
-      unsubscribe = subscribeToJobEvents(`http://127.0.0.1:${port}/api/events`, resolve);
+    const api = createGatedApi();
+    store = createAppStore({
+      api: {
+        ...api.client,
+        getEventsUrl: () => `http://127.0.0.1:${port}/api/events`,
+      },
     });
+    store.start();
 
-    await expect(firstEvent).resolves.toEqual({ type: 'job_deleted', jobId: 'job-1' });
+    await expect.poll(() => store?.getSnapshot().jobs).toEqual([validJob]);
   });
 });

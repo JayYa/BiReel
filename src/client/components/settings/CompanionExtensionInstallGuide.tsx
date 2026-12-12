@@ -1,17 +1,17 @@
 import { Button } from '@ui-sdk/react/button';
 import { AlertCircle, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
-import { useAppStore } from '../../appStore/index.js';
+import { useApiClient } from '../../apiClientContext.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
 export function CompanionExtensionInstallGuide() {
-  const store = useAppStore();
+  const api = useApiClient();
   const [openError, setOpenError] = useState<string | null>(null);
 
   const handleOpenFolder = async () => {
     setOpenError(null);
     try {
-      await store.openCompanionExtensionFolder();
+      await api.openCompanionExtensionFolder();
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : '打开扩展文件夹失败');
     }

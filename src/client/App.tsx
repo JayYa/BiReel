@@ -1,8 +1,9 @@
 import { AlertTriangle, Clapperboard, RotateCw } from 'lucide-react';
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
-import { useState } from 'react';
-import { createApiClient } from './api.js';
+import { useMemo, useState } from 'react';
+import { type BiReelApiClient, createApiClient } from './api.js';
+import { ApiClientProvider } from './ApiClientProvider.js';
 import { type AppStore, AppStoreProvider, createAppStore, useAppStore, useAppStoreSnapshot } from './appStore/index.js';
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
 import { SettingsPage } from './components/SettingsPage.js';
@@ -17,20 +18,23 @@ export interface AppProps {
   initialTab?: NavTab;
 }
 
-function connectAppStore(apiBaseUrl: string): AppStore {
-  const store = createAppStore({ api: createApiClient(apiBaseUrl) });
+function connectAppStore(api: BiReelApiClient): AppStore {
+  const store = createAppStore({ api });
   store.start();
   return store;
 }
 
 export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
-  const store = useExternalStoreLifecycle(apiBaseUrl, connectAppStore);
+  const api = useMemo(() => createApiClient(apiBaseUrl), [apiBaseUrl]);
+  const store = useExternalStoreLifecycle(api, connectAppStore);
   if (!store) return null;
   return (
-    <AppStoreProvider store={store}>
-      <AppShell key={apiBaseUrl} activeTab={activeTab} onSelectTab={setActiveTab} />
-    </AppStoreProvider>
+    <ApiClientProvider client={api}>
+      <AppStoreProvider store={store}>
+        <AppShell key={apiBaseUrl} activeTab={activeTab} onSelectTab={setActiveTab} />
+      </AppStoreProvider>
+    </ApiClientProvider>
   );
 }
 

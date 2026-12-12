@@ -102,7 +102,10 @@ describe('Settings Draft DeepSeek', () => {
 
   it('clears a pre-hydration test result and drops an in-flight test when initial hydration changes DeepSeek fields', async () => {
     const completedBeforeHydration = setup();
-    const firstDraft = createSettingsDraft({ appStore: completedBeforeHydration.store });
+    const firstDraft = createSettingsDraft({
+      appStore: completedBeforeHydration.store,
+      api: completedBeforeHydration.api.client,
+    });
     const firstLoad = completedBeforeHydration.store.loadInitialData();
     const firstTest = firstDraft.testDeepSeek();
     completedBeforeHydration.api.testDeepSeek
@@ -115,7 +118,10 @@ describe('Settings Draft DeepSeek', () => {
     expect(firstDraft.getSnapshot().deepSeekTestResult).toBeNull();
 
     const inFlightAcrossHydration = setup();
-    const secondDraft = createSettingsDraft({ appStore: inFlightAcrossHydration.store });
+    const secondDraft = createSettingsDraft({
+      appStore: inFlightAcrossHydration.store,
+      api: inFlightAcrossHydration.api.client,
+    });
     const secondLoad = inFlightAcrossHydration.store.loadInitialData();
     const secondTest = secondDraft.testDeepSeek();
     resolveInitialLoad(inFlightAcrossHydration.api, { settings: persistedSettings });
@@ -127,7 +133,10 @@ describe('Settings Draft DeepSeek', () => {
     expect(secondDraft.getSnapshot().deepSeekTestResult).toBeNull();
 
     const unchangedOnHydration = setup();
-    const thirdDraft = createSettingsDraft({ appStore: unchangedOnHydration.store });
+    const thirdDraft = createSettingsDraft({
+      appStore: unchangedOnHydration.store,
+      api: unchangedOnHydration.api.client,
+    });
     const thirdLoad = unchangedOnHydration.store.loadInitialData();
     thirdDraft.setBaseUrl('https://early.test');
     thirdDraft.setModel('early-model');
@@ -232,7 +241,10 @@ describe('Settings Draft Cookie Source', () => {
 
   it('clears a pre-hydration test result and drops an in-flight test when initial hydration changes Cookie Source fields', async () => {
     const completedBeforeHydration = setup();
-    const firstDraft = createSettingsDraft({ appStore: completedBeforeHydration.store });
+    const firstDraft = createSettingsDraft({
+      appStore: completedBeforeHydration.store,
+      api: completedBeforeHydration.api.client,
+    });
     const firstLoad = completedBeforeHydration.store.loadInitialData();
     const firstTest = firstDraft.testCookies();
     completedBeforeHydration.api.testCookies.last().resolve({ ok: true, mode: 'none', message: 'ok', latencyMs: 1 });
@@ -243,7 +255,10 @@ describe('Settings Draft Cookie Source', () => {
     expect(firstDraft.getSnapshot().cookieTestResult).toBeNull();
 
     const inFlightAcrossHydration = setup();
-    const secondDraft = createSettingsDraft({ appStore: inFlightAcrossHydration.store });
+    const secondDraft = createSettingsDraft({
+      appStore: inFlightAcrossHydration.store,
+      api: inFlightAcrossHydration.api.client,
+    });
     const secondLoad = inFlightAcrossHydration.store.loadInitialData();
     const secondTest = secondDraft.testCookies();
     resolveInitialLoad(inFlightAcrossHydration.api, { settings: persistedSettings });
@@ -253,7 +268,10 @@ describe('Settings Draft Cookie Source', () => {
     expect(secondDraft.getSnapshot().cookieTestResult).toBeNull();
 
     const unchangedOnHydration = setup();
-    const thirdDraft = createSettingsDraft({ appStore: unchangedOnHydration.store });
+    const thirdDraft = createSettingsDraft({
+      appStore: unchangedOnHydration.store,
+      api: unchangedOnHydration.api.client,
+    });
     const thirdLoad = unchangedOnHydration.store.loadInitialData();
     thirdDraft.setCookieMode('extension');
     thirdDraft.setYtDlpPath('/early/yt-dlp');
@@ -269,7 +287,7 @@ describe('Settings Draft Cookie Source', () => {
 describe('Settings Draft Cookie Source migration notice', () => {
   it('shows the notice from already-loaded settings, acknowledges it once, and dismisses it on a mode change', async () => {
     const { api, store } = await loadedStore({ settings: makeSettings({ cookieMigrationNotice: true }) });
-    const draft = createSettingsDraft({ appStore: store });
+    const draft = createSettingsDraft({ appStore: store, api: api.client });
     expect(draft.getSnapshot().showCookieMigrationNotice).toBe(true);
     expect(api.markCookieMigrationNoticeSeen.calls).toHaveLength(1);
 
@@ -286,7 +304,7 @@ describe('Settings Draft Cookie Source migration notice', () => {
 
   it('shows the notice once persisted settings arrive after the draft is created', async () => {
     const { api, store } = setup();
-    const draft = createSettingsDraft({ appStore: store });
+    const draft = createSettingsDraft({ appStore: store, api: api.client });
     const loading = store.loadInitialData();
     expect(draft.getSnapshot().showCookieMigrationNotice).toBe(false);
 

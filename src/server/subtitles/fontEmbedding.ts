@@ -1,9 +1,13 @@
 import subsetFont from 'subset-font';
-import type { BilingualCue } from './pipeline.js';
 
 export interface SubtitleFontFiles {
   chinese: Buffer;
   source: Buffer;
+}
+
+export interface SubtitleRenderedTexts {
+  chinese: string;
+  source: string;
 }
 
 export interface AssEmbeddedFont {
@@ -11,7 +15,6 @@ export interface AssEmbeddedFont {
   data: Uint8Array;
 }
 
-const ASS_NON_BREAKING_SPACE = '\u00a0';
 const UUENCODE_LINE_LENGTH = 80;
 
 const SUBSET_FONT_OPTIONS = {
@@ -22,53 +25,22 @@ const SUBSET_FONT_OPTIONS = {
   dropTables: ['GSUB', 'GPOS', 'GDEF', 'BASE', 'VORG', 'vmtx', 'vhea'],
 } as const;
 
-function collectAssRenderedChars(texts: readonly string[], extra = ''): string {
-  const chars = new Set<string>();
-  for (const raw of texts) {
-    for (const ch of raw) {
-      if (ch === '\r' || ch === '\n') {
-        continue;
-      }
-      if (ch === '{') {
-        chars.add('｛');
-      } else if (ch === '}') {
-        chars.add('｝');
-      } else if (ch === '\\') {
-        chars.add('\\');
-        chars.add('\u2060');
-      } else {
-        chars.add(ch);
-      }
-    }
-  }
-  for (const ch of extra) {
-    chars.add(ch);
-  }
-  return Array.from(chars).join('');
-}
-
 export async function subsetSubtitleFonts(
   fonts: SubtitleFontFiles,
-  cues: readonly BilingualCue[],
+  rendered: SubtitleRenderedTexts,
 ): Promise<AssEmbeddedFont[]> {
-  const chineseText = collectAssRenderedChars(
-    cues.map((cue) => cue.translation),
-    cues.length > 0 ? ASS_NON_BREAKING_SPACE : '',
-  );
-  const sourceText = collectAssRenderedChars(cues.map((cue) => cue.text));
-
   const tasks: Array<Promise<AssEmbeddedFont>> = [];
-  if (chineseText.length > 0) {
+  if (rendered.chinese.length > 0) {
     tasks.push(
-      subsetFont(fonts.chinese, chineseText, SUBSET_FONT_OPTIONS).then((data) => ({
+      subsetFont(fonts.chinese, rendered.chinese, SUBSET_FONT_OPTIONS).then((data) => ({
         fileName: 'SourceHanSansCN-Medium_0.otf',
         data,
       })),
     );
   }
-  if (sourceText.length > 0) {
+  if (rendered.source.length > 0) {
     tasks.push(
-      subsetFont(fonts.source, sourceText, SUBSET_FONT_OPTIONS).then((data) => ({
+      subsetFont(fonts.source, rendered.source, SUBSET_FONT_OPTIONS).then((data) => ({
         fileName: 'SourceSans3-Medium_0.otf',
         data,
       })),

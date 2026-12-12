@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createSubtitleFontLoader, resolveSubtitleFontDir } from '../../src/server/subtitleFontFiles.js';
 import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
-import { assFontsSection, fontFamilyName, fontTableTags } from '../helpers/assFonts.js';
+import { assFontsSection, fontFamilyName, fontHasCodePoint, fontTableTags } from '../helpers/assFonts.js';
 import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
 import { createFakeDeepSeek, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { required } from '../helpers/narrow.js';
@@ -61,6 +61,16 @@ describe('Bilingual Subtitle embedded fonts', () => {
     }
     const sourceFont = required(fonts[1], 'source font');
     expect(sourceFont.data.length).toBeLessThan(4096);
+  });
+
+  it('includes glyphs introduced by Chinese line breaking and ASS escaping', async () => {
+    const [chineseFont] = assFontsSection(await bilingualAss('使用AI{工具}'));
+    const data = required(chineseFont, 'chinese font').data;
+
+    expect(fontHasCodePoint(data, ' '.codePointAt(0) ?? 0)).toBe(true);
+    expect(fontHasCodePoint(data, '｛'.codePointAt(0) ?? 0)).toBe(true);
+    expect(fontHasCodePoint(data, '｝'.codePointAt(0) ?? 0)).toBe(true);
+    expect(fontHasCodePoint(data, '\u00a0'.codePointAt(0) ?? 0)).toBe(true);
   });
 });
 

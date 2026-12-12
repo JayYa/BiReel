@@ -3,10 +3,16 @@ import { breakChineseLines } from './chineseLineBreaks.js';
 import { formatAssFontsSection, type AssEmbeddedFont } from './fontEmbedding.js';
 import type { BilingualCue } from './pipeline.js';
 
-export interface RenderBilingualAssOptions {
+export interface PrepareBilingualAssOptions {
   title: string;
   orientation: VideoOrientation;
-  embeddedFonts: readonly AssEmbeddedFont[];
+}
+
+export interface PreparedBilingualAss {
+  headerLines: readonly string[];
+  dialogueLines: readonly string[];
+  chineseRenderedText: string;
+  sourceRenderedText: string;
 }
 
 function formatAssTimestamp(ms: number): string {
@@ -22,12 +28,11 @@ function formatAssTimestamp(ms: number): string {
   return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
 }
 
-function escapeAssText(rawText: string): string {
-  const normalized = rawText.replace(/\r\n?/g, '\n');
-  return normalized
+function escapeAssLines(rawText: string): string[] {
+  return rawText
+    .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((line) => line.replace(/\{/g, '｛').replace(/\}/g, '｝').replace(/\\/g, '\\\u2060'))
-    .join('\\N');
+    .map((line) => line.replace(/\{/g, '｛').replace(/\}/g, '｝').replace(/\\/g, '\\\u2060'));
 }
 
 function sanitizeAssHeaderValue(value: string): string {
@@ -143,12 +148,17 @@ function formatAssStyle(name: string, spec: AssStyleSpec): string {
   ].join(',');
 }
 
-export function renderBilingualAss(cues: readonly BilingualCue[], options: RenderBilingualAssOptions): string {
+const ASS_NON_BREAKING_SPACE = '\u00a0';
+
+export function prepareBilingualAss(
+  cues: readonly BilingualCue[],
+  options: PrepareBilingualAssOptions,
+): PreparedBilingualAss {
   const title = sanitizeAssHeaderValue(options.title);
   const profile = ASS_LAYOUT_PROFILES[options.orientation];
   const chineseLineEms = lineWidthInEms(profile, profile.zhMain);
 
-  const lines: string[] = [
+  const headerLines: string[] = [
     '[Script Info]',
     `Title: ${title}`,
     'ScriptType: v4.00+',
@@ -166,19 +176,38 @@ export function renderBilingualAss(cues: readonly BilingualCue[], options: Rende
     formatAssStyle('ZhMain', profile.zhMain),
     formatAssStyle('SourceSub', profile.sourceSub),
     '',
-    ...formatAssFontsSection(options.embeddedFonts),
+  ];
+
+  const dialogueLines: string[] = [
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
+  const chineseChunks: string[] = [];
+  const sourceChunks: string[] = [];
 
   for (const cue of cues) {
     const start = formatAssTimestamp(cue.startMs);
     const end = formatAssTimestamp(cue.endMs);
-    const zhText = escapeAssText(breakChineseLines(cue.translation, chineseLineEms));
-    const sourceText = escapeAssText(cue.text);
-    const dialogueText = `{${SOFT_EDGE}}${zhText}${bilingualSeparator(profile)}${sourceText}`;
-    lines.push(`Dialogue: 0,${start},${end},ZhMain,,0,0,0,,${dialogueText}`);
+    const zhLines = escapeAssLines(breakChineseLines(cue.translation, chineseLineEms));
+    const sourceLines = escapeAssLines(cue.text);
+    chineseChunks.push(...zhLines);
+    sourceChunks.push(...sourceLines);
+    const dialogueText = `{${SOFT_EDGE}}${zhLines.join('\\N')}${bilingualSeparator(profile)}${sourceLines.join('\\N')}`;
+    dialogueLines.push(`Dialogue: 0,${start},${end},ZhMain,,0,0,0,,${dialogueText}`);
   }
 
-  return `${lines.join('\n')}\n`;
+  if (cues.length > 0) {
+    chineseChunks.push(ASS_NON_BREAKING_SPACE);
+  }
+
+  return {
+    headerLines,
+    dialogueLines,
+    chineseRenderedText: chineseChunks.join(''),
+    sourceRenderedText: sourceChunks.join(''),
+  };
+}
+
+export function renderBilingualAss(prepared: PreparedBilingualAss, embeddedFonts: readonly AssEmbeddedFont[]): string {
+  return `${[...prepared.headerLines, ...formatAssFontsSection(embeddedFonts), ...prepared.dialogueLines].join('\n')}\n`;
 }

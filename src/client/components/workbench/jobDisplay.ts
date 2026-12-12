@@ -3,7 +3,6 @@ import {
   cancelTransition,
   deleteTransition,
   type JobCheck,
-  type JobCommandErrorCode,
   openVideoFolderTransition,
   optimisticClientFacts,
   retryDownloadTransition,
@@ -14,12 +13,7 @@ import type { ExecutableJobCommand } from '../../appStore/index.js';
 
 type JobCommand = ExecutableJobCommand | 'delete';
 
-interface JobCommandDisabledReason {
-  code: JobCommandErrorCode;
-  message: string;
-}
-
-type JobCommandAvailability = { disabled: false } | { disabled: true; reason: JobCommandDisabledReason };
+type JobCommandAvailability = { disabled: false } | { disabled: true; notice: ErrorNotice };
 
 type OfferedJobCommands = Partial<Record<JobCommand, JobCommandAvailability>>;
 
@@ -28,7 +22,7 @@ const ENABLED: JobCommandAvailability = { disabled: false };
 function offeredUnlessBlockedByMoreThanMissingKey(check: JobCheck): JobCommandAvailability | undefined {
   if (check.ok) return ENABLED;
   if (check.code === 'MISSING_DEEPSEEK_API_KEY') {
-    return { disabled: true, reason: { code: check.code, message: check.message } };
+    return { disabled: true, notice: errorNoticeForCode(check.code, check.message) };
   }
   return undefined;
 }
@@ -169,10 +163,6 @@ function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
     return `中文字幕（${originTag} · ${track.languageCode}）`;
   }
   return `双语翻译（${originTag} · ${track.languageCode}）`;
-}
-
-function disabledNotice(availability: JobCommandAvailability | undefined): ErrorNotice | null {
-  return availability?.disabled ? errorNoticeForCode(availability.reason.code, availability.reason.message) : null;
 }
 
 function clampFraction(value: number | null): number | null {
@@ -366,7 +356,7 @@ export function projectJobItem(
     : translationFailed
       ? offeredCommands.retryTranslation
       : undefined;
-  const notice = commandError ?? disabledNotice(failedRetry);
+  const notice = commandError ?? (failedRetry?.disabled ? failedRetry.notice : null);
   const downloadFailure = downloadFailed
     ? buildStageFailure(
         '下载',

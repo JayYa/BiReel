@@ -42,22 +42,24 @@ function commandReadyJob(status: JobStatus, overrides: Partial<Job> = {}): Job {
   });
 }
 
+function formatPresentedCommand(command: { readonly kind: string; readonly disabled: boolean }): string {
+  return command.disabled ? `${command.kind}:disabled` : command.kind;
+}
+
 function summarizePresentedCommands(view: ReturnType<typeof projectJobItem>): {
   bar: string[];
   stageRetry: string | null;
 } {
-  const bar = view.commands.map((command) => (command.disabled ? `${command.kind}:disabled` : command.kind));
+  const bar = view.commands.map(formatPresentedCommand);
   if (view.layout !== 'detailed') {
     return { bar, stageRetry: null };
   }
-  const failedRetry = view.stages
-    .filter((stage) => stage.mode === 'static' && stage.failure?.retryCommand)
-    .map((stage) => {
-      if (stage.mode !== 'static' || !stage.failure?.retryCommand) return '';
-      const retry = stage.failure.retryCommand;
-      return retry.disabled ? `${retry.kind}:disabled` : retry.kind;
-    })[0];
-  return { bar, stageRetry: failedRetry ?? null };
+  for (const stage of view.stages) {
+    if (stage.mode === 'static' && stage.failure?.retryCommand) {
+      return { bar, stageRetry: formatPresentedCommand(stage.failure.retryCommand) };
+    }
+  }
+  return { bar, stageRetry: null };
 }
 
 describe('sortJobsForAttention', () => {

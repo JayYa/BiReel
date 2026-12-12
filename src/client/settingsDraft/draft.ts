@@ -64,7 +64,7 @@ export type SettingsDraftApi = Pick<
   'pickFolder' | 'warmupFolderPicker' | 'testDeepSeek' | 'testCookies'
 >;
 
-interface SettingsDraftOptions {
+export interface SettingsDraftOptions {
   appStore: SettingsDraftStore;
   api: SettingsDraftApi;
 }
@@ -129,6 +129,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
     showCookieMigrationNotice: false,
   };
   const dirty = new Set<FieldName>();
+  let started = false;
   let disposed = false;
   let editRevision = 0;
   let saveRevision = 0;
@@ -242,7 +243,8 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
     },
 
     start() {
-      if (disposed) return;
+      if (started || disposed) return;
+      started = true;
       void api.warmupFolderPicker().catch(() => {});
     },
 

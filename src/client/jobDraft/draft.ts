@@ -38,7 +38,7 @@ export interface JobDraft {
 export type JobDraftStore = Pick<AppStore, 'getSnapshot' | 'subscribe' | 'createJob'>;
 export type JobDraftApi = Pick<BiReelApiClient, 'inspectVideo'>;
 
-interface JobDraftOptions {
+export interface JobDraftOptions {
   appStore: JobDraftStore;
   api: JobDraftApi;
 }

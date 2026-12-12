@@ -1,19 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { errorNoticeForCode } from '../../src/shared/apiErrors.js';
 import type { Job, SubtitleTrack } from '../../src/shared/types.js';
-import type { AppStore, OfferedJobCommands } from '../../src/client/appStore/index.js';
+import type { OfferedJobCommands } from '../../src/client/appStore/index.js';
 import { projectJobItem, sortJobsForAttention } from '../../src/client/components/workbench/jobDisplay.js';
-import { loadedStore } from '../helpers/appStoreHarness.js';
-import { makeJob, makeSettings } from '../helpers/fakeAppStoreApi.js';
+import { createOfferedJobCommandsFixture } from '../helpers/appStoreHarness.js';
+import { makeJob } from '../helpers/fakeAppStoreApi.js';
 
-let configuredStore: AppStore | null = null;
-let unconfiguredStore: AppStore | null = null;
-
-function offeredJobCommands(job: Job, translationConfigured: boolean): OfferedJobCommands {
-  const store = translationConfigured ? configuredStore : unconfiguredStore;
-  if (!store) throw new Error('expected AppStore fixtures to be initialized');
-  return store.offeredJobCommandsFor(job);
-}
+let offeredJobCommands: (job: Job, translationConfigured: boolean) => OfferedJobCommands = () => {
+  throw new Error('expected AppStore fixtures to be initialized');
+};
 
 const ENGLISH_TRACK: SubtitleTrack = {
   id: 'manual:en',
@@ -65,8 +60,7 @@ describe('sortJobsForAttention', () => {
 
 describe('projectJobItem', () => {
   beforeAll(async () => {
-    configuredStore = (await loadedStore({ settings: makeSettings({ translationConfigured: true }) })).store;
-    unconfiguredStore = (await loadedStore({ settings: makeSettings({ translationConfigured: false }) })).store;
+    offeredJobCommands = await createOfferedJobCommandsFixture();
   });
 
   it('projects a completed job with subtitle cue summary, command error, and only enabled retry', () => {

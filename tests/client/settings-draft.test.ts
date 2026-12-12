@@ -265,17 +265,19 @@ describe('Settings Draft folder picking', () => {
     expect(draft.getSnapshot().defaultDownloadDir).toBe('/newer');
   });
 
-  it('warms up the folder picker on start, ignores warmup failure, and skips warmup after dispose', async () => {
+  it('warms up the folder picker once on start, ignores warmup failure, and skips warmup after dispose', async () => {
     const { api, draft } = await loadedDraft();
     expect(api.warmupFolderPicker.calls).toHaveLength(0);
 
+    draft.start();
     draft.start();
     expect(api.warmupFolderPicker.calls).toHaveLength(1);
     api.warmupFolderPicker.last().reject(new Error('warmup failed'));
     await Promise.resolve();
 
-    draft.dispose();
-    draft.start();
-    expect(api.warmupFolderPicker.calls).toHaveLength(1);
+    const disposedDraft = await loadedDraft();
+    disposedDraft.draft.dispose();
+    disposedDraft.draft.start();
+    expect(disposedDraft.api.warmupFolderPicker.calls).toHaveLength(0);
   });
 });

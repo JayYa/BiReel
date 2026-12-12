@@ -1,18 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { AppStore, OfferedJobCommands } from '../../src/client/appStore/index.js';
+import type { OfferedJobCommands } from '../../src/client/appStore/index.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
-import { loadedStore } from '../helpers/appStoreHarness.js';
-import { makeSettings } from '../helpers/fakeAppStoreApi.js';
+import { createOfferedJobCommandsFixture } from '../helpers/appStoreHarness.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 
-let configuredStore: AppStore | null = null;
-let unconfiguredStore: AppStore | null = null;
-
-function offeredJobCommands(job: Job, translationConfigured: boolean): OfferedJobCommands {
-  const store = translationConfigured ? configuredStore : unconfiguredStore;
-  if (!store) throw new Error('expected AppStore fixtures to be initialized');
-  return store.offeredJobCommandsFor(job);
-}
+let offeredJobCommands: (job: Job, translationConfigured: boolean) => OfferedJobCommands = () => {
+  throw new Error('expected AppStore fixtures to be initialized');
+};
 
 const ENGLISH_TRACK: SubtitleTrack = {
   id: 'manual:en',
@@ -48,8 +42,7 @@ const MISSING_KEY = 'MISSING_DEEPSEEK_API_KEY';
 
 describe('Job Command availability', () => {
   beforeAll(async () => {
-    configuredStore = (await loadedStore({ settings: makeSettings({ translationConfigured: true }) })).store;
-    unconfiguredStore = (await loadedStore({ settings: makeSettings({ translationConfigured: false }) })).store;
+    offeredJobCommands = await createOfferedJobCommandsFixture();
   });
 
   it.each([

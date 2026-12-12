@@ -46,7 +46,7 @@ export interface JobListProps {
 
 export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: JobListProps) {
   const store = useAppStore();
-  const { jobs, jobsLoaded, jobCommandErrors, loadError } = useAppStoreSnapshot();
+  const { jobs, jobsLoaded, jobCommandErrors, loadError, translationConfigured } = useAppStoreSnapshot();
   const loaded = jobsLoaded || loadError !== null;
   const [clearOpen, setClearOpen] = useState(false);
   const sorted = sortJobsForAttention(jobs);
@@ -86,7 +86,7 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
             <JobListItem
               key={job.id}
               job={job}
-              commands={store.offeredJobCommandsFor(job)}
+              translationConfigured={translationConfigured}
               commandError={jobCommandErrors[job.id]}
               onNavigateSettings={onNavigateSettings}
               onRun={(command) => store.runJobCommand(job.id, command)}

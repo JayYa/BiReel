@@ -12,7 +12,7 @@ import {
 
 async function setupDraft(settings: PublicSettings = makeSettings()) {
   const harness = await loadedStore({ settings });
-  const draft = createJobDraft({ appStore: harness.store });
+  const draft = createJobDraft({ appStore: harness.store, api: harness.api.client });
   return { ...harness, draft };
 }
 

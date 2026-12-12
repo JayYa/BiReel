@@ -1,33 +1,37 @@
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
-  CookiesTestRequest,
-  CookiesTestResponse,
   CreateJobRequest,
-  DeepSeekTestRequest,
-  DeepSeekTestResponse,
   EnvironmentCheckResult,
-  InspectVideoResponse,
   Job,
   JobSseEvent,
-  OpenCompanionExtensionFolderResponse,
-  PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
 } from '../../shared/types.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
-import {
-  EXECUTABLE_JOB_COMMANDS,
-  type ExecutableJobCommand,
-  type OfferedJobCommands,
-  offeredJobCommands,
-} from './jobCommands.js';
+import { EXECUTABLE_JOB_COMMANDS, type ExecutableJobCommand } from './jobCommands.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
 import { initialJobListState, type JobListInput, type JobListState, reduceJobList, selectJobs } from './jobList.js';
 
 export type SubscribeToJobEvents = (eventsUrl: string, onEvent: (event: JobSseEvent) => void) => () => void;
 
+export type AppStoreApi = Pick<
+  BiReelApiClient,
+  | 'fetchEnvironmentCheck'
+  | 'fetchSettings'
+  | 'updateSettings'
+  | 'markCookieMigrationNoticeSeen'
+  | 'fetchJobs'
+  | 'createJob'
+  | 'cancelJob'
+  | 'retryJobDownload'
+  | 'retryJobTranslation'
+  | 'deleteJob'
+  | 'openVideoFolder'
+  | 'getEventsUrl'
+>;
+
 export interface AppStoreOptions {
-  api: BiReelApiClient;
+  api: AppStoreApi;
   subscribeToJobEvents?: SubscribeToJobEvents;
 }
 
@@ -53,17 +57,10 @@ export interface AppStore {
   ) => Promise<{ readonly settings: PublicSettings; readonly environmentCheck: Promise<void> }>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
   createJob: (request: CreateJobRequest) => Promise<Job>;
-  offeredJobCommandsFor: (job: Job) => OfferedJobCommands;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
   clearJobCommandError: (jobId: string) => void;
   deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
   clearCompletedJobs: () => Promise<void>;
-  inspectVideo: (url: string) => Promise<InspectVideoResponse>;
-  pickFolder: (initialDir?: string) => Promise<PickFolderResponse>;
-  warmupFolderPicker: () => Promise<void>;
-  testDeepSeek: (payload: DeepSeekTestRequest) => Promise<DeepSeekTestResponse>;
-  testCookies: (payload: CookiesTestRequest) => Promise<CookiesTestResponse>;
-  openCompanionExtensionFolder: () => Promise<OpenCompanionExtensionFolderResponse>;
 }
 
 function jobListInputOf(event: JobSseEvent): JobListInput {
@@ -241,8 +238,6 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       return created;
     },
 
-    offeredJobCommandsFor: (job) => offeredJobCommands(job, snapshot.translationConfigured),
-
     async runJobCommand(jobId, command) {
       setJobCommandError(jobId, null);
       const { execute, fallbackError } = EXECUTABLE_JOB_COMMANDS[command];
@@ -269,12 +264,5 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
         applyJobInput({ type: 'deleted', jobId });
       }
     },
-
-    inspectVideo: (url) => api.inspectVideo(url),
-    pickFolder: (initialDir) => api.pickFolder(initialDir),
-    warmupFolderPicker: () => api.warmupFolderPicker(),
-    testDeepSeek: (payload) => api.testDeepSeek(payload),
-    testCookies: (payload) => api.testCookies(payload),
-    openCompanionExtensionFolder: () => api.openCompanionExtensionFolder(),
   };
 }

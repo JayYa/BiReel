@@ -8,7 +8,7 @@ describe('appStore module lint boundaries', () => {
     await writeSource('src/client/App.tsx', "export { createAppStore } from './appStore/store.js';\n");
     await writeSource(
       'src/client/components/Workbench.tsx',
-      "export { offeredJobCommands } from '../appStore/jobCommands.js';\n",
+      "export { EXECUTABLE_JOB_COMMANDS } from '../appStore/jobCommands.js';\n",
     );
     await writeSource(
       'src/client/components/settings/SettingsPage.tsx',

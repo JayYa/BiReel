@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, errorNotice } from '../../src/client/api.js';
-import { offeredJobCommands } from '../../src/client/appStore/index.js';
 import { makeJob, makeSettings } from '../helpers/fakeAppStoreApi.js';
 import { loadedStore, setup } from '../helpers/appStoreHarness.js';
 import { makeSourceVideo } from '../helpers/translationJobs.js';
@@ -166,13 +165,15 @@ describe('appStore Job Commands', () => {
     expect(store.getSnapshot().jobCommandErrors).toEqual({});
   });
 
-  it('offers Job Commands according to whether translation is configured', async () => {
-    const job = makeJob('job-1', 'download_failed', 1);
+  it('tracks translationConfigured from loaded settings, defaulting to true before settings load', async () => {
+    const initial = setup();
+    expect(initial.store.getSnapshot().translationConfigured).toBe(true);
+
     const configured = await loadedStore({ settings: makeSettings({ translationConfigured: true }) });
     const unconfigured = await loadedStore({ settings: makeSettings({ translationConfigured: false }) });
 
-    expect(configured.store.offeredJobCommandsFor(job)).toEqual(offeredJobCommands(job, true));
-    expect(unconfigured.store.offeredJobCommandsFor(job)).toEqual(offeredJobCommands(job, false));
+    expect(configured.store.getSnapshot().translationConfigured).toBe(true);
+    expect(unconfigured.store.getSnapshot().translationConfigured).toBe(false);
   });
 
   it('rejects a failed delete and keeps the Job listed', async () => {
@@ -223,34 +224,5 @@ describe('appStore Job Commands', () => {
 
     await expect(clearing).rejects.toThrow('第二条删除失败');
     expect(store.getSnapshot().jobs).toEqual([active, completed2]);
-  });
-});
-
-describe('appStore helpers that leave shared state alone', () => {
-  it('forwards inspect, folder pick, DeepSeek test, Cookie test and extension folder calls', async () => {
-    const { api, store } = await loadedStore();
-    const before = store.getSnapshot();
-
-    const picking = store.pickFolder('/downloads');
-    api.pickFolder.last().resolve({ cancelled: false, path: '/picked' });
-    const opening = store.openCompanionExtensionFolder();
-    api.openCompanionExtensionFolder.last().resolve({ ok: true, folderPath: '/ext' });
-    const inspecting = store.inspectVideo('https://youtu.be/jlVid000001');
-    api.inspectVideo.last().reject(new Error('解析失败'));
-    const draft = { apiKey: 'sk', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', clearApiKey: false };
-    const testingDeepSeek = store.testDeepSeek(draft);
-    api.testDeepSeek.last().resolve({ ok: true, message: 'ok', model: 'deepseek-flash', baseUrl: '', latencyMs: 1 });
-    const testingCookies = store.testCookies({ cookieSource: { mode: 'none' } });
-    api.testCookies.last().resolve({ ok: true, mode: 'none', message: 'ok', latencyMs: 1 });
-
-    await expect(picking).resolves.toEqual({ cancelled: false, path: '/picked' });
-    await expect(opening).resolves.toEqual({ ok: true, folderPath: '/ext' });
-    await expect(inspecting).rejects.toThrow('解析失败');
-    await expect(testingDeepSeek).resolves.toMatchObject({ ok: true });
-    await expect(testingCookies).resolves.toMatchObject({ ok: true });
-    expect(api.pickFolder.last().args).toEqual(['/downloads']);
-    expect(api.inspectVideo.last().args).toEqual(['https://youtu.be/jlVid000001']);
-    expect(api.testDeepSeek.last().args).toEqual([draft]);
-    expect(store.getSnapshot()).toBe(before);
   });
 });

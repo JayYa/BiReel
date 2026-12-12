@@ -11,6 +11,6 @@ export const persistedSettings = makeSettings({
 
 export async function loadedDraft() {
   const harness = await loadedStore({ settings: persistedSettings });
-  const draft = createSettingsDraft({ appStore: harness.store });
+  const draft = createSettingsDraft({ appStore: harness.store, api: harness.api.client });
   return { ...harness, draft };
 }

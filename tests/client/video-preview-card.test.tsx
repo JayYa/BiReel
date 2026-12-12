@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiClientProvider } from '../../src/client/ApiClientProvider.js';
 import { AppStoreProvider } from '../../src/client/appStore/index.js';
 import { WorkbenchPage } from '../../src/client/components/WorkbenchPage.js';
 import type { PublicSettings, SourceVideo } from '../../src/shared/types.js';
@@ -20,9 +21,11 @@ async function renderInspectedCard(video: SourceVideo, settings: PublicSettings 
   const onNavigateSettings = vi.fn<() => void>();
   const user = userEvent.setup();
   render(
-    <AppStoreProvider store={harness.store}>
-      <WorkbenchPage onNavigateSettings={onNavigateSettings} />
-    </AppStoreProvider>,
+    <ApiClientProvider client={harness.api.client}>
+      <AppStoreProvider store={harness.store}>
+        <WorkbenchPage onNavigateSettings={onNavigateSettings} />
+      </AppStoreProvider>
+    </ApiClientProvider>,
   );
 
   await user.type(await screen.findByLabelText('YouTube 视频链接'), video.canonicalUrl);

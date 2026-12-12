@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { errorNoticeForCode } from '../../src/shared/apiErrors.js';
-import type { Job, SubtitleTrack } from '../../src/shared/types.js';
-import { offeredJobCommands, type OfferedJobCommands } from '../../src/client/appStore/index.js';
+import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
 import { projectJobItem, sortJobsForAttention } from '../../src/client/components/workbench/jobDisplay.js';
 import { makeJob } from '../helpers/fakeAppStoreApi.js';
 
@@ -29,6 +28,40 @@ function outputWith(overrides: Partial<Job['output']>): Job['output'] {
   return { ...makeJob('job-1', 'queued_download', 1).output, ...overrides };
 }
 
+function commandReadyJob(status: JobStatus, overrides: Partial<Job> = {}): Job {
+  return jobWith({
+    status,
+    subtitleTrack: ENGLISH_TRACK,
+    output: outputWith({
+      videoFolder: '/downloads/job-1',
+      videoFilePath: '/downloads/job-1/video.mp4',
+      sourceSubtitlePath: '/downloads/job-1/video.en.srt',
+      bilingualSubtitlePath: null,
+    }),
+    ...overrides,
+  });
+}
+
+function formatPresentedCommand(command: { readonly kind: string; readonly disabled: boolean }): string {
+  return command.disabled ? `${command.kind}:disabled` : command.kind;
+}
+
+function summarizePresentedCommands(view: ReturnType<typeof projectJobItem>): {
+  bar: string[];
+  stageRetry: string | null;
+} {
+  const bar = view.commands.map(formatPresentedCommand);
+  if (view.layout !== 'detailed') {
+    return { bar, stageRetry: null };
+  }
+  for (const stage of view.stages) {
+    if (stage.mode === 'static' && stage.failure?.retryCommand) {
+      return { bar, stageRetry: formatPresentedCommand(stage.failure.retryCommand) };
+    }
+  }
+  return { bar, stageRetry: null };
+}
+
 describe('sortJobsForAttention', () => {
   it('orders jobs by failed, active, waiting, cancelled, then done while preserving ties', () => {
     const done1 = makeJob('done-1', 'completed', 1);
@@ -54,24 +87,14 @@ describe('sortJobsForAttention', () => {
 });
 
 describe('projectJobItem', () => {
-  it('projects a completed job with subtitle cue summary, command error, and only enabled retry', () => {
-    const job = jobWith({
-      status: 'completed',
+  it('projects a completed job with subtitle cue summary, command error, and hides disabled retry', () => {
+    const job = commandReadyJob('completed', {
       durationText: '12:34',
-      subtitleTrack: ENGLISH_TRACK,
       translationProgress: { phase: 'translating', completedCues: 1200, totalCues: 1200 },
     });
     const commandError = errorNoticeForCode('INTERNAL_ERROR', '找不到文件夹');
-    const offered: OfferedJobCommands = {
-      openVideoFolder: { disabled: false },
-      retryTranslation: {
-        disabled: true,
-        reason: { code: 'MISSING_DEEPSEEK_API_KEY', message: '请先填写 DeepSeek API Key' },
-      },
-      delete: { disabled: false },
-    };
 
-    const view = projectJobItem(job, offered, commandError);
+    const view = projectJobItem(job, false, commandError);
 
     expect(view.layout).toBe('completed');
     if (view.layout !== 'completed') return;
@@ -83,9 +106,7 @@ describe('projectJobItem', () => {
   });
 
   it('includes enabled retryTranslation on a completed job in the expected command order', () => {
-    const job = jobWith({
-      status: 'completed',
-      subtitleTrack: ENGLISH_TRACK,
+    const job = commandReadyJob('completed', {
       output: outputWith({
         videoFolder: '/downloads/job-1',
         videoFilePath: '/downloads/job-1/video.mp4',
@@ -94,15 +115,75 @@ describe('projectJobItem', () => {
       }),
     });
 
-    const view = projectJobItem(job, offeredJobCommands(job, true), undefined);
+    const view = projectJobItem(job, true, undefined);
 
     expect(view.layout).toBe('completed');
     expect(view.commands.map((command) => command.kind)).toEqual(['openVideoFolder', 'retryTranslation', 'delete']);
   });
 
+  it.each([
+    ['queued_download', true, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['downloading', true, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['queued_translation', true, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['translating', true, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['queued_download', false, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['downloading', false, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['queued_translation', false, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['translating', false, { bar: ['cancel', 'openVideoFolder'], stageRetry: null }],
+    ['completed', true, { bar: ['openVideoFolder', 'retryTranslation', 'delete'], stageRetry: null }],
+    ['completed', false, { bar: ['openVideoFolder', 'delete'], stageRetry: null }],
+    ['download_failed', true, { bar: ['retryTranslation', 'openVideoFolder', 'delete'], stageRetry: 'retryDownload' }],
+    ['download_failed', false, { bar: ['openVideoFolder', 'delete'], stageRetry: 'retryDownload:disabled' }],
+    ['translation_failed', true, { bar: ['openVideoFolder', 'delete'], stageRetry: 'retryTranslation' }],
+    ['translation_failed', false, { bar: ['openVideoFolder', 'delete'], stageRetry: 'retryTranslation:disabled' }],
+    ['cancelled', true, { bar: ['retryDownload', 'retryTranslation', 'openVideoFolder', 'delete'], stageRetry: null }],
+    ['cancelled', false, { bar: ['openVideoFolder', 'delete'], stageRetry: null }],
+  ] as const)(
+    'presents commands for a %s Job with translationConfigured=%s',
+    (status, translationConfigured, expected) => {
+      const view = projectJobItem(commandReadyJob(status), translationConfigured, undefined);
+      expect(summarizePresentedCommands(view)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ['download_failed', true, { bar: ['openVideoFolder', 'delete'], stageRetry: 'retryDownload' }],
+    ['download_failed', false, { bar: ['openVideoFolder', 'delete'], stageRetry: 'retryDownload' }],
+    ['translation_failed', false, { bar: ['openVideoFolder', 'delete'], stageRetry: null }],
+  ] as const)(
+    'presents commands for a %s Job without subtitles needing translation (configured=%s)',
+    (status, translationConfigured, expected) => {
+      const view = projectJobItem(commandReadyJob(status, { subtitleTrack: null }), translationConfigured, undefined);
+      expect(summarizePresentedCommands(view)).toEqual(expected);
+    },
+  );
+
+  it('omits retryTranslation when the Source Subtitle was never downloaded and openVideoFolder before a folder exists', () => {
+    const failedWithoutSource = commandReadyJob('download_failed', {
+      output: outputWith({
+        videoFolder: '/downloads/job-1',
+        videoFilePath: null,
+        sourceSubtitlePath: null,
+        bilingualSubtitlePath: null,
+      }),
+    });
+    expect(summarizePresentedCommands(projectJobItem(failedWithoutSource, true, undefined))).toEqual({
+      bar: ['openVideoFolder', 'delete'],
+      stageRetry: 'retryDownload',
+    });
+
+    const queuedWithoutFolder = commandReadyJob('queued_download', {
+      output: outputWith({ videoFolder: '' }),
+    });
+    expect(summarizePresentedCommands(projectJobItem(queuedWithoutFolder, true, undefined))).toEqual({
+      bar: ['cancel'],
+      stageRetry: null,
+    });
+  });
+
   it('projects queued_download and queued_translation stages with waiting tone and cancel command', () => {
     const queuedDownload = jobWith({ status: 'queued_download', subtitleTrack: ENGLISH_TRACK });
-    const downloadView = projectJobItem(queuedDownload, offeredJobCommands(queuedDownload, true), undefined);
+    const downloadView = projectJobItem(queuedDownload, true, undefined);
     expect(downloadView.layout).toBe('detailed');
     if (downloadView.layout !== 'detailed') return;
     expect(downloadView.tone).toBe('waiting');
@@ -112,7 +193,7 @@ describe('projectJobItem', () => {
     expect(downloadView.commands.map((command) => command.kind)).toEqual(['cancel']);
 
     const queuedTranslation = jobWith({ status: 'queued_translation', subtitleTrack: ENGLISH_TRACK });
-    const translationView = projectJobItem(queuedTranslation, offeredJobCommands(queuedTranslation, true), undefined);
+    const translationView = projectJobItem(queuedTranslation, true, undefined);
     expect(translationView.layout).toBe('detailed');
     if (translationView.layout !== 'detailed') return;
     expect(translationView.tone).toBe('waiting');
@@ -126,7 +207,7 @@ describe('projectJobItem', () => {
       status: 'downloading',
       downloadProgress: { percent: null, downloadedText: null, totalSizeText: null, speedText: null, etaText: null },
     });
-    const preparingView = projectJobItem(preparing, offeredJobCommands(preparing, true), undefined);
+    const preparingView = projectJobItem(preparing, true, undefined);
     expect(preparingView.layout).toBe('detailed');
     if (preparingView.layout !== 'detailed') return;
     expect(preparingView.stages[0]).toEqual({
@@ -151,7 +232,7 @@ describe('projectJobItem', () => {
         etaText: '00:12',
       },
     });
-    const activeView = projectJobItem(active, offeredJobCommands(active, true), undefined);
+    const activeView = projectJobItem(active, true, undefined);
     expect(activeView.layout).toBe('detailed');
     if (activeView.layout !== 'detailed') return;
     expect(activeView.stages[0]).toMatchObject({
@@ -171,7 +252,7 @@ describe('projectJobItem', () => {
         etaText: null,
       },
     });
-    const overflowView = projectJobItem(totalOnlyOverflow, offeredJobCommands(totalOnlyOverflow, true), undefined);
+    const overflowView = projectJobItem(totalOnlyOverflow, true, undefined);
     expect(overflowView.layout).toBe('detailed');
     if (overflowView.layout !== 'detailed') return;
     expect(overflowView.stages[0]).toMatchObject({
@@ -190,7 +271,7 @@ describe('projectJobItem', () => {
         etaText: null,
       },
     });
-    const nonFiniteView = projectJobItem(nonFinite, offeredJobCommands(nonFinite, true), undefined);
+    const nonFiniteView = projectJobItem(nonFinite, true, undefined);
     expect(nonFiniteView.layout).toBe('detailed');
     if (nonFiniteView.layout !== 'detailed') return;
     expect(nonFiniteView.stages[0]).toMatchObject({ mode: 'active', fillFraction: null });
@@ -202,7 +283,7 @@ describe('projectJobItem', () => {
       subtitleTrack: ENGLISH_TRACK,
       translationProgress: { phase: 'preAnalyzing', completedCues: 0, totalCues: 0 },
     });
-    const analyzingView = projectJobItem(analyzing, offeredJobCommands(analyzing, true), undefined);
+    const analyzingView = projectJobItem(analyzing, true, undefined);
     expect(analyzingView.layout).toBe('detailed');
     if (analyzingView.layout !== 'detailed') return;
     expect(analyzingView.stages[1]).toEqual({
@@ -222,7 +303,7 @@ describe('projectJobItem', () => {
       subtitleTrack: ENGLISH_TRACK,
       translationProgress: { phase: 'translating', completedCues: 25, totalCues: 100 },
     });
-    const countingView = projectJobItem(counting, offeredJobCommands(counting, true), undefined);
+    const countingView = projectJobItem(counting, true, undefined);
     expect(countingView.layout).toBe('detailed');
     if (countingView.layout !== 'detailed') return;
     expect(countingView.stages[1]).toMatchObject({
@@ -240,8 +321,7 @@ describe('projectJobItem', () => {
       subtitleTrack: ENGLISH_TRACK,
       errorMessage: '网络连接超时',
     });
-    const offered = offeredJobCommands(withoutPrefix, false);
-    const view = projectJobItem(withoutPrefix, offered, undefined);
+    const view = projectJobItem(withoutPrefix, false, undefined);
 
     expect(view.layout).toBe('detailed');
     if (view.layout !== 'detailed') return;
@@ -260,12 +340,15 @@ describe('projectJobItem', () => {
         retryCommand: { kind: 'retryDownload', label: '重试下载', disabled: true },
       },
     });
+    if (view.stages[0].mode === 'static') {
+      expect(view.stages[0].failure?.notice?.message).toContain('DeepSeek API Key');
+    }
 
     const alreadyPrefixed = jobWith({
       status: 'download_failed',
       errorMessage: '下载失败：HTTP 403',
     });
-    const prefixedView = projectJobItem(alreadyPrefixed, offeredJobCommands(alreadyPrefixed, true), undefined);
+    const prefixedView = projectJobItem(alreadyPrefixed, true, undefined);
     expect(prefixedView.layout).toBe('detailed');
     if (prefixedView.layout !== 'detailed') return;
     expect(prefixedView.stages[0]).toMatchObject({
@@ -274,7 +357,7 @@ describe('projectJobItem', () => {
     });
 
     const emptyMessage = jobWith({ status: 'download_failed', errorMessage: null });
-    const emptyView = projectJobItem(emptyMessage, offeredJobCommands(emptyMessage, true), undefined);
+    const emptyView = projectJobItem(emptyMessage, true, undefined);
     expect(emptyView.layout).toBe('detailed');
     if (emptyView.layout !== 'detailed') return;
     expect(emptyView.stages[0]).toMatchObject({
@@ -284,20 +367,12 @@ describe('projectJobItem', () => {
   });
 
   it('prefers commandError over disabled retry notice on translation_failed and keeps partial cues', () => {
-    const job = jobWith({
-      status: 'translation_failed',
-      subtitleTrack: ENGLISH_TRACK,
+    const job = commandReadyJob('translation_failed', {
       errorMessage: 'DeepSeek 限流',
       translationProgress: { phase: 'translating', completedCues: 12, totalCues: 50 },
-      output: outputWith({
-        videoFolder: '/downloads/job-1',
-        videoFilePath: '/downloads/job-1/video.mp4',
-        sourceSubtitlePath: '/downloads/job-1/video.en.srt',
-        bilingualSubtitlePath: null,
-      }),
     });
     const commandError = errorNoticeForCode('JOB_NOT_FOUND', '任务状态已变更');
-    const view = projectJobItem(job, offeredJobCommands(job, false), commandError);
+    const view = projectJobItem(job, false, commandError);
 
     expect(view.layout).toBe('detailed');
     if (view.layout !== 'detailed') return;
@@ -329,7 +404,7 @@ describe('projectJobItem', () => {
       }),
     });
     const commandError = errorNoticeForCode('INTERNAL_ERROR', '打开失败');
-    const view = projectJobItem(chineseCancelled, offeredJobCommands(chineseCancelled, true), commandError);
+    const view = projectJobItem(chineseCancelled, true, commandError);
 
     expect(view.layout).toBe('detailed');
     if (view.layout !== 'detailed') return;
@@ -345,11 +420,7 @@ describe('projectJobItem', () => {
       subtitleTrack: null,
       durationText: undefined,
     });
-    const noSubtitleView = projectJobItem(
-      noSubtitleCancelledBeforeFinish,
-      offeredJobCommands(noSubtitleCancelledBeforeFinish, true),
-      undefined,
-    );
+    const noSubtitleView = projectJobItem(noSubtitleCancelledBeforeFinish, true, undefined);
     expect(noSubtitleView.layout).toBe('detailed');
     if (noSubtitleView.layout !== 'detailed') return;
     expect(noSubtitleView.metaItems).toEqual(['1080p', '不下载字幕']);

@@ -5,6 +5,7 @@ import type {
   PublicSettings,
   SupportedBrowser,
 } from '../../shared/types.js';
+import type { BiReelApiClient } from '../api.js';
 import type { AppStore } from '../appStore/index.js';
 
 interface SettingsDraftFields {
@@ -36,6 +37,7 @@ type SettingsDraftSaveOutcome =
 export interface SettingsDraft {
   getSnapshot: () => SettingsDraftSnapshot;
   subscribe: (listener: () => void) => () => void;
+  start: () => void;
   dispose: () => void;
   setDefaultDownloadDir: (value: string) => void;
   setApiKeyInput: (value: string) => void;
@@ -52,8 +54,19 @@ export interface SettingsDraft {
   testCookies: () => Promise<void>;
 }
 
-interface SettingsDraftOptions {
-  appStore: AppStore;
+export type SettingsDraftStore = Pick<
+  AppStore,
+  'getSnapshot' | 'subscribe' | 'saveSettings' | 'acknowledgeCookieMigrationNotice'
+>;
+
+export type SettingsDraftApi = Pick<
+  BiReelApiClient,
+  'pickFolder' | 'warmupFolderPicker' | 'testDeepSeek' | 'testCookies'
+>;
+
+export interface SettingsDraftOptions {
+  appStore: SettingsDraftStore;
+  api: SettingsDraftApi;
 }
 
 const EMPTY_FIELDS: SettingsDraftFields = {
@@ -105,7 +118,7 @@ function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-export function createSettingsDraft({ appStore }: SettingsDraftOptions): SettingsDraft {
+export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): SettingsDraft {
   const listeners = new Set<() => void>();
   let snapshot: SettingsDraftSnapshot = {
     ...EMPTY_FIELDS,
@@ -116,6 +129,7 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
     showCookieMigrationNotice: false,
   };
   const dirty = new Set<FieldName>();
+  let started = false;
   let disposed = false;
   let editRevision = 0;
   let saveRevision = 0;
@@ -228,6 +242,12 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
       };
     },
 
+    start() {
+      if (started || disposed) return;
+      started = true;
+      void api.warmupFolderPicker().catch(() => {});
+    },
+
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -287,7 +307,7 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
       const revision = pickRevision;
       publish({ pickError: null });
       try {
-        const result = await appStore.pickFolder(snapshot.defaultDownloadDir || undefined);
+        const result = await api.pickFolder(snapshot.defaultDownloadDir || undefined);
         if (disposed || pickRevision !== revision) return;
         if (!result.cancelled && result.path) edit({ defaultDownloadDir: result.path });
       } catch (err) {
@@ -304,7 +324,7 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
       publish({ deepSeekTestResult: null });
       let result: DeepSeekTestResponse;
       try {
-        result = await appStore.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
+        result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
       } catch (err) {
         result = { ok: false, message: messageOf(err, '连通性测试失败'), model, baseUrl, latencyMs: 0 };
       }
@@ -321,7 +341,7 @@ export function createSettingsDraft({ appStore }: SettingsDraftOptions): Setting
       publish({ cookieTestResult: null });
       let result: CookiesTestResponse;
       try {
-        result = await appStore.testCookies({
+        result = await api.testCookies({
           cookieSource: selectedCookieSource(fields),
           ...(ytDlpPath ? { ytDlpPath } : {}),
         });

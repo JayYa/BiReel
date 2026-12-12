@@ -36,7 +36,7 @@ describe('Settings Draft hydration', () => {
 
     for (const { apply, expected } of cases) {
       const { api, store } = setup();
-      const draft = createSettingsDraft({ appStore: store });
+      const draft = createSettingsDraft({ appStore: store, api: api.client });
       const loading = store.loadInitialData();
 
       apply(draft);
@@ -49,7 +49,7 @@ describe('Settings Draft hydration', () => {
 
   it('starts from already-loaded settings and ignores later background settings updates', async () => {
     const { api, store } = await loadedStore({ settings: persistedSettings });
-    const draft = createSettingsDraft({ appStore: store });
+    const draft = createSettingsDraft({ appStore: store, api: api.client });
     expect(draft.getSnapshot()).toMatchObject({ defaultDownloadDir: '/persisted', cookieMode: 'browser' });
 
     const reloading = store.loadInitialData();
@@ -104,7 +104,7 @@ describe('Settings Draft save', () => {
 
   it('resets edited fields to the saved settings and ignores a slower initial load that settles later', async () => {
     const { api, store } = setup();
-    const draft = createSettingsDraft({ appStore: store });
+    const draft = createSettingsDraft({ appStore: store, api: api.client });
     const loading = store.loadInitialData();
     const initialSettings = api.fetchSettings.last();
     const initialCheck = api.fetchEnvironmentCheck.last();
@@ -188,7 +188,7 @@ describe('Settings Draft save', () => {
 describe('Settings Draft folder picking', () => {
   it('fills the Download Root with the picked folder so initial hydration preserves it, and ignores cancellation', async () => {
     const { api, store } = setup();
-    const draft = createSettingsDraft({ appStore: store });
+    const draft = createSettingsDraft({ appStore: store, api: api.client });
     const loading = store.loadInitialData();
 
     const cancelled = draft.pickFolder();
@@ -263,5 +263,21 @@ describe('Settings Draft folder picking', () => {
     api.pickFolder.last().resolve({ cancelled: false, path: '/after-dispose' });
     await afterDispose;
     expect(draft.getSnapshot().defaultDownloadDir).toBe('/newer');
+  });
+
+  it('warms up the folder picker once on start, ignores warmup failure, and skips warmup after dispose', async () => {
+    const { api, draft } = await loadedDraft();
+    expect(api.warmupFolderPicker.calls).toHaveLength(0);
+
+    draft.start();
+    draft.start();
+    expect(api.warmupFolderPicker.calls).toHaveLength(1);
+    api.warmupFolderPicker.last().reject(new Error('warmup failed'));
+    await Promise.resolve();
+
+    const disposedDraft = await loadedDraft();
+    disposedDraft.draft.dispose();
+    disposedDraft.draft.start();
+    expect(disposedDraft.api.warmupFolderPicker.calls).toHaveLength(0);
   });
 });

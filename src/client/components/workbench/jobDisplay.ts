@@ -1,6 +1,50 @@
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
+import {
+  cancelTransition,
+  deleteTransition,
+  type JobCheck,
+  type JobCommandErrorCode,
+  openVideoFolderTransition,
+  optimisticClientFacts,
+  retryDownloadTransition,
+  retryTranslationTransition,
+} from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
-import type { ExecutableJobCommand, JobCommandAvailability, OfferedJobCommands } from '../../appStore/index.js';
+import type { ExecutableJobCommand } from '../../appStore/index.js';
+
+type JobCommand = ExecutableJobCommand | 'delete';
+
+interface JobCommandDisabledReason {
+  code: JobCommandErrorCode;
+  message: string;
+}
+
+type JobCommandAvailability = { disabled: false } | { disabled: true; reason: JobCommandDisabledReason };
+
+type OfferedJobCommands = Partial<Record<JobCommand, JobCommandAvailability>>;
+
+const ENABLED: JobCommandAvailability = { disabled: false };
+
+function offeredUnlessBlockedByMoreThanMissingKey(check: JobCheck): JobCommandAvailability | undefined {
+  if (check.ok) return ENABLED;
+  if (check.code === 'MISSING_DEEPSEEK_API_KEY') {
+    return { disabled: true, reason: { code: check.code, message: check.message } };
+  }
+  return undefined;
+}
+
+function offeredJobCommands(job: Job, translationConfigured: boolean): OfferedJobCommands {
+  const { facts, resolveLayout } = optimisticClientFacts(job, translationConfigured);
+  const offered: OfferedJobCommands = {};
+  if (cancelTransition(job).ok) offered.cancel = ENABLED;
+  const retryDownload = offeredUnlessBlockedByMoreThanMissingKey(retryDownloadTransition(job, facts, resolveLayout));
+  if (retryDownload) offered.retryDownload = retryDownload;
+  const retryTranslation = offeredUnlessBlockedByMoreThanMissingKey(retryTranslationTransition(job, facts));
+  if (retryTranslation) offered.retryTranslation = retryTranslation;
+  if (openVideoFolderTransition(job, facts).ok) offered.openVideoFolder = ENABLED;
+  if (deleteTransition(job, facts).ok) offered.delete = ENABLED;
+  return offered;
+}
 
 type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
 type StaticStageState = 'waiting' | 'done' | 'failed' | 'skipped' | 'cancelled';
@@ -290,9 +334,10 @@ function staticTranslationState(job: Job): { state: StaticStageState; label: str
 
 export function projectJobItem(
   job: Job,
-  offeredCommands: OfferedJobCommands,
+  translationConfigured: boolean,
   commandError: ErrorNotice | undefined,
 ): JobItemView {
+  const offeredCommands = offeredJobCommands(job, translationConfigured);
   const base = {
     title: job.title,
     thumbnailUrl: job.thumbnailUrl,

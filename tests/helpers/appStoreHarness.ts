@@ -1,6 +1,6 @@
-import type { AppStore, AppStoreSnapshot, OfferedJobCommands } from '../../src/client/appStore/index.js';
+import type { AppStore, AppStoreSnapshot } from '../../src/client/appStore/index.js';
 import { createAppStore } from '../../src/client/appStore/index.js';
-import type { EnvironmentCheckResult, Job, JobsListResponse, PublicSettings } from '../../src/shared/types.js';
+import type { EnvironmentCheckResult, JobsListResponse, PublicSettings } from '../../src/shared/types.js';
 import { createFakeJobEvents, createGatedApi, makeEnvironmentCheck, makeSettings } from './fakeAppStoreApi.js';
 
 export function setup() {
@@ -41,12 +41,4 @@ export async function loadedStore(data: Parameters<typeof resolveInitialLoad>[1]
   resolveInitialLoad(harness.api, data);
   await loading;
   return harness;
-}
-
-export async function createOfferedJobCommandsFixture(): Promise<
-  (job: Job, translationConfigured: boolean) => OfferedJobCommands
-> {
-  const configured = (await loadedStore({ settings: makeSettings({ translationConfigured: true }) })).store;
-  const unconfigured = (await loadedStore({ settings: makeSettings({ translationConfigured: false }) })).store;
-  return (job, translationConfigured) => (translationConfigured ? configured : unconfigured).offeredJobCommandsFor(job);
 }

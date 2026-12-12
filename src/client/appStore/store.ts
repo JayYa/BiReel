@@ -8,12 +8,7 @@ import type {
   SettingsUpdateInput,
 } from '../../shared/types.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
-import {
-  EXECUTABLE_JOB_COMMANDS,
-  type ExecutableJobCommand,
-  type OfferedJobCommands,
-  offeredJobCommands,
-} from './jobCommands.js';
+import { EXECUTABLE_JOB_COMMANDS, type ExecutableJobCommand } from './jobCommands.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
 import { initialJobListState, type JobListInput, type JobListState, reduceJobList, selectJobs } from './jobList.js';
 
@@ -62,7 +57,6 @@ export interface AppStore {
   ) => Promise<{ readonly settings: PublicSettings; readonly environmentCheck: Promise<void> }>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
   createJob: (request: CreateJobRequest) => Promise<Job>;
-  offeredJobCommandsFor: (job: Job) => OfferedJobCommands;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
   clearJobCommandError: (jobId: string) => void;
   deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
@@ -243,8 +237,6 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       applyJobInput({ type: 'job', job: created });
       return created;
     },
-
-    offeredJobCommandsFor: (job) => offeredJobCommands(job, snapshot.translationConfigured),
 
     async runJobCommand(jobId, command) {
       setJobCommandError(jobId, null);

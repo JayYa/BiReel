@@ -15,7 +15,7 @@ import {
 import { type CSSProperties, useState } from 'react';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import type { Job } from '../../../shared/types.js';
-import type { ExecutableJobCommand, OfferedJobCommands } from '../../appStore/index.js';
+import type { ExecutableJobCommand } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 import {
   type CompletedJobItemView,
@@ -29,7 +29,7 @@ import {
 
 export interface JobListItemProps {
   job: Job;
-  commands: OfferedJobCommands;
+  translationConfigured: boolean;
   commandError: ErrorNotice | undefined;
   onRun: (command: ExecutableJobCommand) => Promise<void>;
   onDelete: () => void;
@@ -38,8 +38,15 @@ export interface JobListItemProps {
 
 type JobCommandHandlers = Pick<JobListItemProps, 'onRun' | 'onDelete'>;
 
-export function JobListItem({ job, commands, commandError, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
-  const view = projectJobItem(job, commands, commandError);
+export function JobListItem({
+  job,
+  translationConfigured,
+  commandError,
+  onRun,
+  onDelete,
+  onNavigateSettings,
+}: JobListItemProps) {
+  const view = projectJobItem(job, translationConfigured, commandError);
   return view.layout === 'completed' ? (
     <CompletedJobRow view={view} onRun={onRun} onDelete={onDelete} onNavigateSettings={onNavigateSettings} />
   ) : (

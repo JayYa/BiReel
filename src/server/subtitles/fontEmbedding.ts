@@ -1,9 +1,13 @@
 import subsetFont from 'subset-font';
-import type { BilingualCue } from './pipeline.js';
 
 export interface SubtitleFontFiles {
   chinese: Buffer;
   source: Buffer;
+}
+
+export interface SubtitleRenderedTexts {
+  chinese: string;
+  source: string;
 }
 
 export interface AssEmbeddedFont {
@@ -11,23 +15,38 @@ export interface AssEmbeddedFont {
   data: Uint8Array;
 }
 
-const ASS_ESCAPE_GLYPHS = '｛｝⁠ ';
 const UUENCODE_LINE_LENGTH = 80;
+
+const SUBSET_FONT_OPTIONS = {
+  targetFormat: 'sfnt',
+  keepFeatures: [],
+  noHinting: true,
+  noLayoutClosure: true,
+  dropTables: ['GSUB', 'GPOS', 'GDEF', 'BASE', 'VORG', 'vmtx', 'vhea'],
+} as const;
 
 export async function subsetSubtitleFonts(
   fonts: SubtitleFontFiles,
-  cues: readonly BilingualCue[],
+  rendered: SubtitleRenderedTexts,
 ): Promise<AssEmbeddedFont[]> {
-  const chineseText = cues.map((cue) => cue.translation).join('') + ASS_ESCAPE_GLYPHS;
-  const sourceText = cues.map((cue) => cue.text).join('') + ASS_ESCAPE_GLYPHS;
-  const [chinese, source] = await Promise.all([
-    subsetFont(fonts.chinese, chineseText, { targetFormat: 'sfnt' }),
-    subsetFont(fonts.source, sourceText, { targetFormat: 'sfnt' }),
-  ]);
-  return [
-    { fileName: 'SourceHanSansCN-Medium_0.otf', data: chinese },
-    { fileName: 'SourceSans3-Medium_0.otf', data: source },
-  ];
+  const tasks: Array<Promise<AssEmbeddedFont>> = [];
+  if (rendered.chinese.length > 0) {
+    tasks.push(
+      subsetFont(fonts.chinese, rendered.chinese, SUBSET_FONT_OPTIONS).then((data) => ({
+        fileName: 'SourceHanSansCN-Medium_0.otf',
+        data,
+      })),
+    );
+  }
+  if (rendered.source.length > 0) {
+    tasks.push(
+      subsetFont(fonts.source, rendered.source, SUBSET_FONT_OPTIONS).then((data) => ({
+        fileName: 'SourceSans3-Medium_0.otf',
+        data,
+      })),
+    );
+  }
+  return Promise.all(tasks);
 }
 
 function uuencodeAssFont(data: Uint8Array): string[] {

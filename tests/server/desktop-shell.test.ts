@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { createSystemDesktopShell, FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
+import { createSystemDesktopShell, FolderPickerUnavailableError } from '../../src/server/desktopShell/index.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { instanceOf, rejection, required } from '../helpers/narrow.js';
 

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { DeleteJobResponse, Job } from '../../shared/types.js';
 import { type JobCommandRejection, type JobTransition } from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
-import type { DesktopShell } from '../desktopShell.js';
+import type { DesktopShell } from '../desktopShell/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import type { JobLedger, JobLedgerWrite } from './jobLedger.js';
 import {

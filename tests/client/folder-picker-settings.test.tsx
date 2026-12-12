@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
-import { FolderPickerUnavailableError } from '../../src/server/desktopShell.js';
+import { FolderPickerUnavailableError } from '../../src/server/desktopShell/index.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 async function waitForSettingsHydration(backend: TestAppHarness): Promise<void> {

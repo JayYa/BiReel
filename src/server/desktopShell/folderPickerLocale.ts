@@ -1,6 +1,6 @@
-import type { HostEnv, HostPlatform } from './hostPlatform.js';
+import type { HostEnv, HostPlatform } from '../hostPlatform.js';
 
-export interface FolderPickerDialogLabels {
+interface FolderPickerDialogLabels {
   readonly title: string;
   readonly okButtonLabel: string;
   readonly fileNameLabel: string;
@@ -44,7 +44,7 @@ function normalizeLocale(raw: string | undefined): string {
   return lower.replaceAll('_', '-');
 }
 
-export function resolveFolderPickerPrompt(locale: string | undefined): string {
+function resolveFolderPickerPrompt(locale: string | undefined): string {
   const normalized = normalizeLocale(locale);
   if (!normalized) return FOLDER_PICKER_LABELS.en.title;
   const subtags = normalized.split('-');

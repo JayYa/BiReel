@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import type { DeleteJobResponse, Job, JobsListResponse } from '../../shared/types.js';
-import type { DesktopShell } from '../desktopShell.js';
+import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';

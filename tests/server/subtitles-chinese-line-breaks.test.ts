@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
-import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
+import { bilingualInput as input, dialogues, srt } from '../helpers/bilingualInput.js';
 import { createFakeDeepSeek, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { required } from '../helpers/narrow.js';
-
-function dialogues(ass: string): string[] {
-  return ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
-}
 
 describe('Bilingual Subtitle Chinese line breaking', () => {
   async function chineseLines(translation: string, orientation: 'landscape' | 'portrait'): Promise<string[]> {
@@ -94,5 +90,18 @@ describe('Bilingual Subtitle Chinese line breaking', () => {
     expect(lines.some((line) => line.includes('模型'))).toBe(true);
     expect(lines.some((line) => line.includes('功能'))).toBe(true);
     expect(lines[1]).not.toMatch(/^[的地得了着过]/);
+
+    const urlLines = await chineseLines('请访问https://example.com查看今晚10:30公布的1,000份评测结果。', 'landscape');
+    expect(urlLines.some((line) => line.includes('https://example.com'))).toBe(true);
+    expect(urlLines.some((line) => line.includes('10:30'))).toBe(true);
+    expect(urlLines.some((line) => line.includes('1,000'))).toBe(true);
+
+    const titleLines = await chineseLines('任天堂今天发布了一则关于《黑神话2》重制版的重磅消息。', 'portrait');
+    expect(titleLines.some((line) => line.includes('《黑神话 2》'))).toBe(true);
+
+    expect(await chineseLines('他笑着说：“这模型真的太不可思议了。”然后立刻展示了一个演示。', 'landscape')).toEqual([
+      '他笑着说：“这模型真的太不可思议了。”',
+      '然后立刻展示了一个演示',
+    ]);
   });
 });

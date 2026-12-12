@@ -1,10 +1,4 @@
 import type { SubtitleOrigin } from '../../shared/types.js';
-export {
-  escapeAssText,
-  formatAssTimestamp,
-  renderBilingualAss,
-  type RenderBilingualAssOptions,
-} from './assRenderer.js';
 
 export interface SubtitleCue {
   index: number;
@@ -66,27 +60,22 @@ function isLikelyAbbreviation(textBeforeDot: string): boolean {
   return COMMON_ABBREVIATIONS.has(token.toLowerCase());
 }
 
+const SENTENCE_PUNCTUATION = new Set(['.', '!', '?', '。', '！', '？']);
+const CJK_SENTENCE_PUNCTUATION = new Set(['。', '！', '？']);
+
 function splitTextAtSentenceBoundaries(text: string): string[] {
   const parts: string[] = [];
   let start = 0;
 
   for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch !== '.' && ch !== '!' && ch !== '?' && ch !== '。' && ch !== '！' && ch !== '？') {
+    const ch = text[i] ?? '';
+    if (!SENTENCE_PUNCTUATION.has(ch)) {
       continue;
     }
 
-    const isCjkPunct = ch === '。' || ch === '！' || ch === '？';
+    const isCjkPunct = CJK_SENTENCE_PUNCTUATION.has(ch);
     let end = i + 1;
-    while (
-      end < text.length &&
-      (text[end] === '.' ||
-        text[end] === '!' ||
-        text[end] === '?' ||
-        text[end] === '。' ||
-        text[end] === '！' ||
-        text[end] === '？')
-    ) {
+    while (end < text.length && SENTENCE_PUNCTUATION.has(text[end] ?? '')) {
       end += 1;
     }
     while (end < text.length && `"'”’」』)]`.includes(text[end] ?? '')) {

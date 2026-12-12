@@ -1,23 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PreAnalysisFailedError, buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
-import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
+import { bilingualInput as input, dialogues, manualCues, srt } from '../helpers/bilingualInput.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeDeepSeek, deepSeekFailure, preAnalysisReply, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { rejection, required } from '../helpers/narrow.js';
-
-function dialogues(ass: string): string[] {
-  return ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
-}
-
-function manualCues(count: number): string {
-  return srt(
-    ...Array.from({ length: count }, (_, idx): [string, string, string] => [
-      `00:${String(idx).padStart(2, '0')}:00,000`,
-      `00:${String(idx).padStart(2, '0')}:00,900`,
-      `Sentence number ${idx + 1}.`,
-    ]),
-  );
-}
 
 describe('Pre-analysis before translation', () => {
   it('reads the whole Source Subtitle without timings first, then sends the full Video Summary with every batch', async () => {

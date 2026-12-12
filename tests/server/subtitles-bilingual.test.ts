@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
-import { bilingualInput as input, srt } from '../helpers/bilingualInput.js';
+import { bilingualInput as input, dialogues, manualCues, srt } from '../helpers/bilingualInput.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeDeepSeek, deepSeekFailure, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { createDeferred, makeEnglishTrack, waitForCondition } from '../helpers/lifecycleJobs.js';
 import { rejection, required } from '../helpers/narrow.js';
-
-function dialogues(ass: string): string[] {
-  return ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
-}
 
 describe('Bilingual Subtitle from a Source Subtitle', () => {
   it('keeps manual subtitle cues and timings as they are, pairing each with its translation', async () => {
@@ -98,7 +94,7 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
     expect(result.totalCues).toBe(3);
   });
 
-  it('re-segments rolling auto captions at internal sentence boundaries without breaking versions or abbreviations', async () => {
+  it('re-segments rolling auto Source Subtitle cues at internal sentence boundaries without breaking versions or abbreviations', async () => {
     const result = await buildBilingualSubtitle(
       input({
         sourceSubtitle: srt(
@@ -209,16 +205,6 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(marginV).toBeGreaterThan(1920 * 0.1);
   });
 });
-
-function manualCues(count: number): string {
-  return srt(
-    ...Array.from({ length: count }, (_, idx): [string, string, string] => [
-      `00:${String(idx).padStart(2, '0')}:00,000`,
-      `00:${String(idx).padStart(2, '0')}:00,900`,
-      `Sentence number ${idx + 1}.`,
-    ]),
-  );
-}
 
 describe('Bilingual Subtitle translation through the DeepSeek port', () => {
   it('translates in batches of 30 with three cues of context on each side, reporting progress from 0/N', async () => {

@@ -9,7 +9,7 @@ export interface RenderBilingualAssOptions {
   embeddedFonts: readonly AssEmbeddedFont[];
 }
 
-export function formatAssTimestamp(ms: number): string {
+function formatAssTimestamp(ms: number): string {
   const clamped = Math.max(0, ms);
   const totalCentis = Math.round(clamped / 10);
   const centis = totalCentis % 100;
@@ -22,7 +22,7 @@ export function formatAssTimestamp(ms: number): string {
   return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
 }
 
-export function escapeAssText(rawText: string): string {
+function escapeAssText(rawText: string): string {
   const normalized = rawText.replace(/\r\n?/g, '\n');
   return normalized
     .split('\n')

@@ -17,6 +17,7 @@ const LEADING_PARTICLE_EXTRA_PENALTY = 80;
 
 const CLOSING_PUNCTUATION = new Set(Array.from('，。、；：？！）》」』〉】”’…—,.;:?!)]%'));
 const OPENING_PUNCTUATION = new Set(Array.from('（《「『〈【“‘(['));
+const TRAILING_CLOSERS = new Set(Array.from('”’」』）】"\')'));
 const SENTENCE_END_PUNCTUATION = new Set(Array.from('。！？…!?.'));
 const CLAUSE_BREAK_PUNCTUATION = new Set(Array.from('，、；：—,;:'));
 const LEADING_PARTICLES = new Set(Array.from('的地得了着过吗呢吧啊呀嘛哦喔么们'));
@@ -47,6 +48,17 @@ function textWidth(text: string): number {
     width += glyphWidth(char);
   }
   return width;
+}
+
+function effectiveBreakChar(text: string): string {
+  const chars = Array.from(text);
+  for (let i = chars.length - 1; i >= 0; i -= 1) {
+    const ch = chars[i] ?? '';
+    if (!TRAILING_CLOSERS.has(ch)) {
+      return ch;
+    }
+  }
+  return chars.at(-1) ?? '';
 }
 
 function lastCharOf(text: string): string {
@@ -89,22 +101,23 @@ function splitIntoUnits(text: string): LineUnit[] {
 
     const previous = units.at(-1);
     const prevLastChar = previous ? lastCharOf(previous.text) : '';
-    const firstChar = firstCharOf(segment);
 
-    const joinsPrevious =
+    const joinsInsideTitle = previous !== undefined && titleDepth > 0;
+    const joinsWithoutSpace =
       previous !== undefined &&
       !pendingSpace &&
       (attachNext ||
         isPureClosingPunctuation(segment) ||
-        (isPureNarrowNonOpening(segment) &&
-          !isWideGlyph(prevLastChar) &&
-          !SENTENCE_END_PUNCTUATION.has(prevLastChar) &&
-          !CLAUSE_BREAK_PUNCTUATION.has(prevLastChar)) ||
-        (isPureNarrowNonOpening(segment) && prevLastChar === '.' && /[0-9A-Za-z]/.test(firstChar)));
+        (isPureNarrowNonOpening(segment) && !isWideGlyph(prevLastChar) && !OPENING_PUNCTUATION.has(prevLastChar)));
 
-    if (previous && joinsPrevious) {
-      previous.text += segment;
-      previous.width += textWidth(segment);
+    if (previous && (joinsInsideTitle || joinsWithoutSpace)) {
+      if (pendingSpace) {
+        previous.text += ` ${segment}`;
+        previous.width += SPACE_EMS + textWidth(segment);
+      } else {
+        previous.text += segment;
+        previous.width += textWidth(segment);
+      }
     } else {
       units.push({ text: segment, width: textWidth(segment), spaceBefore: pendingSpace });
     }
@@ -151,12 +164,12 @@ function breakPenalty(units: readonly LineUnit[], end: number): number {
   }
   const prev = units[end - 1];
   const prevText = prev?.text ?? '';
-  const lastChar = lastCharOf(prevText);
+  const breakChar = effectiveBreakChar(prevText);
 
-  if (SENTENCE_END_PUNCTUATION.has(lastChar)) {
+  if (SENTENCE_END_PUNCTUATION.has(breakChar)) {
     return SENTENCE_BREAK_PENALTY;
   }
-  if (CLAUSE_BREAK_PUNCTUATION.has(lastChar)) {
+  if (CLAUSE_BREAK_PUNCTUATION.has(breakChar)) {
     return CLAUSE_BREAK_PENALTY;
   }
   if (OPENING_PUNCTUATION.has(firstCharOf(next.text))) {

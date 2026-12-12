@@ -50,7 +50,7 @@
     "concurrently": "10.1.0",
     "eventsource": "5.1.7",
     "jsdom": "31.0.1",
-    "knip": "6.53.0",
+    "knip": "6.54.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",

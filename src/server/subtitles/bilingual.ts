@@ -1,8 +1,9 @@
 import type { SubtitleTrack, VideoOrientation } from '../../shared/types.js';
 import type { Clock } from '../clock.js';
 import type { DeepSeekPort } from './deepSeekPort.js';
+import { renderBilingualAss } from './assRenderer.js';
 import { subsetSubtitleFonts, type SubtitleFontFiles } from './fontEmbedding.js';
-import { parseSubtitleCues, preprocessSubtitleCues, renderBilingualAss } from './pipeline.js';
+import { parseSubtitleCues, preprocessSubtitleCues } from './pipeline.js';
 import { preAnalyzeSubtitle } from './preAnalysis.js';
 import { translateSubtitleCues, type TranslationProgress } from './translator.js';
 

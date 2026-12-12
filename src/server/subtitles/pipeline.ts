@@ -1,6 +1,4 @@
-import type { SubtitleOrigin, VideoOrientation } from '../../shared/types.js';
-import { breakChineseLines } from './chineseLineBreaks.js';
-import { formatAssFontsSection, type AssEmbeddedFont } from './fontEmbedding.js';
+import type { SubtitleOrigin } from '../../shared/types.js';
 
 export interface SubtitleCue {
   index: number;
@@ -13,20 +11,154 @@ export interface BilingualCue extends SubtitleCue {
   translation: string;
 }
 
-export interface RenderBilingualAssOptions {
-  title: string;
-  orientation: VideoOrientation;
-  embeddedFonts: readonly AssEmbeddedFont[];
-}
-
 const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
-const SENTENCE_END_RE = /[.!?。！？…]$/;
+const SENTENCE_END_RE = /[.!?。！？…]["'”’」』)\]]*$/;
+const CLAUSE_END_RE = /[,;，；]["'”’」』)\]]*$/;
 const MAX_ROLLING_GAP_MS = 1500;
 const MAX_MERGE_GAP_MS = 600;
 const MAX_MERGED_DURATION_MS = 7000;
+const MAX_TAIL_MERGE_DURATION_MS = 9000;
 const MAX_MERGED_CHARS_LATIN = 100;
 const MAX_MERGED_CHARS_CJK = 45;
+const SOFT_CLAUSE_BREAK_CHARS_LATIN = 55;
+const SOFT_CLAUSE_BREAK_CHARS_CJK = 24;
+const SHORT_TAIL_CHARS_LATIN = 18;
+const SHORT_TAIL_CHARS_CJK = 8;
 const MIN_CUE_DURATION_MS = 100;
+
+const COMMON_ABBREVIATIONS = new Set([
+  'mr',
+  'mrs',
+  'ms',
+  'dr',
+  'prof',
+  'sr',
+  'jr',
+  'vs',
+  'etc',
+  'st',
+  'no',
+  'fig',
+  'inc',
+  'ltd',
+  'co',
+  'e.g',
+  'i.e',
+  'u.s',
+  'u.k',
+]);
+
+function isLikelyAbbreviation(textBeforeDot: string): boolean {
+  const tokenMatch = textBeforeDot.match(/([A-Za-z](?:\.[A-Za-z])*|[A-Za-z]+)$/);
+  if (!tokenMatch) {
+    return false;
+  }
+  const token = tokenMatch[1] ?? '';
+  if (token.length === 1 && token === token.toUpperCase()) {
+    return true;
+  }
+  return COMMON_ABBREVIATIONS.has(token.toLowerCase());
+}
+
+const SENTENCE_PUNCTUATION = new Set(['.', '!', '?', '。', '！', '？']);
+const CJK_SENTENCE_PUNCTUATION = new Set(['。', '！', '？']);
+
+function splitTextAtSentenceBoundaries(text: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? '';
+    if (!SENTENCE_PUNCTUATION.has(ch)) {
+      continue;
+    }
+
+    const isCjkPunct = CJK_SENTENCE_PUNCTUATION.has(ch);
+    let end = i + 1;
+    while (end < text.length && SENTENCE_PUNCTUATION.has(text[end] ?? '')) {
+      end += 1;
+    }
+    while (end < text.length && `"'”’」』)]`.includes(text[end] ?? '')) {
+      end += 1;
+    }
+
+    if (end >= text.length) {
+      break;
+    }
+
+    if (!isCjkPunct) {
+      if (!/\s/.test(text[end] ?? '')) {
+        i = end - 1;
+        continue;
+      }
+      if (ch === '.' && isLikelyAbbreviation(text.slice(start, i))) {
+        i = end - 1;
+        continue;
+      }
+    }
+
+    const nextNonSpace = text.slice(end).search(/\S/);
+    if (nextNonSpace === -1) {
+      break;
+    }
+
+    const piece = text.slice(start, end).trim();
+    if (piece) {
+      parts.push(piece);
+    }
+    start = end + nextNonSpace;
+    i = start - 1;
+  }
+
+  const remainder = text.slice(start).trim();
+  if (remainder) {
+    parts.push(remainder);
+  }
+  return parts.length > 0 ? parts : [text];
+}
+
+function splitCueAtSentenceBoundaries(cue: {
+  startMs: number;
+  endMs: number;
+  text: string;
+}): Array<{ startMs: number; endMs: number; text: string }> {
+  const parts = splitTextAtSentenceBoundaries(cue.text);
+  if (parts.length <= 1) {
+    return [cue];
+  }
+
+  const duration = cue.endMs - cue.startMs;
+  if (duration < parts.length * MIN_CUE_DURATION_MS) {
+    return [cue];
+  }
+
+  const weights = parts.map((part) => Math.max(1, part.replace(/\s+/g, '').length));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+
+  const result: Array<{ startMs: number; endMs: number; text: string }> = [];
+  let cursorMs = cue.startMs;
+  let consumedWeight = 0;
+
+  for (let idx = 0; idx < parts.length; idx += 1) {
+    const part = parts[idx] ?? '';
+    const weight = weights[idx] ?? 1;
+    consumedWeight += weight;
+    const remainingParts = parts.length - idx - 1;
+    const maxAllowedEnd = cue.endMs - remainingParts * MIN_CUE_DURATION_MS;
+    const rawEnd =
+      idx === parts.length - 1 ? cue.endMs : Math.round(cue.startMs + (duration * consumedWeight) / totalWeight);
+    const partEndMs = Math.min(maxAllowedEnd, Math.max(cursorMs + MIN_CUE_DURATION_MS, rawEnd));
+
+    result.push({
+      startMs: cursorMs,
+      endMs: partEndMs,
+      text: part,
+    });
+    cursorMs = partEndMs;
+  }
+
+  return result;
+}
 
 function parseTimestampToMs(rawTimestamp: string): number | null {
   const trimmed = rawTimestamp.trim();
@@ -318,8 +450,10 @@ export function preprocessSubtitleCues(cues: readonly SubtitleCue[], origin: Sub
     }
   }
 
+  const sentenceSplit = nonOverlapping.flatMap(splitCueAtSentenceBoundaries);
+
   const merged: Array<{ startMs: number; endMs: number; text: string }> = [];
-  for (const curr of nonOverlapping) {
+  for (const curr of sentenceSplit) {
     const prev = merged[merged.length - 1];
     if (!prev) {
       merged.push({ ...curr });
@@ -329,13 +463,27 @@ export function preprocessSubtitleCues(cues: readonly SubtitleCue[], origin: Sub
     const gapMs = curr.startMs - prev.endMs;
     const mergedDurationMs = curr.endMs - prev.startMs;
     const candidateText = joinSubtitleFragments(prev.text, curr.text);
-    const maxChars = isPredominantlyCjk(candidateText) ? MAX_MERGED_CHARS_CJK : MAX_MERGED_CHARS_LATIN;
+    const isCjk = isPredominantlyCjk(candidateText);
+    const maxChars = isCjk ? MAX_MERGED_CHARS_CJK : MAX_MERGED_CHARS_LATIN;
+    const softClauseChars = isCjk ? SOFT_CLAUSE_BREAK_CHARS_CJK : SOFT_CLAUSE_BREAK_CHARS_LATIN;
+    const shortTailChars = isCjk ? SHORT_TAIL_CHARS_CJK : SHORT_TAIL_CHARS_LATIN;
+
+    const prevTrimmed = prev.text.trim();
+    const currTrimmed = curr.text.trim();
+    const currEndsSentence = SENTENCE_END_RE.test(currTrimmed);
+    const isShortClosingTail = currEndsSentence && currTrimmed.length <= shortTailChars;
+    const stopAtClauseBoundary =
+      CLAUSE_END_RE.test(prevTrimmed) && prevTrimmed.length >= softClauseChars && !currEndsSentence;
+
+    const maxAllowedDuration = isShortClosingTail ? MAX_TAIL_MERGE_DURATION_MS : MAX_MERGED_DURATION_MS;
+    const maxAllowedChars = isShortClosingTail ? maxChars + shortTailChars : maxChars;
 
     const shouldMerge =
       gapMs <= MAX_MERGE_GAP_MS &&
-      !SENTENCE_END_RE.test(prev.text.trim()) &&
-      mergedDurationMs <= MAX_MERGED_DURATION_MS &&
-      candidateText.length <= maxChars;
+      !SENTENCE_END_RE.test(prevTrimmed) &&
+      !stopAtClauseBoundary &&
+      mergedDurationMs <= maxAllowedDuration &&
+      candidateText.length <= maxAllowedChars;
 
     if (shouldMerge) {
       prev.text = candidateText;
@@ -351,180 +499,6 @@ export function preprocessSubtitleCues(cues: readonly SubtitleCue[], origin: Sub
     endMs: cue.endMs,
     text: cue.text,
   }));
-}
-
-export function formatAssTimestamp(ms: number): string {
-  const clamped = Math.max(0, ms);
-  const totalCentis = Math.round(clamped / 10);
-  const centis = totalCentis % 100;
-  const totalSeconds = Math.floor(totalCentis / 100);
-  const seconds = totalSeconds % 60;
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  const minutes = totalMinutes % 60;
-  const hours = Math.floor(totalMinutes / 60);
-
-  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
-}
-
-export function escapeAssText(rawText: string): string {
-  const normalized = rawText.replace(/\r\n?/g, '\n');
-  return normalized
-    .split('\n')
-    .map((line) => line.replace(/\{/g, '｛').replace(/\}/g, '｝').replace(/\\/g, '\\\u2060'))
-    .join('\\N');
-}
-
-function sanitizeAssHeaderValue(value: string): string {
-  return value.replace(/[\r\n]+/g, ' ').trim() || 'BiReel Bilingual Subtitle';
-}
-
-const SUBTITLE_FONT_FAMILIES = {
-  chinese: 'Source Han Sans CN Medium',
-  source: 'Source Sans 3 Medium',
-} as const;
-
-interface AssStyleSpec {
-  fontName: string;
-  fontSize: number;
-  primaryColour: string;
-  spacing: number;
-  outline: number;
-  shadow: number;
-  marginLR: number;
-  marginV: number;
-}
-
-interface AssLayoutProfile {
-  playResX: number;
-  playResY: number;
-  separatorFontSize: number;
-  zhMain: AssStyleSpec;
-  sourceSub: AssStyleSpec;
-}
-
-const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
-  landscape: {
-    playResX: 1920,
-    playResY: 1080,
-    separatorFontSize: 14,
-    zhMain: {
-      fontName: SUBTITLE_FONT_FAMILIES.chinese,
-      fontSize: 66,
-      primaryColour: '&H00FFFFFF',
-      spacing: 0,
-      outline: 2.6,
-      shadow: 1.5,
-      marginLR: 120,
-      marginV: 56,
-    },
-    sourceSub: {
-      fontName: SUBTITLE_FONT_FAMILIES.source,
-      fontSize: 46,
-      primaryColour: '&H00EBEBEB',
-      spacing: 0.5,
-      outline: 1.7,
-      shadow: 1.2,
-      marginLR: 120,
-      marginV: 56,
-    },
-  },
-  portrait: {
-    playResX: 1080,
-    playResY: 1920,
-    separatorFontSize: 18,
-    zhMain: {
-      fontName: SUBTITLE_FONT_FAMILIES.chinese,
-      fontSize: 72,
-      primaryColour: '&H00FFFFFF',
-      spacing: 0,
-      outline: 2.8,
-      shadow: 1.5,
-      marginLR: 72,
-      marginV: 300,
-    },
-    sourceSub: {
-      fontName: SUBTITLE_FONT_FAMILIES.source,
-      fontSize: 48,
-      primaryColour: '&H00EBEBEB',
-      spacing: 0.5,
-      outline: 1.7,
-      shadow: 1.2,
-      marginLR: 72,
-      marginV: 300,
-    },
-  },
-};
-
-const SOFT_EDGE = '\\blur0.5';
-function bilingualSeparator(profile: AssLayoutProfile): string {
-  return `\\N{\\fs${profile.separatorFontSize}}\\h\\N{\\rSourceSub${SOFT_EDGE}}`;
-}
-
-function lineWidthInEms(profile: AssLayoutProfile, spec: AssStyleSpec): number {
-  return (profile.playResX - 2 * spec.marginLR) / spec.fontSize;
-}
-
-function formatAssStyle(name: string, spec: AssStyleSpec): string {
-  return [
-    `Style: ${name}`,
-    spec.fontName,
-    spec.fontSize,
-    spec.primaryColour,
-    '&H000000FF',
-    '&H00000000',
-    '&H8C000000',
-    0,
-    '0,0,0,100,100',
-    spec.spacing,
-    '0,1',
-    spec.outline,
-    spec.shadow,
-    2,
-    spec.marginLR,
-    spec.marginLR,
-    spec.marginV,
-    1,
-  ].join(',');
-}
-
-export function renderBilingualAss(cues: readonly BilingualCue[], options: RenderBilingualAssOptions): string {
-  const title = sanitizeAssHeaderValue(options.title);
-  const profile = ASS_LAYOUT_PROFILES[options.orientation];
-  const chineseLineEms = lineWidthInEms(profile, profile.zhMain);
-
-  const lines: string[] = [
-    '[Script Info]',
-    `Title: ${title}`,
-    'ScriptType: v4.00+',
-    'WrapStyle: 0',
-    'ScaledBorderAndShadow: yes',
-    'YCbCr Matrix: TV.709',
-    `PlayResX: ${profile.playResX}`,
-    `PlayResY: ${profile.playResY}`,
-    `LayoutResX: ${profile.playResX}`,
-    `LayoutResY: ${profile.playResY}`,
-    'Collisions: Normal',
-    '',
-    '[V4+ Styles]',
-    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    formatAssStyle('ZhMain', profile.zhMain),
-    formatAssStyle('SourceSub', profile.sourceSub),
-    '',
-    ...formatAssFontsSection(options.embeddedFonts),
-    '[Events]',
-    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-  ];
-
-  for (const cue of cues) {
-    const start = formatAssTimestamp(cue.startMs);
-    const end = formatAssTimestamp(cue.endMs);
-    const zhText = escapeAssText(breakChineseLines(cue.translation, chineseLineEms));
-    const sourceText = escapeAssText(cue.text);
-    const dialogueText = `{${SOFT_EDGE}}${zhText}${bilingualSeparator(profile)}${sourceText}`;
-    lines.push(`Dialogue: 0,${start},${end},ZhMain,,0,0,0,,${dialogueText}`);
-  }
-
-  return `${lines.join('\n')}\n`;
 }
 
 function formatSrtTimestampFromMs(ms: number): string {

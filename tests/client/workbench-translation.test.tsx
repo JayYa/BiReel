@@ -194,10 +194,15 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     await listenOnFetchSafePort(server);
     const stubUrl = `http://127.0.0.1:${boundPort(server)}`;
 
-    const twentyFiveSrt = Array.from({ length: 25 }, (_, i) => {
-      const s = String(i * 2).padStart(2, '0');
-      const e = String(i * 2 + 1).padStart(2, '0');
-      return `${i + 1}\n00:00:${s},000 --> 00:00:${e},500\nEnglish line ${i + 1}.`;
+    const formatSrtTime = (totalSeconds: number, ms: string) => {
+      const mm = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+      const ss = String(totalSeconds % 60).padStart(2, '0');
+      return `00:${mm}:${ss},${ms}`;
+    };
+    const fortySrt = Array.from({ length: 40 }, (_, i) => {
+      const start = formatSrtTime(i * 2, '000');
+      const end = formatSrtTime(i * 2 + 1, '500');
+      return `${i + 1}\n${start} --> ${end}\nEnglish line ${i + 1}.`;
     }).join('\n\n');
 
     const backend = await createTestApp({
@@ -206,7 +211,7 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
         async download(call) {
           const outputBase = extractOutputBase(call.argv);
           await fs.writeFile(`${outputBase}.mp4`, 'video', 'utf8');
-          await fs.writeFile(`${outputBase}.en.srt`, twentyFiveSrt, 'utf8');
+          await fs.writeFile(`${outputBase}.en.srt`, fortySrt, 'utf8');
           return { exitCode: 0, stdout: 'ok', stderr: '' };
         },
       }),
@@ -242,27 +247,27 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
       await waitFor(() => {
         expect(within(jobList).getByText('正在分析全文…')).toBeInTheDocument();
       });
-      expect(within(jobList).queryByText(/\d+\s*\/\s*25\s*条/)).not.toBeInTheDocument();
+      expect(within(jobList).queryByText(/\d+\s*\/\s*40\s*条/)).not.toBeInTheDocument();
       preAnalysisGate.resolve();
 
       await batch1Done.promise;
 
       await waitFor(() => {
         expect(within(jobList).getByText('翻译中')).toBeInTheDocument();
-        expect(within(jobList).getByText(/20\s*\/\s*25\s*条/)).toBeInTheDocument();
+        expect(within(jobList).getByText(/30\s*\/\s*40\s*条/)).toBeInTheDocument();
         expect(within(jobList).getByRole('progressbar', { name: '翻译进度' })).toBeInTheDocument();
       });
       const translationBar = within(jobList).getByRole('progressbar', { name: '翻译进度' });
-      expect(translationBar).toHaveAttribute('aria-valuenow', '20');
+      expect(translationBar).toHaveAttribute('aria-valuenow', '30');
       expect(translationBar).toHaveAttribute('aria-valuemin', '0');
-      expect(translationBar).toHaveAttribute('aria-valuemax', '25');
-      expect(translationBar).toHaveAttribute('aria-valuetext', '80%');
+      expect(translationBar).toHaveAttribute('aria-valuemax', '40');
+      expect(translationBar).toHaveAttribute('aria-valuetext', '75%');
 
       batch2Gate.resolve();
 
       await waitFor(() => {
         expect(within(jobList).getByText('已完成')).toBeInTheDocument();
-        expect(within(jobList).getByText(/25\s*\/\s*25\s*条/)).toBeInTheDocument();
+        expect(within(jobList).getByText(/40\s*\/\s*40\s*条/)).toBeInTheDocument();
       });
 
       expect(batchRequests).toBe(2);

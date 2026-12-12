@@ -10,6 +10,20 @@ export function srt(...cues: Array<[start: string, end: string, text: string]>):
   return cues.map(([start, end, text], idx) => `${idx + 1}\n${start} --> ${end}\n${text}\n`).join('\n');
 }
 
+export function dialogues(ass: string): string[] {
+  return ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
+}
+
+export function manualCues(count: number): string {
+  return srt(
+    ...Array.from({ length: count }, (_, idx): [string, string, string] => [
+      `00:${String(idx).padStart(2, '0')}:00,000`,
+      `00:${String(idx).padStart(2, '0')}:00,900`,
+      `Sentence number ${idx + 1}.`,
+    ]),
+  );
+}
+
 export function bilingualInput(overrides: Partial<BilingualSubtitleInput>): BilingualSubtitleInput {
   return {
     sourceSubtitle: '',

@@ -75,36 +75,19 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
               onOpenSettings={() => onSelectTab('settings')}
             />
           ) : (
-            <span className="muted">{environmentCheckError ? '体检失败' : '体检中…'}</span>
+            <span className="muted">{environmentCheckError !== null ? '体检失败' : '体检中…'}</span>
           )}
         </div>
       </header>
 
       <main className="page">
-        {loadError && (
-          <div role="alert" className="banner" data-tone="failed">
-            <p>
-              <AlertTriangle aria-hidden="true" />
-              {loadError}
-            </p>
-            <Button onClick={store.loadInitialData}>
-              <ButtonIcon icon={RotateCw} />
-              重试
-            </Button>
-          </div>
-        )}
-
-        {environmentCheckError && (
-          <div role="alert" className="banner" data-tone="failed">
-            <p>
-              <AlertTriangle aria-hidden="true" />
-              环境体检失败：{environmentCheckError}
-            </p>
-            <Button onClick={store.retryEnvironmentCheck}>
-              <ButtonIcon icon={RotateCw} />
-              重试体检
-            </Button>
-          </div>
+        {loadError !== null && <ErrorBanner message={loadError} retry={store.loadInitialData} label="重试" />}
+        {environmentCheckError !== null && (
+          <ErrorBanner
+            message={`环境体检失败：${environmentCheckError}`}
+            retry={store.retryEnvironmentCheck}
+            label="重试体检"
+          />
         )}
 
         <div hidden={activeTab !== 'workbench'}>
@@ -115,6 +98,21 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
       </main>
 
       <ToastRegion aria-label="通知" />
+    </div>
+  );
+}
+
+function ErrorBanner({ message, retry, label }: { message: string; retry: () => Promise<void>; label: string }) {
+  return (
+    <div role="alert" className="banner" data-tone="failed">
+      <p>
+        <AlertTriangle aria-hidden="true" />
+        {message}
+      </p>
+      <Button onClick={retry}>
+        <ButtonIcon icon={RotateCw} />
+        {label}
+      </Button>
     </div>
   );
 }

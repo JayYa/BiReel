@@ -204,7 +204,7 @@ describe('appStore Environment Check', () => {
     older.reject(new Error('体检超时'));
     expect(await first).toBe('superseded');
 
-    expect(store.getSnapshot()).toMatchObject({ loadError: null });
+    expect(store.getSnapshot()).toMatchObject({ loadError: null, environmentCheckError: null });
     expect(store.getSnapshot().environmentCheck?.ytDlp.version).toBe('2026.12.01');
   });
 

@@ -68,7 +68,7 @@ function SettingsForm() {
   const draft = useSettingsDraft();
   const { saveError } = useSettingsDraftSnapshot();
   const unavailable: CheckConclusion | null =
-    !environmentCheck && environmentCheckError ? { state: 'failed', summary: '体检失败' } : null;
+    !environmentCheck && environmentCheckError !== null ? { state: 'failed', summary: '体检失败' } : null;
   const tools = unavailable ?? toolsConclusion(environmentCheck);
   const downloadDir = downloadDirConclusion(settings);
   const deepSeek = unavailable ?? deepSeekConclusion(environmentCheck);

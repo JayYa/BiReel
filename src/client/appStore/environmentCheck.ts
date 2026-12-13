@@ -25,7 +25,7 @@ export function createEnvironmentCheck(
     } catch (err) {
       if (disposed || request !== revision) return 'superseded';
       retryUncached = refresh;
-      publish({ environmentCheckError: err instanceof Error ? err.message : '环境体检请求失败' });
+      publish({ environmentCheckError: err instanceof Error && err.message.trim() ? err.message : '环境体检请求失败' });
       return 'failed';
     }
     if (disposed || request !== revision) return 'superseded';

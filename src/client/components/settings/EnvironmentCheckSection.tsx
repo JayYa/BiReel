@@ -138,7 +138,7 @@ export function EnvironmentCheckSection() {
         重新检测
       </Button>
 
-      {(environmentCheck || !environmentCheckError) && (
+      {(environmentCheck || environmentCheckError === null) && (
         <>
           <BinaryStatusRow name="yt-dlp" data={environmentCheck?.ytDlp} />
           <BinaryStatusRow name="ffmpeg" data={environmentCheck?.ffmpeg} />

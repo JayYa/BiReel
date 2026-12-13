@@ -3,7 +3,7 @@ import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, CheckCircle2, Copy, RefreshCw } from 'lucide-react';
-import { useRef } from 'react';
+import { type MouseEvent, useRef } from 'react';
 import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
@@ -123,12 +123,11 @@ export function EnvironmentCheckSection() {
   const draft = useSettingsDraft();
   const { ytDlpPath, ffmpegPath } = useSettingsDraftSnapshot();
   const store = useAppStore();
-  const { environmentCheck } = useAppStoreSnapshot();
+  const { environmentCheck, environmentCheckError } = useAppStoreSnapshot();
   const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
-  const handleRecheck = async () => {
-    const before = store.getSnapshot().environmentCheck;
-    await store.recheckEnvironmentCheckUncached();
-    if (store.getSnapshot().environmentCheck !== before) toast.success('已重新检测');
+  const handleRecheck = async ({ currentTarget }: MouseEvent<HTMLElement>) => {
+    const outcome = await store.recheckEnvironmentCheckUncached();
+    if (currentTarget.isConnected && outcome === 'applied') toast.success('已重新检测');
   };
 
   return (
@@ -139,8 +138,12 @@ export function EnvironmentCheckSection() {
         重新检测
       </Button>
 
-      <BinaryStatusRow name="yt-dlp" data={environmentCheck?.ytDlp} />
-      <BinaryStatusRow name="ffmpeg" data={environmentCheck?.ffmpeg} />
+      {(environmentCheck || environmentCheckError === null) && (
+        <>
+          <BinaryStatusRow name="yt-dlp" data={environmentCheck?.ytDlp} />
+          <BinaryStatusRow name="ffmpeg" data={environmentCheck?.ffmpeg} />
+        </>
+      )}
 
       <Field>
         <FieldLabel>自定义 yt-dlp 路径（可选）</FieldLabel>

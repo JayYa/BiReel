@@ -22,6 +22,30 @@ describe('appStore initial load', () => {
 });
 
 describe('appStore initial load failures', () => {
+  it('loads settings and Jobs despite a failed check and retries only that check', async () => {
+    const { api, store } = setup();
+    const loading = store.loadInitialData();
+    const settings = makeSettings();
+    api.fetchEnvironmentCheck.last().reject(new Error('体检失败'));
+    api.fetchSettings.last().resolve(settings);
+    api.fetchJobs.last().resolve({ jobs: [], revision: 0 });
+    await loading;
+    expect(store.getSnapshot()).toMatchObject({
+      settings,
+      jobsLoaded: true,
+      loadError: null,
+      environmentCheckError: '体检失败',
+    });
+
+    const retry = store.retryEnvironmentCheck();
+    expect(api.fetchEnvironmentCheck.last().args).toEqual([{ refresh: false }]);
+    api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
+    await retry;
+    expect(store.getSnapshot().environmentCheckError).toBeNull();
+    expect(api.fetchSettings.calls).toHaveLength(1);
+    expect(api.fetchJobs.calls).toHaveLength(1);
+  });
+
   it('shows the load error and clears it once a retry succeeds', async () => {
     const { api, store } = setup();
     const failing = store.loadInitialData();
@@ -47,9 +71,8 @@ describe('appStore initial load failures', () => {
 
     const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
     api.updateSettings.last().resolve(saved);
-    const { environmentCheck } = await saving;
+    await saving;
     api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
-    await environmentCheck;
     api.fetchSettings.last().resolve(makeSettings({ defaultDownloadDir: '/stale' }));
     initialCheck.resolve(makeEnvironmentCheck());
     api.fetchJobs.last().resolve({ jobs: [], revision: 0 });
@@ -111,14 +134,14 @@ describe('appStore initial load failures', () => {
     const recheck = store.recheckEnvironmentCheckUncached();
     api.fetchEnvironmentCheck.last().reject(new Error('体检失败'));
     await recheck;
-    expect(store.getSnapshot().loadError).toBe('体检失败');
+    expect(store.getSnapshot().environmentCheckError).toBe('体检失败');
 
     initialSettings.resolve(makeSettings());
     initialCheck.resolve(makeEnvironmentCheck());
     initialJobs.resolve({ jobs: [], revision: 0 });
     await initial;
 
-    expect(store.getSnapshot().loadError).toBe('体检失败');
+    expect(store.getSnapshot().environmentCheckError).toBe('体检失败');
   });
 
   it('clears an earlier load error when a retried initial load succeeds after a concurrent saveSettings refreshed Environment Check', async () => {
@@ -138,9 +161,8 @@ describe('appStore initial load failures', () => {
     const saved = makeSettings({ defaultDownloadDir: '/saved' });
     const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
     api.updateSettings.last().resolve(saved);
-    const { environmentCheck } = await saving;
+    await saving;
     api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck('2026.12.01'));
-    await environmentCheck;
 
     retrySettings.resolve(makeSettings({ defaultDownloadDir: '/stale' }));
     retryCheck.resolve(makeEnvironmentCheck('2025.01.01'));
@@ -178,21 +200,38 @@ describe('appStore Environment Check', () => {
     const second = store.recheckEnvironmentCheckUncached();
 
     api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck('2026.12.01'));
-    await second;
+    expect(await second).toBe('applied');
     older.reject(new Error('体检超时'));
-    await first;
+    expect(await first).toBe('superseded');
 
-    expect(store.getSnapshot()).toMatchObject({ loadError: null });
+    expect(store.getSnapshot()).toMatchObject({ loadError: null, environmentCheckError: null });
     expect(store.getSnapshot().environmentCheck?.ytDlp.version).toBe('2026.12.01');
   });
 
-  it('reports a failed recheck as the load error', async () => {
+  it('preserves the last result and unrelated load error across a failed uncached check and retry', async () => {
+    const { api, store } = await loadedStore();
+    const previous = store.getSnapshot().environmentCheck;
+    const loading = store.loadInitialData();
+    api.fetchSettings.last().reject(new Error('配置不可用'));
+    await loading;
+    const recheck = store.recheckEnvironmentCheckUncached();
+    api.fetchEnvironmentCheck.last().reject(new Error('超时'));
+    expect(await recheck).toBe('failed');
+    expect(store.getSnapshot()).toMatchObject({ environmentCheck: previous, environmentCheckError: '超时' });
+    const retry = store.retryEnvironmentCheck();
+    expect(api.fetchEnvironmentCheck.last().args).toEqual([{ refresh: true }]);
+    api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
+    await retry;
+    expect(store.getSnapshot()).toMatchObject({ environmentCheckError: null, loadError: '配置不可用' });
+  });
+
+  it('reports a failed recheck separately', async () => {
     const { api, store } = await loadedStore();
     const recheck = store.recheckEnvironmentCheckUncached();
     api.fetchEnvironmentCheck.last().reject(new Error('体检失败'));
     await recheck;
 
-    expect(store.getSnapshot().loadError).toBe('体检失败');
+    expect(store.getSnapshot().environmentCheckError).toBe('体检失败');
   });
 });
 
@@ -203,7 +242,7 @@ describe('appStore saveSettings', () => {
 
     const saving = store.saveSettings({ deepseek: { clearApiKey: true } });
     api.updateSettings.last().resolve(saved);
-    const { settings, environmentCheck } = await saving;
+    const settings = await saving;
 
     expect(settings).toEqual(saved);
     expect(store.getSnapshot()).toMatchObject({ settings: saved, translationConfigured: false });
@@ -212,22 +251,22 @@ describe('appStore saveSettings', () => {
     const refresh = api.fetchEnvironmentCheck.last();
     expect(refresh.args).toEqual([{ refresh: false }]);
     refresh.resolve(makeEnvironmentCheck('2026.12.01'));
-    await environmentCheck;
+    await snapshotMatching(store, (snapshot) => snapshot.environmentCheck?.ytDlp.version === '2026.12.01');
     expect(store.getSnapshot().environmentCheck?.ytDlp.version).toBe('2026.12.01');
   });
 
-  it('still succeeds when the follow-up Environment Check fails, reporting that as the load error', async () => {
+  it('still succeeds when the follow-up Environment Check fails, reporting that separately', async () => {
     const { api, store } = await loadedStore();
     const saved = makeSettings({ defaultDownloadDir: '/saved' });
 
     const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
     api.updateSettings.last().resolve(saved);
-    const { settings, environmentCheck } = await saving;
+    const settings = await saving;
     expect(settings).toEqual(saved);
 
     api.fetchEnvironmentCheck.last().reject(new Error('环境体检失败'));
-    await expect(environmentCheck).resolves.toBeUndefined();
-    expect(store.getSnapshot()).toMatchObject({ settings: saved, loadError: '环境体检失败' });
+    await snapshotMatching(store, (snapshot) => snapshot.environmentCheckError !== null);
+    expect(store.getSnapshot()).toMatchObject({ settings: saved, environmentCheckError: '环境体检失败' });
   });
 
   it('rejects and leaves settings untouched when the server refuses the patch', async () => {
@@ -261,9 +300,8 @@ describe('appStore Cookie Source migration notice', () => {
     const acknowledging = store.acknowledgeCookieMigrationNotice();
     const saving = store.saveSettings({ defaultDownloadDir: '/saved' });
     api.updateSettings.last().resolve(saved);
-    const { environmentCheck } = await saving;
+    await saving;
     api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
-    await environmentCheck;
     api.markCookieMigrationNoticeSeen.last().resolve(makeSettings({ cookieMigrationNotice: false }));
     await acknowledging;
 

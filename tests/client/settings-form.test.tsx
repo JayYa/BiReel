@@ -4,7 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { ytDlpReporting } from '../helpers/fakeManagedBinaries.js';
-import { startGatedProxy } from '../helpers/gatedProxy.js';
+import { holdUntil, startGatedProxy } from '../helpers/gatedProxy.js';
 import { createDeferred, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createDeepSeekStubServer, createTestApp } from '../helpers/testEnv.js';
 import { clickWhenEnabled, expandSettingsChecklist } from '../helpers/uiActions.js';
@@ -154,22 +154,22 @@ describe('设置页表单', () => {
   it('ignores repeated 保存设置 presses while a save is in flight', async () => {
     const user = userEvent.setup();
     const gate = createDeferred();
-    let gated = false;
-    const backend = await renderSettings({
-      binaries: {
-        async ytDlp(command) {
-          if (gated) await gate.promise;
-          return ytDlpReporting('2026.08.19')(command);
-        },
-      },
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    let saves = 0;
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
+      if (req.method !== 'PUT' || req.url !== '/api/settings') return false;
+      saves += 1;
+      holdUntil(gate.promise, res, forward);
+      return true;
     });
-    gated = true;
-    const checksBefore = backend.binaryProbes.ytDlpPaths.length;
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await expandSettingsChecklist(user);
+    await waitFor(() => expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir));
 
-    await clickWhenEnabled(user, saveButton());
-    await waitFor(() => {
-      expect(backend.binaryProbes.ytDlpPaths.length).toBe(checksBefore + 1);
-    });
+    await user.click(saveButton());
+    await waitFor(() => expect(saves).toBe(1));
+    expect(saveButton()).toHaveAttribute('aria-busy', 'true');
     await user.click(saveButton());
     gate.resolve();
 
@@ -178,8 +178,38 @@ describe('设置页表单', () => {
     await waitFor(() => {
       expect(saveButton()).not.toHaveAttribute('aria-busy');
     });
-    expect(backend.binaryProbes.ytDlpPaths.length).toBe(checksBefore + 1);
+    expect(saves).toBe(1);
     expect(within(region).getAllByText('设置已保存')).toHaveLength(1);
+  });
+
+  it('does not credit a save-triggered check to a superseded manual recheck', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    const gate = createDeferred();
+    let manualStarted = false;
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
+      if (req.url !== '/api/environment-check?refresh=1') return false;
+      manualStarted = true;
+      holdUntil(gate.promise, res, () => {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '手动检测超时' }));
+      });
+      return true;
+    });
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await expandSettingsChecklist(user);
+    await waitFor(() => expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir));
+    const recheck = screen.getByRole('button', { name: '重新检测' });
+    await user.click(recheck);
+    await waitFor(() => expect(manualStarted).toBe(true));
+    await user.type(screen.getByLabelText('DeepSeek API Key'), 'sk-test');
+    await user.click(saveButton());
+    await screen.findByRole('button', { name: '环境就绪' });
+    gate.resolve();
+    await waitFor(() => expect(recheck).not.toHaveAttribute('aria-busy'));
+    expect(screen.queryByText('已重新检测')).not.toBeInTheDocument();
+    expect(screen.queryByText(/手动检测超时/)).not.toBeInTheDocument();
   });
 
   it('shows the 设置已保存 toast as soon as saving succeeds without waiting for the follow-up Environment Check', async () => {
@@ -204,12 +234,11 @@ describe('设置页表单', () => {
 
     const region = await screen.findByRole('region', { name: '通知' });
     expect(await within(region).findByText('设置已保存')).toBeInTheDocument();
-    expect(saveButton()).toHaveAttribute('aria-busy', 'true');
-
-    gate.resolve();
-    await waitFor(() => {
-      expect(saveButton()).not.toHaveAttribute('aria-busy');
-    });
+    try {
+      await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-busy'));
+    } finally {
+      gate.resolve();
+    }
   });
 
   it('ignores repeated 选择文件夹 presses while the picker is open', async () => {

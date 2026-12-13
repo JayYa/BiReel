@@ -21,7 +21,7 @@ describe('appStore dispose', () => {
     });
     api.fetchEnvironmentCheck.last().resolve(makeEnvironmentCheck());
     api.cancelJob.last().reject(new Error('late failure'));
-    await recheck;
+    expect(await recheck).toBe('superseded');
     await running;
     jobEvents.emit({ type: 'job_updated', job: makeJob('job-2', 'queued_download', 1) });
 

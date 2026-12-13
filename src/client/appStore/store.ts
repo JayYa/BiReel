@@ -1,3 +1,4 @@
+import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
   CreateJobRequest,
@@ -38,6 +39,7 @@ export interface AppStoreOptions {
 export interface AppStoreSnapshot {
   readonly settings: PublicSettings | null;
   readonly environmentCheck: EnvironmentCheckResult | null;
+  readonly environmentCheckError: string | null;
   readonly jobs: readonly Job[];
   readonly jobsLoaded: boolean;
   readonly loadError: string | null;
@@ -51,10 +53,9 @@ export interface AppStore {
   start: () => void;
   dispose: () => void;
   loadInitialData: () => Promise<void>;
-  recheckEnvironmentCheckUncached: () => Promise<void>;
-  saveSettings: (
-    patch: SettingsUpdateInput,
-  ) => Promise<{ readonly settings: PublicSettings; readonly environmentCheck: Promise<void> }>;
+  retryEnvironmentCheck: () => Promise<void>;
+  recheckEnvironmentCheckUncached: () => Promise<RecheckOutcome>;
+  saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
   createJob: (request: CreateJobRequest) => Promise<Job>;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
@@ -83,6 +84,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let snapshot: AppStoreSnapshot = {
     settings: null,
     environmentCheck: null,
+    environmentCheckError: null,
     jobs: [],
     jobsLoaded: false,
     loadError: null,
@@ -94,9 +96,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let disposed = false;
   let unsubscribeJobEvents: (() => void) | null = null;
   let settingsRevision = 0;
-  let environmentCheckRevision = 0;
   let initialLoadRevision = 0;
-  let loadErrorRevision = 0;
 
   const publish = (next: Partial<AppStoreSnapshot>) => {
     if (disposed) return;
@@ -105,11 +105,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     for (const listener of listeners) listener();
   };
 
-  const publishLoadError = (message: string) => {
-    if (disposed) return;
-    loadErrorRevision += 1;
-    publish({ loadError: message });
-  };
+  const checks = createEnvironmentCheck(api, publish);
 
   const applyJobInput = (input: JobListInput) => {
     if (disposed) return;
@@ -126,50 +122,28 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     publish({ settings });
   };
 
-  const fetchEnvironmentCheckInto = async (options: { refresh: boolean }): Promise<void> => {
-    if (disposed) return;
-    environmentCheckRevision += 1;
-    const revision = environmentCheckRevision;
-    try {
-      const environmentCheck = await api.fetchEnvironmentCheck(options);
-      if (environmentCheckRevision !== revision) return;
-      publish({ environmentCheck });
-    } catch (err) {
-      if (environmentCheckRevision !== revision) return;
-      publishLoadError(messageOf(err, '环境体检请求失败'));
-    }
-  };
-
   const loadInitialData = async (): Promise<void> => {
     if (disposed) return;
     initialLoadRevision += 1;
     const initialLoadRevisionAtStart = initialLoadRevision;
-    const loadErrorRevisionAtStart = loadErrorRevision;
     const settingsRevisionAtStart = settingsRevision;
-    environmentCheckRevision += 1;
-    const environmentCheckRevisionAtStart = environmentCheckRevision;
+    checks.refresh();
     try {
-      const [settings, environmentCheck, jobs] = await Promise.all([
-        api.fetchSettings(),
-        api.fetchEnvironmentCheck({ refresh: false }),
-        api.fetchJobs(),
-      ]);
+      const [settings, jobs] = await Promise.all([api.fetchSettings(), api.fetchJobs()]);
       if (disposed) return;
       jobList = reduceJobList(jobList, { type: 'snapshot', ...jobs });
       const applySettings = settingsRevision === settingsRevisionAtStart;
       if (applySettings) settingsRevision += 1;
-      const clearLoadError =
-        initialLoadRevision === initialLoadRevisionAtStart && loadErrorRevision === loadErrorRevisionAtStart;
+      const clearLoadError = initialLoadRevision === initialLoadRevisionAtStart;
       publish({
         jobs: selectJobs(jobList),
         jobsLoaded: true,
         ...(clearLoadError ? { loadError: null } : {}),
         ...(applySettings ? { settings } : {}),
-        ...(environmentCheckRevision === environmentCheckRevisionAtStart ? { environmentCheck } : {}),
       });
     } catch (err) {
       if (initialLoadRevision !== initialLoadRevisionAtStart) return;
-      publishLoadError(messageOf(err, '加载配置失败'));
+      publish({ loadError: messageOf(err, '加载配置失败') });
     }
   };
 
@@ -205,6 +179,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     dispose() {
       if (disposed) return;
       disposed = true;
+      checks.dispose();
       unsubscribeJobEvents?.();
       unsubscribeJobEvents = null;
       listeners.clear();
@@ -212,13 +187,14 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
 
     loadInitialData,
 
-    recheckEnvironmentCheckUncached: () => fetchEnvironmentCheckInto({ refresh: true }),
+    recheckEnvironmentCheckUncached: checks.recheck,
+    retryEnvironmentCheck: checks.retry,
 
     async saveSettings(patch) {
       const updated = await api.updateSettings(patch);
       acceptSettings(updated);
-      const environmentCheck = fetchEnvironmentCheckInto({ refresh: false });
-      return { settings: updated, environmentCheck };
+      checks.refresh();
+      return updated;
     },
 
     async acknowledgeCookieMigrationNotice() {

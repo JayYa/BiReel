@@ -276,6 +276,27 @@ describe('App shell', () => {
     expect(screen.getByLabelText('默认下载路径')).toHaveValue(savedDir);
   });
 
+  it('offers a retry even without an error message and confirms a completed recheck with a missing tool', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({ binaries: { ytDlp: binaryNotFound } });
+    harnesses.push(backend);
+    let failed = false;
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
+      if (failed || req.url !== '/api/environment-check') return false;
+      failed = true;
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: '' }));
+      return true;
+    });
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await waitFor(() => expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir));
+    await user.click(await screen.findByRole('button', { name: '重试体检' }));
+    await screen.findByRole('button', { name: '环境待配置' });
+    expect(screen.queryByRole('button', { name: '重试体检' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重新检测' }));
+    expect(await screen.findByText('已重新检测')).toBeInTheDocument();
+  });
+
   it('keeps environment check refreshed by 重新检测 while an initial load is in flight', async () => {
     const user = userEvent.setup();
     let ytDlpAvailable = false;

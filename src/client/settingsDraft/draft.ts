@@ -30,9 +30,7 @@ export interface SettingsDraftSnapshot extends SettingsDraftFields {
   readonly showCookieMigrationNotice: boolean;
 }
 
-type SettingsDraftSaveOutcome =
-  | { readonly saved: true; readonly environmentCheck: Promise<void> }
-  | { readonly saved: false };
+type SettingsDraftSaveOutcome = { readonly saved: boolean };
 
 export interface SettingsDraft {
   getSnapshot: () => SettingsDraftSnapshot;
@@ -280,7 +278,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
       publish({ saveError: null });
       const isCurrent = () => !disposed && saveRevision === revision && editRevision === editRevisionAtStart;
       try {
-        const { settings, environmentCheck } = await appStore.saveSettings({
+        const settings = await appStore.saveSettings({
           defaultDownloadDir: fields.defaultDownloadDir.trim(),
           deepseek: {
             apiKey: fields.apiKeyInput,
@@ -294,7 +292,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
         if (!isCurrent()) return { saved: false };
         finishHydration();
         resetFrom(settings);
-        return { saved: true, environmentCheck };
+        return { saved: true };
       } catch (err) {
         if (isCurrent()) publish({ saveError: messageOf(err, '保存设置失败') });
         return { saved: false };

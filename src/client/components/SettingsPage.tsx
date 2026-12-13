@@ -64,12 +64,14 @@ export function SettingsPage() {
 }
 
 function SettingsForm() {
-  const { settings, environmentCheck } = useAppStoreSnapshot();
+  const { settings, environmentCheck, environmentCheckError } = useAppStoreSnapshot();
   const draft = useSettingsDraft();
   const { saveError } = useSettingsDraftSnapshot();
-  const tools = toolsConclusion(environmentCheck);
+  const unavailable: CheckConclusion | null =
+    !environmentCheck && environmentCheckError ? { state: 'failed', summary: '体检失败' } : null;
+  const tools = unavailable ?? toolsConclusion(environmentCheck);
   const downloadDir = downloadDirConclusion(settings);
-  const deepSeek = deepSeekConclusion(environmentCheck);
+  const deepSeek = unavailable ?? deepSeekConclusion(environmentCheck);
   const cookie = cookieConclusion(settings);
 
   const handleSave = async (event: MouseEvent<HTMLElement>) => {
@@ -78,7 +80,6 @@ function SettingsForm() {
     const outcome = await draft.save();
     if (!outcome.saved) return;
     toast.success('设置已保存');
-    await outcome.environmentCheck;
   };
 
   return (

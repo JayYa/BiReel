@@ -45,7 +45,7 @@ interface AppShellProps {
 
 function AppShell({ activeTab, onSelectTab }: AppShellProps) {
   const store = useAppStore();
-  const { environmentCheck, settings, loadError } = useAppStoreSnapshot();
+  const { environmentCheck, environmentCheckError, settings, loadError } = useAppStoreSnapshot();
 
   return (
     <div className="app">
@@ -75,7 +75,7 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
               onOpenSettings={() => onSelectTab('settings')}
             />
           ) : (
-            <span className="muted">体检中…</span>
+            <span className="muted">{environmentCheckError ? '体检失败' : '体检中…'}</span>
           )}
         </div>
       </header>
@@ -90,6 +90,19 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
             <Button onClick={store.loadInitialData}>
               <ButtonIcon icon={RotateCw} />
               重试
+            </Button>
+          </div>
+        )}
+
+        {environmentCheckError && (
+          <div role="alert" className="banner" data-tone="failed">
+            <p>
+              <AlertTriangle aria-hidden="true" />
+              环境体检失败：{environmentCheckError}
+            </p>
+            <Button onClick={store.retryEnvironmentCheck}>
+              <ButtonIcon icon={RotateCw} />
+              重试体检
             </Button>
           </div>
         )}

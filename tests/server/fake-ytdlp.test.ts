@@ -25,7 +25,7 @@ describe('fake yt-dlp on the CommandRunner seam', () => {
               url: 'https://www.youtube.com/watch?v=abc',
               qualityHeight: 720,
               subtitleTrack: null,
-              outputDir: h.settingsStore.dataDir,
+              outputDir: h.dataDir,
               baseFileName: 'clip',
               inspectionSnapshotVideoId: null,
             },

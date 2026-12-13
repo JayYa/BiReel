@@ -1,10 +1,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { COMPANION_EXTENSION_ORIGIN } from '../../src/server/companionExtension.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
-import { SettingsStore } from '../../src/server/settings/index.js';
-import { createYtDlp, type YtDlp } from '../../src/server/ytDlp/index.js';
+import { createYtDlp, type YtDlp, type YtDlpSettings } from '../../src/server/ytDlp/index.js';
 import type { CookieSource } from '../../src/shared/types.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import { createFakeYtDlp, type FakeYtDlp, type FakeYtDlpHandlers } from './fakeYtDlp.js';
@@ -12,10 +10,12 @@ import { createFakeYtDlp, type FakeYtDlp, type FakeYtDlpHandlers } from './fakeY
 export interface YtDlpModuleHarness {
   ytDlp: YtDlp;
   fake: FakeYtDlp;
-  settingsStore: SettingsStore;
+  dataDir: string;
   hostPlatform: HostPlatform;
-  useCookieSource(cookieSource: CookieSource): Promise<void>;
-  syncCookies(): Promise<void>;
+  settingsReadCount: number;
+  useCookieSource(cookieSource: CookieSource): void;
+  useBinaries(binaries: { ytDlpPath?: string; ffmpegPath?: string }): void;
+  syncCookies(): Promise<string>;
   cleanup(): Promise<void>;
 }
 
@@ -27,26 +27,45 @@ export async function createYtDlpModuleHarness(
   const fake = createFakeYtDlp(handlers);
   const base = options.hostPlatform ?? createFakeHostPlatform('linux');
   const hostPlatform: HostPlatform = { ...base, commands: fake.wrap(base.commands) };
-  const settingsStore = new SettingsStore({
-    dataDir,
-    defaultDownloadDir: path.join(dataDir, 'downloads'),
-    hostPlatform,
-  });
-  await settingsStore.update({ cookieSource: { mode: 'none' } });
+  const settings: YtDlpSettings = {
+    cookieSource: { mode: 'none' },
+    syncedCookiesFile: null,
+    ytDlpPath: '',
+    ffmpegPath: '',
+  };
+  let settingsReadCount = 0;
+
   return {
-    ytDlp: createYtDlp({ hostPlatform, settingsStore }),
+    ytDlp: createYtDlp({
+      dataDir,
+      hostPlatform,
+      readSettings: async () => {
+        settingsReadCount += 1;
+        return structuredClone(settings);
+      },
+    }),
     fake,
-    settingsStore,
+    dataDir,
     hostPlatform,
-    async useCookieSource(cookieSource) {
-      await settingsStore.update({ cookieSource });
+    get settingsReadCount() {
+      return settingsReadCount;
+    },
+    useCookieSource(cookieSource) {
+      settings.cookieSource = structuredClone(cookieSource);
+    },
+    useBinaries(binaries) {
+      if (binaries.ytDlpPath !== undefined) settings.ytDlpPath = binaries.ytDlpPath;
+      if (binaries.ffmpegPath !== undefined) settings.ffmpegPath = binaries.ffmpegPath;
     },
     async syncCookies() {
-      await settingsStore.syncedCookies.receivePush(COMPANION_EXTENSION_ORIGIN, {
-        cookies: [
-          { domain: '.youtube.com', path: '/', name: 'SID', value: 'synced-sid', secure: true, httpOnly: true },
-        ],
-      });
+      const filePath = path.join(dataDir, 'synced-cookies.txt');
+      await fs.writeFile(
+        filePath,
+        '# Netscape HTTP Cookie File\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsynced-sid\n',
+        'utf8',
+      );
+      settings.syncedCookiesFile = filePath;
+      return filePath;
     },
     async cleanup() {
       await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

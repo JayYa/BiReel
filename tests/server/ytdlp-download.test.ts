@@ -36,7 +36,7 @@ describe('yt-dlp module download', () => {
       url: URL,
       qualityHeight: 1080,
       subtitleTrack: null,
-      outputDir: path.join(h.settingsStore.dataDir, 'out'),
+      outputDir: path.join(h.dataDir, 'out'),
       baseFileName: 'Clip',
       inspectionSnapshotVideoId: null,
       ...overrides,
@@ -173,7 +173,7 @@ describe('yt-dlp module download', () => {
       },
     };
     const h = await harness({}, { hostPlatform: spawnFails });
-    await h.settingsStore.update({ binaries: { ytDlpPath: '/opt/missing' } });
+    h.useBinaries({ ytDlpPath: '/opt/missing' });
 
     const error = instanceOf(await rejection(h.ytDlp.download(request(h), runOptions())), YtDlpError);
     expect(error.failure.kind).toBe('yt_dlp_missing');
@@ -213,7 +213,7 @@ describe('yt-dlp module download process handling', () => {
     const base = createFakeHostPlatform(platform);
     const h = await createYtDlpModuleHarness({}, { hostPlatform: base });
     harnesses.push(h);
-    await h.settingsStore.update({ binaries: { ytDlpPath: RAW_BINARY[platform], ffmpegPath: '/opt/ffmpeg' } });
+    h.useBinaries({ ytDlpPath: RAW_BINARY[platform], ffmpegPath: '/opt/ffmpeg' });
     return { h, commands: base.commands };
   }
 
@@ -228,7 +228,7 @@ describe('yt-dlp module download process handling', () => {
       url: URL,
       qualityHeight: 720,
       subtitleTrack: null,
-      outputDir: h.settingsStore.dataDir,
+      outputDir: h.dataDir,
       baseFileName: 'Clip',
       inspectionSnapshotVideoId: null,
     };

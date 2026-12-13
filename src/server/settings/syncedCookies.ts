@@ -2,12 +2,22 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isRecord } from '../../shared/guards.js';
 import type { SyncedCookiesStatus } from '../../shared/types.js';
-import { COMPANION_EXTENSION_ORIGIN, type PushedCookie } from '../companionExtension.js';
+import { COMPANION_EXTENSION_ORIGIN } from '../companionExtension.js';
 import type { Clock } from '../clock.js';
 import { CodedError } from '../codedError.js';
 import { isoNow } from '../clock.js';
 import { ensurePrivateDir, type PrivateFileModes } from '../filePermissions.js';
 import { atomicWriteText } from '../atomicWrite.js';
+
+export interface PushedCookie {
+  domain: string;
+  path: string;
+  name: string;
+  value: string;
+  secure: boolean;
+  httpOnly: boolean;
+  expirationDate?: number;
+}
 
 class SyncedCookiesInputError extends CodedError<'INVALID_COOKIE_PUSH'> {
   constructor(message: string) {
@@ -106,7 +116,7 @@ interface SyncedCookiesStoreOptions {
 }
 
 export class SyncedCookiesStore {
-  readonly filePath: string;
+  private readonly filePath: string;
   private readonly statusPath: string;
   private readonly options: SyncedCookiesStoreOptions;
   private saveChain: Promise<void> = Promise.resolve();
@@ -144,7 +154,11 @@ export class SyncedCookiesStore {
     }
   }
 
-  async isSynced(): Promise<boolean> {
+  async fileIfSynced(): Promise<string | null> {
+    return (await this.isSynced()) ? this.filePath : null;
+  }
+
+  private async isSynced(): Promise<boolean> {
     try {
       await fs.access(this.filePath);
       return true;

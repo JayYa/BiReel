@@ -68,7 +68,22 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   const desktopShell = options.desktopShell ?? createSystemDesktopShell(hostPlatform);
-  const ytDlp = createYtDlp({ hostPlatform, settingsStore });
+  const ytDlp = createYtDlp({
+    dataDir: settingsStore.dataDir,
+    hostPlatform,
+    readSettings: async () => {
+      const [config, syncedCookiesFile] = await Promise.all([
+        settingsStore.getConfig(),
+        settingsStore.resolveSyncedCookiesFile(),
+      ]);
+      return {
+        cookieSource: config.cookieSource,
+        syncedCookiesFile,
+        ytDlpPath: config.binaries.ytDlpPath,
+        ffmpegPath: config.binaries.ffmpegPath,
+      };
+    },
+  });
   const jobs = createJobs({
     dataDir: settingsStore.dataDir,
     settingsStore,
@@ -170,7 +185,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.post('/api/extension/cookies', async (req: Request, res: Response<SyncedCookiesStatus>) => {
-    res.json(await settingsStore.syncedCookies.receivePush(req.get('origin'), req.body));
+    res.json(await settingsStore.receiveSyncedCookiesPush(req.get('origin'), req.body));
   });
 
   expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {

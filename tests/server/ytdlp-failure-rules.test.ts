@@ -126,7 +126,7 @@ describe('yt-dlp failure rules for inspect', () => {
     const h = await createYtDlpModuleHarness({ inspect: handler });
     harnesses.push(h);
     await h.syncCookies();
-    await h.useCookieSource(cookieSource);
+    h.useCookieSource(cookieSource);
     const error: unknown = await h.ytDlp.inspect(URL).then(
       () => new Error('inspect unexpectedly succeeded'),
       (err: unknown) => err,
@@ -155,7 +155,7 @@ describe('yt-dlp failure rules for inspect', () => {
   it('reports a missing yt-dlp before never-synced Synced Cookies', async () => {
     const h = await createYtDlpModuleHarness({ inspect: missingExecutable, version: missingExecutable });
     harnesses.push(h);
-    await h.useCookieSource(EXTENSION);
+    h.useCookieSource(EXTENSION);
 
     const error: unknown = await h.ytDlp.inspect(URL).catch((err: unknown) => err);
 
@@ -254,9 +254,9 @@ describe('yt-dlp failure rules for the cookie test', () => {
   it.each(COOKIE_TEST_ROWS)('classifies %s', async (_name, cookieSource, handler, expected) => {
     const h = await createYtDlpModuleHarness({ cookieTest: handler });
     harnesses.push(h);
-    await h.syncCookies();
+    const syncedCookiesFile = await h.syncCookies();
 
-    const result = await h.ytDlp.testCookies({ cookieSource });
+    const result = await h.ytDlp.testCookies({ cookieSource, syncedCookiesFile, ytDlpPath: '' });
 
     if (result.ok) throw new Error('cookie test unexpectedly succeeded');
     const { failure } = result;
@@ -330,7 +330,7 @@ describe('yt-dlp failure rules for download', () => {
     const h = await createYtDlpModuleHarness({ download: handler });
     harnesses.push(h);
     await h.syncCookies();
-    await h.useCookieSource(cookieSource);
+    h.useCookieSource(cookieSource);
 
     const error: unknown = await h.ytDlp
       .download(
@@ -338,7 +338,7 @@ describe('yt-dlp failure rules for download', () => {
           url: URL,
           qualityHeight: 720,
           subtitleTrack: null,
-          outputDir: h.settingsStore.dataDir,
+          outputDir: h.dataDir,
           baseFileName: 'Clip',
           inspectionSnapshotVideoId: null,
         },

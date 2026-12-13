@@ -108,13 +108,13 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
   async function spawnedDownloadArgs(host: HostPlatform, ytDlpPath: string) {
     const h = await createYtDlpModuleHarness({ download: () => ({}) }, { hostPlatform: host });
     try {
-      await h.settingsStore.update({ binaries: { ytDlpPath } });
+      h.useBinaries({ ytDlpPath });
       await h.ytDlp.download(
         {
           url: 'https://www.youtube.com/watch?v=abc12345678',
           qualityHeight: 720,
           subtitleTrack: null,
-          outputDir: h.settingsStore.dataDir,
+          outputDir: h.dataDir,
           baseFileName: 'clip',
           inspectionSnapshotVideoId: null,
         },

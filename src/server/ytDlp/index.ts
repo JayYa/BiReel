@@ -32,10 +32,13 @@ export class YtDlpError extends Error {
   }
 }
 
-export interface YtDlpSettings {
+export interface CookieTestTarget {
   cookieSource: CookieSource;
   syncedCookiesFile: string | null;
   ytDlpPath: string;
+}
+
+export interface YtDlpSettings extends CookieTestTarget {
   ffmpegPath: string;
 }
 
@@ -61,12 +64,6 @@ export type { YtDlpProgress } from './progress.js';
 export interface YtDlpDownloadOptions {
   signal: AbortSignal;
   onProgress: (progress: YtDlpProgress) => void;
-}
-
-export interface CookieTestTarget {
-  cookieSource: CookieSource;
-  syncedCookiesFile: string | null;
-  ytDlpPath: string;
 }
 
 export interface YtDlp {

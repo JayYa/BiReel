@@ -38,7 +38,7 @@ describe('yt-dlp module testCookies', () => {
     ]);
   });
 
-  it('uses an already-resolved CookieTestTarget without reading settings again', async () => {
+  it('uses the passed Cookie Source and yt-dlp path without reading saved settings', async () => {
     const h = await harness();
     const syncedCookiesFile = await h.syncCookies();
 

@@ -1,3 +1,4 @@
+import { createSavedSettings } from './savedSettings.js';
 import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
@@ -95,7 +96,6 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let started = false;
   let disposed = false;
   let unsubscribeJobEvents: (() => void) | null = null;
-  let settingsRevision = 0;
   let initialLoadRevision = 0;
 
   const publish = (next: Partial<AppStoreSnapshot>) => {
@@ -116,30 +116,30 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     });
   };
 
-  const acceptSettings = (settings: PublicSettings) => {
-    if (disposed) return;
-    settingsRevision += 1;
-    publish({ settings });
-  };
+  const savedSettings = createSavedSettings(
+    api,
+    (settings) => publish({ settings }),
+    () => checks.refresh(),
+  );
 
   const loadInitialData = async (): Promise<void> => {
     if (disposed) return;
     initialLoadRevision += 1;
     const initialLoadRevisionAtStart = initialLoadRevision;
-    const settingsRevisionAtStart = settingsRevision;
     checks.refresh();
     try {
-      const [settings, jobs] = await Promise.all([api.fetchSettings(), api.fetchJobs()]);
+      const [commitSettingsIfCurrent, jobs] = await Promise.all([
+        savedSettings.prepareInitialSettings(),
+        api.fetchJobs(),
+      ]);
       if (disposed) return;
       jobList = reduceJobList(jobList, { type: 'snapshot', ...jobs });
-      const applySettings = settingsRevision === settingsRevisionAtStart;
-      if (applySettings) settingsRevision += 1;
       const clearLoadError = initialLoadRevision === initialLoadRevisionAtStart;
       publish({
         jobs: selectJobs(jobList),
         jobsLoaded: true,
+        ...commitSettingsIfCurrent(),
         ...(clearLoadError ? { loadError: null } : {}),
-        ...(applySettings ? { settings } : {}),
       });
     } catch (err) {
       if (initialLoadRevision !== initialLoadRevisionAtStart) return;
@@ -179,6 +179,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     dispose() {
       if (disposed) return;
       disposed = true;
+      savedSettings.dispose();
       checks.dispose();
       unsubscribeJobEvents?.();
       unsubscribeJobEvents = null;
@@ -190,23 +191,8 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     recheckEnvironmentCheckUncached: checks.recheck,
     retryEnvironmentCheck: checks.retry,
 
-    async saveSettings(patch) {
-      const updated = await api.updateSettings(patch);
-      acceptSettings(updated);
-      checks.refresh();
-      return updated;
-    },
-
-    async acknowledgeCookieMigrationNotice() {
-      const revisionAtStart = settingsRevision;
-      try {
-        const updated = await api.markCookieMigrationNoticeSeen();
-        if (settingsRevision !== revisionAtStart) return;
-        acceptSettings(updated);
-      } catch {
-        return;
-      }
-    },
+    saveSettings: savedSettings.save,
+    acknowledgeCookieMigrationNotice: savedSettings.acknowledgeCookieMigrationNotice,
 
     async createJob(request) {
       const created = await api.createJob(request);

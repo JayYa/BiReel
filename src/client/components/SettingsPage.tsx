@@ -78,8 +78,8 @@ function SettingsForm() {
     event.preventDefault();
     if (!event.currentTarget.closest('form')?.reportValidity()) return;
     const outcome = await draft.save();
-    if (!outcome.saved) return;
-    toast.success('设置已保存');
+    if (outcome.saved) toast.success('设置已保存');
+    else if (outcome.detachedError) toast.error(outcome.detachedError);
   };
 
   return (

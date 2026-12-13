@@ -86,6 +86,16 @@ _Avoid_: Plugin, cookie exporter, third-party extension
 The youtube.com cookies most recently pushed by the **Companion Extension**, mirroring the browser's current YouTube login.
 _Avoid_: Uploaded cookies, cookies.txt, imported cookies
 
+### Settings
+
+**Saved Settings**:
+The most recently saved choices BiReel uses for the **Download Root**, **Cookie Source**, translation and local tools.
+_Avoid_: Current settings, active config
+
+**Settings Draft**:
+The editable copy of **Saved Settings** on the Settings page, including any changes the user has yet to save successfully.
+_Avoid_: Pending settings, form state
+
 ### Environment
 
 **Environment Check**:

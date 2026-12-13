@@ -151,6 +151,43 @@ describe('设置页表单', () => {
     expect(screen.queryByRole('region', { name: '通知' })).toBeNull();
   });
 
+  it.each([true, false])('syncs after leaving and returning to Settings, save succeeds %s', async (succeeds) => {
+    const user = userEvent.setup();
+    const gate = createDeferred();
+    const started = createDeferred();
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
+      if (req.method !== 'PUT' || req.url !== '/api/settings') return false;
+      started.resolve();
+      holdUntil(gate.promise, res, forward);
+      return true;
+    });
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await expandSettingsChecklist(user);
+    const dir = screen.getByLabelText('默认下载路径');
+    await waitFor(() => expect(dir).toHaveValue(backend.defaultDownloadDir));
+    const changed = backend.defaultDownloadDir + '-edited';
+    await user.clear(dir);
+    await user.type(dir, succeeds ? changed : '   ');
+    await user.click(saveButton());
+    await started.promise;
+    await user.click(screen.getByRole('button', { name: '工作台' }));
+    await user.click(screen.getByRole('button', { name: '设置' }));
+    await expandSettingsChecklist(user);
+    const reopened = screen.getByLabelText('默认下载路径');
+    expect(reopened).toHaveValue(backend.defaultDownloadDir);
+    gate.resolve();
+    if (succeeds) {
+      await waitFor(() => expect(reopened).toHaveValue(changed));
+    } else {
+      const region = await screen.findByRole('region', { name: '通知' });
+      expect(await within(region).findAllByText(/默认下载路径不能为空/)).toHaveLength(1);
+      expect(within(screen.getByRole('main')).queryByText(/默认下载路径不能为空/)).toBeNull();
+      expect(reopened).toHaveValue(backend.defaultDownloadDir);
+    }
+  });
+
   it('ignores repeated 保存设置 presses while a save is in flight', async () => {
     const user = userEvent.setup();
     const gate = createDeferred();

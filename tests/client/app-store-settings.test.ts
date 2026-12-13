@@ -281,6 +281,17 @@ describe('appStore saveSettings', () => {
     expect(api.fetchEnvironmentCheck.calls).toHaveLength(1);
   });
 
+  it('stops queued writes when the entire AppStore is disposed', async () => {
+    const { api, store } = await loadedStore();
+    const first = store.saveSettings({});
+    const queued = store.saveSettings({ defaultDownloadDir: '/next' });
+    store.dispose();
+    api.updateSettings.last().resolve(makeSettings());
+    await first;
+    expect(api.updateSettings.calls).toHaveLength(1);
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('serializes saves and continues after a rejected write', async () => {
     const { api, store } = await loadedStore();
     const first = store.saveSettings({ defaultDownloadDir: '/first' });

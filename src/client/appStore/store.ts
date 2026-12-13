@@ -128,14 +128,17 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     const initialLoadRevisionAtStart = initialLoadRevision;
     checks.refresh();
     try {
-      const [takeSettings, jobs] = await Promise.all([savedSettings.load(), api.fetchJobs()]);
+      const [commitSettingsIfCurrent, jobs] = await Promise.all([
+        savedSettings.prepareInitialSettings(),
+        api.fetchJobs(),
+      ]);
       if (disposed) return;
       jobList = reduceJobList(jobList, { type: 'snapshot', ...jobs });
       const clearLoadError = initialLoadRevision === initialLoadRevisionAtStart;
       publish({
         jobs: selectJobs(jobList),
         jobsLoaded: true,
-        ...takeSettings(),
+        ...commitSettingsIfCurrent(),
         ...(clearLoadError ? { loadError: null } : {}),
       });
     } catch (err) {
@@ -176,6 +179,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     dispose() {
       if (disposed) return;
       disposed = true;
+      savedSettings.dispose();
       checks.dispose();
       unsubscribeJobEvents?.();
       unsubscribeJobEvents = null;

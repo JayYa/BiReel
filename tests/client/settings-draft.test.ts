@@ -31,7 +31,7 @@ describe('Settings Draft hydration', () => {
       { apply: (d) => d.setYtDlpPath('/early/yt-dlp'), expected: { ytDlpPath: '/early/yt-dlp' } },
       { apply: (d) => d.setFfmpegPath('/early/ffmpeg'), expected: { ffmpegPath: '/early/ffmpeg' } },
       { apply: (d) => d.setCookieMode('extension'), expected: { cookieMode: 'extension' } },
-      { apply: (d) => d.setCookieBrowser('firefox'), expected: { cookieBrowser: 'firefox' } },
+      { apply: (d) => d.setCookieBrowser('firefox'), expected: { cookieMode: 'none', cookieBrowser: 'firefox' } },
     ];
 
     for (const { apply, expected } of cases) {
@@ -102,21 +102,60 @@ describe('Settings Draft save', () => {
     await unchanged;
   });
 
-  it('keeps the last successful settings and the failed draft separately', async () => {
+  it('keeps Cookie Source together across updates and sends only the selected groups', async () => {
     const { api, draft, store } = await loadedDraft();
-    draft.setModel('first');
-    const first = draft.save();
-    const saved = { ...persistedSettings, deepseek: { ...persistedSettings.deepseek, model: 'first' } };
-    draft.setModel('second');
-    const second = draft.save();
-    api.updateSettings.last().resolve(saved);
-    await first;
-    expect(api.updateSettings.last().args).toEqual([{ deepseek: { model: 'second' } }]);
-    api.updateSettings.last().reject(new Error('offline'));
-    await second;
-    expect(store.getSnapshot().settings).toEqual(saved);
-    expect(draft.getSnapshot()).toMatchObject({ model: 'second', saveError: 'offline' });
+    draft.setCookieBrowser('firefox');
+    draft.markSavedApiKeyForRemoval();
+    const load = store.loadInitialData();
+    resolveInitialLoad(api, { settings: makeSettings({ cookieSource: { mode: 'extension' } }) });
+    await load;
+    expect(draft.getSnapshot().cookieMode).toBe('browser');
+    const saving = draft.save();
+    expect(api.updateSettings.last().args).toEqual([
+      {
+        cookieSource: { mode: 'browser', browser: 'firefox' },
+        deepseek: { apiKey: '', clearApiKey: true },
+      },
+    ]);
+    draft.setApiKeyInput('new');
+    api.updateSettings.last().resolve(persistedSettings);
+    await saving;
+    const next = draft.save();
+    expect(api.updateSettings.last().args).toEqual([{ deepseek: { apiKey: 'new', clearApiKey: false } }]);
+    api.updateSettings.last().resolve(persistedSettings);
+    await next;
   });
+
+  it('reports the latest save failure even after further edits', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setModel('first');
+    const saving = draft.save();
+    draft.setFfmpegPath('/edited');
+    api.updateSettings.last().reject(new Error('offline'));
+    await saving;
+    expect(draft.getSnapshot()).toMatchObject({ saveError: 'offline', ffmpegPath: '/edited' });
+  });
+
+  it.each([true, false])(
+    'keeps the last successful settings and the failed draft separately, reopened %s',
+    async (reopen) => {
+      const { api, draft, store } = await loadedDraft();
+      draft.setModel('first');
+      const first = draft.save();
+      const saved = { ...persistedSettings, deepseek: { ...persistedSettings.deepseek, model: 'first' } };
+      if (reopen) draft.dispose();
+      const current = reopen ? createSettingsDraft({ appStore: store, api: api.client }) : draft;
+      current.setModel('second');
+      const second = current.save();
+      api.updateSettings.last().resolve(saved);
+      await first;
+      expect(api.updateSettings.last().args).toEqual([{ deepseek: { model: 'second' } }]);
+      api.updateSettings.last().reject(new Error('offline'));
+      await second;
+      expect(store.getSnapshot().settings).toEqual(saved);
+      expect(current.getSnapshot()).toMatchObject({ model: 'second', saveError: 'offline' });
+    },
+  );
 
   it('saves the normalized draft in one request and resets every field from the returned settings', async () => {
     const { api, draft } = await loadedDraft();
@@ -189,6 +228,19 @@ describe('Settings Draft save', () => {
     expect(draft.getSnapshot()).toMatchObject({ model: 'draft-model', saveError: '下载目录不可写' });
     draft.setFfmpegPath('/other');
     expect(draft.getSnapshot().saveError).toBeNull();
+  });
+
+  it('does not notify for a superseded failure after leaving Settings', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setModel('first');
+    const first = draft.save();
+    draft.setModel('second');
+    const second = draft.save();
+    draft.dispose();
+    api.updateSettings.last().reject(new Error('old failure'));
+    expect(await first).toEqual({ saved: false });
+    api.updateSettings.last().reject(new Error('current failure'));
+    expect(await second).toEqual({ saved: false, detachedError: 'current failure' });
   });
 
   it('reports saved: false and drops a save response returning after newer edits, a newer save, or disposal', async () => {

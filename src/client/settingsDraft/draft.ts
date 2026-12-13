@@ -31,7 +31,7 @@ export interface SettingsDraftSnapshot extends SettingsDraftFields {
   readonly showCookieMigrationNotice: boolean;
 }
 
-type SettingsDraftSaveOutcome = { readonly saved: boolean; readonly detachedError?: string };
+type SettingsDraftSaveOutcome = { readonly saved: true } | { readonly saved: false; readonly detachedError?: string };
 
 export interface SettingsDraft {
   getSnapshot: () => SettingsDraftSnapshot;
@@ -92,6 +92,12 @@ const FIELD_NAMES: readonly FieldName[] = [
   'cookieBrowser',
 ];
 
+function fieldGroup(field: FieldName) {
+  if (field === 'cookieBrowser') return 'cookieMode';
+  if (field === 'clearSavedApiKey') return 'apiKeyInput';
+  return field;
+}
+
 function fieldsFrom(settings: PublicSettings, current: SettingsDraftFields): SettingsDraftFields {
   const { cookieSource } = settings;
   return {
@@ -116,15 +122,15 @@ function selectedCookieSource({ cookieMode, cookieBrowser }: SettingsDraftFields
 function settingsPatch(fields: SettingsDraftFields, dirty: ReadonlyMap<FieldName, number>): SettingsUpdateInput {
   const patch: SettingsUpdateInput = {};
   if (dirty.has('defaultDownloadDir')) patch.defaultDownloadDir = fields.defaultDownloadDir.trim();
-  if (dirty.has('cookieMode') || dirty.has('cookieBrowser')) patch.cookieSource = selectedCookieSource(fields);
+  if (dirty.has('cookieMode')) patch.cookieSource = selectedCookieSource(fields);
   if (dirty.has('ytDlpPath') || dirty.has('ffmpegPath')) {
     patch.binaries = {};
     if (dirty.has('ytDlpPath')) patch.binaries.ytDlpPath = fields.ytDlpPath.trim();
     if (dirty.has('ffmpegPath')) patch.binaries.ffmpegPath = fields.ffmpegPath.trim();
   }
-  if (dirty.has('apiKeyInput') || dirty.has('clearSavedApiKey') || dirty.has('model') || dirty.has('baseUrl')) {
+  if (dirty.has('apiKeyInput') || dirty.has('model') || dirty.has('baseUrl')) {
     patch.deepseek = {};
-    if (dirty.has('apiKeyInput') || dirty.has('clearSavedApiKey')) {
+    if (dirty.has('apiKeyInput')) {
       patch.deepseek.apiKey = fields.apiKeyInput;
       patch.deepseek.clearApiKey = fields.clearSavedApiKey;
     }
@@ -168,7 +174,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
   const edit = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
     if (disposed) return;
     editRevision += 1;
-    for (const field of FIELD_NAMES) if (field in changes) dirty.set(field, editRevision);
+    for (const field of FIELD_NAMES) if (field in changes) dirty.set(fieldGroup(field), editRevision);
     publish({ ...extra, ...changes, saveError: null });
   };
 
@@ -194,7 +200,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
   const hydrateUntouched = (settings: PublicSettings) => {
     const persisted = fieldsFrom(settings, snapshot);
     const keep = <K extends FieldName>(field: K): SettingsDraftFields[K] =>
-      dirty.has(field) ? snapshot[field] : persisted[field];
+      dirty.has(fieldGroup(field)) ? snapshot[field] : persisted[field];
     const next: SettingsDraftFields = {
       defaultDownloadDir: keep('defaultDownloadDir'),
       apiKeyInput: keep('apiKeyInput'),
@@ -293,9 +299,11 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
         hydrateUntouched(appStore.getSnapshot().settings ?? settings);
         return { saved: isCurrent() };
       } catch (err) {
+        if (revision !== saveRevision || (err instanceof DOMException && err.name === 'AbortError'))
+          return { saved: false };
         const message = messageOf(err, '保存设置失败') || '保存设置失败';
         if (disposed) return { saved: false, detachedError: message };
-        if (isCurrent()) publish({ saveError: message });
+        publish({ saveError: message });
         return { saved: false };
       }
     },

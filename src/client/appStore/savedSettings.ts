@@ -6,6 +6,7 @@ export function createSavedSettings(
   publish: (settings: PublicSettings) => void,
   refreshChecks: () => void,
 ) {
+  const lifetime = new AbortController();
   let revision = 0;
   let latestLoad = 0;
   let pending: Promise<PublicSettings> | undefined;
@@ -16,7 +17,11 @@ export function createSavedSettings(
   };
 
   return {
-    async load() {
+    dispose() {
+      lifetime.abort();
+    },
+
+    async prepareInitialSettings() {
       const request = ++latestLoad;
       const startedAt = revision;
       const settings = await api.fetchSettings();
@@ -29,6 +34,7 @@ export function createSavedSettings(
 
     save: (patch: SettingsUpdateInput) => {
       const write = async () => {
+        lifetime.signal.throwIfAborted();
         const settings = await api.updateSettings(patch);
         accept(settings);
         refreshChecks();

@@ -9,6 +9,7 @@ import {
   type DeepSeekConfig,
   type PublicSettings,
   type SettingsUpdateInput,
+  type SyncedCookiesStatus,
 } from '../../shared/types.js';
 import { atomicWriteText } from '../atomicWrite.js';
 import type { Clock } from '../clock.js';
@@ -87,6 +88,7 @@ function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
 
 interface CookieTestDraft {
   cookieSource: CookieSource;
+  syncedCookiesFile: string | null;
   ytDlpPath: string;
 }
 
@@ -99,7 +101,7 @@ interface SettingsStoreOptions {
 export class SettingsStore {
   readonly dataDir: string;
   readonly settingsFilePath: string;
-  readonly syncedCookies: SyncedCookiesStore;
+  private readonly syncedCookies: SyncedCookiesStore;
   private readonly fallbackDownloadDir: string;
   private readonly privateModes: PrivateFileModes | null;
   private readonly clock: Clock;
@@ -235,6 +237,14 @@ export class SettingsStore {
     };
   }
 
+  async receiveSyncedCookiesPush(origin: string | undefined, body: unknown): Promise<SyncedCookiesStatus> {
+    return this.syncedCookies.receivePush(origin, body);
+  }
+
+  async resolveSyncedCookiesFile(): Promise<string | null> {
+    return this.syncedCookies.fileIfSynced();
+  }
+
   async resolveDeepSeekDraft(input: unknown): Promise<DeepSeekConfig> {
     const saved = (await this.ensureLoaded()).deepseek;
     return resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
@@ -244,9 +254,10 @@ export class SettingsStore {
     const raw = recordOf(input);
     const draftSource = raw.cookieSource !== undefined ? validateCookieSourceInput(raw.cookieSource) : undefined;
     const draftPath = typeof raw.ytDlpPath === 'string' ? raw.ytDlpPath.trim() : '';
-    const saved = await this.ensureLoaded();
+    const [saved, syncedCookiesFile] = await Promise.all([this.ensureLoaded(), this.syncedCookies.fileIfSynced()]);
     return {
       cookieSource: draftSource ?? structuredClone(saved.cookieSource),
+      syncedCookiesFile,
       ytDlpPath: draftPath || saved.binaries.ytDlpPath,
     };
   }

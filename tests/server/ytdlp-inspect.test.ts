@@ -324,7 +324,7 @@ describe('yt-dlp module inspect: Source Video from the metadata', () => {
         url: URL,
         qualityHeight: 1080,
         subtitleTrack: null,
-        outputDir: path.join(h.settingsStore.dataDir, 'out'),
+        outputDir: path.join(h.dataDir, 'out'),
         baseFileName: 'Clip',
         inspectionSnapshotVideoId: 'dQw4w9WgXcQ',
       },

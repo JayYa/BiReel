@@ -155,7 +155,7 @@ describe('Workbench video inspect & preview card UI', () => {
       }),
     });
     harnesses.push(backend);
-    await backend.app.settingsStore.syncedCookies.receivePush(COMPANION_EXTENSION_ORIGIN, {
+    await backend.app.settingsStore.receiveSyncedCookiesPush(COMPANION_EXTENSION_ORIGIN, {
       cookies: [{ domain: '.youtube.com', path: '/', name: 'SID', value: 'expired', secure: true, httpOnly: true }],
     });
     await backend.app.settingsStore.update({ cookieSource: { mode: 'extension' } });

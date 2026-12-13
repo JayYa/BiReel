@@ -8,7 +8,6 @@ import type {
 } from '../../shared/types.js';
 import { resolveFfmpegLocation, resolveManagedBinary } from '../managedBinaries.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import type { SettingsStore } from '../settings/index.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import { cookieTestArgv, downloadArgv, inspectArgv, versionArgv, type DownloadSource } from './argv.js';
 import { cookieSourceProfile } from './cookieSource.js';
@@ -33,9 +32,17 @@ export class YtDlpError extends Error {
   }
 }
 
+export interface YtDlpSettings {
+  cookieSource: CookieSource;
+  syncedCookiesFile: string | null;
+  ytDlpPath: string;
+  ffmpegPath: string;
+}
+
 export interface YtDlpDeps {
+  dataDir: string;
   hostPlatform: HostPlatform;
-  settingsStore: SettingsStore;
+  readSettings: () => Promise<YtDlpSettings>;
 }
 
 export interface YtDlpDownloadRequest {
@@ -56,14 +63,15 @@ export interface YtDlpDownloadOptions {
   onProgress: (progress: YtDlpProgress) => void;
 }
 
-export interface CookieTestOverrides {
-  cookieSource?: CookieSource;
-  ytDlpPath?: string;
+export interface CookieTestTarget {
+  cookieSource: CookieSource;
+  syncedCookiesFile: string | null;
+  ytDlpPath: string;
 }
 
 export interface YtDlp {
   inspect(rawUrl: string, options?: { signal?: AbortSignal }): Promise<SourceVideo>;
-  testCookies(overrides?: CookieTestOverrides): Promise<CookiesTestResponse>;
+  testCookies(target?: CookieTestTarget): Promise<CookiesTestResponse>;
   download(request: YtDlpDownloadRequest, options: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
   pruneExpiredInspectionSnapshots(): Promise<void>;
 }
@@ -83,17 +91,21 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 }
 
 export function createYtDlp(deps: YtDlpDeps): YtDlp {
-  const { hostPlatform: host, settingsStore } = deps;
-  const snapshots = createInspectionSnapshots({ dataDir: settingsStore.dataDir, clock: host.clock });
+  const { dataDir, hostPlatform: host, readSettings } = deps;
+  const snapshots = createInspectionSnapshots({ dataDir, clock: host.clock });
 
   async function cookieArgsOrFail(
     scenario: YtDlpScenario,
     cookieSource: CookieSource,
+    syncedCookiesFile: string | null,
     binary: string,
     signal: AbortSignal | undefined,
   ): Promise<string[]> {
-    if (cookieSource.mode !== 'extension' || (await settingsStore.syncedCookies.isSynced())) {
-      return cookieSourceProfile(cookieSource).args(settingsStore.syncedCookies.filePath);
+    if (cookieSource.mode !== 'extension') {
+      return cookieSourceProfile(cookieSource).args('');
+    }
+    if (syncedCookiesFile !== null) {
+      return cookieSourceProfile(cookieSource).args(syncedCookiesFile);
     }
     try {
       await host.commands.execFile(binary, versionArgv(), { signal, timeout: 10_000, windowsHide: true });
@@ -114,13 +126,12 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       const { signal } = options;
       throwIfAborted(signal);
       const url = normalizeYouTubeUrl(rawUrl);
-      const config = await settingsStore.getConfig();
-      const { cookieSource } = config;
-      const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);
+      const { cookieSource, syncedCookiesFile, ytDlpPath } = await readSettings();
+      const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
       const argv = inspectArgv({
         url: url.canonicalUrl,
         nodeExecutable: host.nodeExecutable,
-        cookieArgs: await cookieArgsOrFail('inspect', cookieSource, binary, signal),
+        cookieArgs: await cookieArgsOrFail('inspect', cookieSource, syncedCookiesFile, binary, signal),
       });
       let stdout: string;
       try {
@@ -144,16 +155,15 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
 
     async download(request, { signal, onProgress }) {
       throwIfAborted(signal);
-      const config = await settingsStore.getConfig();
-      const { cookieSource } = config;
-      const binary = await resolveManagedBinary(host, 'yt-dlp', config.binaries.ytDlpPath);
+      const { cookieSource, syncedCookiesFile, ytDlpPath, ffmpegPath } = await readSettings();
+      const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
       const baseArgs = {
         qualityHeight: request.qualityHeight,
         subtitleTrack: request.subtitleTrack,
         outputTemplate: path.join(request.outputDir, `${request.baseFileName}.%(ext)s`),
         nodeExecutable: host.nodeExecutable,
-        ffmpegLocation: await resolveFfmpegLocation(host, config.binaries.ffmpegPath),
-        cookieArgs: await cookieArgsOrFail('download', cookieSource, binary, signal),
+        ffmpegLocation: await resolveFfmpegLocation(host, ffmpegPath),
+        cookieArgs: await cookieArgsOrFail('download', cookieSource, syncedCookiesFile, binary, signal),
       };
       let merged: YtDlpContainer | undefined;
       const onLine = (line: string) => {
@@ -210,10 +220,8 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       return { container: merged ?? requested };
     },
 
-    async testCookies(overrides = {}) {
-      const config = await settingsStore.getConfig();
-      const cookieSource = overrides.cookieSource ?? config.cookieSource;
-      const ytDlpPath = overrides.ytDlpPath?.trim() || config.binaries.ytDlpPath;
+    async testCookies(target) {
+      const { cookieSource, syncedCookiesFile, ytDlpPath } = target ?? (await readSettings());
       const { mode } = cookieSource;
       const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
 
@@ -221,7 +229,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       try {
         args = cookieTestArgv({
           nodeExecutable: host.nodeExecutable,
-          cookieArgs: await cookieArgsOrFail('cookieTest', cookieSource, binary, undefined),
+          cookieArgs: await cookieArgsOrFail('cookieTest', cookieSource, syncedCookiesFile, binary, undefined),
         });
       } catch (err) {
         if (err instanceof YtDlpError) return { ok: false, mode, failure: err.failure, latencyMs: 0 };

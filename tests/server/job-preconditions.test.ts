@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createJobs, type Jobs } from '../../src/server/jobs/index.js';
+import { SettingsStore } from '../../src/server/settings/index.js';
 import { createVideoFolders } from '../../src/server/videoFolder/index.js';
 import type { AppConfig, Job } from '../../src/shared/types.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
@@ -26,9 +27,14 @@ async function startJobsWithFailingSettings(
 ): Promise<{ jobs: Jobs; job: Job }> {
   const harness = await createYtDlpModuleHarness();
   cleanups.push(() => harness.cleanup());
-  await harness.settingsStore.update({ deepseek: { apiKey: 'sk-test' } });
-  const dataDir = harness.settingsStore.dataDir;
-  const { defaultDownloadDir } = await harness.settingsStore.getConfig();
+  const dataDir = harness.dataDir;
+  const settingsStore = new SettingsStore({
+    dataDir,
+    defaultDownloadDir: path.join(dataDir, 'downloads'),
+    hostPlatform: harness.hostPlatform,
+  });
+  await settingsStore.update({ deepseek: { apiKey: 'sk-test' } });
+  const { defaultDownloadDir } = await settingsStore.getConfig();
   const job = await seed(defaultDownloadDir);
   await fs.writeFile(
     path.join(dataDir, 'jobs.json'),
@@ -43,7 +49,7 @@ async function startJobsWithFailingSettings(
       if (reads > 1) {
         throw new Error(SETTINGS_READ_FAILURE);
       }
-      return harness.settingsStore.getConfig();
+      return settingsStore.getConfig();
     },
   };
   const jobs = createJobs({

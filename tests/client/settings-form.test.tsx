@@ -151,6 +151,28 @@ describe('设置页表单', () => {
     expect(screen.queryByRole('region', { name: '通知' })).toBeNull();
   });
 
+  it('notifies once when saving fails after leaving Settings', async () => {
+    const user = userEvent.setup();
+    const gate = createDeferred();
+    const backend = await createTestApp();
+    harnesses.push(backend);
+    const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
+      if (req.method !== 'PUT' || req.url !== '/api/settings') return false;
+      holdUntil(gate.promise, res, forward);
+      return true;
+    });
+    render(<App apiBaseUrl={proxyUrl} initialTab="settings" />);
+    await expandSettingsChecklist(user);
+    const dir = screen.getByLabelText('默认下载路径');
+    await user.clear(dir);
+    await user.type(dir, '   ');
+    await user.click(saveButton());
+    await user.click(screen.getByRole('button', { name: '工作台' }));
+    gate.resolve();
+    const region = await screen.findByRole('region', { name: '通知' });
+    expect(await within(region).findAllByText(/默认下载路径不能为空/)).toHaveLength(1);
+  });
+
   it('ignores repeated 保存设置 presses while a save is in flight', async () => {
     const user = userEvent.setup();
     const gate = createDeferred();

@@ -280,6 +280,19 @@ describe('appStore saveSettings', () => {
     expect(store.getSnapshot().settings).toEqual(settings);
     expect(api.fetchEnvironmentCheck.calls).toHaveLength(1);
   });
+
+  it('serializes saves and continues after a rejected write', async () => {
+    const { api, store } = await loadedStore();
+    const first = store.saveSettings({ defaultDownloadDir: '/first' });
+    const second = store.saveSettings({ defaultDownloadDir: '/second' });
+    expect(api.updateSettings.calls).toHaveLength(1);
+    api.updateSettings.last().reject(new Error('offline'));
+    await expect(first).rejects.toThrow('offline');
+    expect(api.updateSettings.last().args).toEqual([{ defaultDownloadDir: '/second' }]);
+    api.updateSettings.last().resolve(makeSettings({ defaultDownloadDir: '/second' }));
+    await second;
+    expect(store.getSnapshot().settings?.defaultDownloadDir).toBe('/second');
+  });
 });
 
 describe('appStore Cookie Source migration notice', () => {

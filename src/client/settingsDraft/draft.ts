@@ -3,6 +3,7 @@ import type {
   CookiesTestResponse,
   DeepSeekTestResponse,
   PublicSettings,
+  SettingsUpdateInput,
   SupportedBrowser,
 } from '../../shared/types.js';
 import type { BiReelApiClient } from '../api.js';
@@ -30,7 +31,7 @@ export interface SettingsDraftSnapshot extends SettingsDraftFields {
   readonly showCookieMigrationNotice: boolean;
 }
 
-type SettingsDraftSaveOutcome = { readonly saved: boolean };
+type SettingsDraftSaveOutcome = { readonly saved: boolean; readonly detachedError?: string };
 
 export interface SettingsDraft {
   getSnapshot: () => SettingsDraftSnapshot;
@@ -112,6 +113,27 @@ function selectedCookieSource({ cookieMode, cookieBrowser }: SettingsDraftFields
   return { mode: 'none' };
 }
 
+function settingsPatch(fields: SettingsDraftFields, dirty: ReadonlyMap<FieldName, number>): SettingsUpdateInput {
+  const patch: SettingsUpdateInput = {};
+  if (dirty.has('defaultDownloadDir')) patch.defaultDownloadDir = fields.defaultDownloadDir.trim();
+  if (dirty.has('cookieMode') || dirty.has('cookieBrowser')) patch.cookieSource = selectedCookieSource(fields);
+  if (dirty.has('ytDlpPath') || dirty.has('ffmpegPath')) {
+    patch.binaries = {};
+    if (dirty.has('ytDlpPath')) patch.binaries.ytDlpPath = fields.ytDlpPath.trim();
+    if (dirty.has('ffmpegPath')) patch.binaries.ffmpegPath = fields.ffmpegPath.trim();
+  }
+  if (dirty.has('apiKeyInput') || dirty.has('clearSavedApiKey') || dirty.has('model') || dirty.has('baseUrl')) {
+    patch.deepseek = {};
+    if (dirty.has('apiKeyInput') || dirty.has('clearSavedApiKey')) {
+      patch.deepseek.apiKey = fields.apiKeyInput;
+      patch.deepseek.clearApiKey = fields.clearSavedApiKey;
+    }
+    if (dirty.has('model')) patch.deepseek.model = fields.model;
+    if (dirty.has('baseUrl')) patch.deepseek.baseUrl = fields.baseUrl;
+  }
+  return patch;
+}
+
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
@@ -126,7 +148,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
     cookieTestResult: null,
     showCookieMigrationNotice: false,
   };
-  const dirty = new Set<FieldName>();
+  const dirty = new Map<FieldName, number>();
   let started = false;
   let disposed = false;
   let editRevision = 0;
@@ -134,7 +156,6 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
   let pickRevision = 0;
   let deepSeekRevision = 0;
   let cookieRevision = 0;
-  let stopHydration: (() => void) | null = null;
   let stopNoticeWatch: (() => void) | null = null;
   let noticeSeen = false;
 
@@ -147,7 +168,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
   const edit = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
     if (disposed) return;
     editRevision += 1;
-    for (const field of FIELD_NAMES) if (field in changes) dirty.add(field);
+    for (const field of FIELD_NAMES) if (field in changes) dirty.set(field, editRevision);
     publish({ ...extra, ...changes, saveError: null });
   };
 
@@ -203,32 +224,18 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
     });
   };
 
-  const resetFrom = (settings: PublicSettings) => {
-    dirty.clear();
-    publish(fieldsFrom(settings, snapshot));
-  };
-
-  const finishHydration = () => {
-    stopHydration?.();
-    stopHydration = null;
-  };
-
-  const tryHydrate = () => {
+  let lastSettings: PublicSettings | null = null;
+  const syncSettings = () => {
     const { settings } = appStore.getSnapshot();
-    if (!settings) return;
-    finishHydration();
+    if (!settings || settings === lastSettings) return;
+    lastSettings = settings;
     hydrateUntouched(settings);
   };
 
+  const unsubscribe = appStore.subscribe(syncSettings);
+  syncSettings();
   watchMigrationNotice();
   if (!noticeSeen) stopNoticeWatch = appStore.subscribe(watchMigrationNotice);
-
-  const initial = appStore.getSnapshot().settings;
-  if (initial) {
-    snapshot = { ...snapshot, ...fieldsFrom(initial, snapshot) };
-  } else {
-    stopHydration = appStore.subscribe(tryHydrate);
-  }
 
   return {
     getSnapshot: () => snapshot,
@@ -249,7 +256,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
     dispose() {
       if (disposed) return;
       disposed = true;
-      finishHydration();
+      unsubscribe();
       stopNoticeWatch?.();
       stopNoticeWatch = null;
       listeners.clear();
@@ -274,27 +281,21 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
       saveRevision += 1;
       const revision = saveRevision;
       const editRevisionAtStart = editRevision;
-      const fields = snapshot;
+      const patch = settingsPatch(snapshot, dirty);
       publish({ saveError: null });
       const isCurrent = () => !disposed && saveRevision === revision && editRevision === editRevisionAtStart;
       try {
-        const settings = await appStore.saveSettings({
-          defaultDownloadDir: fields.defaultDownloadDir.trim(),
-          deepseek: {
-            apiKey: fields.apiKeyInput,
-            baseUrl: fields.baseUrl,
-            model: fields.model,
-            clearApiKey: fields.clearSavedApiKey,
-          },
-          binaries: { ytDlpPath: fields.ytDlpPath.trim(), ffmpegPath: fields.ffmpegPath.trim() },
-          cookieSource: selectedCookieSource(fields),
-        });
-        if (!isCurrent()) return { saved: false };
-        finishHydration();
-        resetFrom(settings);
-        return { saved: true };
+        const settings = await appStore.saveSettings(patch);
+        if (disposed) return { saved: false };
+        for (const [field, editedAt] of dirty) {
+          if (editedAt <= editRevisionAtStart) dirty.delete(field);
+        }
+        hydrateUntouched(appStore.getSnapshot().settings ?? settings);
+        return { saved: isCurrent() };
       } catch (err) {
-        if (isCurrent()) publish({ saveError: messageOf(err, '保存设置失败') });
+        const message = messageOf(err, '保存设置失败') || '保存设置失败';
+        if (disposed) return { saved: false, detachedError: message };
+        if (isCurrent()) publish({ saveError: message });
         return { saved: false };
       }
     },

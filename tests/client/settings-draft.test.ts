@@ -47,7 +47,7 @@ describe('Settings Draft hydration', () => {
     }
   });
 
-  it('starts from already-loaded settings and ignores later background settings updates', async () => {
+  it('starts from already-loaded settings and follows later background settings updates', async () => {
     const { api, store } = await loadedStore({ settings: persistedSettings });
     const draft = createSettingsDraft({ appStore: store, api: api.client });
     expect(draft.getSnapshot()).toMatchObject({ defaultDownloadDir: '/persisted', cookieMode: 'browser' });
@@ -57,11 +57,67 @@ describe('Settings Draft hydration', () => {
     await reloading;
 
     expect(store.getSnapshot().settings?.defaultDownloadDir).toBe('/background');
-    expect(draft.getSnapshot().defaultDownloadDir).toBe('/persisted');
+    expect(draft.getSnapshot().defaultDownloadDir).toBe('/background');
   });
 });
 
 describe('Settings Draft save', () => {
+  it('saves only changed fields across page visits and retains edits made while queued', async () => {
+    const { api, store, draft } = await loadedDraft();
+    draft.setDefaultDownloadDir('/new');
+    const saving = draft.save();
+    draft.dispose();
+    const next = createSettingsDraft({ appStore: store, api: api.client });
+    next.setModel('queued');
+    const queued = next.save();
+    next.setModel('later');
+    const saved = { ...persistedSettings, defaultDownloadDir: '/new' };
+    api.updateSettings.last().resolve(saved);
+    await saving;
+    expect(next.getSnapshot()).toMatchObject({ defaultDownloadDir: '/new', model: 'later' });
+    expect(api.updateSettings.last().args).toEqual([{ deepseek: { model: 'queued' } }]);
+    api.updateSettings.last().resolve({ ...saved, deepseek: { ...saved.deepseek, model: 'queued' } });
+    await queued;
+    expect(store.getSnapshot().settings?.deepseek.model).toBe('queued');
+    expect(next.getSnapshot().model).toBe('later');
+  });
+
+  it('accepts normalized fields without clearing later edits and sends an empty patch when clean', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setDefaultDownloadDir(' /root ');
+    const first = draft.save();
+    draft.setModel('newer');
+    const saved = { ...persistedSettings, defaultDownloadDir: '/normalized' };
+    api.updateSettings.last().resolve(saved);
+    await first;
+    expect(draft.getSnapshot()).toMatchObject({ defaultDownloadDir: '/normalized', model: 'newer' });
+    const second = draft.save();
+    expect(api.updateSettings.last().args).toEqual([{ deepseek: { model: 'newer' } }]);
+    const updated = { ...saved, deepseek: { ...saved.deepseek, model: 'newer' } };
+    api.updateSettings.last().resolve(updated);
+    await second;
+    const unchanged = draft.save();
+    expect(api.updateSettings.last().args).toEqual([{}]);
+    api.updateSettings.last().resolve(updated);
+    await unchanged;
+  });
+
+  it('keeps the last successful settings and the failed draft separately', async () => {
+    const { api, draft, store } = await loadedDraft();
+    draft.setModel('first');
+    const first = draft.save();
+    const saved = { ...persistedSettings, deepseek: { ...persistedSettings.deepseek, model: 'first' } };
+    draft.setModel('second');
+    const second = draft.save();
+    api.updateSettings.last().resolve(saved);
+    await first;
+    expect(api.updateSettings.last().args).toEqual([{ deepseek: { model: 'second' } }]);
+    api.updateSettings.last().reject(new Error('offline'));
+    await second;
+    expect(store.getSnapshot().settings).toEqual(saved);
+    expect(draft.getSnapshot()).toMatchObject({ model: 'second', saveError: 'offline' });
+  });
+
   it('saves the normalized draft in one request and resets every field from the returned settings', async () => {
     const { api, draft } = await loadedDraft();
     draft.setDefaultDownloadDir('  /new/root  ');
@@ -145,27 +201,15 @@ describe('Settings Draft save', () => {
     expect(await overtakenByEdit).toEqual({ saved: false });
     expect(draft.getSnapshot().model).toBe('newer-model');
 
-    const olderSuccess = draft.save();
-    const olderSuccessCall = api.updateSettings.last();
-    const newerSave = draft.save();
-    api.updateSettings
-      .last()
-      .resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'latest-saved-model' } }));
-    const newerOutcome = await newerSave;
-    expect(newerOutcome.saved).toBe(true);
-    olderSuccessCall.resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'older-saved-model' } }));
-    expect(await olderSuccess).toEqual({ saved: false });
-    expect(draft.getSnapshot().model).toBe('latest-saved-model');
-
     const olderFailure = draft.save();
-    const olderFailureCall = api.updateSettings.last();
+    draft.setModel('final-saved-model');
     const supersedingSave = draft.save();
+    api.updateSettings.last().reject(new Error('stale failure'));
+    expect(await olderFailure).toEqual({ saved: false });
     api.updateSettings
       .last()
       .resolve(makeSettings({ deepseek: { ...persistedSettings.deepseek, model: 'final-saved-model' } }));
-    expect((await supersedingSave).saved).toBe(true);
-    olderFailureCall.reject(new Error('stale failure'));
-    expect(await olderFailure).toEqual({ saved: false });
+    expect(await supersedingSave).toEqual({ saved: true });
     expect(draft.getSnapshot()).toMatchObject({ model: 'final-saved-model', saveError: null });
 
     const resolvedAfterDispose = draft.save();
@@ -180,7 +224,7 @@ describe('Settings Draft save', () => {
     const rejectedAfterDispose = second.draft.save();
     second.draft.dispose();
     second.api.updateSettings.last().reject(new Error('late failure'));
-    expect(await rejectedAfterDispose).toEqual({ saved: false });
+    expect(await rejectedAfterDispose).toEqual({ saved: false, detachedError: 'late failure' });
     expect(second.draft.getSnapshot().saveError).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,14 +17,10 @@ import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 async function downloadFailedJob(harness: TestAppHarness, withEnglishTrack: boolean): Promise<Job> {
   const job = await readJson(
-    await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'retryPre001', title: 'Retry Download Preconditions' }),
-        qualityHeight: 1080,
-        subtitleTrack: withEnglishTrack ? makeEnglishTrack() : null,
-      }),
+    await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'retryPre001', title: 'Retry Download Preconditions' }),
+      qualityHeight: 1080,
+      subtitleTrack: withEnglishTrack ? makeEnglishTrack() : null,
     }),
     isJob,
   );

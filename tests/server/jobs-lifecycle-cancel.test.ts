@@ -1,3 +1,4 @@
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -30,7 +31,7 @@ describe('Job lifecycle: cancel (integration)', () => {
     const fakeYtDlp = createFakeYtDlp({
       async download(call, ctx) {
         const outputBase = extractOutputBase(call.argv);
-        const url = call.url ?? '';
+        const url = call.url ?? call.inspectionSnapshotPath ?? '';
 
         if (url.includes('cancelA0001')) {
           await fs.writeFile(`${outputBase}.f137.mp4.part`, 'partial-video', 'utf8');
@@ -67,36 +68,24 @@ describe('Job lifecycle: cancel (integration)', () => {
     await sse.ready;
 
     try {
-      const jobARes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'cancelA0001', title: 'Cancel Download A' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const jobARes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'cancelA0001', title: 'Cancel Download A' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
       const jobA = await readJson(jobARes, isJob);
 
-      const jobBRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'queuedB0002', title: 'Queued Download B' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const jobBRes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'queuedB0002', title: 'Queued Download B' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
       const jobB = await readJson(jobBRes, isJob);
 
-      const jobCRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'queuedC0003', title: 'Queued Cancel C' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const jobCRes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'queuedC0003', title: 'Queued Cancel C' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
       const jobC = await readJson(jobCRes, isJob);
 
@@ -126,7 +115,11 @@ describe('Job lifecycle: cancel (integration)', () => {
         return foundB?.status === 'completed';
       });
 
-      expect(fakeYtDlp.calls.some((call) => call.argv.some((arg) => arg.includes('queuedC0003')))).toBe(false);
+      expect(
+        fakeYtDlp.calls
+          .filter((call) => call.action === 'download')
+          .some((call) => call.argv.some((arg) => arg.includes('queuedC0003'))),
+      ).toBe(false);
 
       await waitForCondition(() =>
         sse.events.some((ev) => ev.type === 'job_updated' && ev.job.id === jobA.id && ev.job.status === 'cancelled'),
@@ -217,27 +210,19 @@ describe('Job lifecycle: cancel (integration)', () => {
       body: JSON.stringify({ deepseek: { apiKey: 'sk-cancel-trans', baseUrl: stubUrl } }),
     });
 
-    const jobARes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'trCancelA01', title: 'Translate Cancel A' }),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const jobARes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'trCancelA01', title: 'Translate Cancel A' }),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
     const jobA = await readJson(jobARes, isJob);
 
     await transAInFlight.promise;
 
-    const jobBRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'trNextB0002', title: 'Translate Next B' }),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const jobBRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'trNextB0002', title: 'Translate Next B' }),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
     const jobB = await readJson(jobBRes, isJob);
 
@@ -332,14 +317,10 @@ describe('Job lifecycle: cancel (integration)', () => {
 
       const postJob = async (videoId: string, title: string) =>
         readJson(
-          await fetch(`${harness.baseUrl}/api/jobs`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              video: makeSourceVideo({ videoId, title }),
-              qualityHeight: 1080,
-              subtitleTrack: makeEnglishTrack(),
-            }),
+          await postDownload(harness, {
+            video: makeSourceVideo({ videoId, title }),
+            qualityHeight: 1080,
+            subtitleTrack: makeEnglishTrack(),
           }),
           isJob,
         );
@@ -401,14 +382,10 @@ describe('Job lifecycle: cancel (integration)', () => {
     const partPath = path.join(seededFolder, 'leftover.f137.mp4.part');
     await fs.writeFile(partPath, 'partial', 'utf8');
 
-    const otherRes = await fetch(`${app.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'otherRun001', title: 'Other Running' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const otherRes = await postDownload(app, {
+      video: makeSourceVideo({ videoId: 'otherRun001', title: 'Other Running' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
     const other = await readJson(otherRes, isJob);
     await otherStarted.promise;

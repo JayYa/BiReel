@@ -1,3 +1,5 @@
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,39 +28,34 @@ async function setDefaultDownloadDir(harness: TestAppHarness, dir: string): Prom
 }
 
 function postJob(harness: TestAppHarness): Promise<Response> {
-  return fetch(`${harness.baseUrl}/api/jobs`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ video: makeSourceVideo(), qualityHeight: 1080, subtitleTrack: null }),
-  });
+  return postDownload(harness, { video: makeSourceVideo(), qualityHeight: 1080, subtitleTrack: null });
 }
 
 describe('creating a Job', () => {
-  it('rejects a Source Video with malformed Video Qualities and records no Job', async () => {
-    const harness = await createTestApp();
+  it('rejects direct download creation and records no Job', async () => {
+    const harness = await createTestApp({ fakeYtDlp: createFakeYtDlp() });
     harnesses.push(harness);
 
     const res = await fetch(`${harness.baseUrl}/api/jobs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        video: { ...makeSourceVideo(), qualities: 'not-a-list' },
+        video: makeSourceVideo(),
         qualityHeight: 1080,
         subtitleTrack: null,
       }),
     });
 
     expect(res.status).toBe(400);
-    expect(await readJson(res, isApiErrorResponse)).toEqual({
-      error: '视频信息不完整，请重新解析链接。',
-      code: 'INVALID_SOURCE_VIDEO',
-    });
+    expect(await readJson(res, isApiErrorResponse)).toMatchObject({ code: 'INVALID_VIDEO_URL' });
+    for (const route of ['/api/inspect', '/api/videos/inspect'])
+      expect((await fetch(harness.baseUrl + route, { method: 'POST' })).status).toBe(404);
     const { jobs } = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
     expect(jobs).toEqual([]);
   });
 
   it('rejects the Job with the same message as a failed download start when the default download directory is inaccessible', async () => {
-    const harness = await createTestApp();
+    const harness = await createTestApp({ fakeYtDlp: createFakeYtDlp() });
     harnesses.push(harness);
     const downloadDir = path.join(harness.dataDir, 'locked-downloads');
     await fs.mkdir(downloadDir, { recursive: true });
@@ -73,11 +70,11 @@ describe('creating a Job', () => {
       code: 'INVALID_DOWNLOAD_DIR',
     });
     const { jobs } = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
-    expect(jobs).toEqual([]);
+    expect(jobs).toMatchObject([{ status: 'inspected' }]);
   });
 
   it('rejects the Job with the same message as a failed download start when the missing default download directory cannot be created', async () => {
-    const harness = await createTestApp();
+    const harness = await createTestApp({ fakeYtDlp: createFakeYtDlp() });
     harnesses.push(harness);
     const downloadDir = path.join(harness.dataDir, 'missing-downloads');
     await setDefaultDownloadDir(harness, downloadDir);
@@ -93,14 +90,14 @@ describe('creating a Job', () => {
   });
 
   it('creates the missing default download directory and accepts the Job', async () => {
-    const harness = await createTestApp();
+    const harness = await createTestApp({ fakeYtDlp: createFakeYtDlp() });
     harnesses.push(harness);
     const downloadDir = path.join(harness.dataDir, 'not-yet', 'downloads');
     await setDefaultDownloadDir(harness, downloadDir);
 
     const res = await postJob(harness);
 
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(200);
     const job = await readJson(res, isJob);
     expect(path.dirname(job.output.videoFolder)).toBe(downloadDir);
     expect((await fs.stat(downloadDir)).isDirectory()).toBe(true);

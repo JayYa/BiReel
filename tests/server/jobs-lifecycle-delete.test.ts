@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isApiErrorResponse, isDeleteJobResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
-import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { postDownload, createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { holdFsCallFor } from '../helpers/fsFailure.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
@@ -29,7 +29,7 @@ describe('Job lifecycle: delete (integration)', () => {
     const fakeYtDlp = createFakeYtDlp({
       async download(call, ctx) {
         const outputBase = extractOutputBase(call.argv);
-        const url = call.url ?? '';
+        const url = call.url ?? call.inspectionSnapshotPath ?? '';
         if (url.includes('activeDel01')) {
           activeStarted.resolve();
           await new Promise<void>((resolve) => {
@@ -48,25 +48,17 @@ describe('Job lifecycle: delete (integration)', () => {
     await sse.ready;
 
     try {
-      const keepRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'keepDisk001', title: 'Keep Disk Video' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const keepRes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'keepDisk001', title: 'Keep Disk Video' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
       const keepJob = await readJson(keepRes, isJob);
 
-      const purgeRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'purgeDir002', title: 'Purge Folder Video' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const purgeRes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'purgeDir002', title: 'Purge Folder Video' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
       const purgeJob = await readJson(purgeRes, isJob);
 
@@ -79,14 +71,10 @@ describe('Job lifecycle: delete (integration)', () => {
         );
       });
 
-      const activeRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'activeDel01', title: 'Active Protected Job' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const activeRes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'activeDel01', title: 'Active Protected Job' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
       const activeJob = await readJson(activeRes, isJob);
       await activeStarted.promise;
@@ -180,14 +168,10 @@ describe('Job lifecycle: delete (integration)', () => {
     const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
-    const doneRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'caseShared1', title: 'Case Shared Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const doneRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'caseShared1', title: 'Case Shared Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
     const doneJob = await readJson(doneRes, isJob);
     await waitForCondition(async () => {
@@ -196,14 +180,10 @@ describe('Job lifecycle: delete (integration)', () => {
       return data.jobs.find((j) => j.id === doneJob.id)?.status === 'completed';
     });
 
-    const activeRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'caseShared1', title: 'CASE SHARED VIDEO' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const activeRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'caseShared1', title: 'CASE SHARED VIDEO' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
     const activeJob = await readJson(activeRes, isJob);
     await activeStarted.promise;
@@ -262,7 +242,7 @@ describe('Job lifecycle: delete (integration)', () => {
       }),
     });
     harnesses.push(harness);
-    const created = await createDownloadJob(harness.baseUrl);
+    const created = await createDownloadJob(harness);
     const failed = await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
     const folder = failed.output.videoFolder;
 

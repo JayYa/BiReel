@@ -295,6 +295,7 @@ body {
 
 .choice-submit {
   display: flex;
+  gap: 0.5rem;
 }
 
 @media (width < 44rem) {

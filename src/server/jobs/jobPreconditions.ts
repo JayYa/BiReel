@@ -1,7 +1,6 @@
 import {
   beginDownloadTransition,
   beginTranslationTransition,
-  createJobTransition,
   deleteTransition,
   isActiveJob,
   openVideoFolderTransition,
@@ -16,7 +15,7 @@ import {
   type JobTransition,
   type StageTransition,
 } from '../../shared/jobLifecycle.js';
-import type { CreateJobRequest, Job } from '../../shared/types.js';
+import type { Job } from '../../shared/types.js';
 import { isTranslationConfigured, type SettingsStore } from '../settings/index.js';
 import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
 import { validateStartDownload } from './jobValidation.js';
@@ -37,14 +36,7 @@ export type GatheredDeletion =
   | { deleteFiles: false; transition: GatheredTransition }
   | { deleteFiles: true; transition: GatheredTransition; defaultDownloadDir: string };
 
-export interface NewJob {
-  id: string;
-  now: string;
-  request: CreateJobRequest;
-}
-
 export interface JobPreconditions {
-  createJob(newJob: NewJob): Promise<JobTransition>;
   startDownload(job: Job, input: unknown): Promise<GatheredTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
   beginDownload(job: Job): Promise<GatheredStageTransition>;
@@ -90,14 +82,6 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   };
 
   return {
-    createJob: async ({ id, now, request }) =>
-      createJobTransition({
-        id,
-        now,
-        request,
-        facts: await gatherDownloadFacts(),
-        resolveLayout: (downloadDir) => videoFolders.locate(downloadDir, request.video),
-      }),
     startDownload: async (job, input) => {
       const request = validateStartDownload(job, input);
       if (!request) return () => JOB_CHANGED;

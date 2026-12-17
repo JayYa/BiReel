@@ -23,7 +23,7 @@ describe('login and bot-check errors point to extension sync', () => {
     });
     harnesses.push(app);
 
-    const job = await createDownloadJob(app.baseUrl);
+    const job = await createDownloadJob(app);
     const failed = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
 
     expect(failed.errorMessage).toContain('扩展同步');

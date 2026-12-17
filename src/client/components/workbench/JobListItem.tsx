@@ -1,3 +1,5 @@
+import { VideoPreviewCard } from './VideoPreviewCard.js';
+import { errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
 import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack, ProgressValue } from '@ui-sdk/react/progress';
 import {
@@ -23,6 +25,9 @@ import {
   type ExecutableJobCommandView,
   type JobCommandView,
   type JobStageView,
+  isInspection,
+  JOB_STATUS_LABEL,
+  JOB_TONE,
   projectJobItem,
   type StageFailureView,
 } from './jobDisplay.js';
@@ -46,6 +51,30 @@ export function JobListItem({
   onDelete,
   onNavigateSettings,
 }: JobListItemProps) {
+  if (job.status === 'inspected' && job.sourceVideo)
+    return <VideoPreviewCard jobId={job.id} video={job.sourceVideo} onNavigateSettings={onNavigateSettings} />;
+  if (isInspection(job.status)) {
+    const tone = JOB_TONE[job.status];
+    return (
+      <article aria-label={job.videoId} className="job" data-tone={tone}>
+        <span className="job-thumb" data-empty="" aria-hidden="true" />
+        <div className="job-body">
+          <div className="job-head">
+            <h3>{job.videoId}</h3>
+            <StatusLabel tone={tone} label={JOB_STATUS_LABEL[job.status]} />
+          </div>
+          {job.inspectionFailure ? (
+            <CommandNotice
+              notice={errorNoticeForYtDlpFailure(job.inspectionFailure)}
+              onNavigateSettings={onNavigateSettings}
+            />
+          ) : (
+            job.errorMessage && <p role="alert">{job.errorMessage}</p>
+          )}
+        </div>
+      </article>
+    );
+  }
   const view = projectJobItem(job, translationConfigured, commandError);
   return view.layout === 'completed' ? (
     <CompletedJobRow view={view} onRun={onRun} onDelete={onDelete} onNavigateSettings={onNavigateSettings} />
@@ -91,6 +120,7 @@ function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; on
       <p>
         <AlertTriangle aria-hidden="true" />
         <span>{notice.message}</span>
+        {notice.hint && <span>{notice.hint}</span>}
       </p>
       {notice.needsSettingsFix && (
         <Button onClick={onNavigateSettings}>

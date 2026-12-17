@@ -42,7 +42,7 @@ async function appWithFailedDownload(): Promise<{ harness: TestAppHarness; jobId
     }),
   });
   harnesses.push(harness);
-  const created = await createDownloadJob(harness.baseUrl);
+  const created = await createDownloadJob(harness);
   const failed = await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
   return { harness, jobId: failed.id, videoFolder: failed.output.videoFolder };
 }
@@ -144,7 +144,7 @@ const cases: ApiErrorCase[] = [
   {
     name: 'creating a Job without a Source Video',
     status: 400,
-    code: 'JOB_VALIDATION_ERROR',
+    code: 'INVALID_VIDEO_URL',
     async request() {
       const harness = await appWithCompletedJob();
       return post(harness, '/api/jobs', {});
@@ -175,28 +175,11 @@ const cases: ApiErrorCase[] = [
     },
   },
   {
-    name: 'inspecting a video yt-dlp is asked to sign in for',
-    status: 502,
-    code: 'YT_DLP_FAILURE',
-    body: { failure: { kind: 'login_required' } },
-    async request() {
-      const harness = await plainApp({
-        fakeYtDlp: createFakeYtDlp({
-          inspect: () => ({
-            stderr: "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot.\n",
-            exitCode: 1,
-          }),
-        }),
-      });
-      return post(harness, '/api/videos/inspect', { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
-    },
-  },
-  {
     name: 'inspecting a link that is not a YouTube video',
     status: 400,
     code: 'INVALID_VIDEO_URL',
     async request() {
-      return post(await plainApp(), '/api/videos/inspect', { url: 'https://vimeo.com/123456789' });
+      return post(await plainApp(), '/api/jobs', { url: 'https://vimeo.com/123456789' });
     },
   },
   {

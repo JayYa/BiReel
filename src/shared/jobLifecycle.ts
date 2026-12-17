@@ -1,5 +1,5 @@
 import type {
-  CreateJobRequest,
+  DownloadSelection,
   SourceVideo,
   YtDlpFailure,
   Job,
@@ -294,26 +294,23 @@ export function inspectionOutcomeTransition(job: Job, outcome: InspectionOutcome
   };
 }
 
-export interface NewJobInput {
-  id: string;
-  now: string;
-  request: CreateJobRequest;
-  facts: DownloadFacts;
-  resolveLayout: VideoFolderResolver;
-}
-
-export function createJobTransition(input: NewJobInput): JobTransition {
-  const { id, now, request } = input;
-  const ready = downloadPreconditions(request.subtitleTrack, input.facts, input.resolveLayout);
+export function startDownloadTransition(
+  job: Job,
+  request: DownloadSelection,
+  facts: DownloadFacts,
+  resolveLayout: VideoFolderResolver,
+): JobTransition {
+  if (job.status !== 'inspected' || !job.sourceVideo) return reject('JOB_CHANGED', '请在解析完成后开始下载。');
+  const ready = downloadPreconditions(request.subtitleTrack, facts, resolveLayout);
   if (!ready.ok) {
     return ready;
   }
   const { layout } = ready;
-  const { video } = request;
+  const video = job.sourceVideo;
   return {
     ok: true,
     job: {
-      id,
+      ...job,
       videoId: video.videoId,
       canonicalUrl: video.canonicalUrl,
       title: video.title,
@@ -331,24 +328,9 @@ export function createJobTransition(input: NewJobInput): JobTransition {
       translationProgress: null,
       output: emptyJobOutput(layout),
       errorMessage: null,
-      createdAt: now,
-      updatedAt: now,
       completedAt: null,
-      revision: 0,
     },
   };
-}
-
-export function startDownloadTransition(
-  job: Job,
-  request: CreateJobRequest,
-  facts: DownloadFacts,
-  resolveLayout: VideoFolderResolver,
-): JobTransition {
-  if (job.status !== 'inspected' || !job.sourceVideo) return reject('JOB_CHANGED', '请在解析完成后开始下载。');
-  const result = createJobTransition({ id: job.id, now: job.createdAt, request, facts, resolveLayout });
-  if (!result.ok) return result;
-  return { ok: true, job: { ...job, ...result.job, revision: job.revision, updatedAt: job.updatedAt } };
 }
 
 export function retryDownloadTransition(

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
@@ -164,10 +164,7 @@ describe('Workbench video inspect & preview card UI', () => {
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: '解析' }));
 
-    const urlInput = screen.getByLabelText('YouTube 视频链接');
-    await waitFor(() => {
-      expect(urlInput).toHaveAccessibleDescription(/登录或人机验证.*重新登录 YouTube.*「立即同步」/);
-    });
+    await screen.findByText('解析失败');
     const message = screen.getByText(/登录或人机验证/);
     const hint = screen.getByText(/重新登录 YouTube.*「立即同步」/);
     expect(message).not.toBe(hint);
@@ -206,7 +203,9 @@ describe('Workbench video inspect & preview card UI', () => {
     await user.type(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
     await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(() => expect(urlInput).toHaveAccessibleDescription(message));
+    await waitFor(() =>
+      expect(within(screen.getByRole('region', { name: '任务列表' })).getByRole('alert')).toHaveTextContent(message),
+    );
     await user.click(screen.getByRole('button', { name: /前往设置/ }));
     expect(await screen.findByLabelText('默认下载路径')).toBeInTheDocument();
   });
@@ -225,11 +224,15 @@ describe('Workbench video inspect & preview card UI', () => {
     await user.type(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
     await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
-    await waitFor(() => expect(urlInput).toHaveAccessibleDescription(/无法访问该视频/));
+    await waitFor(() =>
+      expect(within(screen.getByRole('region', { name: '任务列表' })).getByRole('alert')).toHaveTextContent(
+        /无法访问该视频/,
+      ),
+    );
     expect(screen.queryByRole('button', { name: /前往设置/ })).not.toBeInTheDocument();
   });
 
-  it('keeps 解析 pending while the inspection runs so a second press sends no second inspection', async () => {
+  it('keeps 解析 available and rejects empty submissions during inspection', async () => {
     const user = userEvent.setup();
     const inspectGate = createDeferred<void>();
     const fakeYtDlp = createFakeYtDlp({
@@ -249,7 +252,7 @@ describe('Workbench video inspect & preview card UI', () => {
     await waitFor(() => {
       expect(fakeYtDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(1);
     });
-    expect(inspectButton).toHaveAttribute('aria-busy', 'true');
+    expect(inspectButton).toBeEnabled();
     await user.click(inspectButton);
     await user.type(screen.getByLabelText('YouTube 视频链接'), '{Enter}');
 

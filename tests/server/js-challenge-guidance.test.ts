@@ -42,7 +42,7 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
       });
       harnesses.push(app);
 
-      const job = await createDownloadJob(app.baseUrl);
+      const job = await createDownloadJob(app);
       const failed = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
 
       expect(failed.errorMessage).toContain(UPGRADE_COMMAND);
@@ -74,7 +74,7 @@ describe('a failed JS challenge tells the user to install yt-dlp with EJS', () =
       fakeYtDlp: createFakeYtDlp({ download: () => ({ exitCode: 1, stderr }) }),
     });
     harnesses.push(app);
-    const job = await createDownloadJob(app.baseUrl);
+    const job = await createDownloadJob(app);
     const failed = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
     return failed.errorMessage;
   }

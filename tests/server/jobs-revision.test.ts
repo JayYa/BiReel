@@ -1,3 +1,4 @@
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -22,17 +23,13 @@ async function listJobs(baseUrl: string): Promise<JobsListResponse> {
   return readJson(res, isJobsListResponse);
 }
 
-async function createJob(baseUrl: string, videoId: string): Promise<Job> {
-  const res = await fetch(`${baseUrl}/api/jobs`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      video: makeSourceVideo({ videoId, title: `Revision ${videoId}` }),
-      qualityHeight: 1080,
-      subtitleTrack: null,
-    }),
+async function createJob(harness: import('../helpers/testEnv.js').TestAppHarness, videoId: string): Promise<Job> {
+  const res = await postDownload(harness, {
+    video: makeSourceVideo({ videoId, title: `Revision ${videoId}` }),
+    qualityHeight: 1080,
+    subtitleTrack: null,
   });
-  expect(res.status).toBe(201);
+  expect(res.status).toBe(200);
   return readJson(res, isJob);
 }
 
@@ -76,7 +73,7 @@ describe('Job revision (integration)', () => {
     const before = await listJobs(harness.baseUrl);
     expect(before).toEqual({ jobs: [], revision: 0 });
 
-    const created = await createJob(harness.baseUrl, 'revCreate01');
+    const created = await createJob(harness, 'revCreate01');
     expect(created.revision).toBeGreaterThan(before.revision);
 
     await waitForCondition(async () => {
@@ -100,7 +97,7 @@ describe('Job revision (integration)', () => {
     const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
-    const created = await createJob(harness.baseUrl, 'revCancel01');
+    const created = await createJob(harness, 'revCancel01');
     await waitForStatus(harness.baseUrl, created.id, 'downloading');
     const beforeCancel = await listJobs(harness.baseUrl);
 
@@ -152,14 +149,10 @@ describe('Job revision (integration)', () => {
         deepseek: { apiKey: 'sk-rev-retry', baseUrl: `http://127.0.0.1:${boundPort(deepseekStub)}` },
       }),
     });
-    const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'revRetryTr1', title: 'Revision retry translation' }),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const res = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'revRetryTr1', title: 'Revision retry translation' }),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
     const created = await readJson(res, isJob);
     await waitForStatus(harness.baseUrl, created.id, 'translation_failed');
@@ -176,7 +169,7 @@ describe('Job revision (integration)', () => {
   it('sends the list cutoff revision with the SSE snapshot', async () => {
     const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
     harnesses.push(harness);
-    const created = await createJob(harness.baseUrl, 'revSse00001');
+    const created = await createJob(harness, 'revSse00001');
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const listed = await listJobs(harness.baseUrl);
 
@@ -192,7 +185,7 @@ describe('Job revision (integration)', () => {
   it('keeps counting up after a restart instead of starting over at 0', async () => {
     const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
     harnesses.push(harness);
-    const first = await createJob(harness.baseUrl, 'revRestart1');
+    const first = await createJob(harness, 'revRestart1');
     await waitForStatus(harness.baseUrl, first.id, 'download_failed');
     await fetch(`${harness.baseUrl}/api/jobs/${first.id}`, { method: 'DELETE' });
     const beforeRestart = await listJobs(harness.baseUrl);
@@ -201,7 +194,7 @@ describe('Job revision (integration)', () => {
     await harness.restart();
 
     expect(await listJobs(harness.baseUrl)).toEqual(beforeRestart);
-    const second = await createJob(harness.baseUrl, 'revRestart2');
+    const second = await createJob(harness, 'revRestart2');
     expect(second.revision).toBeGreaterThan(beforeRestart.revision);
   });
 
@@ -247,7 +240,7 @@ describe('Job revision (integration)', () => {
   it('loads a jobs.json written before revisions existed', async () => {
     const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
     harnesses.push(harness);
-    const created = await createJob(harness.baseUrl, 'revLegacy01');
+    const created = await createJob(harness, 'revLegacy01');
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
@@ -259,14 +252,14 @@ describe('Job revision (integration)', () => {
 
     const loaded = await listJobs(harness.baseUrl);
     expect(loaded).toEqual({ jobs: jobs.map((job) => ({ ...job, revision: 0 })), revision: 0 });
-    const next = await createJob(harness.baseUrl, 'revLegacy02');
-    expect(next.revision).toBe(1);
+    const next = await createJob(harness, 'revLegacy02');
+    expect(next.revision).toBe(4);
   });
 
   it('resumes counting past the highest Job revision when the file cutoff lags behind it', async () => {
     const harness = await createTestApp({ fakeYtDlp: failingDownloads() });
     harnesses.push(harness);
-    const created = await createJob(harness.baseUrl, 'revLagging1');
+    const created = await createJob(harness, 'revLagging1');
     await waitForStatus(harness.baseUrl, created.id, 'download_failed');
     const { jobs } = await listJobs(harness.baseUrl);
 
@@ -277,7 +270,7 @@ describe('Job revision (integration)', () => {
     await harness.restart();
 
     expect((await listJobs(harness.baseUrl)).revision).toBe(40);
-    const next = await createJob(harness.baseUrl, 'revLagging2');
-    expect(next.revision).toBe(41);
+    const next = await createJob(harness, 'revLagging2');
+    expect(next.revision).toBe(44);
   });
 });

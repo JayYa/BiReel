@@ -109,7 +109,7 @@ export interface DetailedJobItemView extends BaseJobItemView {
 
 type JobItemView = CompletedJobItemView | DetailedJobItemView;
 
-const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   queued_inspection: '等待解析',
   inspecting: '解析中',
   inspection_failed: '解析失败',
@@ -124,7 +124,7 @@ const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   cancelled: '已取消',
 };
 
-const JOB_TONE: Record<JobStatus, JobTone> = {
+export const JOB_TONE: Record<JobStatus, JobTone> = {
   download_failed: 'failed',
   translation_failed: 'failed',
   downloading: 'active',
@@ -155,10 +155,23 @@ export function formatCount(value: number): string {
   return COUNT_FORMAT.format(value);
 }
 
+export function isInspection(status: JobStatus) {
+  return (
+    status === 'queued_inspection' ||
+    status === 'inspecting' ||
+    status === 'inspected' ||
+    status === 'inspection_failed'
+  );
+}
 export function sortJobsForAttention(jobs: readonly Job[]): Job[] {
   return jobs
     .map((job, index) => ({ job, index }))
-    .sort((a, b) => TONE_ORDER[JOB_TONE[a.job.status]] - TONE_ORDER[JOB_TONE[b.job.status]] || a.index - b.index)
+    .sort((a, b) => {
+      const left = isInspection(a.job.status),
+        right = isInspection(b.job.status);
+      if (left || right) return left && right ? b.job.createdAt.localeCompare(a.job.createdAt) : left ? -1 : 1;
+      return TONE_ORDER[JOB_TONE[a.job.status]] - TONE_ORDER[JOB_TONE[b.job.status]] || a.index - b.index;
+    })
     .map(({ job }) => job);
 }
 

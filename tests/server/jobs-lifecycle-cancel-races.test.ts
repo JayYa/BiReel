@@ -1,3 +1,4 @@
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -22,12 +23,8 @@ import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 const CANCEL_WAIT_MS = 2000;
 const ENGLISH_SRT = '1\n00:00:01,000 --> 00:00:03,000\nHello world.\n';
 
-async function postJob(harness: TestAppHarness, body: unknown) {
-  const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+async function postJob(harness: TestAppHarness, body: Parameters<typeof postDownload>[1]) {
+  const res = await postDownload(harness, body);
   return readJson(res, isJob);
 }
 
@@ -260,7 +257,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
     const fakeYtDlp = createFakeYtDlp({
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
-        if (call.url?.includes('slowExit001')) {
+        if ((call.url ?? call.inspectionSnapshotPath)?.includes('slowExit001')) {
           slowStarted.resolve();
           try {
             await releaseSlow.promise;

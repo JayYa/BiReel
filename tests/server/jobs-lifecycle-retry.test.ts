@@ -1,3 +1,4 @@
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -29,11 +30,11 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     const fakeYtDlp = createFakeYtDlp({
       async download(call, ctx) {
         const outputBase = extractOutputBase(call.argv);
-        const url = call.url ?? '';
+        const url = call.url ?? call.inspectionSnapshotPath ?? '';
 
         if (url.includes('failRetry01')) {
           attemptsForFailVid += 1;
-          if (attemptsForFailVid === 1) {
+          if (attemptsForFailVid <= 2) {
             await fs.writeFile(`${outputBase}.mp4`, 'stale-corrupt-video', 'utf8');
             return { exitCode: 1, stdout: '', stderr: 'ERROR: network timeout' };
           }
@@ -44,7 +45,9 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
         if (url.includes('cancelRet02')) {
           if (
             !ctx.signal?.aborted &&
-            fakeYtDlp.calls.filter((c) => c.argv.some((a) => a.includes('cancelRet02'))).length === 1
+            fakeYtDlp.calls
+              .filter((call) => call.action === 'download')
+              .filter((c) => c.argv.some((a) => a.includes('cancelRet02'))).length === 1
           ) {
             cancelRet02Started.resolve();
             await new Promise<void>((resolve) => {
@@ -67,14 +70,10 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     await sse.ready;
 
     try {
-      const createFailRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'failRetry01', title: 'Retry Download Demo' }),
-          qualityHeight: 1080,
-          subtitleTrack: null,
-        }),
+      const createFailRes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'failRetry01', title: 'Retry Download Demo' }),
+        qualityHeight: 1080,
+        subtitleTrack: null,
       });
       const failedJob = await readJson(createFailRes, isJob);
 
@@ -103,7 +102,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
         'utf8',
       );
       expect(videoContent).toBe('fresh-recovered-video');
-      expect(attemptsForFailVid).toBe(2);
+      expect(attemptsForFailVid).toBe(3);
 
       const stubServer = http.createServer((req, res) => {
         const chunks: Buffer[] = [];
@@ -139,14 +138,10 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
         body: JSON.stringify({ deepseek: { apiKey: 'sk-initial', baseUrl: stubUrl } }),
       });
 
-      const createCancelRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'cancelRet02', title: 'Cancel Then Retry' }),
-          qualityHeight: 1080,
-          subtitleTrack: makeEnglishTrack(),
-        }),
+      const createCancelRes = await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'cancelRet02', title: 'Cancel Then Retry' }),
+        qualityHeight: 1080,
+        subtitleTrack: makeEnglishTrack(),
       });
       const cancelJob = await readJson(createCancelRes, isJob);
 
@@ -230,14 +225,10 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       body: JSON.stringify({ deepseek: { apiKey: 'sk-trans-retry', baseUrl: stubUrl } }),
     });
 
-    const createRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'retryTr0001', title: 'Retry Translation Only' }),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const createRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'retryTr0001', title: 'Retry Translation Only' }),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
     const job = await readJson(createRes, isJob);
 
@@ -247,7 +238,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       return data.jobs.find((j) => j.id === job.id)?.status === 'translation_failed';
     });
 
-    expect(fakeYtDlp.calls).toHaveLength(1);
+    expect(fakeYtDlp.calls.filter((call) => call.action === 'download')).toHaveLength(1);
 
     stubMode = 'v1';
 
@@ -264,7 +255,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       return data.jobs.find((j) => j.id === job.id)?.status === 'completed';
     });
 
-    expect(fakeYtDlp.calls).toHaveLength(1);
+    expect(fakeYtDlp.calls.filter((call) => call.action === 'download')).toHaveLength(1);
     const assPath = path.join(job.output.videoFolder, `${job.output.baseFileName}.ass`);
     const assV1 = await fs.readFile(assPath, 'utf8');
     expect(assV1).toContain('首次恢复译文 1');
@@ -281,7 +272,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       return data.jobs.find((j) => j.id === job.id)?.status === 'completed';
     });
 
-    expect(fakeYtDlp.calls).toHaveLength(1);
+    expect(fakeYtDlp.calls.filter((call) => call.action === 'download')).toHaveLength(1);
     const assV2 = await fs.readFile(assPath, 'utf8');
     expect(assV2).toContain('二次覆盖译文 1');
     expect(assV2).not.toContain('首次恢复译文 1');
@@ -355,14 +346,10 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     });
 
     const job = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'retryCanTr1', title: 'Retry Translation After Cancel' }),
-          qualityHeight: 1080,
-          subtitleTrack: makeEnglishTrack(),
-        }),
+      await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'retryCanTr1', title: 'Retry Translation After Cancel' }),
+        qualityHeight: 1080,
+        subtitleTrack: makeEnglishTrack(),
       }),
       isJob,
     );
@@ -382,7 +369,7 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
       return data.jobs.find((j) => j.id === job.id)?.status === 'completed';
     });
 
-    expect(fakeYtDlp.calls).toHaveLength(1);
+    expect(fakeYtDlp.calls.filter((call) => call.action === 'download')).toHaveLength(1);
     const ass = await fs.readFile(path.join(job.output.videoFolder, `${job.output.baseFileName}.ass`), 'utf8');
     expect(ass).toContain('取消后重试译文 1');
   });
@@ -417,14 +404,10 @@ describe('Job lifecycle: retry-download and retry-translation (integration)', ()
     await putKey('sk-cleared-later');
 
     const job = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'retryNoKey1', title: 'Retry Translation Without Key' }),
-          qualityHeight: 1080,
-          subtitleTrack: makeEnglishTrack(),
-        }),
+      await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'retryNoKey1', title: 'Retry Translation Without Key' }),
+        qualityHeight: 1080,
+        subtitleTrack: makeEnglishTrack(),
       }),
       isJob,
     );

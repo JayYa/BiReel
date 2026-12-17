@@ -287,7 +287,7 @@ function collectSubtitleMap(source: unknown, origin: SubtitleOrigin): SubtitleTr
   }
   const tracks: SubtitleTrack[] = [];
   for (const [languageCode, entries] of Object.entries(source)) {
-    if (languageCode.trim().toLowerCase() === 'live_chat') {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(languageCode) || languageCode.toLowerCase() === 'live_chat') {
       continue;
     }
     if (!Array.isArray(entries) || entries.length === 0) {

@@ -231,8 +231,6 @@ export interface SourceVideo {
   defaultSubtitleTrackId: string | null;
 }
 
-export type InspectVideoResponse = SourceVideo;
-
 export const JOB_STATUSES = [
   'queued_inspection',
   'inspecting',
@@ -305,7 +303,13 @@ export interface Job {
 }
 
 export interface CreateJobRequest {
-  video: SourceVideo;
+  url: string;
+}
+export interface StartDownloadRequest {
+  qualityHeight: number;
+  subtitleTrackId: string | null;
+}
+export interface DownloadSelection {
   qualityHeight: number;
   subtitleTrack: SubtitleTrack | null;
 }

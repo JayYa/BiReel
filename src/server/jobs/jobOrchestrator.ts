@@ -14,7 +14,6 @@ import {
   type JobPreconditions,
 } from './jobPreconditions.js';
 import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
-import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
@@ -126,21 +125,10 @@ export class JobOrchestrator {
   }
 
   async createJob(rawInput: unknown): Promise<Job> {
-    if (isRecord(rawInput) && 'url' in rawInput) {
-      const url = normalizeYouTubeUrl(typeof rawInput.url === 'string' ? rawInput.url : '');
-      return this.submit(
-        { target: 'new', gather: async () => createInspectionTransition(crypto.randomUUID(), isoNow(this.clock), url) },
-        (job) => this.jobPipeline.enqueueInspection(job.id),
-      );
-    }
-    const input = validateCreateJobInput(rawInput);
+    const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
     return this.submit(
-      {
-        target: 'new',
-        gather: () =>
-          this.preconditions.createJob({ id: crypto.randomUUID(), now: isoNow(this.clock), request: input }),
-      },
-      (job) => this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: true }),
+      { target: 'new', gather: async () => createInspectionTransition(crypto.randomUUID(), isoNow(this.clock), url) },
+      (job) => this.jobPipeline.enqueueInspection(job.id),
     );
   }
 

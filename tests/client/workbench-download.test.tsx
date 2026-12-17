@@ -3,6 +3,7 @@ import path from 'node:path';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { chooseOption } from '../helpers/uiSelect.js';
@@ -19,6 +20,7 @@ function makeVideoMetadata(videoId: string, title: string, includeSubtitles = tr
     duration: 240,
     language: 'en',
     formats: [
+      { format_id: '136', height: 720, ext: 'mp4', vcodec: 'avc1', acodec: 'none' },
       { format_id: '251', ext: 'webm', vcodec: 'none', acodec: 'opus', abr: 160, filesize: 5_000_000 },
       {
         format_id: '137',
@@ -45,6 +47,108 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('keeps the input ready and orders concurrent inspection placeholders newest first', async () => {
+    const user = userEvent.setup();
+    const gate = createDeferred<void>();
+    const backend = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        download: () => ({ exitCode: 1, stderr: 'ERROR: unavailable' }),
+        async inspect({ url = '' }) {
+          await gate.promise;
+          const id = url.slice(-11);
+          return { stdout: makeVideoMetadata(id, 'Title ' + id) };
+        },
+      }),
+    });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    const input = await screen.findByLabelText('YouTube 视频链接');
+    const submit = screen.getByRole('button', { name: '解析' });
+    const list = within(screen.getByRole('region', { name: '任务列表' }));
+    try {
+      await user.click(submit);
+      expect(await screen.findByText('请输入 YouTube 视频链接')).toBeInTheDocument();
+      await user.type(input, 'bad');
+      await user.click(submit);
+      expect(input).toHaveValue('bad');
+      expect(await screen.findByText(/链接格式无效/)).toBeInTheDocument();
+      await user.clear(input);
+      for (const id of ['vidA1111111', 'vidB2222222', 'vidC3333333', 'vidD4444444']) {
+        await user.click(input);
+        await user.paste('https://youtu.be/' + id);
+        await user.click(submit);
+        expect(input).toHaveValue('');
+        expect(submit).toBeEnabled();
+        await list.findByText(id);
+      }
+      await list.findByText('等待解析');
+      expect(list.getAllByText('解析中')).toHaveLength(3);
+      expect(list.getAllByText(/^vid/).map((el) => el.textContent)).toEqual([
+        'vidD4444444',
+        'vidC3333333',
+        'vidB2222222',
+        'vidA1111111',
+      ]);
+      expect(list.getByText('4')).toBeInTheDocument();
+    } finally {
+      gate.resolve();
+    }
+    await waitFor(() => expect(list.getAllByRole('region', { name: '视频解析预览' })).toHaveLength(4));
+    const cards = list.getAllByRole('region', { name: '视频解析预览' });
+    if (!cards[0] || !cards[1]) throw new Error('expected two preview cards');
+    const first = within(cards[0]);
+    await chooseOption(user, first.getByRole('combobox', { name: '视频清晰度' }), /720p/);
+    expect(within(cards[1]).getByRole('combobox', { name: '视频清晰度' })).toHaveTextContent('1080p');
+    await chooseOption(user, first.getByRole('combobox', { name: '字幕轨道' }), /不下载字幕/);
+    expect(within(cards[1]).getByRole('combobox', { name: '字幕轨道' })).not.toHaveTextContent('不下载字幕');
+    await user.click(first.getByRole('button', { name: '开始下载' }));
+    await list.findByText('下载失败');
+    expect(
+      list.getByText('Title vidC3333333').compareDocumentPosition(list.getByText('Title vidD4444444')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(list.getByText('4')).toBeInTheDocument();
+    await user.click(within(cards[1]).getByRole('button', { name: '删除' }));
+    await waitFor(() => expect(list.getByText('3')).toBeInTheDocument());
+  });
+
+  it('clears only completed history while retaining inspected and failed cards above it', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({
+      jobs: ({ defaultDownloadDir }) =>
+        ['doneA111111', 'doneB222222'].map((id) =>
+          makeSeedJob({ id, videoId: id, title: id, defaultDownloadDir, status: 'completed' }),
+        ),
+      fakeYtDlp: createFakeYtDlp({
+        inspect: ({ url }) =>
+          url?.includes('vidA')
+            ? { stdout: makeVideoMetadata('vidA1111111', 'Ready Video', false) }
+            : { exitCode: 1, stderr: 'ERROR: unavailable' },
+      }),
+    });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    const input = await screen.findByLabelText('YouTube 视频链接');
+    for (const id of ['vidA1111111', 'vidB2222222']) {
+      await user.click(input);
+      await user.paste('https://youtu.be/' + id);
+      await user.click(screen.getByRole('button', { name: '解析' }));
+    }
+    const list = within(screen.getByRole('region', { name: '任务列表' }));
+    await list.findByText('解析失败');
+    await list.findByText('Ready Video');
+    expect(list.getByText('4')).toBeInTheDocument();
+    expect(
+      list.getByText('Ready Video').compareDocumentPosition(list.getByText('doneA111111')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await user.click(list.getByRole('button', { name: /清除已完成/ }));
+    await user.click(await screen.findByRole('button', { name: '清除 2 个' }));
+    await list.findByText('2');
+    expect(list.getByText('Ready Video')).toBeInTheDocument();
+    expect(list.getByText('解析失败')).toBeInTheDocument();
   });
 
   it('starts a download from preview card, streams real-time SSE percent/speed, completes, and opens the VideoFolder', async () => {
@@ -194,7 +298,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     });
   });
 
-  it('keeps 开始下载 pending while the Job is being created so a second press creates no second Job', async () => {
+  it('keeps 开始下载 pending until the server accepts the start command', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
       fakeYtDlp: createFakeYtDlp({
@@ -206,7 +310,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     const gate = createDeferred();
     const createRequests: string[] = [];
     const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res, forward) => {
-      if (req.method !== 'POST' || req.url !== '/api/jobs') return false;
+      if (req.method !== 'POST' || !req.url?.endsWith('/start-download')) return false;
       createRequests.push(req.url);
       holdUntil(gate.promise, res, forward);
       return true;

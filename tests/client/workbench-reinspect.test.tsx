@@ -30,7 +30,7 @@ describe('Workbench re-inspection', () => {
     cleanup();
   });
 
-  it('resets Video Quality and Subtitle Track to the defaults when the same video is inspected again', async () => {
+  it('resets Video Quality and Subtitle Track to the defaults when the persisted Job reloads', async () => {
     const backend = await createTestApp({
       fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: TWO_QUALITY_VIDEO_JSON }) }),
     });
@@ -49,8 +49,8 @@ describe('Workbench re-inspection', () => {
 
     await chooseOption(user, quality(), /720p/);
     await chooseOption(user, subtitle(), /不下载字幕/);
-    await user.click(screen.getByRole('button', { name: '解析' }));
-
+    cleanup();
+    render(<App apiBaseUrl={backend.baseUrl} />);
     await waitFor(() => expect(quality()).toHaveTextContent('1080p'));
     expect(subtitle()).toHaveTextContent(/中文/);
   });

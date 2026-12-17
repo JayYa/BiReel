@@ -3,6 +3,7 @@ import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
   CreateJobRequest,
+  StartDownloadRequest,
   EnvironmentCheckResult,
   Job,
   JobSseEvent,
@@ -24,6 +25,7 @@ export type AppStoreApi = Pick<
   | 'markCookieMigrationNoticeSeen'
   | 'fetchJobs'
   | 'createJob'
+  | 'startDownload'
   | 'cancelJob'
   | 'retryJobDownload'
   | 'retryJobTranslation'
@@ -59,6 +61,7 @@ export interface AppStore {
   saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
   createJob: (request: CreateJobRequest) => Promise<Job>;
+  startDownload(jobId: string, request: StartDownloadRequest): Promise<Job>;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
   clearJobCommandError: (jobId: string) => void;
   deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
@@ -196,6 +199,11 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
 
     async createJob(request) {
       const created = await api.createJob(request);
+      applyJobInput({ type: 'job', job: created });
+      return created;
+    },
+    async startDownload(jobId, request) {
+      const created = await api.startDownload(jobId, request);
       applyJobInput({ type: 'job', job: created });
       return created;
     },

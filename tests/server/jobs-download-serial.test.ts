@@ -1,9 +1,11 @@
+import { readJson } from '../helpers/narrow.js';
+import { isJob } from '../../src/shared/payloadGuards.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Job } from '../../src/shared/types.js';
 import { createApiClient } from '../../src/client/api.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
+import { postDownload, makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
 import { createDeferred, waitForCondition } from '../helpers/translationJobs.js';
 
 describe('Serial download queue', () => {
@@ -27,7 +29,7 @@ describe('Serial download queue', () => {
         activeCount += 1;
         maxConcurrency = Math.max(maxConcurrency, activeCount);
         try {
-          if (call.url?.includes('vid00000001')) {
+          if ((call.url ?? call.inspectionSnapshotPath)?.includes('vid00000001')) {
             firstStarted.resolve();
             await ctx.print('[download]  35.5% of ~100.00MiB at    4.20MiB/s ETA 00:15');
             await firstGate.promise;
@@ -62,17 +64,23 @@ describe('Serial download queue', () => {
     await sse.ready;
 
     try {
-      const job1 = await api.createJob({
-        video: makeSourceVideo({ videoId: 'vid00000001', title: 'First: Video*' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      });
+      const job1 = await readJson(
+        await postDownload(harness, {
+          video: makeSourceVideo({ videoId: 'vid00000001', title: 'First: Video*' }),
+          qualityHeight: 1080,
+          subtitleTrack: null,
+        }),
+        isJob,
+      );
 
-      const job2 = await api.createJob({
-        video: makeSourceVideo({ videoId: 'vid00000002', title: 'Second? Video' }),
-        qualityHeight: 720,
-        subtitleTrack: null,
-      });
+      const job2 = await readJson(
+        await postDownload(harness, {
+          video: makeSourceVideo({ videoId: 'vid00000002', title: 'Second? Video' }),
+          qualityHeight: 720,
+          subtitleTrack: null,
+        }),
+        isJob,
+      );
 
       await firstStarted.promise;
 
@@ -106,7 +114,7 @@ describe('Serial download queue', () => {
       expect(midJob1?.downloadProgress.percent).toBe(35.5);
       expect(midJob1?.downloadProgress.speedText).toBe('4.20MiB/s');
       expect(midJob2?.status).toBe('queued_download');
-      expect(fakeYtDlp.calls).toHaveLength(1);
+      expect(fakeYtDlp.calls.filter((call) => call.action === 'download')).toHaveLength(1);
 
       firstGate.resolve();
       await secondStarted.promise;
@@ -117,9 +125,9 @@ describe('Serial download queue', () => {
       });
 
       expect(maxConcurrency).toBe(1);
-      expect(fakeYtDlp.calls).toHaveLength(2);
+      expect(fakeYtDlp.calls.filter((call) => call.action === 'download')).toHaveLength(2);
 
-      const [firstCall] = fakeYtDlp.calls;
+      const [firstCall] = fakeYtDlp.calls.filter((call) => call.action === 'download');
       expect(firstCall?.cookies).toEqual({ kind: 'browser', browser: 'firefox' });
       expect(firstCall?.command).toBe('C:\\Tools\\yt-dlp.exe');
       expect(firstCall?.ffmpegLocation).toBe('C:\\Tools\\ffmpeg.exe');

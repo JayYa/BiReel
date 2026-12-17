@@ -1,13 +1,13 @@
 import fs from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CookieSource, Job, SourceVideo } from '../../src/shared/types.js';
+import type { CookieSource, Job } from '../../src/shared/types.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp, type FakeYtDlpHandlers, type YtDlpCall } from '../helpers/fakeYtDlp.js';
-import { isJob, isSourceVideo } from '../../src/shared/payloadGuards.js';
+import { isJob } from '../../src/shared/payloadGuards.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
 import { arrayOf, isRecord, objectOf } from '../../src/shared/guards.js';
-import { waitForJob } from '../helpers/downloadJobs.js';
+import { inspectJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
 const VIDEO_ID = 'snapVid0001';
@@ -48,14 +48,8 @@ async function startApp(handlers: FakeYtDlpHandlers = {}, clock = createFakeCloc
   return { harness, fakeYtDlp, clock };
 }
 
-async function inspect(harness: TestAppHarness, videoId = VIDEO_ID): Promise<SourceVideo> {
-  const res = await fetch(`${harness.baseUrl}/api/videos/inspect`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${videoId}` }),
-  });
-  expect(res.status).toBe(200);
-  return readJson(res, isSourceVideo);
+async function inspect(harness: TestAppHarness, videoId = VIDEO_ID): Promise<Job> {
+  return inspectJob(harness.baseUrl, 'https://youtu.be/' + videoId);
 }
 
 async function putCookieSource(harness: TestAppHarness, cookieSource: CookieSource): Promise<void> {
@@ -68,13 +62,13 @@ async function putCookieSource(harness: TestAppHarness, cookieSource: CookieSour
 }
 
 describe('Job download reuses the Inspection Snapshot', () => {
-  async function createJob(harness: TestAppHarness, video: SourceVideo): Promise<Job> {
-    const res = await fetch(`${harness.baseUrl}/api/jobs`, {
+  async function startDownload(harness: TestAppHarness, inspection: Job): Promise<Job> {
+    const res = await fetch(`${harness.baseUrl}/api/jobs/${inspection.id}/start-download`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack: null }),
+      body: JSON.stringify({ qualityHeight: 1080, subtitleTrackId: null }),
     });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(200);
     return readJson(res, isJob);
   }
 
@@ -96,7 +90,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
     });
 
     const video = await inspect(harness);
-    const job = await createJob(harness, video);
+    const job = await startDownload(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const [download, ...rest] = downloads(fakeYtDlp.calls);
@@ -112,7 +106,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
 
     const video = await inspect(harness);
     await clock.advance(ONE_HOUR_MS + 1);
-    const job = await createJob(harness, video);
+    const job = await startDownload(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const [download] = downloads(fakeYtDlp.calls);
@@ -125,7 +119,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
 
     const video = await inspect(harness);
     await putCookieSource(harness, { mode: 'browser', browser: 'firefox' });
-    const job = await createJob(harness, video);
+    const job = await startDownload(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const [download] = downloads(fakeYtDlp.calls);
@@ -146,7 +140,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
     vi.restoreAllMocks();
     await putCookieSource(harness, { mode: 'none' });
 
-    const job = await createJob(harness, video);
+    const job = await startDownload(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const [download] = downloads(fakeYtDlp.calls);
@@ -162,7 +156,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
       },
     });
 
-    const job = await createJob(harness, await inspect(harness));
+    const job = await startDownload(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const sources = downloads(fakeYtDlp.calls).map((call) => (call.inspectionSnapshotPath ? 'snapshot' : call.url));
@@ -178,7 +172,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
       },
     });
 
-    const job = await createJob(harness, await inspect(harness));
+    const job = await startDownload(harness, await inspect(harness));
     const failed = await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'download_failed');
 
     expect(downloads(fakeYtDlp.calls)).toHaveLength(2);
@@ -196,7 +190,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
       },
     });
 
-    const job = await createJob(harness, await inspect(harness));
+    const job = await startDownload(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const attempts = downloads(fakeYtDlp.calls).map((call) => [
@@ -219,7 +213,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
       },
     });
 
-    const job = await createJob(harness, await inspect(harness));
+    const job = await startDownload(harness, await inspect(harness));
     await downloadStarted;
     expect((await post(harness, `/api/jobs/${job.id}/cancel`)).status).toBe(200);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'cancelled');
@@ -240,7 +234,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
       },
     });
 
-    const job = await createJob(harness, await inspect(harness));
+    const job = await startDownload(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'download_failed');
     const before = downloads(fakeYtDlp.calls).length;
     expect((await post(harness, `/api/jobs/${job.id}/retry-download`)).status).toBe(200);
@@ -266,7 +260,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
 
     await inspect(harness);
     const video = await inspect(harness);
-    const job = await createJob(harness, video);
+    const job = await startDownload(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     expect(JSON.parse(snapshotText)).toEqual(rawInspection('Snapshot Demo v2'));
@@ -277,7 +271,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
 
     const video = await inspect(harness);
     await harness.restart();
-    const job = await createJob(harness, video);
+    const job = await startDownload(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
 
     const [download] = downloads(fakeYtDlp.calls);
@@ -288,7 +282,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
   it('keeps the snapshot out of jobs.json and passes no player_client to yt-dlp', async () => {
     const { harness, fakeYtDlp } = await startApp();
 
-    const job = await createJob(harness, await inspect(harness));
+    const job = await startDownload(harness, await inspect(harness));
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');
     const ledger = await fs.readFile(`${harness.dataDir}/jobs.json`, 'utf8');
     const { jobs } = parseJson(ledger, objectOf({ jobs: arrayOf(isRecord) }), 'jobs.json');

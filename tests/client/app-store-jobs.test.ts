@@ -8,7 +8,7 @@ describe('appStore Job list', () => {
   it('lists a newly created Job right away', async () => {
     const { api, store } = await loadedStore();
     const created = makeJob('job-new', 'queued_download', 1);
-    const request = { video: makeSourceVideo(), qualityHeight: 1080, subtitleTrack: null };
+    const request = { url: makeSourceVideo().canonicalUrl };
 
     const creating = store.createJob(request);
     api.createJob.last().resolve(created);

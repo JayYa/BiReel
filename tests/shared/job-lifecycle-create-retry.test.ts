@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createJobTransition,
+  startDownloadTransition,
   retryDownloadTransition,
   type DownloadDirCheck,
   type DownloadFacts,
 } from '../../src/shared/jobLifecycle.js';
-import type { CreateJobRequest, Job, JobStatus, SubtitleTrack, VideoQuality } from '../../src/shared/types.js';
+import type { SourceVideo, Job, JobStatus, SubtitleTrack, VideoQuality } from '../../src/shared/types.js';
 
 const MISSING_KEY = {
   ok: false,
@@ -72,25 +72,21 @@ const EMPTY_PROGRESS = {
   etaText: null,
 };
 
-function request(subtitleTrack: SubtitleTrack | null, qualities: VideoQuality[] = []): CreateJobRequest {
+function sourceVideo(qualities: VideoQuality[] = []): SourceVideo {
   return {
-    video: {
-      videoId: 'lcVid000001',
-      canonicalUrl: 'https://www.youtube.com/watch?v=lcVid000001',
-      originalUrl: 'https://youtu.be/lcVid000001',
-      strippedPlaylist: false,
-      title: 'New Title',
-      channel: 'Channel',
-      thumbnailUrl: null,
-      durationSeconds: null,
-      durationText: '',
-      qualities,
-      defaultQualityHeight: null,
-      subtitleTracks: [],
-      defaultSubtitleTrackId: null,
-    },
-    qualityHeight: 720,
-    subtitleTrack,
+    videoId: 'lcVid000001',
+    canonicalUrl: 'https://www.youtube.com/watch?v=lcVid000001',
+    originalUrl: 'https://youtu.be/lcVid000001',
+    strippedPlaylist: false,
+    title: 'New Title',
+    channel: 'Channel',
+    thumbnailUrl: null,
+    durationSeconds: null,
+    durationText: '',
+    qualities,
+    defaultQualityHeight: null,
+    subtitleTracks: [],
+    defaultSubtitleTrackId: null,
   };
 }
 
@@ -134,13 +130,12 @@ const NO_TRANSLATION_TRACKS = TRACKS.filter(([, subtitleTrack]) => !subtitleTrac
 const NON_CHINESE = track(false);
 
 function newJob(subtitleTrack: SubtitleTrack | null, translationConfigured: boolean, downloadDir = VALID_DIR) {
-  return createJobTransition({
-    id: 'new-job',
-    now: '2026-02-02T00:00:00.000Z',
-    request: request(subtitleTrack),
-    facts: facts(translationConfigured, downloadDir),
+  return startDownloadTransition(
+    { ...existingJob('inspected', null), sourceVideo: sourceVideo() },
+    { qualityHeight: 720, subtitleTrack },
+    facts(translationConfigured, downloadDir),
     resolveLayout,
-  });
+  );
 }
 
 function retry(job: Job, translationConfigured: boolean, downloadDir = VALID_DIR) {
@@ -149,7 +144,8 @@ function retry(job: Job, translationConfigured: boolean, downloadDir = VALID_DIR
 
 function queuedNewJob(subtitleTrack: SubtitleTrack | null): Job {
   return {
-    id: 'new-job',
+    id: 'job-1',
+    sourceVideo: sourceVideo(),
     videoId: 'lcVid000001',
     canonicalUrl: 'https://www.youtube.com/watch?v=lcVid000001',
     title: 'New Title',
@@ -166,14 +162,14 @@ function queuedNewJob(subtitleTrack: SubtitleTrack | null): Job {
     translationProgress: null,
     output: EMPTY_OUTPUT,
     errorMessage: null,
-    createdAt: '2026-02-02T00:00:00.000Z',
-    updatedAt: '2026-02-02T00:00:00.000Z',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
     completedAt: null,
     revision: 0,
   };
 }
 
-describe('Creating a Job', () => {
+describe('Starting a download from an inspected Job', () => {
   it.each(NO_TRANSLATION_TRACKS)(
     'with %s is queued for download whether or not DeepSeek is configured',
     (_label, subtitleTrack) => {
@@ -203,13 +199,13 @@ describe('Creating a Job', () => {
       estimatedSizeBytes: null,
       estimatedSizeText: null,
     });
-    const created = createJobTransition({
-      id: 'new-job',
-      now: '2026-02-02T00:00:00.000Z',
-      request: request(null, [quality(height, orientation), quality(480, 'portrait')]),
-      facts: facts(true),
+    const video = sourceVideo([quality(height, orientation), quality(480, 'portrait')]);
+    const created = startDownloadTransition(
+      { ...existingJob('inspected', null), sourceVideo: video },
+      { qualityHeight: 720, subtitleTrack: null },
+      facts(true),
       resolveLayout,
-    });
+    );
 
     expect(created).toMatchObject({ ok: true, job: { orientation: expected } });
   });

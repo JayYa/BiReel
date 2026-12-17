@@ -31,7 +31,7 @@ describe('Workbench: open Video Folder', () => {
     });
     harnesses.push(backend);
 
-    const created = await createDownloadJob(backend.baseUrl);
+    const created = await createDownloadJob(backend);
     const failed = await waitForJob(backend.baseUrl, created.id, (job) => job.status === 'download_failed');
 
     render(<App apiBaseUrl={backend.baseUrl} />);
@@ -69,7 +69,7 @@ describe('Workbench: open Video Folder', () => {
     });
     harnesses.push(backend);
 
-    const created = await createDownloadJob(backend.baseUrl);
+    const created = await createDownloadJob(backend);
     await waitForJob(backend.baseUrl, created.id, (job) => job.status === 'download_failed');
 
     render(<App apiBaseUrl={backend.baseUrl} />);

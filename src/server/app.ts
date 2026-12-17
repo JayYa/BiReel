@@ -8,7 +8,6 @@ import type {
   DeepSeekTestResponse,
   DeleteJobResponse,
   EnvironmentCheckResult,
-  InspectVideoResponse,
   Job,
   JobsListResponse,
   OpenCompanionExtensionFolderResponse,
@@ -156,17 +155,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     const config = await settingsStore.resolveDeepSeekDraft(req.body);
     res.json(await testDeepSeekConnection(config, { clock: hostPlatform.clock }));
   });
-
-  const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse>) => {
-    const body: unknown = req.body;
-    const rawUrl =
-      typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
-
-    res.json(await ytDlp.inspect(rawUrl));
-  };
-
-  expressApp.post('/api/inspect', handleInspectVideo);
-  expressApp.post('/api/videos/inspect', handleInspectVideo);
 
   expressApp.post(
     '/api/extension/open-folder',

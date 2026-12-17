@@ -1,3 +1,4 @@
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -97,7 +98,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     const fakeYtDlp = createFakeYtDlp({
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
-        const urlArg = call.url ?? '';
+        const urlArg = call.url ?? call.inspectionSnapshotPath ?? '';
         await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
         if (urlArg.includes('vidA0000001')) {
           await fs.writeFile(`${outputBase}.en.srt`, '1\n00:00:01,000 --> 00:00:03,000\nVideoA line\n', 'utf8');
@@ -127,14 +128,10 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     };
 
     const jobA = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'vidA0000001', title: 'Video A' }),
-          qualityHeight: 1080,
-          subtitleTrack: enTrack,
-        }),
+      await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'vidA0000001', title: 'Video A' }),
+        qualityHeight: 1080,
+        subtitleTrack: enTrack,
       }),
       isJob,
     );
@@ -143,27 +140,19 @@ describe('DeepSeek translation queue and retries (integration)', () => {
       await transAStarted.promise;
 
       const jobB = await readJson(
-        await fetch(`${harness.baseUrl}/api/jobs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            video: makeSourceVideo({ videoId: 'vidB0000002', title: 'Video B' }),
-            qualityHeight: 1080,
-            subtitleTrack: null,
-          }),
+        await postDownload(harness, {
+          video: makeSourceVideo({ videoId: 'vidB0000002', title: 'Video B' }),
+          qualityHeight: 1080,
+          subtitleTrack: null,
         }),
         isJob,
       );
 
       const jobC = await readJson(
-        await fetch(`${harness.baseUrl}/api/jobs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            video: makeSourceVideo({ videoId: 'vidC0000003', title: 'Video C' }),
-            qualityHeight: 1080,
-            subtitleTrack: enTrack,
-          }),
+        await postDownload(harness, {
+          video: makeSourceVideo({ videoId: 'vidC0000003', title: 'Video C' }),
+          qualityHeight: 1080,
+          subtitleTrack: enTrack,
         }),
         isJob,
       );
@@ -232,7 +221,7 @@ describe('DeepSeek translation queue and retries (integration)', () => {
         download: (call, ctx) => ({
           files: {
             [ctx.outputPath('mp4')]: 'precious-video-data',
-            [ctx.outputPath('en.srt')]: call.url?.includes('retryOk0001')
+            [ctx.outputPath('en.srt')]: (call.url ?? call.inspectionSnapshotPath)?.includes('retryOk0001')
               ? '1\n00:00:01,000 --> 00:00:03,000\nTransientRetryLine\n'
               : '1\n00:00:01,000 --> 00:00:03,000\nFailPermanently\n',
           },
@@ -258,27 +247,19 @@ describe('DeepSeek translation queue and retries (integration)', () => {
     };
 
     const retryJob = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'retryOk0001', title: 'Retry Success' }),
-          qualityHeight: 1080,
-          subtitleTrack: enTrack,
-        }),
+      await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'retryOk0001', title: 'Retry Success' }),
+        qualityHeight: 1080,
+        subtitleTrack: enTrack,
       }),
       isJob,
     );
 
     const failJob = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'permFail002', title: 'Balance Failure' }),
-          qualityHeight: 1080,
-          subtitleTrack: enTrack,
-        }),
+      await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'permFail002', title: 'Balance Failure' }),
+        qualityHeight: 1080,
+        subtitleTrack: enTrack,
       }),
       isJob,
     );

@@ -67,14 +67,15 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     render(<App apiBaseUrl={backend.baseUrl} />);
     const input = await screen.findByLabelText('YouTube 视频链接');
     const submit = screen.getByRole('button', { name: '解析' });
+    const linkBar = within(screen.getByRole('region', { name: '解析链接' }));
     const list = within(screen.getByRole('region', { name: '任务列表' }));
     try {
       await clickWhenEnabled(user, submit);
-      expect(await screen.findByText('请输入 YouTube 视频链接')).toBeInTheDocument();
+      expect(await linkBar.findByText('请输入 YouTube 视频链接')).toBeInTheDocument();
       await user.type(input, 'bad');
       await clickWhenEnabled(user, submit);
       expect(input).toHaveValue('bad');
-      expect(await screen.findByText(/链接格式无效/)).toBeInTheDocument();
+      expect(await linkBar.findByText(/链接格式无效/)).toBeInTheDocument();
       await user.clear(input);
       for (const id of ['vidA1111111', 'vidB2222222', 'vidC3333333', 'vidD4444444']) {
         await user.click(input);

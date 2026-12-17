@@ -291,6 +291,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
     await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');
     await user.click(screen.getByRole('button', { name: '解析' }));
+    await user.click(screen.getByRole('button', { name: '再次下载' }));
     await user.click(await screen.findByRole('button', { name: '开始下载' }));
 
     await waitFor(() => {

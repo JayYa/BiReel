@@ -82,6 +82,14 @@ describe('Workbench video inspect & preview card UI', () => {
         await screen.findByText('snapVid000' + n);
       }
       await screen.findByText('等待解析');
+      for (const n of [4, 1]) {
+        const input = screen.getByLabelText('YouTube 视频链接');
+        await user.click(input);
+        await user.paste('https://www.youtube.com/watch?v=snapVid000' + n);
+        await user.click(screen.getByRole('button', { name: '解析' }));
+        expect(input).toHaveValue('');
+        expect(screen.getAllByRole('article')).toHaveLength(4);
+      }
       for (const n of [4, 1, 2, 3]) {
         const card = screen.getByRole('article', { name: 'snapVid000' + n });
         expect(card).toHaveTextContent(n === 4 ? '等待解析' : '解析中');
@@ -94,7 +102,7 @@ describe('Workbench video inspect & preview card UI', () => {
     }
   });
 
-  it('retries a failed video from its card and clears the failure guidance', async () => {
+  it.each(['card', 'link'])('retries a failed video via %s and clears the failure guidance', async (via) => {
     const user = userEvent.setup();
     const fakeYtDlp = createFakeYtDlp({
       inspect: () => ({ exitCode: 1, stderr: 'ERROR: Sign in to confirm you’re not a bot' }),
@@ -109,7 +117,13 @@ describe('Workbench video inspect & preview card UI', () => {
     expect(card.getByRole('alert')).toHaveTextContent(/登录或人机验证/);
     expect(card.getByRole('button', { name: '前往设置' })).toBeEnabled();
     fakeYtDlp.on('inspect', () => ({ stdout: RICH_VIDEO_JSON }));
-    await user.click(card.getByRole('button', { name: '重试解析' }));
+    if (via === 'card') await user.click(card.getByRole('button', { name: '重试解析' }));
+    else {
+      const input = screen.getByLabelText('YouTube 视频链接');
+      await user.type(input, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      await user.click(screen.getByRole('button', { name: '解析' }));
+      expect(input).toHaveValue('');
+    }
     expect(await screen.findByText('How Modern Browsers Render Web Pages')).toBeInTheDocument();
     expect(screen.queryByText('解析失败')).not.toBeInTheDocument();
   });

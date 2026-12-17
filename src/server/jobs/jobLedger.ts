@@ -1,7 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Response } from 'express';
-import { interruptedRecoveryTransition } from '../../shared/jobLifecycle.js';
+import {
+  interruptedRecoveryTransition,
+  retryInspectionTransition,
+  type JobCommandRejection,
+} from '../../shared/jobLifecycle.js';
 import { isRecord } from '../../shared/guards.js';
 import { isJob } from '../../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
@@ -145,14 +149,28 @@ export class JobLedger {
     return found ? structuredClone(found) : null;
   }
 
-  async create<Rejection extends { ok: false }>(
-    created: JobLedgerOutcome<Rejection>,
-  ): Promise<JobLedgerWrite<Rejection>> {
-    if (!created.ok) {
-      return { kind: 'rejected', rejection: created };
-    }
+  async createInspection(job: Job): Promise<JobLedgerWrite<JobCommandRejection> | { kind: 'existing'; job: Job }> {
     await this.ensureLoaded();
-    const saved = this.stamp(created.job);
+    const existing = this.jobs.find(
+      (candidate) =>
+        candidate.videoId === job.videoId &&
+        (candidate.status === 'queued_inspection' ||
+          candidate.status === 'inspecting' ||
+          candidate.status === 'inspected'),
+    );
+    if (existing) return { kind: 'existing', job: structuredClone(existing) };
+    const failed = this.jobs.findIndex(
+      (candidate) => candidate.videoId === job.videoId && candidate.status === 'inspection_failed',
+    );
+    const previous = this.jobs[failed];
+    if (previous) {
+      const retry = retryInspectionTransition(previous);
+      if (!retry.ok) return { kind: 'rejected', rejection: retry };
+      const saved = this.stamp(retry.job);
+      this.jobs[failed] = saved;
+      return this.commit(saved);
+    }
+    const saved = this.stamp(job);
     this.jobs.unshift(saved);
     return this.commit(saved);
   }

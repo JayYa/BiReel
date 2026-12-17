@@ -135,7 +135,9 @@ describe('POST /api/jobs', () => {
     for (const url of urls) {
       const callsBefore = ytDlp.calls.length;
       const res = await postInspect(app, url);
-      const body: unknown = (await settledInspection(app.baseUrl, res)).sourceVideo;
+      const job = await settledInspection(app.baseUrl, res);
+      const body: unknown = job.sourceVideo;
+      expect((await fetch(app.baseUrl + '/api/jobs/' + job.id, { method: 'DELETE' })).ok).toBe(true);
       inspected[url] = isSourceVideo(body)
         ? {
             status: res.status,

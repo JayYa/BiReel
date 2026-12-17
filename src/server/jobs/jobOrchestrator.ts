@@ -6,7 +6,6 @@ import {
   createInspectionTransition,
   retryInspectionTransition,
   type JobCommandRejection,
-  type JobTransition,
 } from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
@@ -43,17 +42,12 @@ function appliedJob(written: JobLedgerWrite<JobCommandRejection>): Job {
   return written.job;
 }
 
-type JobCommand = { target: 'new'; gather: () => Promise<JobTransition> } | ExistingJobCommand;
-
 interface ExistingJobCommand {
-  target: 'existing';
   jobId: string;
   gather: (job: Job) => Promise<GatheredTransition>;
 }
 
-type JobCommit =
-  | { write: 'create'; transition: JobTransition }
-  | { write: 'transition' | 'remove'; jobId: string; transition: GatheredTransition };
+type JobCommit = { write: 'transition' | 'remove'; jobId: string; transition: GatheredTransition };
 
 export class JobOrchestrator {
   private readonly jobLedger: JobLedger;
@@ -94,8 +88,6 @@ export class JobOrchestrator {
 
   private async commit(commit: JobCommit): Promise<Job> {
     switch (commit.write) {
-      case 'create':
-        return appliedJob(await this.jobLedger.create(commit.transition));
       case 'transition':
         return appliedJob(await this.jobLedger.transition(commit.jobId, commit.transition));
       case 'remove':
@@ -103,16 +95,12 @@ export class JobOrchestrator {
     }
   }
 
-  private async submit(command: JobCommand, enqueue: (job: Job) => void): Promise<Job> {
-    const job = await this.commit(
-      command.target === 'new'
-        ? { write: 'create', transition: await command.gather() }
-        : {
-            write: 'transition',
-            jobId: command.jobId,
-            transition: await command.gather(await this.requireJob(command.jobId)),
-          },
-    );
+  private async submit(command: ExistingJobCommand, enqueue: (job: Job) => void): Promise<Job> {
+    const job = await this.commit({
+      write: 'transition',
+      jobId: command.jobId,
+      transition: await command.gather(await this.requireJob(command.jobId)),
+    });
     enqueue(job);
     return job;
   }
@@ -131,10 +119,12 @@ export class JobOrchestrator {
 
   async createJob(rawInput: unknown): Promise<Job> {
     const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
-    return this.submit(
-      { target: 'new', gather: async () => createInspectionTransition(crypto.randomUUID(), isoNow(this.clock), url) },
-      (job) => this.jobPipeline.enqueueInspection(job.id),
-    );
+    const created = createInspectionTransition(crypto.randomUUID(), isoNow(this.clock), url);
+    const result = await this.jobLedger.createInspection(created.job);
+    if (result.kind === 'existing') return result.job;
+    const job = appliedJob(result);
+    this.jobPipeline.enqueueInspection(job.id);
+    return job;
   }
 
   async cancelJob(jobId: string): Promise<Job> {
@@ -142,28 +132,26 @@ export class JobOrchestrator {
   }
 
   async startDownload(jobId: string, input: unknown): Promise<Job> {
-    return this.submit(
-      { target: 'existing', jobId, gather: (job) => this.preconditions.startDownload(job, input) },
-      (job) => this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: true }),
+    return this.submit({ jobId, gather: (job) => this.preconditions.startDownload(job, input) }, (job) =>
+      this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: true }),
     );
   }
 
   async retryInspectionJob(jobId: string): Promise<Job> {
-    return this.submit({ target: 'existing', jobId, gather: async () => retryInspectionTransition }, (job) =>
+    return this.submit({ jobId, gather: async () => retryInspectionTransition }, (job) =>
       this.jobPipeline.enqueueInspection(job.id),
     );
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
-    return this.submit({ target: 'existing', jobId, gather: (job) => this.preconditions.retryDownload(job) }, (job) =>
+    return this.submit({ jobId, gather: (job) => this.preconditions.retryDownload(job) }, (job) =>
       this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: false }),
     );
   }
 
   async retryTranslationJob(jobId: string): Promise<Job> {
-    return this.submit(
-      { target: 'existing', jobId, gather: (job) => this.preconditions.retryTranslation(job) },
-      (job) => this.jobPipeline.enqueueTranslation(job.id),
+    return this.submit({ jobId, gather: (job) => this.preconditions.retryTranslation(job) }, (job) =>
+      this.jobPipeline.enqueueTranslation(job.id),
     );
   }
 
@@ -186,7 +174,6 @@ export class JobOrchestrator {
 
   async openVideoFolder(jobId: string): Promise<string> {
     const opened = await this.decide({
-      target: 'existing',
       jobId,
       gather: (job) => this.preconditions.openVideoFolder(job),
     });

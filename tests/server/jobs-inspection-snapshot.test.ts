@@ -52,6 +52,10 @@ async function inspect(harness: TestAppHarness, videoId = VIDEO_ID): Promise<Job
   return inspectJob(harness.baseUrl, 'https://youtu.be/' + videoId);
 }
 
+async function discardPreview(harness: TestAppHarness, job: Job) {
+  expect((await fetch(harness.baseUrl + '/api/jobs/' + job.id, { method: 'DELETE' })).ok).toBe(true);
+}
+
 async function putCookieSource(harness: TestAppHarness, cookieSource: CookieSource): Promise<void> {
   const res = await fetch(`${harness.baseUrl}/api/settings`, {
     method: 'PUT',
@@ -129,14 +133,14 @@ describe('Job download reuses the Inspection Snapshot', () => {
 
   it('downloads from the URL when a re-inspection under another Cookie Source could not finish saving its snapshot', async () => {
     const { harness, fakeYtDlp } = await startApp();
-    const video = await inspect(harness);
+    await discardPreview(harness, await inspect(harness));
     await putCookieSource(harness, { mode: 'browser', browser: 'firefox' });
     const realRename = fs.rename.bind(fs);
     vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
       if (String(to).endsWith('.meta.json')) throw Object.assign(new Error('EIO: rename'), { code: 'EIO' });
       return realRename(from, to);
     });
-    await inspect(harness);
+    const video = await inspect(harness);
     vi.restoreAllMocks();
     await putCookieSource(harness, { mode: 'none' });
 
@@ -258,7 +262,7 @@ describe('Job download reuses the Inspection Snapshot', () => {
       },
     });
 
-    await inspect(harness);
+    await discardPreview(harness, await inspect(harness));
     const video = await inspect(harness);
     const job = await startDownload(harness, video);
     await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'completed');

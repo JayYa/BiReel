@@ -1,3 +1,12 @@
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogClose,
+} from '@ui-sdk/react/alert-dialog';
+import { isInspection } from './workbench/jobDisplay.js';
 import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
@@ -18,16 +27,24 @@ export interface WorkbenchPageProps {
 
 export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
   const store = useAppStore();
-  const { environmentCheck } = useAppStoreSnapshot();
+  const { environmentCheck, jobs } = useAppStoreSnapshot();
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const inputRevision = useRef(0);
-  function submit() {
+  const [confirmDownload, setConfirmDownload] = useState(false);
+  function submit(confirmed = false) {
     const revision = ++inputRevision.current;
     try {
-      const { originalUrl: url } = normalizeYouTubeUrl(urlInput);
+      const { originalUrl: url, videoId } = normalizeYouTubeUrl(urlInput);
+      const matches = jobs.filter((job) => job.videoId === videoId && job.status !== 'cancelled');
+      const inspection = matches.find((job) => isInspection(job.status));
+      if (!confirmed && !inspection && matches.length) {
+        setConfirmDownload(true);
+        return;
+      }
       setUrlInput('');
       setInspectError(null);
+      if (inspection && inspection.status !== 'inspection_failed') return;
       void store.createJob({ url }).catch((err) => {
         if (inputRevision.current === revision) setInspectError(errorNotice(err, '创建解析任务失败'));
       });
@@ -113,6 +130,21 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
         onNavigateSettings={onNavigateSettings}
       />
 
+      <AlertDialog open={confirmDownload} onOpenChange={setConfirmDownload}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent>
+          <div data-slot="stack">
+            <AlertDialogTitle>已有下载任务，是否再次下载</AlertDialogTitle>
+            <AlertDialogDescription>将重新解析视频，已有任务会保留。</AlertDialogDescription>
+          </div>
+          <div data-slot="row">
+            <AlertDialogClose>取消</AlertDialogClose>
+            <AlertDialogClose data-variant="solid" value="confirm" onClick={() => submit(true)}>
+              再次下载
+            </AlertDialogClose>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
       <DeleteJobDialog job={deleteTargetJob} onClose={() => setDeleteTargetJob(null)} onConfirm={handleConfirmDelete} />
     </div>
   );

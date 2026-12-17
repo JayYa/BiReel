@@ -111,6 +111,7 @@ it('runs three inspections, starts a fourth on release and lets download and tra
     expect(started).toHaveLength(3);
     const list = await readJson(await fetch(base + '/api/jobs'), isJobsListResponse);
     expect(list.jobs.map((j) => j.status)).toEqual(['queued_inspection', 'inspecting', 'inspecting', 'inspecting']);
+    expect(await readJson(await post(base, { url: 'https://youtu.be/snapVid0004' }), isJob)).toEqual(list.jobs[0]);
     first.resolve();
     await waitForCondition(async () => started.length === 4);
     const ready = await waitForJob(base, required(jobs[0]).id, (j) => j.status === 'inspected');
@@ -306,7 +307,7 @@ it('retries an interrupted inspection and a subsequent login failure in place, r
     const failed = await waitForJob(app.baseUrl, first.id, (j) => j.status === 'inspection_failed');
     expect(failed.inspectionFailure?.kind).toBe('login_required');
     fakeYtDlp.on('inspect', () => metadata());
-    const second = await readJson(await retry(), isJob);
+    const second = await readJson(await post(app.baseUrl, { url }), isJob);
     expect(second).toMatchObject({
       id: 'restart',
       status: 'queued_inspection',
@@ -319,6 +320,32 @@ it('retries an interrupted inspection and a subsequent login failure in place, r
     expect((await post(app.baseUrl, {}, '/restart/cancel')).status).toBe(409);
     expect(fakeYtDlp.calls.filter((c) => c.action === 'inspect')).toHaveLength(2);
   } finally {
+    await app.cleanup();
+  }
+});
+
+it('coalesces simultaneous URL variants during inspection and preserves the ready preview', async () => {
+  const gate = createDeferred<void>();
+  const fakeYtDlp = createFakeYtDlp({
+    async inspect() {
+      await gate.promise;
+      return metadata();
+    },
+  });
+  const app = await createTestApp({ fakeYtDlp });
+  const submit = async (link: string) => readJson(await post(app.baseUrl, { url: link }), isJob);
+  try {
+    const jobs = await Promise.all([url, 'https://www.youtube.com/watch?v=snapVid0001', url].map(submit));
+    const id = required(jobs[0]).id;
+    expect(jobs.map((job) => job.id)).toEqual([id, id, id]);
+    await waitForJob(app.baseUrl, id, (j) => j.status === 'inspecting');
+    expect(await submit(url)).toMatchObject({ id, status: 'inspecting' });
+    gate.resolve();
+    const ready = await waitForJob(app.baseUrl, id, (j) => j.status === 'inspected');
+    expect(await submit(url)).toEqual(ready);
+    expect(fakeYtDlp.calls.filter((c) => c.action === 'inspect')).toHaveLength(1);
+  } finally {
+    gate.resolve();
     await app.cleanup();
   }
 });

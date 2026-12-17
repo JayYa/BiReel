@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
   createDeferred,
@@ -95,13 +95,13 @@ describe('Job lifecycle: cancel (integration)', () => {
         method: 'POST',
       });
       expect(cancelCRes.status).toBe(200);
-      expect(await cancelCRes.json()).toMatchObject({ id: jobC.id, status: 'cancelled' });
+      expect(await readJson(cancelCRes, isJob)).toMatchObject({ id: jobC.id, status: 'cancelled' });
 
       const cancelARes = await fetch(`${harness.baseUrl}/api/jobs/${jobA.id}/cancel`, {
         method: 'POST',
       });
       expect(cancelARes.status).toBe(200);
-      expect(await cancelARes.json()).toMatchObject({ id: jobA.id, status: 'cancelled' });
+      expect(await readJson(cancelARes, isJob)).toMatchObject({ id: jobA.id, status: 'cancelled' });
       expect(jobASignalAborted).toBe(true);
 
       const folderAEntries = await fs.readdir(jobA.output.videoFolder);
@@ -129,7 +129,7 @@ describe('Job lifecycle: cancel (integration)', () => {
         method: 'POST',
       });
       expect(cancelCompletedRes.status).toBe(409);
-      expect(await cancelCompletedRes.json()).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
+      expect(await readJson(cancelCompletedRes, isApiErrorResponse)).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
 
       await harness.restart();
       const afterRestartRes = await fetch(`${harness.baseUrl}/api/jobs`);
@@ -395,7 +395,7 @@ describe('Job lifecycle: cancel (integration)', () => {
         method: 'POST',
       });
       expect(cancelCompletedRes.status).toBe(409);
-      expect(await cancelCompletedRes.json()).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
+      expect(await readJson(cancelCompletedRes, isApiErrorResponse)).toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
 
       const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);
       expect(list.jobs.find((j) => j.id === jobId)?.status).toBe('completed');

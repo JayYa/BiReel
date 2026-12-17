@@ -205,6 +205,32 @@ const moduleEntryOnly = {
   },
 };
 
+const noRawResponseJson = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Requires tests to parse HTTP JSON bodies through readJson(res, guard).' },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (
+          node.callee.type === 'MemberExpression' &&
+          !node.callee.computed &&
+          node.callee.property.type === 'Identifier' &&
+          node.callee.property.name === 'json' &&
+          node.arguments.length === 0
+        ) {
+          context.report({
+            node,
+            message:
+              'Narrow response JSON with readJson(res, guard) from tests/helpers/narrow.ts instead of calling .json() directly.',
+          });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'bireel' },
   rules: {
@@ -214,5 +240,6 @@ export default {
     'no-ytdlp-flags-outside-module': noYtDlpFlagsOutsideModule,
     'no-direct-error-status': noDirectErrorStatus,
     'module-entry-only': moduleEntryOnly,
+    'no-raw-response-json': noRawResponseJson,
   },
 };

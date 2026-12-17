@@ -83,7 +83,7 @@ describe('Job lifecycle: delete (integration)', () => {
         method: 'DELETE',
       });
       expect(deleteActiveRes.status).toBe(409);
-      expect(await deleteActiveRes.json()).toMatchObject({ code: 'JOB_IS_ACTIVE' });
+      expect(await readJson(deleteActiveRes, isApiErrorResponse)).toMatchObject({ code: 'JOB_IS_ACTIVE' });
 
       await fetch(`${harness.baseUrl}/api/jobs/${activeJob.id}/cancel`, { method: 'POST' });
 
@@ -144,7 +144,7 @@ describe('Job lifecycle: delete (integration)', () => {
       body: JSON.stringify({ deleteFiles: true }),
     });
     expect(unsafeDelRes.status).toBe(400);
-    expect(await unsafeDelRes.json()).toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+    expect(await readJson(unsafeDelRes, isApiErrorResponse)).toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
     await expect(fs.access(harness.defaultDownloadDir)).resolves.toBeUndefined();
     await expect(fs.access(siblingFolder)).resolves.toBeUndefined();
   });
@@ -196,7 +196,7 @@ describe('Job lifecycle: delete (integration)', () => {
       method: 'DELETE',
     });
     expect(delRes.status).toBe(409);
-    expect(await delRes.json()).toMatchObject({ code: 'VIDEO_FOLDER_IN_USE' });
+    expect(await readJson(delRes, isApiErrorResponse)).toMatchObject({ code: 'VIDEO_FOLDER_IN_USE' });
     await expect(fs.access(folder)).resolves.toBeUndefined();
 
     const keepFilesRes = await fetch(`${harness.baseUrl}/api/jobs/${doneJob.id}`, { method: 'DELETE' });
@@ -224,7 +224,7 @@ describe('Job lifecycle: delete (integration)', () => {
       method: 'DELETE',
     });
     expect(delRes.status).toBe(400);
-    expect(await delRes.json()).toMatchObject({
+    expect(await readJson(delRes, isApiErrorResponse)).toMatchObject({
       code: 'UNSAFE_VIDEO_FOLDER_PATH',
       error: '任务记录中的本地文件夹路径无效，已阻止删除磁盘目录以防误删。',
     });

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/client/App.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
-import { isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { extractOutputBase, extractTargetCues, answerPreAnalysis } from '../helpers/lifecycleJobs.js';
 import { readJson, required } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
@@ -334,7 +334,7 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
         deepseek: { apiKey: 'sk-seed', baseUrl: failStubUrl },
       }),
     });
-    const createdBody: unknown = await (
+    const created = await readJson(
       await postDownload(backend, {
         video: {
           videoId: 'noKeyUi0001',
@@ -368,12 +368,10 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
           origin: 'manual',
           isChinese: false,
         },
-      })
-    ).json();
-    if (typeof createdBody !== 'object' || createdBody === null || !('id' in createdBody)) {
-      throw new Error('expected the created Job in the response');
-    }
-    const createdId = createdBody.id;
+      }),
+      isJob,
+    );
+    const createdId = created.id;
 
     await waitFor(async () => {
       const data = await readJson(await fetch(`${backend.baseUrl}/api/jobs`), isJobsListResponse);

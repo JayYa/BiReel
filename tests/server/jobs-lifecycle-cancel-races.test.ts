@@ -146,7 +146,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
 
       const cancelRes = await cancelResPromise;
       expect(cancelRes.status).toBe(200);
-      expect(await cancelRes.json()).toMatchObject({ id: job.id, status: 'cancelled' });
+      expect(await readJson(cancelRes, isJob)).toMatchObject({ id: job.id, status: 'cancelled' });
 
       expect(deepSeek.requests.some((req) => extractUserMessage(req.bodyJson).includes('Cancel Race'))).toBe(false);
       expect(await statusOf(harness, job.id)).toBe('cancelled');
@@ -224,7 +224,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
 
       const cancelRes = await cancelResPromise;
       expect(cancelRes.status).toBe(200);
-      expect(await cancelRes.json()).toMatchObject({ id: job.id, status: 'cancelled' });
+      expect(await readJson(cancelRes, isJob)).toMatchObject({ id: job.id, status: 'cancelled' });
 
       const next = await postJob(harness, {
         video: makeSourceVideo({ videoId: 'handoffNxt2', title: 'Translate After Hand-off' }),
@@ -293,7 +293,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
 
       const cancelRes = await cancelResPromise;
       expect(cancelRes.status).toBe(200);
-      expect(await cancelRes.json()).toMatchObject({ id: job.id, status: 'cancelled' });
+      expect(await readJson(cancelRes, isJob)).toMatchObject({ id: job.id, status: 'cancelled' });
 
       releaseSlow.resolve();
       await slowExited.promise;
@@ -355,7 +355,7 @@ describe('Job lifecycle: cancel races (integration)', () => {
     await clock.waitForTimer(CANCEL_WAIT_MS);
     await clock.advance(CANCEL_WAIT_MS);
     const cancelRes = await cancelResPromise;
-    expect(await cancelRes.json()).toMatchObject({ id: job.id, status: 'cancelled' });
+    expect(await readJson(cancelRes, isJob)).toMatchObject({ id: job.id, status: 'cancelled' });
 
     const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${job.id}/retry-download`, { method: 'POST' });
 

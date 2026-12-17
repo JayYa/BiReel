@@ -273,6 +273,7 @@
         "node": true
       },
       "rules": {
+        "bireel/no-raw-response-json": "error",
         "vitest/no-conditional-expect": "off",
         "vitest/require-to-throw-message": "off",
         "no-restricted-properties": [
@@ -322,6 +323,12 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": ["tests/helpers/narrow.ts"],
+      "rules": {
+        "bireel/no-raw-response-json": "off"
       }
     },
     {

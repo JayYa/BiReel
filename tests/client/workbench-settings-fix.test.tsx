@@ -56,7 +56,7 @@ function relayWithRewrittenMessage(
       headers: { 'Content-Type': 'application/json' },
       body: body.length > 0 ? body : undefined,
     });
-    const data: unknown = await upstream.json();
+    const data: unknown = JSON.parse(await upstream.text());
     const rewritten = !upstream.ok && isRecord(data) ? { ...data, error: rewrittenMessage } : data;
     res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(rewritten));

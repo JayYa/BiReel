@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isNumber, isString, literal, objectOf } from '../../src/shared/guards.js';
 import { isCookiesTestResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';
@@ -32,7 +33,10 @@ describe('Synced Cookies pushed by the Companion Extension', () => {
     const res = await fetch(`${app.baseUrl}/api/extension/identity`);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ app: 'BiReel', protocol: 1 });
+    expect(await readJson(res, objectOf({ app: literal('BiReel'), protocol: isNumber }))).toEqual({
+      app: 'BiReel',
+      protocol: 1,
+    });
   });
 
   it('rejects cookie pushes whose Origin is missing or not the Companion Extension', async () => {
@@ -61,7 +65,7 @@ describe('Synced Cookies pushed by the Companion Extension', () => {
 
     expect(res.status).toBe(200);
     const expectedStatus = { syncedAt: '2026-11-29T08:30:00.000Z', cookieCount: 3 };
-    expect(await res.json()).toEqual(expectedStatus);
+    expect(await readJson(res, objectOf({ syncedAt: isString, cookieCount: isNumber }))).toEqual(expectedStatus);
     const stored = await fs.readFile(path.join(app.dataDir, 'synced-cookies.txt'), 'utf8');
     expect(stored.split('\n').map((line) => line.split('\t'))).toEqual([
       ['# Netscape HTTP Cookie File'],

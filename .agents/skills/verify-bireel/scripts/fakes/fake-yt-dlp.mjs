@@ -34,6 +34,7 @@ const SCENARIOS = [
       'Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.',
   },
   { prefix: 'mockslow', steps: 60, stepMs: 1000 },
+  { prefix: 'mockinsp', inspectDelayMs: 15000 },
   { prefix: 'mockzh', subs: { 'zh-Hans': 'manual' } },
   { prefix: 'mocknosub', subs: {} },
   { prefix: '', subs: { en: 'manual', ja: 'auto' } },
@@ -153,6 +154,9 @@ async function main() {
       cookies: value('--cookies-from-browser') ?? (value('--cookies') ? 'file' : null),
     });
     const s = scenarioOf(id);
+    if (s.inspectDelayMs) {
+      await sleep(s.inspectDelayMs);
+    }
     if (s.inspectError) {
       process.stderr.write(`ERROR: [youtube] ${id}: ${s.inspectError}\n`);
       return 1;

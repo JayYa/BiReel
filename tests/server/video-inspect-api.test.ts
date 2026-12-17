@@ -1,3 +1,4 @@
+import { settledInspection } from '../helpers/downloadJobs.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
 import type { SourceVideo } from '../../src/shared/types.js';
@@ -63,22 +64,22 @@ function isSourceVideo(value: unknown): value is SourceVideo {
 }
 
 function postInspect(app: TestAppHarness, url: string): Promise<Response> {
-  return fetch(`${app.baseUrl}/api/videos/inspect`, {
+  return fetch(`${app.baseUrl}/api/jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }),
   });
 }
 
-async function readSourceVideo(res: Response): Promise<SourceVideo> {
-  const body: unknown = await res.json();
+async function readSourceVideo(app: TestAppHarness, res: Response): Promise<SourceVideo> {
+  const body: unknown = (await settledInspection(app.baseUrl, res)).sourceVideo;
   if (!isSourceVideo(body)) {
     throw new Error(`expected a SourceVideo response, got ${JSON.stringify(body)}`);
   }
   return body;
 }
 
-describe('POST /api/videos/inspect', () => {
+describe('POST /api/jobs', () => {
   const harnesses: TestAppHarness[] = [];
 
   afterEach(async () => {
@@ -94,8 +95,8 @@ describe('POST /api/videos/inspect', () => {
 
     const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123&index=4');
 
-    expect(res.status).toBe(200);
-    const video = await readSourceVideo(res);
+    expect(res.status).toBe(201);
+    const video = await readSourceVideo(app, res);
 
     expect(ytDlp.calls).toHaveLength(1);
     expect(ytDlp.calls[0]).toMatchObject({
@@ -134,7 +135,9 @@ describe('POST /api/videos/inspect', () => {
     for (const url of urls) {
       const callsBefore = ytDlp.calls.length;
       const res = await postInspect(app, url);
-      const body: unknown = await res.json();
+      const job = await settledInspection(app.baseUrl, res);
+      const body: unknown = job.sourceVideo;
+      expect((await fetch(app.baseUrl + '/api/jobs/' + job.id, { method: 'DELETE' })).ok).toBe(true);
       inspected[url] = isSourceVideo(body)
         ? {
             status: res.status,
@@ -148,7 +151,7 @@ describe('POST /api/videos/inspect', () => {
 
     const watch = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;
     const expected = (videoId: string, strippedPlaylist: boolean) => ({
-      status: 200,
+      status: 201,
       canonicalUrl: watch(videoId),
       keepsOriginalUrl: true,
       strippedPlaylist,
@@ -172,7 +175,7 @@ describe('POST /api/videos/inspect', () => {
     });
     harnesses.push(app);
 
-    const video = await readSourceVideo(await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'));
+    const video = await readSourceVideo(app, await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'));
 
     expect(Object.fromEntries(video.subtitleTracks.map((t) => [t.id, t.isChinese]))).toEqual({
       'manual:en': false,
@@ -205,8 +208,8 @@ describe('POST /api/videos/inspect', () => {
     });
 
     const browserRes = await postInspect(app, 'https://youtu.be/dQw4w9WgXcQ');
-    expect(browserRes.status).toBe(200);
-    expect(await browserRes.json()).toMatchObject({ title: 'Understanding Distributed Systems' });
+    expect(browserRes.status).toBe(201);
+    expect(await readSourceVideo(app, browserRes)).toMatchObject({ title: 'Understanding Distributed Systems' });
     expect(ytDlp.calls).toHaveLength(1);
     expect(ytDlp.calls[0]).toMatchObject({
       action: 'inspect',
@@ -259,7 +262,7 @@ describe('POST /api/videos/inspect', () => {
     expect(ytDlp.calls).toHaveLength(0);
   });
 
-  it('returns 502 with the structured failure when yt-dlp hits a YouTube bot check', async () => {
+  it('persists a structured inspection failure on the Job when yt-dlp hits a YouTube bot check', async () => {
     const ytDlp = createFakeYtDlp({
       inspect: () => ({
         stderr:
@@ -272,38 +275,11 @@ describe('POST /api/videos/inspect', () => {
 
     const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
 
-    expect(res.status).toBe(502);
-    const body = await readJson(res, isApiErrorResponse);
-    expect(body.code).toBe('YT_DLP_FAILURE');
-    expect(body.failure).toMatchObject({ kind: 'login_required' });
-    expect(body.failure?.hint).toContain('将 Cookie Source 设为「扩展同步」');
-    expect(body.error).toBe(`${body.failure?.message}${body.failure?.hint}`);
-    expect(body.failure?.detail).toContain('Sign in to confirm');
-  });
-
-  it('serves POST /api/inspect (Spec path) identically to POST /api/videos/inspect', async () => {
-    const sampleJson = JSON.stringify({
-      id: 'dQw4w9WgXcQ',
-      title: 'Inspect Alias Test',
-      duration: 60,
-      formats: [{ format_id: '137', ext: 'mp4', vcodec: 'avc1', acodec: 'none', height: 1080 }],
-    });
-
-    const app = await createTestApp({
-      fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: sampleJson }) }),
-    });
-    harnesses.push(app);
-
-    const res = await fetch(`${app.baseUrl}/api/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://youtu.be/dQw4w9WgXcQ' }),
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      videoId: 'dQw4w9WgXcQ',
-      title: 'Inspect Alias Test',
-    });
+    const job = await settledInspection(app.baseUrl, res);
+    expect(job.status).toBe('inspection_failed');
+    expect(job.inspectionFailure?.kind).toBe('login_required');
+    expect(job.inspectionFailure?.hint).toContain('将 Cookie Source 设为「扩展同步」');
+    expect(job.inspectionFailure?.detail).toContain('Sign in to confirm');
   });
 
   it('lists only Subtitle Tracks that really exist: drops tlang machine translations and keeps xx-orig over xx', async () => {
@@ -339,8 +315,8 @@ describe('POST /api/videos/inspect', () => {
 
     const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
 
-    expect(res.status).toBe(200);
-    const video = await readSourceVideo(res);
+    expect(res.status).toBe(201);
+    const video = await readSourceVideo(app, res);
     expect(video.subtitleTracks.map((t) => t.id)).toEqual(['manual:en', 'manual:zh-Hans', 'auto:en-orig']);
     expect(video.subtitleTracks.find((t) => t.id === 'manual:zh-Hans')).toMatchObject({
       origin: 'manual',
@@ -390,7 +366,7 @@ describe('POST /api/videos/inspect', () => {
 
     const res = await postInspect(app, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
 
-    const video = await readSourceVideo(res);
+    const video = await readSourceVideo(app, res);
     expect(video.subtitleTracks.map((t) => t.id)).toEqual(['auto:ja-orig']);
     expect(video.defaultSubtitleTrackId).toBe('auto:ja-orig');
   });

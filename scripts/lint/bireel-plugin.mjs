@@ -147,7 +147,6 @@ const DEEP_MODULES = [
   { dir: 'src/server/desktopShell', label: 'Desktop Shell' },
   { dir: 'src/client/appStore', label: 'appStore' },
   { dir: 'src/client/settingsDraft', label: 'Settings Draft' },
-  { dir: 'src/client/jobDraft', label: 'Job Draft' },
 ];
 
 function toPosixRelative(cwd, filePath) {

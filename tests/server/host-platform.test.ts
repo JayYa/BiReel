@@ -4,10 +4,20 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { probeYtDlp } from '../../src/server/managedBinaries.js';
-import type { HostPlatform } from '../../src/server/hostPlatform.js';
+import { systemCommandRunner, type HostPlatform } from '../../src/server/hostPlatform.js';
 import { SettingsStore } from '../../src/server/settings/index.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
+
+it('reports command cancellation as AbortError even when the process tree is terminated externally', async () => {
+  const controller = new AbortController();
+  const pending = systemCommandRunner.execFile(process.execPath, ['-e', 'setTimeout(()=>{},5000)'], {
+    signal: controller.signal,
+    windowsHide: true,
+  });
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError', code: 'ABORT_ERR' });
+});
 
 describe('Managed binary probing with injected host platform', () => {
   it.each([

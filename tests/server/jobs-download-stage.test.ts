@@ -21,7 +21,7 @@ function blockingFakeYtDlp() {
   const releaseBlocker = createDeferred<void>();
   const fakeYtDlp = createFakeYtDlp({
     async download(call, ctx) {
-      if (call.url?.includes('blocker0001')) {
+      if ((call.url ?? call.inspectionSnapshotPath)?.includes('blocker0001')) {
         blockerStarted.resolve();
         await releaseBlocker.promise;
       }
@@ -43,9 +43,9 @@ describe('Download Stage', () => {
     const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
-    await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+    await createDownloadJob(harness, makeSourceVideo({ videoId: 'blocker0001' }));
     await blockerStarted.promise;
-    const queued = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'queued00001' }));
+    const queued = await createDownloadJob(harness, makeSourceVideo({ videoId: 'queued00001' }));
 
     const notADirectory = path.join(harness.dataDir, 'not-a-directory.txt');
     await fs.writeFile(notADirectory, 'file', 'utf8');
@@ -56,7 +56,11 @@ describe('Download Stage', () => {
     expect(failed.errorMessage).toBe(
       `默认下载路径指向的不是文件夹（${notADirectory}），请前往「设置」页重新选择有效的默认下载目录。`,
     );
-    expect(fakeYtDlp.calls.some((call) => call.url?.includes('queued00001'))).toBe(false);
+    expect(
+      fakeYtDlp.calls
+        .filter((call) => call.action === 'download')
+        .some((call) => (call.url ?? call.inspectionSnapshotPath)?.includes('queued00001')),
+    ).toBe(false);
   });
 
   it('a queued Job downloads into the Video Folder under the download directory current when it starts', async () => {
@@ -67,12 +71,9 @@ describe('Download Stage', () => {
     await sse.ready;
 
     try {
-      await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+      await createDownloadJob(harness, makeSourceVideo({ videoId: 'blocker0001' }));
       await blockerStarted.promise;
-      const queued = await createDownloadJob(
-        harness.baseUrl,
-        makeSourceVideo({ videoId: 'moved000001', title: 'Moved Clip' }),
-      );
+      const queued = await createDownloadJob(harness, makeSourceVideo({ videoId: 'moved000001', title: 'Moved Clip' }));
 
       const newDir = path.join(harness.dataDir, 'new-downloads');
       await fs.mkdir(newDir, { recursive: true });
@@ -95,36 +96,33 @@ describe('Download Stage', () => {
 
   it('cancelling a retried Job still queued behind another download removes its .part files and keeps the rest', async () => {
     const blockerStarted = createDeferred<void>();
-    let retriedJobFailedOnce = false;
+
     const fakeYtDlp = createFakeYtDlp({
       async download(call, ctx) {
-        if (call.url?.includes('blocker0001')) {
+        if ((call.url ?? call.inspectionSnapshotPath)?.includes('blocker0001')) {
           blockerStarted.resolve();
           await ctx.waitForAbort();
           return { exitCode: 1 };
         }
-        if (!retriedJobFailedOnce) {
-          retriedJobFailedOnce = true;
-          return {
-            files: {
-              [ctx.outputPath('f137.mp4.part')]: 'partial-video',
-              [ctx.outputPath('keep.txt')]: 'keep',
-            },
-            stderr: 'ERROR: network dropped',
-            exitCode: 1,
-          };
-        }
-        return { files: { [ctx.outputPath('mp4')]: 'video' } };
+
+        return {
+          files: {
+            [ctx.outputPath('f137.mp4.part')]: 'partial-video',
+            [ctx.outputPath('keep.txt')]: 'keep',
+          },
+          stderr: 'ERROR: network dropped',
+          exitCode: 1,
+        };
       },
     });
     const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
-    const retried = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'retried0001' }));
+    const retried = await createDownloadJob(harness, makeSourceVideo({ videoId: 'retried0001' }));
     await waitForJob(harness.baseUrl, retried.id, (job) => job.status === 'download_failed');
     expect(await fs.readdir(retried.output.videoFolder)).toContain(`${retried.output.baseFileName}.f137.mp4.part`);
 
-    const blocker = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+    const blocker = await createDownloadJob(harness, makeSourceVideo({ videoId: 'blocker0001' }));
     await blockerStarted.promise;
     const retryRes = await fetch(`${harness.baseUrl}/api/jobs/${retried.id}/retry-download`, { method: 'POST' });
     expect(retryRes.status).toBe(200);
@@ -145,9 +143,9 @@ describe('Download Stage', () => {
     await fs.mkdir(downloadDir, { recursive: true });
     await setDefaultDownloadDir(harness, downloadDir);
 
-    await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'blocker0001' }));
+    await createDownloadJob(harness, makeSourceVideo({ videoId: 'blocker0001' }));
     await blockerStarted.promise;
-    const queued = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'queued00001' }));
+    const queued = await createDownloadJob(harness, makeSourceVideo({ videoId: 'queued00001' }));
 
     const held = holdFsCallFor('stat', downloadDir);
     releaseBlocker.resolve();
@@ -157,10 +155,14 @@ describe('Download Stage', () => {
     expect(cancelRes.status).toBe(200);
     held.release();
 
-    const later = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'later000001' }));
+    const later = await createDownloadJob(harness, makeSourceVideo({ videoId: 'later000001' }));
     await waitForJob(harness.baseUrl, later.id, (job) => job.status === 'completed');
     const cancelled = await waitForJob(harness.baseUrl, queued.id, () => true);
     expect(cancelled.status).toBe('cancelled');
-    expect(fakeYtDlp.calls.some((call) => call.url?.includes('queued00001'))).toBe(false);
+    expect(
+      fakeYtDlp.calls
+        .filter((call) => call.action === 'download')
+        .some((call) => (call.url ?? call.inspectionSnapshotPath)?.includes('queued00001')),
+    ).toBe(false);
   });
 });

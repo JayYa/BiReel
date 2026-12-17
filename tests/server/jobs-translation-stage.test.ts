@@ -9,7 +9,7 @@ import {
   makeSourceVideo,
   trackLifecycleResources,
 } from '../helpers/lifecycleJobs.js';
-import { waitForJob } from '../helpers/downloadJobs.js';
+import { postDownload, waitForJob } from '../helpers/downloadJobs.js';
 import { readJson } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createTestApp } from '../helpers/testEnv.js';
@@ -50,16 +50,12 @@ describe('Translation Stage', () => {
       }),
     });
 
-    const jobRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'closeTrans1', title: 'Closing Translation' }),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const jobRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'closeTrans1', title: 'Closing Translation' }),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
-    expect(jobRes.status).toBe(201);
+    expect(jobRes.status).toBe(200);
     const job = await readJson(jobRes, isJob);
     await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'translating');
     await deepSeekRequested.promise;

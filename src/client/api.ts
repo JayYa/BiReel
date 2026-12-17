@@ -17,18 +17,17 @@ import {
   isOpenVideoFolderResponse,
   isPickFolderResponse,
   isPublicSettings,
-  isSourceVideo,
   isYtDlpFailure,
 } from '../shared/payloadGuards.js';
 import type {
   CookiesTestRequest,
   CookiesTestResponse,
   CreateJobRequest,
+  StartDownloadRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
   EnvironmentCheckResult,
-  InspectVideoResponse,
   Job,
   JobsListResponse,
   OpenCompanionExtensionFolderResponse,
@@ -68,12 +67,13 @@ export interface BiReelApiClient {
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
   warmupFolderPicker(): Promise<void>;
   testDeepSeek(payload: DeepSeekTestRequest): Promise<DeepSeekTestResponse>;
-  inspectVideo(url: string): Promise<InspectVideoResponse>;
   markCookieMigrationNoticeSeen(): Promise<PublicSettings>;
   testCookies(payload: CookiesTestRequest): Promise<CookiesTestResponse>;
   fetchJobs(): Promise<JobsListResponse>;
   createJob(payload: CreateJobRequest): Promise<Job>;
-  cancelJob(jobId: string): Promise<Job>;
+  startDownload(jobId: string, request: StartDownloadRequest): Promise<Job>;
+  cancelJob(jobId: string): Promise<Job | null>;
+  retryJobInspection(jobId: string): Promise<Job>;
   retryJobDownload(jobId: string): Promise<Job>;
   retryJobTranslation(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
@@ -148,15 +148,6 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
       return parseJsonResponse(res, isDeepSeekTestResponse);
     },
 
-    async inspectVideo(url) {
-      const res = await fetch(`${prefix}/api/inspect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
-      });
-      return parseJsonResponse(res, isSourceVideo);
-    },
-
     async markCookieMigrationNoticeSeen() {
       const res = await fetch(`${prefix}/api/settings/cookie-migration-notice/seen`, {
         method: 'POST',
@@ -186,14 +177,26 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
       });
       return parseJsonResponse(res, isJob);
     },
+    async startDownload(jobId, payload) {
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/start-download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseJsonResponse(res, isJob);
+    },
 
     async cancelJob(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/cancel`, {
         method: 'POST',
       });
-      return parseJsonResponse(res, isJob);
+      return res.status === 204 ? null : parseJsonResponse(res, isJob);
     },
 
+    async retryJobInspection(jobId) {
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-inspection`, { method: 'POST' });
+      return parseJsonResponse(res, isJob);
+    },
     async retryJobDownload(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-download`, {
         method: 'POST',

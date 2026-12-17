@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isApiErrorResponse } from '../../src/shared/payloadGuards.js';
 import { readJson } from '../helpers/narrow.js';
-import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { postDownload, createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import {
   extractOutputBase,
@@ -33,18 +33,14 @@ describe('Job lifecycle: error precedence over an invalid download directory', (
   const { harnesses } = trackLifecycleResources();
 
   it('creating a non-Chinese Subtitle Job without a DeepSeek key reports the missing key, not the download directory', async () => {
-    const harness = await createTestApp();
+    const harness = await createTestApp({ fakeYtDlp: createFakeYtDlp() });
     harnesses.push(harness);
     await breakDownloadDir(harness);
 
-    const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo(),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const res = await postDownload(harness, {
+      video: makeSourceVideo(),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
 
     expect(res.status).toBe(400);
@@ -61,7 +57,7 @@ describe('Job lifecycle: error precedence over an invalid download directory', (
     });
     harnesses.push(harness);
     await putSettings(harness, { deepseek: { apiKey: 'sk-cleared-later' } });
-    const created = await createDownloadJob(harness.baseUrl, makeSourceVideo(), makeEnglishTrack());
+    const created = await createDownloadJob(harness, makeSourceVideo(), makeEnglishTrack());
     await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
     await putSettings(harness, { deepseek: { apiKey: '', clearApiKey: true } });
     await breakDownloadDir(harness);
@@ -82,7 +78,7 @@ describe('Job lifecycle: error precedence over an invalid download directory', (
       }),
     });
     harnesses.push(harness);
-    const created = await createDownloadJob(harness.baseUrl);
+    const created = await createDownloadJob(harness);
     await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'completed');
     await breakDownloadDir(harness);
 

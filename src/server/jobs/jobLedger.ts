@@ -1,7 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Response } from 'express';
-import { interruptedRecoveryTransition } from '../../shared/jobLifecycle.js';
+import {
+  interruptedRecoveryTransition,
+  type InspectionDecision,
+  type JobCommandRejection,
+} from '../../shared/jobLifecycle.js';
 import { isRecord } from '../../shared/guards.js';
 import { isJob } from '../../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
@@ -145,15 +149,20 @@ export class JobLedger {
     return found ? structuredClone(found) : null;
   }
 
-  async create<Rejection extends { ok: false }>(
-    created: JobLedgerOutcome<Rejection>,
-  ): Promise<JobLedgerWrite<Rejection>> {
-    if (!created.ok) {
-      return { kind: 'rejected', rejection: created };
-    }
+  async create(
+    decide: (jobs: readonly Job[]) => InspectionDecision,
+  ): Promise<JobLedgerWrite<JobCommandRejection> | { kind: 'existing'; job: Job }> {
     await this.ensureLoaded();
-    const saved = this.stamp(created.job);
-    this.jobs.unshift(saved);
+    const result = decide(structuredClone(this.jobs));
+    if (result.kind === 'existing') return { kind: 'existing', job: structuredClone(result.job) };
+    if (result.kind === 'rejected') return result;
+    const saved = this.stamp(result.job);
+    if (result.kind === 'create') this.jobs.unshift(saved);
+    else {
+      const index = this.jobs.findIndex((job) => job.id === saved.id);
+      if (index < 0) return { kind: 'not_found' };
+      this.jobs[index] = saved;
+    }
     return this.commit(saved);
   }
 

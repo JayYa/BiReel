@@ -1,6 +1,5 @@
-import type { ChildProcess } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-import type { HostPlatform } from '../hostPlatform.js';
+import { terminateTree, type HostPlatform } from '../hostPlatform.js';
 
 const MAX_CAPTURED_LOG_CHARS = 256 * 1024;
 
@@ -14,28 +13,6 @@ function appendBounded(current: string, addition: string): string {
   return combined.length <= MAX_CAPTURED_LOG_CHARS
     ? combined
     : combined.slice(combined.length - MAX_CAPTURED_LOG_CHARS);
-}
-
-function terminateTree(host: HostPlatform, child: ChildProcess): void {
-  if (child.exitCode !== null || child.killed) {
-    return;
-  }
-  if (host.platform === 'win32' && typeof child.pid === 'number') {
-    const killer = host.commands.spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    killer.on('error', () => {
-      child.kill();
-    });
-    killer.on('close', (code) => {
-      if (code !== 0 && child.exitCode === null) {
-        child.kill();
-      }
-    });
-    return;
-  }
-  child.kill('SIGTERM');
 }
 
 export function runStreamed(

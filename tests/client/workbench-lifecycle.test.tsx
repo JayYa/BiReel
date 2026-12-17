@@ -1,3 +1,4 @@
+import { postDownload } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -334,43 +335,39 @@ describe('Workbench lifecycle controls UI: cancel, retry-download, retry-transla
       }),
     });
     const createdBody: unknown = await (
-      await fetch(`${backend.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: {
-            videoId: 'noKeyUi0001',
-            canonicalUrl: 'https://www.youtube.com/watch?v=noKeyUi0001',
-            originalUrl: 'https://www.youtube.com/watch?v=noKeyUi0001',
-            strippedPlaylist: false,
-            title: 'No Key Retry Guard',
-            channel: 'BiReel Studio',
-            thumbnailUrl: null,
-            durationSeconds: 60,
-            durationText: '01:00',
-            qualities: [
-              {
-                height: 1080,
-                orientation: 'landscape',
-                label: '1080p',
-                fps: 30,
-                estimatedSizeBytes: null,
-                estimatedSizeText: null,
-              },
-            ],
-            defaultQualityHeight: 1080,
-            subtitleTracks: [],
-            defaultSubtitleTrackId: null,
-          },
-          qualityHeight: 1080,
-          subtitleTrack: {
-            id: 'manual:en',
-            languageCode: 'en',
-            languageName: '英语 (en)',
-            origin: 'manual',
-            isChinese: false,
-          },
-        }),
+      await postDownload(backend, {
+        video: {
+          videoId: 'noKeyUi0001',
+          canonicalUrl: 'https://www.youtube.com/watch?v=noKeyUi0001',
+          originalUrl: 'https://www.youtube.com/watch?v=noKeyUi0001',
+          strippedPlaylist: false,
+          title: 'No Key Retry Guard',
+          channel: 'BiReel Studio',
+          thumbnailUrl: null,
+          durationSeconds: 60,
+          durationText: '01:00',
+          qualities: [
+            {
+              height: 1080,
+              orientation: 'landscape',
+              label: '1080p',
+              fps: 30,
+              estimatedSizeBytes: null,
+              estimatedSizeText: null,
+            },
+          ],
+          defaultQualityHeight: 1080,
+          subtitleTracks: [],
+          defaultSubtitleTrackId: null,
+        },
+        qualityHeight: 1080,
+        subtitleTrack: {
+          id: 'manual:en',
+          languageCode: 'en',
+          languageName: '英语 (en)',
+          origin: 'manual',
+          isChinese: false,
+        },
       })
     ).json();
     if (typeof createdBody !== 'object' || createdBody === null || !('id' in createdBody)) {

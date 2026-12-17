@@ -1,6 +1,8 @@
+import { isRecord } from '../../shared/guards.js';
+import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import crypto from 'node:crypto';
 import type { DeleteJobResponse, Job } from '../../shared/types.js';
-import { type JobCommandRejection, type JobTransition } from '../../shared/jobLifecycle.js';
+import { submitInspection, type JobCommandRejection } from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
@@ -12,7 +14,6 @@ import {
   type JobPreconditions,
 } from './jobPreconditions.js';
 import { JobLifecycleError, JobNotFoundError } from './jobErrors.js';
-import { validateCreateJobInput } from './jobValidation.js';
 import { createJobPipeline, type JobPipeline } from './stage/index.js';
 import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
@@ -37,17 +38,12 @@ function appliedJob(written: JobLedgerWrite<JobCommandRejection>): Job {
   return written.job;
 }
 
-type JobCommand = { target: 'new'; gather: () => Promise<JobTransition> } | ExistingJobCommand;
-
 interface ExistingJobCommand {
-  target: 'existing';
   jobId: string;
   gather: (job: Job) => Promise<GatheredTransition>;
 }
 
-type JobCommit =
-  | { write: 'create'; transition: JobTransition }
-  | { write: 'transition' | 'remove'; jobId: string; transition: GatheredTransition };
+type JobCommit = { write: 'transition' | 'remove'; jobId: string; transition: GatheredTransition };
 
 export class JobOrchestrator {
   private readonly jobLedger: JobLedger;
@@ -88,8 +84,6 @@ export class JobOrchestrator {
 
   private async commit(commit: JobCommit): Promise<Job> {
     switch (commit.write) {
-      case 'create':
-        return appliedJob(await this.jobLedger.create(commit.transition));
       case 'transition':
         return appliedJob(await this.jobLedger.transition(commit.jobId, commit.transition));
       case 'remove':
@@ -97,16 +91,12 @@ export class JobOrchestrator {
     }
   }
 
-  private async submit(command: JobCommand, enqueue: (job: Job) => void): Promise<Job> {
-    const job = await this.commit(
-      command.target === 'new'
-        ? { write: 'create', transition: await command.gather() }
-        : {
-            write: 'transition',
-            jobId: command.jobId,
-            transition: await command.gather(await this.requireJob(command.jobId)),
-          },
-    );
+  private async submit(command: ExistingJobCommand, enqueue: (job: Job) => void): Promise<Job> {
+    const job = await this.commit({
+      write: 'transition',
+      jobId: command.jobId,
+      transition: await command.gather(await this.requireJob(command.jobId)),
+    });
     enqueue(job);
     return job;
   }
@@ -124,31 +114,47 @@ export class JobOrchestrator {
   }
 
   async createJob(rawInput: unknown): Promise<Job> {
-    const input = validateCreateJobInput(rawInput);
-    return this.submit(
-      {
-        target: 'new',
-        gather: () =>
-          this.preconditions.createJob({ id: crypto.randomUUID(), now: isoNow(this.clock), request: input }),
-      },
-      (job) => this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: true }),
+    const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
+    const result = await this.jobLedger.create((jobs) =>
+      submitInspection(
+        jobs.filter((job) => !this.jobPipeline.isCancellingInspection(job.id)),
+        crypto.randomUUID(),
+        isoNow(this.clock),
+        url,
+      ),
+    );
+    if (result.kind === 'existing') return result.job;
+    const job = appliedJob(result);
+    this.jobPipeline.enqueueInspection(job.id);
+    return job;
+  }
+
+  async cancelJob(jobId: string): Promise<Job | null> {
+    const result = await this.jobPipeline.cancel(jobId);
+    return result.kind === 'removed' ? null : appliedJob(result);
+  }
+
+  async startDownload(jobId: string, input: unknown): Promise<Job> {
+    return this.submit({ jobId, gather: (job) => this.preconditions.startDownload(job, input) }, (job) =>
+      this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: true }),
     );
   }
 
-  async cancelJob(jobId: string): Promise<Job> {
-    return appliedJob(await this.jobPipeline.cancel(jobId));
+  async retryInspectionJob(jobId: string): Promise<Job> {
+    return this.submit({ jobId, gather: (job) => this.preconditions.retryInspection(job) }, (job) =>
+      this.jobPipeline.enqueueInspection(job.id),
+    );
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {
-    return this.submit({ target: 'existing', jobId, gather: (job) => this.preconditions.retryDownload(job) }, (job) =>
+    return this.submit({ jobId, gather: (job) => this.preconditions.retryDownload(job) }, (job) =>
       this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: false }),
     );
   }
 
   async retryTranslationJob(jobId: string): Promise<Job> {
-    return this.submit(
-      { target: 'existing', jobId, gather: (job) => this.preconditions.retryTranslation(job) },
-      (job) => this.jobPipeline.enqueueTranslation(job.id),
+    return this.submit({ jobId, gather: (job) => this.preconditions.retryTranslation(job) }, (job) =>
+      this.jobPipeline.enqueueTranslation(job.id),
     );
   }
 
@@ -171,7 +177,6 @@ export class JobOrchestrator {
 
   async openVideoFolder(jobId: string): Promise<string> {
     const opened = await this.decide({
-      target: 'existing',
       jobId,
       gather: (job) => this.preconditions.openVideoFolder(job),
     });

@@ -53,15 +53,15 @@ _Avoid_: Brief, abstract, translation context
 ### Jobs & Output
 
 **Job**:
-A persisted unit of work for one **Source Video** covering its selected **Video Quality** and optional **Subtitle Track**, split into download and translation **Stages**.
+A persisted unit of work for one **Source Video** spanning inspection, download, and optional translation **Stages**, with the **Video Quality** and optional **Subtitle Track** chosen after inspection.
 _Avoid_: Task, process, request
 
 **Stage**:
-One of a **Job**'s two independently retryable halves: download or translation.
+Inspection, download, or translation within a **Job**. Each can be retried independently.
 _Avoid_: Step, phase, pass
 
 **Job Command**:
-An action the user takes on an existing **Job**: cancel, retry download, retry translation only, open its **Video Folder**, or delete.
+An action the user takes on an existing **Job**: cancel, retry inspection, start download, retry download, retry translation only, open its **Video Folder**, or delete.
 _Avoid_: Job action, operation, button
 
 **Download Root**:

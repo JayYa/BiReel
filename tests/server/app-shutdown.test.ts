@@ -11,7 +11,7 @@ import {
   makeSourceVideo,
   trackLifecycleResources,
 } from '../helpers/lifecycleJobs.js';
-import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { postDownload, createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { readJson } from '../helpers/narrow.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { connectSse, createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -48,7 +48,7 @@ describe('Closing the app', () => {
     const harness = await createTestApp({ fakeYtDlp });
     harnesses.push(harness);
 
-    const job = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'closing0001' }));
+    const job = await createDownloadJob(harness, makeSourceVideo({ videoId: 'closing0001' }));
     await downloadStarted.promise;
     const downloading = await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'downloading');
 
@@ -95,16 +95,12 @@ describe('Closing the app', () => {
       }),
     });
 
-    const jobRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'closing0003' }),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const jobRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'closing0003' }),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
-    expect(jobRes.status).toBe(201);
+    expect(jobRes.status).toBe(200);
     const job = await readJson(jobRes, isJob);
     await deepSeekRequested.promise;
     const translating = await waitForJob(
@@ -131,7 +127,7 @@ describe('Closing the app', () => {
     await sse.ready;
 
     try {
-      const job = await createDownloadJob(harness.baseUrl, makeSourceVideo({ videoId: 'closing0002' }));
+      const job = await createDownloadJob(harness, makeSourceVideo({ videoId: 'closing0002' }));
       await downloadStarted.promise;
       await waitForJob(harness.baseUrl, job.id, (current) => current.status === 'downloading');
 

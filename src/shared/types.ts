@@ -231,9 +231,11 @@ export interface SourceVideo {
   defaultSubtitleTrackId: string | null;
 }
 
-export type InspectVideoResponse = SourceVideo;
-
 export const JOB_STATUSES = [
+  'queued_inspection',
+  'inspecting',
+  'inspected',
+  'inspection_failed',
   'queued_download',
   'downloading',
   'queued_translation',
@@ -274,6 +276,9 @@ export interface JobOutputFiles {
 }
 
 export interface Job {
+  originalUrl?: string;
+  sourceVideo?: SourceVideo;
+  inspectionFailure?: YtDlpFailure;
   id: string;
   videoId: string;
   canonicalUrl: string;
@@ -298,7 +303,13 @@ export interface Job {
 }
 
 export interface CreateJobRequest {
-  video: SourceVideo;
+  url: string;
+}
+export interface StartDownloadRequest {
+  qualityHeight: number;
+  subtitleTrackId: string | null;
+}
+export interface DownloadSelection {
   qualityHeight: number;
   subtitleTrack: SubtitleTrack | null;
 }

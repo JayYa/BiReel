@@ -31,7 +31,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     }
   });
 
-  it('keeps the typed link and the inspected Source Video on 工作台 after visiting 设置', async () => {
+  it('keeps the cleared input and the inspected Source Video on 工作台 after visiting 设置', async () => {
     const user = userEvent.setup();
     const backend = await createTestApp({
       fakeYtDlp: createFakeYtDlp({ inspect: () => ({ stdout: NO_SUBTITLE_VIDEO_JSON }) }),
@@ -48,7 +48,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     expect(await screen.findByRole('button', { name: '保存设置' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '工作台' }));
 
-    expect(instanceOf(screen.getByLabelText('YouTube 视频链接'), HTMLInputElement).value).toBe(SOURCE_VIDEO_URL);
+    expect(instanceOf(screen.getByLabelText('YouTube 视频链接'), HTMLInputElement).value).toBe('');
     expect(screen.getByText('Silent Nature Footage')).toBeVisible();
   });
 

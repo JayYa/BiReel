@@ -8,7 +8,6 @@ import type {
   DeepSeekTestResponse,
   DeleteJobResponse,
   EnvironmentCheckResult,
-  InspectVideoResponse,
   Job,
   JobsListResponse,
   OpenCompanionExtensionFolderResponse,
@@ -157,17 +156,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await testDeepSeekConnection(config, { clock: hostPlatform.clock }));
   });
 
-  const handleInspectVideo = async (req: Request, res: Response<InspectVideoResponse>) => {
-    const body: unknown = req.body;
-    const rawUrl =
-      typeof body === 'object' && body !== null && 'url' in body && typeof body.url === 'string' ? body.url : '';
-
-    res.json(await ytDlp.inspect(rawUrl));
-  };
-
-  expressApp.post('/api/inspect', handleInspectVideo);
-  expressApp.post('/api/videos/inspect', handleInspectVideo);
-
   expressApp.post(
     '/api/extension/open-folder',
     async (_req: Request, res: Response<OpenCompanionExtensionFolderResponse>) => {
@@ -201,9 +189,19 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/jobs/:id/cancel', async (req: Request, res: Response<Job>) => {
     const jobId = jobIdParamOf(req);
     const job = await jobs.cancelJob(jobId);
+    if (job === null) {
+      res.status(204).end();
+      return;
+    }
     res.json(job);
   });
 
+  expressApp.post('/api/jobs/:id/start-download', async (req: Request, res: Response<Job>) => {
+    res.json(await jobs.startDownload(jobIdParamOf(req), req.body));
+  });
+  expressApp.post('/api/jobs/:id/retry-inspection', async (req: Request, res: Response<Job>) => {
+    res.json(await jobs.retryInspectionJob(jobIdParamOf(req)));
+  });
   expressApp.post('/api/jobs/:id/retry-download', async (req: Request, res: Response<Job>) => {
     const jobId = jobIdParamOf(req);
     const job = await jobs.retryDownloadJob(jobId);

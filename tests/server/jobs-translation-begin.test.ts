@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isApiErrorResponse, isJob } from '../../src/shared/payloadGuards.js';
 import type { Job } from '../../src/shared/types.js';
-import { waitForJob } from '../helpers/downloadJobs.js';
+import { postDownload, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import {
@@ -75,7 +75,7 @@ describe('Translation Stage begin', () => {
           [ctx.outputPath('en.srt')]: [
             '1',
             '00:00:01,000 --> 00:00:03,000',
-            `First line of ${call.url ?? ''}`,
+            `First line of ${call.url ?? call.inspectionSnapshotPath ?? ''}`,
             '',
             '2',
             '00:00:05,000 --> 00:00:07,000',
@@ -104,16 +104,12 @@ describe('Translation Stage begin', () => {
   }
 
   async function createTranslationJob(harness: TestAppHarness, videoId: string): Promise<Job> {
-    const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId, title: `Video ${videoId}` }),
-        qualityHeight: 1080,
-        subtitleTrack: makeEnglishTrack(),
-      }),
+    const res = await postDownload(harness, {
+      video: makeSourceVideo({ videoId, title: `Video ${videoId}` }),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(200);
     return readJson(res, isJob);
   }
 

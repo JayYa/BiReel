@@ -4,7 +4,7 @@ import { App } from '../../src/client/App.js';
 import { isJob } from '../../src/shared/payloadGuards.js';
 import { saveDeepSeekKey } from '../helpers/deepSeekSettings.js';
 import { readJson } from '../helpers/narrow.js';
-import { waitForJob } from '../helpers/downloadJobs.js';
+import { postDownload, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { makeEnglishTrack, makeSourceVideo, trackLifecycleResources } from '../helpers/lifecycleJobs.js';
 import { createTestApp } from '../helpers/testEnv.js';
@@ -24,12 +24,12 @@ describe('Workbench: retry download', () => {
     });
     harnesses.push(backend);
     await saveDeepSeekKey(backend, 'sk-retry-download');
-    const res = await fetch(`${backend.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video: makeSourceVideo(), qualityHeight: 1080, subtitleTrack: makeEnglishTrack() }),
+    const res = await postDownload(backend, {
+      video: makeSourceVideo(),
+      qualityHeight: 1080,
+      subtitleTrack: makeEnglishTrack(),
     });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(200);
     const created = await readJson(res, isJob);
     await waitForJob(backend.baseUrl, created.id, (job) => job.status === 'download_failed');
     await saveDeepSeekKey(backend, '');

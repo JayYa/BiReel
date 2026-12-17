@@ -13,7 +13,7 @@ import {
   type DeepSeekStubServer,
   type TestAppHarness,
 } from '../helpers/testEnv.js';
-import { waitForJob } from '../helpers/downloadJobs.js';
+import { postDownload, waitForJob } from '../helpers/downloadJobs.js';
 import { extractUserMessage } from '../helpers/lifecycleJobs.js';
 import { extractOutputBase, extractTargetCues, makeSourceVideo, waitForCondition } from '../helpers/translationJobs.js';
 
@@ -42,7 +42,7 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     const fakeYtDlp = createFakeYtDlp({
       async download(call) {
         const outputBase = extractOutputBase(call.argv);
-        const urlArg = call.url ?? '';
+        const urlArg = call.url ?? call.inspectionSnapshotPath ?? '';
         await fs.writeFile(`${outputBase}.mp4`, 'video-bytes', 'utf8');
         if (urlArg.includes('zhOnly00001')) {
           await fs.writeFile(
@@ -71,50 +71,38 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
       isChinese: false,
     };
 
-    const rejectedRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'blocked0001', title: 'Blocked Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: enTrack,
-      }),
+    const rejectedRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'blocked0001', title: 'Blocked Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: enTrack,
     });
     expect(rejectedRes.status).toBe(400);
     const errBody = await readJson(rejectedRes, isApiErrorResponse);
     expect(errBody.code).toBe('MISSING_DEEPSEEK_API_KEY');
     expect(errBody.error).toContain('DeepSeek API Key');
     expect(errBody.error).toContain('设置');
-    expect(fakeYtDlp.calls).toHaveLength(0);
+    expect(fakeYtDlp.calls.filter((call) => call.action === 'download')).toHaveLength(0);
 
-    const zhRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'zhOnly00001', title: 'Chinese Only Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: {
-          id: 'manual:zh-Hans',
-          languageCode: 'zh-Hans',
-          languageName: '简体中文 (zh-Hans)',
-          origin: 'manual',
-          isChinese: true,
-        },
-      }),
+    const zhRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'zhOnly00001', title: 'Chinese Only Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: {
+        id: 'manual:zh-Hans',
+        languageCode: 'zh-Hans',
+        languageName: '简体中文 (zh-Hans)',
+        origin: 'manual',
+        isChinese: true,
+      },
     });
-    expect(zhRes.status).toBe(201);
+    expect(zhRes.status).toBe(200);
     const zhJob = await readJson(zhRes, isJob);
 
-    const noSubRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'noSub000002', title: 'No Subtitle Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const noSubRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'noSub000002', title: 'No Subtitle Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
-    expect(noSubRes.status).toBe(201);
+    expect(noSubRes.status).toBe(200);
     const noSubJob = await readJson(noSubRes, isJob);
 
     await waitForCondition(async () => {
@@ -196,25 +184,21 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     await sse.ready;
 
     try {
-      const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({
-            videoId: 'autoEn00001',
-            title: 'Auto: Subtitles <Test>?',
-          }),
-          qualityHeight: 1080,
-          subtitleTrack: {
-            id: 'auto:en',
-            languageCode: 'en',
-            languageName: '英语 (en)',
-            origin: 'auto',
-            isChinese: false,
-          },
+      const res = await postDownload(harness, {
+        video: makeSourceVideo({
+          videoId: 'autoEn00001',
+          title: 'Auto: Subtitles <Test>?',
         }),
+        qualityHeight: 1080,
+        subtitleTrack: {
+          id: 'auto:en',
+          languageCode: 'en',
+          languageName: '英语 (en)',
+          origin: 'auto',
+          isChinese: false,
+        },
       });
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
       const created = await readJson(res, isJob);
 
       await waitForCondition(async () => {
@@ -303,20 +287,16 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     });
 
     const job = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'badKey00001', title: 'Bad Key' }),
-          qualityHeight: 720,
-          subtitleTrack: {
-            id: 'manual:en',
-            languageCode: 'en',
-            languageName: '英语 (en)',
-            origin: 'manual',
-            isChinese: false,
-          },
-        }),
+      await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'badKey00001', title: 'Bad Key' }),
+        qualityHeight: 720,
+        subtitleTrack: {
+          id: 'manual:en',
+          languageCode: 'en',
+          languageName: '英语 (en)',
+          origin: 'manual',
+          isChinese: false,
+        },
       }),
       isJob,
     );
@@ -350,20 +330,16 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
     });
 
     const job = await readJson(
-      await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({ videoId: 'preFail0001', title: 'Pre-analysis Fails' }),
-          qualityHeight: 720,
-          subtitleTrack: {
-            id: 'manual:en',
-            languageCode: 'en',
-            languageName: '英语 (en)',
-            origin: 'manual',
-            isChinese: false,
-          },
-        }),
+      await postDownload(harness, {
+        video: makeSourceVideo({ videoId: 'preFail0001', title: 'Pre-analysis Fails' }),
+        qualityHeight: 720,
+        subtitleTrack: {
+          id: 'manual:en',
+          languageCode: 'en',
+          languageName: '英语 (en)',
+          origin: 'manual',
+          isChinese: false,
+        },
       }),
       isJob,
     );
@@ -415,34 +391,30 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
         body: JSON.stringify({ deepseek: { apiKey: 'sk-valid-key', baseUrl: stub.baseUrl } }),
       });
 
-      const res = await fetch(`${harness.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo({
-            videoId: 'orient00001',
-            qualities: [
-              {
-                height: 1080,
-                orientation,
-                label: '1080p',
-                fps: 30,
-                estimatedSizeBytes: null,
-                estimatedSizeText: null,
-              },
-            ],
-          }),
-          qualityHeight: 1080,
-          subtitleTrack: {
-            id: 'manual:en',
-            languageCode: 'en',
-            languageName: 'English',
-            origin: 'manual',
-            isChinese: false,
-          },
+      const res = await postDownload(harness, {
+        video: makeSourceVideo({
+          videoId: 'orient00001',
+          qualities: [
+            {
+              height: 1080,
+              orientation,
+              label: '1080p',
+              fps: 30,
+              estimatedSizeBytes: null,
+              estimatedSizeText: null,
+            },
+          ],
         }),
+        qualityHeight: 1080,
+        subtitleTrack: {
+          id: 'manual:en',
+          languageCode: 'en',
+          languageName: 'English',
+          origin: 'manual',
+          isChinese: false,
+        },
       });
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
       const created = await readJson(res, isJob);
       expect(created.orientation).toBe(orientation);
 

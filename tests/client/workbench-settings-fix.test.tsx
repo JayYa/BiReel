@@ -80,7 +80,7 @@ describe('Workbench: 前往设置 follows the error code, not the message wordin
     await fs.writeFile(notADirectory, 'file', 'utf8');
     await saveSettings(backend, { defaultDownloadDir: notADirectory });
     const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {
-      if (req.method !== 'POST' || req.url !== '/api/jobs') return false;
+      if (req.method !== 'POST' || !req.url?.endsWith('/start-download')) return false;
       relayWithRewrittenMessage(backend.baseUrl, req, res, '默认下载目录不可用。');
       return true;
     });

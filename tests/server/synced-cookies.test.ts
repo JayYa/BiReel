@@ -1,13 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isApiErrorResponse, isCookiesTestResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
+import { isCookiesTestResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { createHostPlatform } from '../../src/server/hostPlatform.js';
 import { companionExtensionOrigin, LOGIN_COOKIES, pushCookies } from '../helpers/companionExtension.js';
 import { readJson } from '../helpers/narrow.js';
 import type { PushedCookie } from '../../src/server/settings/index.js';
 import { createFakeClock } from '../helpers/fakeClock.js';
-import { createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
+import { inspectJob, createDownloadJob, waitForJob } from '../helpers/downloadJobs.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
@@ -161,11 +161,7 @@ describe('extension Cookie Source', () => {
     await pushCookies(app.baseUrl, LOGIN_COOKIES, await companionExtensionOrigin());
     const syncedFile = path.join(app.dataDir, 'synced-cookies.txt');
 
-    const inspect = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
+    const inspect = await inspectJob(app.baseUrl, 'https://youtu.be/dQw4w9WgXcQ');
     const test = await readJson(
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
@@ -175,7 +171,7 @@ describe('extension Cookie Source', () => {
       isCookiesTestResponse,
     );
 
-    expect(inspect.status).toBe(200);
+    expect(inspect.status).toBe('inspected');
     expect(ytDlp.calls.find((call) => call.action === 'inspect')?.cookies).toMatchObject({
       kind: 'file',
       path: syncedFile,
@@ -191,11 +187,7 @@ describe('extension Cookie Source', () => {
     const ytDlp = createFakeYtDlp({ inspect: () => ({ json: { id: 'dQw4w9WgXcQ' } }) });
     const app = await startExtensionModeApp({ fakeYtDlp: ytDlp });
 
-    const inspect = await fetch(`${app.baseUrl}/api/videos/inspect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
-    });
+    const inspect = await inspectJob(app.baseUrl, 'https://youtu.be/dQw4w9WgXcQ');
     const test = await readJson(
       await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
         method: 'POST',
@@ -204,16 +196,12 @@ describe('extension Cookie Source', () => {
       }),
       isCookiesTestResponse,
     );
-    const job = await createDownloadJob(app.baseUrl);
-    const failed = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
-
-    expect(inspect.status).toBe(409);
-    expect((await readJson(inspect, isApiErrorResponse)).error).toContain('配套扩展');
+    expect(inspect.status).toBe('inspection_failed');
     expect(test).toMatchObject({ ok: false, mode: 'extension', failure: { kind: 'synced_cookies_missing' } });
     if (test.ok) throw new Error('cookie test unexpectedly succeeded');
     expect(test.failure.message).toContain('配套扩展');
     expect(test.failure.hint).toContain('立即同步');
-    expect(failed.errorMessage).toContain('配套扩展');
+    expect(inspect.errorMessage).toContain('配套扩展');
     expect(ytDlp.calls.filter((call) => call.action === 'inspect' || call.action === 'cookieTest')).toHaveLength(0);
     expect(ytDlp.calls.filter((call) => call.action === 'download')).toHaveLength(0);
   });
@@ -230,7 +218,7 @@ describe('extension Cookie Source', () => {
     });
     const origin = await companionExtensionOrigin();
     await pushCookies(app.baseUrl, LOGIN_COOKIES, origin);
-    const job = await createDownloadJob(app.baseUrl);
+    const job = await createDownloadJob(app);
     const expired = await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
     expect(expired.errorMessage).toMatch(/重新登录 YouTube.*「立即同步」/);
 
@@ -239,9 +227,9 @@ describe('extension Cookie Source', () => {
     expect(retry.status).toBe(200);
     await waitForJob(app.baseUrl, job.id, (current) => current.status === 'download_failed');
 
-    expect(cookiesSeenByYtDlp).toHaveLength(2);
+    expect(cookiesSeenByYtDlp).toHaveLength(3);
     expect(cookiesSeenByYtDlp[0]).toContain('sid-v1');
-    expect(cookiesSeenByYtDlp[1]).toContain('sid-v2');
-    expect(cookiesSeenByYtDlp[1]).not.toContain('sid-v1');
+    expect(cookiesSeenByYtDlp[2]).toContain('sid-v2');
+    expect(cookiesSeenByYtDlp[2]).not.toContain('sid-v1');
   });
 });

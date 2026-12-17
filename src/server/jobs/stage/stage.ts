@@ -17,13 +17,14 @@ export interface StageWorkHandle<Progress> {
 }
 
 export interface StageTransitions<Progress, Outcome> {
-  progress: (job: Job, progress: Progress) => StageTransition;
+  progress: ((job: Job, progress: Progress) => StageTransition) | null;
   settle: (job: Job, outcome: Outcome, now: string) => StageTransition;
 }
 
 export interface StageDefinition<EnqueueOptions, Progress, Outcome> {
   name: string;
-  runningStatus: Extract<JobStatus, 'downloading' | 'translating'>;
+  concurrency: number;
+  runningStatus: Extract<JobStatus, 'inspecting' | 'downloading' | 'translating'>;
   transitions: StageTransitions<Progress, Outcome>;
   begin(job: Job): Promise<GatheredStageTransition>;
   work(job: Job, handle: StageWorkHandle<Progress>, options: EnqueueOptions): Promise<Outcome | 'stopped'>;
@@ -57,8 +58,8 @@ interface ActiveRun {
   promise: Promise<void>;
 }
 
-function isRunning(run: ActiveRun | null, jobId: string): boolean {
-  return run?.jobId === jobId && !run.controller.signal.aborted;
+function isRunning(run: ActiveRun, jobId: string): boolean {
+  return run.jobId === jobId && !run.controller.signal.aborted;
 }
 
 function waitBounded(clock: Clock, promise: Promise<unknown> | null): Promise<void> {
@@ -83,8 +84,8 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
   const { name, runningStatus, transitions, onCancelled } = definition;
   const { jobLedger, clock, onSettled } = options;
   const queue: QueuedRun<EnqueueOptions>[] = [];
-  let active: ActiveRun | null = null;
-  let pumping = false;
+  const active = new Set<ActiveRun>();
+  const concurrency = definition.concurrency;
   let shuttingDown = false;
 
   const runJob = async (initialJob: Job, enqueued: EnqueueOptions, signal: AbortSignal): Promise<void> => {
@@ -104,7 +105,8 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
       signal,
       stopped,
       progress: (progress) => {
-        commit((current) => transitions.progress(current, progress)).catch(() => {});
+        const report = transitions.progress;
+        if (report) commit((current) => report(current, progress)).catch(() => {});
       },
     };
     let outcome: Outcome | 'stopped';
@@ -138,42 +140,28 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
     }
   };
 
-  const pump = async (): Promise<void> => {
-    if (shuttingDown || pumping) {
-      return;
+  const pump = (): void => {
+    while (!shuttingDown && active.size < concurrency) {
+      const next = queue.shift();
+      if (!next) return;
+      const controller = new AbortController();
+      const run: ActiveRun = {
+        jobId: next.jobId,
+        controller,
+        promise: executeOne(next, controller.signal).finally(() => {
+          active.delete(run);
+          pump();
+        }),
+      };
+      active.add(run);
     }
-    pumping = true;
-    try {
-      let next: QueuedRun<EnqueueOptions> | undefined;
-      while (!shuttingDown && (next = queue.shift()) !== undefined) {
-        const controller = new AbortController();
-        const promise: Promise<void> = executeOne(next, controller.signal).finally(() => {
-          if (active?.promise === promise) {
-            active = null;
-          }
-        });
-        active = { jobId: next.jobId, controller, promise };
-        await promise;
-      }
-    } finally {
-      pumping = false;
-      if (!shuttingDown && queue.length > 0) {
-        pump().catch(() => undefined);
-      }
-    }
-  };
-
-  const abortActive = (): Promise<void> | null => {
-    if (!active) {
-      return null;
-    }
-    active.controller.abort();
-    return active.promise;
   };
 
   const abortJob = (jobId: string): Promise<void> | null => {
-    if (active?.jobId === jobId) {
-      return abortActive();
+    const current = [...active].find((run) => isRunning(run, jobId));
+    if (current) {
+      current.controller.abort();
+      return current.promise;
     }
     const queuedIdx = queue.findIndex((run) => run.jobId === jobId);
     if (queuedIdx !== -1) {
@@ -190,10 +178,10 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
       const queued = queue.find((run) => run.jobId === jobId);
       if (queued) {
         queued.options = enqueueOptions;
-      } else if (!isRunning(active, jobId)) {
+      } else if (![...active].some((run) => isRunning(run, jobId))) {
         queue.push({ jobId, options: enqueueOptions });
       }
-      pump().catch(() => undefined);
+      pump();
     },
     cancel: async (jobId) => {
       await waitBounded(clock, abortJob(jobId));
@@ -205,7 +193,8 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
     shutdown: async () => {
       shuttingDown = true;
       queue.length = 0;
-      await abortActive();
+      for (const run of active) run.controller.abort();
+      await Promise.all([...active].map((run) => run.promise));
     },
   };
 }

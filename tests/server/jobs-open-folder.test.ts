@@ -26,7 +26,7 @@ describe('Job lifecycle: open Video Folder (integration)', () => {
     });
     harnesses.push(harness);
 
-    const created = await createDownloadJob(harness.baseUrl);
+    const created = await createDownloadJob(harness);
     const failed = await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
     const folder = failed.output.videoFolder;
 
@@ -52,7 +52,7 @@ describe('Job lifecycle: open Video Folder (integration)', () => {
       }),
     });
     harnesses.push(harness);
-    const created = await createDownloadJob(harness.baseUrl);
+    const created = await createDownloadJob(harness);
     const failed = await waitForJob(harness.baseUrl, created.id, (job) => job.status === 'download_failed');
 
     const held = holdFsCallFor('stat', failed.output.videoFolder);

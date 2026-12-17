@@ -17,7 +17,10 @@ import { chooseOption } from '../helpers/uiSelect.js';
 const noApiKeySettings = makeUnconfiguredTranslationSettings();
 
 async function renderInspectedCard(video: SourceVideo, settings: PublicSettings = makeSettings()) {
-  const harness = await loadedStore({ settings });
+  const harness = await loadedStore({
+    settings,
+    jobs: { jobs: [{ ...makeJob('job-vpc-1', 'inspected', 1), sourceVideo: video }], revision: 1 },
+  });
   const onNavigateSettings = vi.fn<() => void>();
   const user = userEvent.setup();
   render(
@@ -28,10 +31,6 @@ async function renderInspectedCard(video: SourceVideo, settings: PublicSettings 
     </ApiClientProvider>,
   );
 
-  await user.type(await screen.findByLabelText('YouTube 视频链接'), video.canonicalUrl);
-  await user.click(screen.getByRole('button', { name: '解析' }));
-  await waitFor(() => expect(harness.api.inspectVideo.calls).toHaveLength(1));
-  harness.api.inspectVideo.last().resolve(video);
   await screen.findByRole('region', { name: '视频解析预览' });
 
   return { ...harness, user, onNavigateSettings };
@@ -45,7 +44,7 @@ function subtitleSelect() {
   return screen.getByRole('combobox', { name: '字幕轨道' });
 }
 
-describe('VideoPreviewCard', () => {
+describe('Configuring an inspected Job', () => {
   afterEach(() => {
     cleanup();
   });
@@ -77,7 +76,7 @@ describe('VideoPreviewCard', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('无法翻译非中文字幕');
-    expect(api.createJob.calls).toHaveLength(0);
+    expect(api.startDownload.calls).toHaveLength(0);
     await user.click(within(alert).getByRole('button', { name: '前往设置' }));
     expect(onNavigateSettings).toHaveBeenCalledOnce();
 
@@ -85,10 +84,10 @@ describe('VideoPreviewCard', () => {
     expect(screen.queryByRole('alert')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
-    await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
-    expect(api.createJob.last().args[0]).toMatchObject({
+    await waitFor(() => expect(api.startDownload.calls).toHaveLength(1));
+    expect(api.startDownload.last().args[1]).toMatchObject({
       qualityHeight: 1080,
-      subtitleTrack: { id: 'auto:zh-Hans' },
+      subtitleTrackId: 'auto:zh-Hans',
     });
   });
 
@@ -102,16 +101,26 @@ describe('VideoPreviewCard', () => {
     expect(screen.queryByRole('alert')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
-    await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
-    expect(api.createJob.last().args[0]).toMatchObject({ subtitleTrack: null });
+    await waitFor(() => expect(api.startDownload.calls).toHaveLength(1));
+    expect(api.startDownload.last().args[1]).toMatchObject({ subtitleTrackId: null });
   });
 
-  it('shows a createJob failure and clears it when the Video Quality or Subtitle Track changes', async () => {
+  it('ignores a late download error after the Video Quality changes', async () => {
+    const { api, user } = await renderInspectedCard(makeSourceVideo());
+    const start = screen.getByRole('button', { name: '开始下载' });
+    await user.click(start);
+    await chooseOption(user, qualitySelect(), /720p/);
+    api.startDownload.last().reject(new Error('下载目录不可写'));
+    await waitFor(() => expect(start).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a download failure and clears it when the Video Quality or Subtitle Track changes', async () => {
     const { api, user } = await renderInspectedCard(makeSourceVideo());
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
-    await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
-    api.createJob.last().reject(new Error('下载目录不可写'));
+    await waitFor(() => expect(api.startDownload.calls).toHaveLength(1));
+    api.startDownload.last().reject(new Error('下载目录不可写'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('下载目录不可写');
     expect(screen.getByRole('region', { name: '视频解析预览' })).toBeInTheDocument();
@@ -120,15 +129,15 @@ describe('VideoPreviewCard', () => {
     expect(screen.queryByRole('alert')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
-    await waitFor(() => expect(api.createJob.calls).toHaveLength(2));
-    api.createJob.last().reject(new Error('下载目录不可写'));
+    await waitFor(() => expect(api.startDownload.calls).toHaveLength(2));
+    api.startDownload.last().reject(new Error('下载目录不可写'));
     await screen.findByRole('alert');
 
     await chooseOption(user, subtitleSelect(), /中文（简体）/);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('creates the Job with the chosen Video Quality and Subtitle Track and clears the preview', async () => {
+  it('starts the existing Job with the chosen Video Quality and Subtitle Track and clears the preview', async () => {
     const video = makeSourceVideo();
     const { api, user } = await renderInspectedCard(video);
 
@@ -136,9 +145,9 @@ describe('VideoPreviewCard', () => {
     await chooseOption(user, subtitleSelect(), '不下载字幕（仅下载视频）');
     await user.click(screen.getByRole('button', { name: '开始下载' }));
 
-    await waitFor(() => expect(api.createJob.calls).toHaveLength(1));
-    expect(api.createJob.last().args[0]).toEqual({ video, qualityHeight: 720, subtitleTrack: null });
-    api.createJob.last().resolve(makeJob('job-vpc-1', 'queued_download', 1));
+    await waitFor(() => expect(api.startDownload.calls).toHaveLength(1));
+    expect(api.startDownload.last().args[1]).toEqual({ qualityHeight: 720, subtitleTrackId: null });
+    api.startDownload.last().resolve(makeJob('job-vpc-1', 'queued_download', 2));
     await waitFor(() => expect(screen.queryByRole('region', { name: '视频解析预览' })).toBeNull());
   });
 });

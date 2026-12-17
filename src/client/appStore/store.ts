@@ -3,6 +3,7 @@ import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
   CreateJobRequest,
+  StartDownloadRequest,
   EnvironmentCheckResult,
   Job,
   JobSseEvent,
@@ -24,7 +25,9 @@ export type AppStoreApi = Pick<
   | 'markCookieMigrationNoticeSeen'
   | 'fetchJobs'
   | 'createJob'
+  | 'startDownload'
   | 'cancelJob'
+  | 'retryJobInspection'
   | 'retryJobDownload'
   | 'retryJobTranslation'
   | 'deleteJob'
@@ -58,7 +61,8 @@ export interface AppStore {
   recheckEnvironmentCheckUncached: () => Promise<RecheckOutcome>;
   saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
-  createJob: (request: CreateJobRequest) => Promise<Job>;
+  createJob: (request: CreateJobRequest, inspection?: Job) => Promise<Job>;
+  startDownload(jobId: string, request: StartDownloadRequest): Promise<Job>;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
   clearJobCommandError: (jobId: string) => void;
   deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
@@ -81,6 +85,7 @@ function messageOf(err: unknown, fallback: string): string {
 }
 
 export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSource }: AppStoreOptions): AppStore {
+  const cancellations = new Map<string, Promise<JobListInput | null>>();
   const listeners = new Set<() => void>();
   let snapshot: AppStoreSnapshot = {
     settings: null,
@@ -194,20 +199,36 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     saveSettings: savedSettings.save,
     acknowledgeCookieMigrationNotice: savedSettings.acknowledgeCookieMigrationNotice,
 
-    async createJob(request) {
+    async createJob(request, inspection) {
+      if (inspection) {
+        const cancellation = cancellations.get(inspection.id);
+        if (cancellation) await cancellation;
+        else if (inspection.status !== 'inspection_failed') return inspection;
+        setJobCommandError(inspection.id, null);
+      }
       const created = await api.createJob(request);
+      applyJobInput({ type: 'job', job: created });
+      return created;
+    },
+    async startDownload(jobId, request) {
+      const created = await api.startDownload(jobId, request);
       applyJobInput({ type: 'job', job: created });
       return created;
     },
 
     async runJobCommand(jobId, command) {
+      if (command === 'cancel' && cancellations.has(jobId)) return;
       setJobCommandError(jobId, null);
       const { execute, fallbackError } = EXECUTABLE_JOB_COMMANDS[command];
       try {
-        const input = await execute(api, jobId);
+        const operation = execute(api, jobId);
+        if (command === 'cancel') cancellations.set(jobId, operation);
+        const input = await operation;
         if (input) applyJobInput(input);
       } catch (err) {
         setJobCommandError(jobId, errorNotice(err, fallbackError));
+      } finally {
+        if (command === 'cancel') cancellations.delete(jobId);
       }
     },
 

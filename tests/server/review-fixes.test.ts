@@ -1,3 +1,4 @@
+import { postDownload, inspectJob } from '../helpers/downloadJobs.js';
 import fs from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
@@ -59,9 +60,7 @@ describe('Code review regression tests (Standards + Spec)', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        video: makeSourceVideo({ canonicalUrl: '--exec=calc.exe' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
+        url: '--exec=calc.exe',
       }),
     });
     expect(flagUrlRes.status).toBe(400);
@@ -70,45 +69,32 @@ describe('Code review regression tests (Standards + Spec)', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        video: makeSourceVideo({ canonicalUrl: 'https://evil.example.com/watch?v=dQw4w9WgXcQ' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
+        url: 'https://evil.example.com/watch?v=dQw4w9WgXcQ',
       }),
     });
     expect(evilHostRes.status).toBe(400);
 
-    for (const badLang of ['--exec', '-o', 'en;whoami', 'en/../../etc', 'en us']) {
-      const badLangRes = await fetch(`${app.baseUrl}/api/jobs`, {
+    fakeYtDlp.on('inspect', () => ({
+      json: {
+        id: 'safeUrl0001',
+        title: 'Safe',
+        subtitles: { '--exec': [{ ext: 'vtt' }] },
+        formats: [{ format_id: '137', height: 1080, vcodec: 'avc1', ext: 'mp4' }],
+      },
+    }));
+    const ready = await inspectJob(app.baseUrl, 'https://youtu.be/safeUrl0001?list=PLignored');
+    expect(ready.sourceVideo?.subtitleTracks).toEqual([]);
+    const start = (subtitleTrackId: string | null) =>
+      fetch(app.baseUrl + '/api/jobs/' + ready.id + '/start-download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video: makeSourceVideo(),
-          qualityHeight: 1080,
-          subtitleTrack: {
-            id: `manual:${badLang}`,
-            languageCode: badLang,
-            languageName: badLang,
-            origin: 'manual',
-            isChinese: true,
-          },
-        }),
+        body: JSON.stringify({ qualityHeight: 1080, subtitleTrackId }),
       });
-      expect(badLangRes.status).toBe(400);
+    for (const badLang of ['--exec', '-o', 'en;whoami', 'en/../../etc', 'en us']) {
+      expect((await start('manual:' + badLang)).status).toBe(400);
     }
-
-    const validRes = await fetch(`${app.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({
-          videoId: 'safeUrl0001',
-          canonicalUrl: 'https://youtu.be/safeUrl0001?list=PLignored',
-        }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
-    });
-    expect(validRes.status).toBe(201);
+    const validRes = await start(null);
+    expect(validRes.status).toBe(200);
     const created = await readJson(validRes, isJob);
     expect(created.canonicalUrl).toBe('https://www.youtube.com/watch?v=safeUrl0001');
 
@@ -134,41 +120,33 @@ describe('Code review regression tests (Standards + Spec)', () => {
     const app = await createTestApp({ fakeYtDlp });
     harnesses.push(app);
 
-    const spoofedEnRes = await fetch(`${app.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'spoofEn0001' }),
-        qualityHeight: 1080,
-        subtitleTrack: {
-          id: 'manual:en',
-          languageCode: 'en',
-          languageName: '英语 (en)',
-          origin: 'manual',
-          isChinese: true,
-        },
-      }),
+    const spoofedEnRes = await postDownload(app, {
+      video: makeSourceVideo({ videoId: 'spoofEn0001' }),
+      qualityHeight: 1080,
+      subtitleTrack: {
+        id: 'manual:en',
+        languageCode: 'en',
+        languageName: '英语 (en)',
+        origin: 'manual',
+        isChinese: true,
+      },
     });
     expect(spoofedEnRes.status).toBe(400);
     const spoofedErr = await readJson(spoofedEnRes, isApiErrorResponse);
     expect(spoofedErr.code).toBe('MISSING_DEEPSEEK_API_KEY');
 
-    const spoofedZhRes = await fetch(`${app.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'spoofZh0002', title: 'Chinese Spoof Test' }),
-        qualityHeight: 1080,
-        subtitleTrack: {
-          id: 'manual:zh-Hans',
-          languageCode: 'zh-Hans',
-          languageName: '简体中文 (zh-Hans)',
-          origin: 'manual',
-          isChinese: false,
-        },
-      }),
+    const spoofedZhRes = await postDownload(app, {
+      video: makeSourceVideo({ videoId: 'spoofZh0002', title: 'Chinese Spoof Test' }),
+      qualityHeight: 1080,
+      subtitleTrack: {
+        id: 'manual:zh-Hans',
+        languageCode: 'zh-Hans',
+        languageName: '简体中文 (zh-Hans)',
+        origin: 'manual',
+        isChinese: false,
+      },
     });
-    expect(spoofedZhRes.status).toBe(201);
+    expect(spoofedZhRes.status).toBe(200);
     const createdZh = await readJson(spoofedZhRes, isJob);
     expect(createdZh.subtitleTrack?.isChinese).toBe(true);
 

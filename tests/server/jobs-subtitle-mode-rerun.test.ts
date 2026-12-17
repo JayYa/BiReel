@@ -4,7 +4,7 @@ import type { Job, SubtitleTrack } from '../../src/shared/types.js';
 import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { readJson } from '../helpers/narrow.js';
-import { makeDownloadSourceVideo } from '../helpers/downloadJobs.js';
+import { postDownload, makeDownloadSourceVideo } from '../helpers/downloadJobs.js';
 import {
   createDeepSeekStubServer,
   createTestApp,
@@ -84,12 +84,8 @@ describe('Video Folder contents across Subtitle Track re-runs', () => {
     const video = makeDownloadSourceVideo({ videoId: 'rerunSub001', title: 'Mode Switch Video' });
 
     const submitAndWait = async (subtitleTrack: SubtitleTrack | null): Promise<Job> => {
-      const res = await fetch(`${app.baseUrl}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack }),
-      });
-      expect(res.status).toBe(201);
+      const res = await postDownload(app, { video, qualityHeight: 1080, subtitleTrack });
+      expect(res.status).toBe(200);
       const created = await readJson(res, isJob);
       await waitForCondition(async () => {
         const list = await readJson(await fetch(`${app.baseUrl}/api/jobs`), isJobsListResponse);

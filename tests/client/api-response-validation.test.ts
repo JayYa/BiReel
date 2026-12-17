@@ -38,7 +38,7 @@ describe('API client response validation', () => {
     const baseUrl = await startStubServer(502, { error: '解析失败', failure: { kind: 'not-a-kind' } });
 
     const error: unknown = await createApiClient(baseUrl)
-      .inspectVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+      .createJob({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
       .catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(ApiRequestError);

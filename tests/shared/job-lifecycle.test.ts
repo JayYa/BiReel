@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cancelTransition, deleteTransition, isActiveJob } from '../../src/shared/jobLifecycle.js';
+import {
+  retryInspectionTransition,
+  beginInspectionTransition,
+  inspectionOutcomeTransition,
+  cancelInspectionTransition,
+  cancelTransition,
+  deleteTransition,
+  isActiveJob,
+} from '../../src/shared/jobLifecycle.js';
 import type { Job, JobStatus } from '../../src/shared/types.js';
 import { ACTIVE_JOB_STATUSES, FINISHED_JOB_STATUSES } from '../helpers/jobStatuses.js';
 
@@ -54,6 +62,36 @@ describe('Job lifecycle', () => {
     expect(isActiveJob(makeJob(status))).toBe(false);
   });
 
+  it.each(['queued_inspection', 'inspecting'] as const)('does not turn %s into a cancelled download', (status) => {
+    expect(cancelInspectionTransition(makeJob(status))).toEqual({ ok: true, job: makeJob(status) });
+    expect(cancelInspectionTransition(makeJob('inspected')).ok).toBe(false);
+    expect(cancelTransition(makeJob(status))).toMatchObject({ ok: false, code: 'JOB_NOT_CANCELLABLE' });
+  });
+  it('requeues only failed inspections and clears the earlier failure', () => {
+    const job = makeJob('inspection_failed');
+    expect(retryInspectionTransition(job)).toEqual({
+      ok: true,
+      job: { ...job, status: 'queued_inspection', errorMessage: null },
+    });
+    expect(retryInspectionTransition(makeJob('inspected'))).toMatchObject({
+      ok: false,
+      code: 'JOB_RETRY_INSPECTION_NOT_ALLOWED',
+    });
+  });
+  it('only accepts inspection work and outcomes in their respective states', () => {
+    const queued = makeJob('queued_inspection');
+    const running = makeJob('inspecting');
+    expect(beginInspectionTransition(queued)).toMatchObject({ ok: true, job: running });
+    expect(beginInspectionTransition(running)).toMatchObject({ ok: false, code: 'JOB_NOT_QUEUED_FOR_INSPECTION' });
+    expect(inspectionOutcomeTransition(queued, { errorMessage: 'failed', failure: undefined })).toMatchObject({
+      ok: false,
+      code: 'JOB_NOT_INSPECTING',
+    });
+    expect(inspectionOutcomeTransition(running, { errorMessage: 'failed', failure: undefined })).toMatchObject({
+      ok: true,
+      job: { status: 'inspection_failed', errorMessage: 'failed' },
+    });
+  });
   it('cancelling a downloading Job yields a cancelled Job with the error cleared', () => {
     expect(cancelTransition(makeJob('downloading'))).toEqual({
       ok: true,

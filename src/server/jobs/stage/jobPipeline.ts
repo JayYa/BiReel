@@ -1,10 +1,17 @@
-import { cancelTransition, type JobCommandRejection } from '../../../shared/jobLifecycle.js';
+import {
+  beginInspectionTransition,
+  inspectionOutcomeTransition,
+  type InspectionOutcome,
+  cancelInspectionTransition,
+  cancelTransition,
+  type JobCommandRejection,
+} from '../../../shared/jobLifecycle.js';
 import type { Clock } from '../../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
 import type { ConfigReader, JobPreconditions } from '../jobPreconditions.js';
 import type { SubtitleFontFiles } from '../../subtitles/index.js';
 import type { VideoFolders } from '../../videoFolder/index.js';
-import type { YtDlp } from '../../ytDlp/index.js';
+import { YtDlpError, type YtDlp } from '../../ytDlp/index.js';
 import { downloadStageDefinition, type DownloadEnqueueOptions } from './downloadStage.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
@@ -22,17 +29,38 @@ export interface JobPipelineOptions {
 }
 
 export interface JobPipeline {
+  isCancellingInspection(jobId: string): boolean;
+  enqueueInspection(jobId: string): void;
   enqueueDownload(jobId: string, options: DownloadEnqueueOptions): void;
   enqueueTranslation(jobId: string): void;
-  cancel(jobId: string): Promise<JobLedgerWrite<JobCommandRejection>>;
+  cancel(jobId: string): Promise<JobLedgerWrite<JobCommandRejection> | { kind: 'removed' }>;
   shutdown(): Promise<void>;
 }
 
 export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   const { jobLedger, settingsStore, preconditions, ytDlp, videoFolders, clock, loadSubtitleFonts } = options;
   const cancelling = new Map<string, number>();
+  const inspectionStops = new Map<string, Promise<void>>();
   const heldHandOffs = new Set<string>();
 
+  const inspectionStage = createStage<void, never, InspectionOutcome>(
+    {
+      name: '解析',
+      concurrency: 3,
+      runningStatus: 'inspecting',
+      begin: async () => beginInspectionTransition,
+      transitions: { progress: null, settle: inspectionOutcomeTransition },
+      work: async (job, { signal }) => ({
+        video: await ytDlp.inspect(job.originalUrl ?? job.canonicalUrl, { signal }),
+      }),
+      failureOutcome: (err) => ({
+        errorMessage: err instanceof Error ? err.message : String(err),
+        failure: err instanceof YtDlpError ? err.failure : undefined,
+      }),
+      onCancelled: async () => {},
+    },
+    { jobLedger, clock, onSettled: () => {} },
+  );
   const translationStage = createStage(
     translationStageDefinition({ settingsStore, preconditions, clock, videoFolders, loadSubtitleFonts }),
     { jobLedger, clock, onSettled: () => {} },
@@ -53,6 +81,8 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   });
 
   return {
+    isCancellingInspection: (id) => inspectionStops.has(id),
+    enqueueInspection: (jobId) => inspectionStage.enqueue(jobId),
     enqueueDownload: (jobId, enqueueOptions) => {
       downloadStage.enqueue(jobId, enqueueOptions);
     },
@@ -63,6 +93,17 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
       const current = await jobLedger.getById(jobId);
       if (!current) {
         return { kind: 'not_found' };
+      }
+      if (cancelInspectionTransition(current).ok) {
+        const stop = inspectionStops.get(jobId) ?? inspectionStage.cancel(jobId);
+        inspectionStops.set(jobId, stop);
+        try {
+          await stop;
+          const result = await jobLedger.remove(jobId, cancelInspectionTransition);
+          return result.kind === 'applied' ? { kind: 'removed' } : result;
+        } finally {
+          inspectionStops.delete(jobId);
+        }
       }
       const precheck = cancelTransition(current);
       if (!precheck.ok) {
@@ -87,7 +128,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
       }
     },
     shutdown: async () => {
-      await Promise.all([downloadStage.shutdown(), translationStage.shutdown()]);
+      await Promise.all([inspectionStage.shutdown(), downloadStage.shutdown(), translationStage.shutdown()]);
     },
   };
 }

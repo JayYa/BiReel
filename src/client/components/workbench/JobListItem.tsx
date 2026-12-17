@@ -1,3 +1,5 @@
+import { VideoPreviewCard } from './VideoPreviewCard.js';
+
 import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack, ProgressValue } from '@ui-sdk/react/progress';
 import {
@@ -47,6 +49,42 @@ export function JobListItem({
   onNavigateSettings,
 }: JobListItemProps) {
   const view = projectJobItem(job, translationConfigured, commandError);
+  if (view.layout === 'inspection') {
+    if (view.video)
+      return (
+        <VideoPreviewCard
+          jobId={job.id}
+          video={view.video}
+          commandError={view.notice}
+          onRemove={() => onRun('deleteInspectionJob')}
+          onNavigateSettings={onNavigateSettings}
+        />
+      );
+    const { tone } = view;
+    return (
+      <article aria-label={view.title} className="job" data-tone={tone}>
+        <span className="job-thumb" data-empty="" aria-hidden="true" />
+        <div className="job-body">
+          <div className="job-head">
+            <h3>{view.title}</h3>
+            <StatusLabel tone={tone} label={view.statusLabel} />
+          </div>
+          {view.failure ? (
+            <CommandNotice notice={view.failure} onNavigateSettings={onNavigateSettings} />
+          ) : (
+            view.errorMessage && <p role="alert">{view.errorMessage}</p>
+          )}
+          {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
+          <div className="job-actions">
+            {view.commands.map((command) => (
+              <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
+            ))}
+          </div>
+        </div>
+      </article>
+    );
+  }
+
   return view.layout === 'completed' ? (
     <CompletedJobRow view={view} onRun={onRun} onDelete={onDelete} onNavigateSettings={onNavigateSettings} />
   ) : (
@@ -91,6 +129,7 @@ function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; on
       <p>
         <AlertTriangle aria-hidden="true" />
         <span>{notice.message}</span>
+        {notice.hint && <span>{notice.hint}</span>}
       </p>
       {notice.needsSettingsFix && (
         <Button onClick={onNavigateSettings}>
@@ -104,6 +143,8 @@ function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; on
 
 const COMMAND_ICON = {
   cancel: Ban,
+  deleteInspectionJob: Trash2,
+  retryInspection: RotateCcw,
   retryDownload: RotateCcw,
   retryTranslation: RefreshCw,
   openVideoFolder: FolderOpen,

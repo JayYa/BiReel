@@ -12,7 +12,7 @@ import {
   type TestAppHarness,
 } from '../helpers/testEnv.js';
 import { readJson, required } from '../helpers/narrow.js';
-import { makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
+import { postDownload, makeDownloadSourceVideo as makeSourceVideo } from '../helpers/downloadJobs.js';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDeferred, extractTargetCues, waitForCondition } from '../helpers/translationJobs.js';
 
@@ -57,7 +57,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       fakeYtDlp: createFakeYtDlp({
         download(call, ctx) {
           attemptCount += 1;
-          if (call.url?.includes('zhVid000001')) {
+          if ((call.url ?? call.inspectionSnapshotPath)?.includes('zhVid000001')) {
             return {
               files: {
                 [ctx.outputPath('mkv')]: 'mkv-video-v1',
@@ -65,7 +65,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
               },
             };
           }
-          if (call.url?.includes('enVid000002')) {
+          if ((call.url ?? call.inspectionSnapshotPath)?.includes('enVid000002')) {
             return {
               files: {
                 [ctx.outputPath('mp4')]: 'mp4-video-en',
@@ -93,19 +93,15 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       origin: 'manual',
       isChinese: true,
     };
-    const zhRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({
-          videoId: 'zhVid000001',
-          title: 'Design: Patterns / Part 1?',
-        }),
-        qualityHeight: 1080,
-        subtitleTrack: zhTrack,
+    const zhRes = await postDownload(harness, {
+      video: makeSourceVideo({
+        videoId: 'zhVid000001',
+        title: 'Design: Patterns / Part 1?',
       }),
+      qualityHeight: 1080,
+      subtitleTrack: zhTrack,
     });
-    expect(zhRes.status).toBe(201);
+    expect(zhRes.status).toBe(200);
     const zhJob = await readJson(zhRes, isJob);
 
     const enTrack: SubtitleTrack = {
@@ -115,19 +111,15 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       origin: 'manual',
       isChinese: false,
     };
-    const enRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({
-          videoId: 'enVid000002',
-          title: 'Rust | Async Deep Dive',
-        }),
-        qualityHeight: 1080,
-        subtitleTrack: enTrack,
+    const enRes = await postDownload(harness, {
+      video: makeSourceVideo({
+        videoId: 'enVid000002',
+        title: 'Rust | Async Deep Dive',
       }),
+      qualityHeight: 1080,
+      subtitleTrack: enTrack,
     });
-    expect(enRes.status).toBe(201);
+    expect(enRes.status).toBe(200);
     const enJob = await readJson(enRes, isJob);
 
     await waitForCondition(async () => {
@@ -163,19 +155,15 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     expect(openRes.status).toBe(200);
     expect(harness.desktopShellCalls.openedFolders).toEqual([zhFolder]);
 
-    const rerunRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({
-          videoId: 'zhVid000001',
-          title: 'Design: Patterns / Part 1?',
-        }),
-        qualityHeight: 720,
-        subtitleTrack: null,
+    const rerunRes = await postDownload(harness, {
+      video: makeSourceVideo({
+        videoId: 'zhVid000001',
+        title: 'Design: Patterns / Part 1?',
       }),
+      qualityHeight: 720,
+      subtitleTrack: null,
     });
-    expect(rerunRes.status).toBe(201);
+    expect(rerunRes.status).toBe(200);
     const rerunJob = await readJson(rerunRes, isJob);
 
     await waitForCondition(async () => {
@@ -203,22 +191,14 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     harnesses.push(harness);
 
     const video = makeSourceVideo({ videoId: 'ovr00000001', title: 'Overwrite Test' });
-    const r1 = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack: null }),
-    });
+    const r1 = await postDownload(harness, { video, qualityHeight: 1080, subtitleTrack: null });
     const j1 = await readJson(r1, isJob);
     await waitForCondition(async () => {
       const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
       return list.jobs.find((j) => j.id === j1.id)?.status === 'completed';
     });
 
-    const r2 = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video, qualityHeight: 1080, subtitleTrack: null }),
-    });
+    const r2 = await postDownload(harness, { video, qualityHeight: 1080, subtitleTrack: null });
     const j2 = await readJson(r2, isJob);
     await waitForCondition(async () => {
       const list = await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse);
@@ -238,10 +218,10 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     const harness = await createTestApp({
       fakeYtDlp: createFakeYtDlp({
         async download(call, ctx) {
-          if (call.url?.includes('failVid0001')) {
+          if ((call.url ?? call.inspectionSnapshotPath)?.includes('failVid0001')) {
             return { exitCode: 1, stderr: 'ERROR: HTTP Error 403: Forbidden' };
           }
-          if (call.url?.includes('doneVid0002')) {
+          if ((call.url ?? call.inspectionSnapshotPath)?.includes('doneVid0002')) {
             return { files: { [ctx.outputPath('mp4')]: 'done-video' } };
           }
           hangStarted.resolve();
@@ -252,25 +232,17 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     });
     harnesses.push(harness);
 
-    const failRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'failVid0001', title: 'Failing Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const failRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'failVid0001', title: 'Failing Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
     const failJob = await readJson(failRes, isJob);
 
-    const doneRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'doneVid0002', title: 'Completed Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const doneRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'doneVid0002', title: 'Completed Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
     const doneJob = await readJson(doneRes, isJob);
 
@@ -284,25 +256,17 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     const preRestartJobs = (await readJson(await fetch(`${harness.baseUrl}/api/jobs`), isJobsListResponse)).jobs;
     expect(preRestartJobs.find((j) => j.id === failJob.id)?.errorMessage).toContain('403');
 
-    const inflightRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'hangVid0003', title: 'Inflight Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const inflightRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'hangVid0003', title: 'Inflight Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
     const inflightJob = await readJson(inflightRes, isJob);
 
-    const queuedRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'waitVid0004', title: 'Queued Video' }),
-        qualityHeight: 1080,
-        subtitleTrack: null,
-      }),
+    const queuedRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'waitVid0004', title: 'Queued Video' }),
+      qualityHeight: 1080,
+      subtitleTrack: null,
     });
     const queuedJob = await readJson(queuedRes, isJob);
 
@@ -334,7 +298,7 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
   it('retries with mkv on mp4 codec incompatibility, handles Simplified Chinese auto subtitles, recovers an interrupted translation on restart, and returns 404 for missing open-folder targets', async () => {
     const fakeYtDlp = createFakeYtDlp({
       download(call, ctx) {
-        if (call.url?.includes('mkvRetry001')) {
+        if ((call.url ?? call.inspectionSnapshotPath)?.includes('mkvRetry001')) {
           if (call.mergeOutputFormat === 'mp4/mkv') {
             return {
               exitCode: 1,
@@ -375,40 +339,32 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
       }),
     });
 
-    const zhAutoRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'mkvRetry001', title: 'Codec Fallback Demo' }),
-        qualityHeight: 1080,
-        subtitleTrack: {
-          id: 'auto:zh-Hans',
-          languageCode: 'zh-Hans',
-          languageName: '简体中文 (zh-Hans)',
-          origin: 'auto',
-          isChinese: true,
-        },
-      }),
+    const zhAutoRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'mkvRetry001', title: 'Codec Fallback Demo' }),
+      qualityHeight: 1080,
+      subtitleTrack: {
+        id: 'auto:zh-Hans',
+        languageCode: 'zh-Hans',
+        languageName: '简体中文 (zh-Hans)',
+        origin: 'auto',
+        isChinese: true,
+      },
     });
-    expect(zhAutoRes.status).toBe(201);
+    expect(zhAutoRes.status).toBe(200);
     const zhAutoJob = await readJson(zhAutoRes, isJob);
 
-    const jaRes = await fetch(`${harness.baseUrl}/api/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        video: makeSourceVideo({ videoId: 'jaTrans0002', title: 'Japanese Lesson' }),
-        qualityHeight: 720,
-        subtitleTrack: {
-          id: 'manual:ja',
-          languageCode: 'ja',
-          languageName: '日语 (ja)',
-          origin: 'manual',
-          isChinese: false,
-        },
-      }),
+    const jaRes = await postDownload(harness, {
+      video: makeSourceVideo({ videoId: 'jaTrans0002', title: 'Japanese Lesson' }),
+      qualityHeight: 720,
+      subtitleTrack: {
+        id: 'manual:ja',
+        languageCode: 'ja',
+        languageName: '日语 (ja)',
+        origin: 'manual',
+        isChinese: false,
+      },
     });
-    expect(jaRes.status).toBe(201);
+    expect(jaRes.status).toBe(200);
     const jaJob = await readJson(jaRes, isJob);
 
     await waitForCondition(async () => {
@@ -419,7 +375,9 @@ describe('Serial download queue, lossless remux, subtitle disk layout, SSE, and 
     });
     await deepSeekRequested.promise;
 
-    const mkvCalls = fakeYtDlp.calls.filter((c) => c.url?.includes('mkvRetry001'));
+    const mkvCalls = fakeYtDlp.calls
+      .filter((call) => call.action === 'download')
+      .filter((c) => (c.url ?? c.inspectionSnapshotPath)?.includes('mkvRetry001'));
     expect(mkvCalls.map((c) => c.mergeOutputFormat)).toEqual(['mp4/mkv', 'mkv']);
     expect(mkvCalls.map((c) => c.subtitles)).toEqual([
       { origin: 'auto', langs: 'zh-Hans', format: 'srt/vtt/best' },

@@ -86,7 +86,7 @@ describe('Downloaded subtitle without usable cues', () => {
       await sse.ready;
 
       try {
-        const job = await createDownloadJob(harness.baseUrl, makeDownloadSourceVideo({ videoId, title }), track);
+        const job = await createDownloadJob(harness, makeDownloadSourceVideo({ videoId, title }), track);
         const failed = await waitForJob(harness.baseUrl, job.id, (j) => j.status === 'download_failed');
 
         const folder = path.join(harness.defaultDownloadDir, `${title} [${videoId}]`);

@@ -24,7 +24,7 @@ export interface Jobs {
   listJobs(): Promise<JobsListResponse>;
   getJob(id: string): Promise<Job | null>;
   createJob(rawInput: unknown): Promise<Job>;
-  cancelJob(jobId: string): Promise<Job>;
+  cancelJob(jobId: string): Promise<Job | null>;
   startDownload(jobId: string, input: unknown): Promise<Job>;
   retryInspectionJob(jobId: string): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;

@@ -17,13 +17,13 @@ export interface StageWorkHandle<Progress> {
 }
 
 export interface StageTransitions<Progress, Outcome> {
-  progress?: (job: Job, progress: Progress) => StageTransition;
+  progress: ((job: Job, progress: Progress) => StageTransition) | null;
   settle: (job: Job, outcome: Outcome, now: string) => StageTransition;
 }
 
 export interface StageDefinition<EnqueueOptions, Progress, Outcome> {
   name: string;
-  concurrency?: number;
+  concurrency: number;
   runningStatus: Extract<JobStatus, 'inspecting' | 'downloading' | 'translating'>;
   transitions: StageTransitions<Progress, Outcome>;
   begin(job: Job): Promise<GatheredStageTransition>;
@@ -85,7 +85,7 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
   const { jobLedger, clock, onSettled } = options;
   const queue: QueuedRun<EnqueueOptions>[] = [];
   const active = new Set<ActiveRun>();
-  const concurrency = definition.concurrency ?? 1;
+  const concurrency = definition.concurrency;
   let shuttingDown = false;
 
   const runJob = async (initialJob: Job, enqueued: EnqueueOptions, signal: AbortSignal): Promise<void> => {

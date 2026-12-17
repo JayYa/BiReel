@@ -36,6 +36,7 @@ export function translationStageDefinition(
   const { settingsStore, preconditions, clock, videoFolders, loadSubtitleFonts } = deps;
 
   return {
+    concurrency: 1,
     name: '翻译',
     runningStatus: 'translating',
     transitions: {

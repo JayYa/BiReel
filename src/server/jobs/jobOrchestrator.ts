@@ -2,11 +2,7 @@ import { isRecord } from '../../shared/guards.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import crypto from 'node:crypto';
 import type { DeleteJobResponse, Job } from '../../shared/types.js';
-import {
-  createInspectionTransition,
-  retryInspectionTransition,
-  type JobCommandRejection,
-} from '../../shared/jobLifecycle.js';
+import { submitInspection, type JobCommandRejection } from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
@@ -119,16 +115,23 @@ export class JobOrchestrator {
 
   async createJob(rawInput: unknown): Promise<Job> {
     const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
-    const created = createInspectionTransition(crypto.randomUUID(), isoNow(this.clock), url);
-    const result = await this.jobLedger.createInspection(created.job);
+    const result = await this.jobLedger.create((jobs) =>
+      submitInspection(
+        jobs.filter((job) => !this.jobPipeline.isCancellingInspection(job.id)),
+        crypto.randomUUID(),
+        isoNow(this.clock),
+        url,
+      ),
+    );
     if (result.kind === 'existing') return result.job;
     const job = appliedJob(result);
     this.jobPipeline.enqueueInspection(job.id);
     return job;
   }
 
-  async cancelJob(jobId: string): Promise<Job> {
-    return appliedJob(await this.jobPipeline.cancel(jobId));
+  async cancelJob(jobId: string): Promise<Job | null> {
+    const result = await this.jobPipeline.cancel(jobId);
+    return result.kind === 'removed' ? null : appliedJob(result);
   }
 
   async startDownload(jobId: string, input: unknown): Promise<Job> {
@@ -138,7 +141,7 @@ export class JobOrchestrator {
   }
 
   async retryInspectionJob(jobId: string): Promise<Job> {
-    return this.submit({ jobId, gather: async () => retryInspectionTransition }, (job) =>
+    return this.submit({ jobId, gather: (job) => this.preconditions.retryInspection(job) }, (job) =>
       this.jobPipeline.enqueueInspection(job.id),
     );
   }

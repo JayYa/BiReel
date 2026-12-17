@@ -12,7 +12,7 @@ import {
   Info,
   Languages,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { errorNotice } from '../../api.js';
@@ -62,22 +62,27 @@ function subtitleItems(manualTracks: SubtitleTrack[], autoTracks: SubtitleTrack[
 export interface VideoPreviewCardProps {
   jobId: string;
   video: SourceVideo;
+  commandError: ErrorNotice | null;
+  onRemove: () => Promise<void>;
 
   onNavigateSettings: () => void;
 }
 
-export function VideoPreviewCard({ jobId, video, onNavigateSettings }: VideoPreviewCardProps) {
+export function VideoPreviewCard({ jobId, video, commandError, onRemove, onNavigateSettings }: VideoPreviewCardProps) {
   const store = useAppStore();
   const { settings, translationConfigured } = useAppStoreSnapshot();
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
   const [selectedQualityHeight, setQuality] = useState(String(video.defaultQualityHeight ?? ''));
   const [selectedSubtitleId, setSubtitle] = useState(video.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
-  const [submitError, setError] = useState<ErrorNotice | null>(null);
+  const selectionRevision = useRef(0);
+  const [downloadError, setError] = useState<ErrorNotice | null>(null);
+  const submitError = commandError ?? downloadError;
   const selectedTrack = video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null;
   const missingApiKey = translationKeyCheck(selectedTrack, translationConfigured);
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
   const downloadRootLabel = settings?.defaultDownloadDir ?? '默认下载目录';
   async function submit() {
+    const revision = selectionRevision.current;
     if (missingApiKey) {
       setError(errorNoticeForCode(missingApiKey.code, missingApiKey.message));
       return;
@@ -89,17 +94,9 @@ export function VideoPreviewCard({ jobId, video, onNavigateSettings }: VideoPrev
         subtitleTrackId: selectedTrack?.id ?? null,
       });
     } catch (err) {
-      setError(errorNotice(err, '开始下载失败'));
+      if (revision === selectionRevision.current) setError(errorNotice(err, '开始下载失败'));
     }
   }
-  async function remove() {
-    try {
-      await store.deleteJob(jobId, { deleteFiles: false });
-    } catch (err) {
-      setError(errorNotice(err, '删除任务失败'));
-    }
-  }
-
   const manualTracks = video.subtitleTracks.filter((track) => track.origin === 'manual');
   const autoTracks = video.subtitleTracks.filter((track) => track.origin === 'auto');
 
@@ -148,6 +145,7 @@ export function VideoPreviewCard({ jobId, video, onNavigateSettings }: VideoPrev
               onValueChange={(value) => {
                 if (typeof value === 'string') {
                   setQuality(value);
+                  selectionRevision.current++;
                   setError(null);
                 }
               }}
@@ -169,6 +167,7 @@ export function VideoPreviewCard({ jobId, video, onNavigateSettings }: VideoPrev
               onValueChange={(value) => {
                 if (typeof value === 'string') {
                   setSubtitle(value);
+                  selectionRevision.current++;
                   setError(null);
                 }
               }}
@@ -238,7 +237,7 @@ export function VideoPreviewCard({ jobId, video, onNavigateSettings }: VideoPrev
         )}
 
         <div className="choice-submit">
-          <Button onClick={remove}>删除</Button>
+          <Button onClick={onRemove}>删除</Button>
           <Button data-variant="solid" onClick={submit} disabled={!selectedQualityHeight} pendingAnnouncement="提交中">
             <ButtonIcon icon={Download} />
             开始下载

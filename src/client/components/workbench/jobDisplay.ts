@@ -1,5 +1,6 @@
-import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
+import { type ErrorNotice, errorNoticeForYtDlpFailure, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import {
+  isInspectionStatus,
   cancelInspectionTransition,
   cancelTransition,
   deleteTransition,
@@ -109,9 +110,22 @@ export interface DetailedJobItemView extends BaseJobItemView {
   readonly errorMessage: string | null;
 }
 
-type JobItemView = CompletedJobItemView | DetailedJobItemView;
+type JobItemView =
+  | CompletedJobItemView
+  | DetailedJobItemView
+  | {
+      layout: 'inspection';
+      video: Job['sourceVideo'];
+      title: string;
+      tone: JobTone;
+      statusLabel: string;
+      commands: JobCommandView[];
+      notice: ErrorNotice | null;
+      failure: ErrorNotice | null;
+      errorMessage: string | null;
+    };
 
-export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   queued_inspection: '等待解析',
   inspecting: '解析中',
   inspection_failed: '解析失败',
@@ -126,7 +140,7 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   cancelled: '已取消',
 };
 
-export const JOB_TONE: Record<JobStatus, JobTone> = {
+const JOB_TONE: Record<JobStatus, JobTone> = {
   download_failed: 'failed',
   translation_failed: 'failed',
   downloading: 'active',
@@ -147,7 +161,7 @@ const COUNT_FORMAT = new Intl.NumberFormat('zh-CN');
 
 const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   cancel: '取消',
-  deleteInspection: '删除',
+  deleteInspectionJob: '删除',
   retryInspection: '重试解析',
   retryDownload: '重试下载',
   retryTranslation: '仅重试翻译',
@@ -155,12 +169,13 @@ const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   delete: '删除',
 };
 
-export function inspectionCommands(job: Job): JobCommandView[] {
+function inspectionCommands(job: Job): JobCommandView[] {
   if (cancelInspectionTransition(job).ok) return collectCommands([executableCommandFrom('cancel', ENABLED)]);
+  if (job.status === 'inspected') return collectCommands([executableCommandFrom('deleteInspectionJob', ENABLED)]);
   if (!retryInspectionTransition(job).ok) return [];
   return collectCommands([
     executableCommandFrom('retryInspection', ENABLED),
-    executableCommandFrom('deleteInspection', ENABLED),
+    executableCommandFrom('deleteInspectionJob', ENABLED),
   ]);
 }
 
@@ -168,20 +183,12 @@ export function formatCount(value: number): string {
   return COUNT_FORMAT.format(value);
 }
 
-export function isInspection(status: JobStatus) {
-  return (
-    status === 'queued_inspection' ||
-    status === 'inspecting' ||
-    status === 'inspected' ||
-    status === 'inspection_failed'
-  );
-}
 export function sortJobsForAttention(jobs: readonly Job[]): Job[] {
   return jobs
     .map((job, index) => ({ job, index }))
     .sort((a, b) => {
-      const left = isInspection(a.job.status),
-        right = isInspection(b.job.status);
+      const left = isInspectionStatus(a.job.status),
+        right = isInspectionStatus(b.job.status);
       if (left || right) return left && right ? b.job.createdAt.localeCompare(a.job.createdAt) : left ? -1 : 1;
       return TONE_ORDER[JOB_TONE[a.job.status]] - TONE_ORDER[JOB_TONE[b.job.status]] || a.index - b.index;
     })
@@ -361,6 +368,19 @@ export function projectJobItem(
   translationConfigured: boolean,
   commandError: ErrorNotice | undefined,
 ): JobItemView {
+  if (isInspectionStatus(job.status))
+    return {
+      layout: 'inspection',
+      video: job.status === 'inspected' ? job.sourceVideo : undefined,
+      title: job.videoId,
+      tone: JOB_TONE[job.status],
+      statusLabel: JOB_STATUS_LABEL[job.status],
+      commands: inspectionCommands(job),
+      notice: commandError ?? null,
+      failure: job.inspectionFailure ? errorNoticeForYtDlpFailure(job.inspectionFailure) : null,
+      errorMessage:
+        job.status === 'inspected' && !job.sourceVideo ? '解析结果缺失，请删除后重新解析。' : job.errorMessage,
+    };
   const offeredCommands = offeredJobCommands(job, translationConfigured);
   const base = {
     title: job.title,

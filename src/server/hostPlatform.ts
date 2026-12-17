@@ -63,7 +63,14 @@ export function terminateTree(host: Pick<HostPlatform, 'platform' | 'commands'>,
 export const systemCommandRunner: CommandRunner = {
   async execFile(command, args, options) {
     const { signal } = options;
-    signal?.throwIfAborted();
+    const checkAbort = () => {
+      if (signal?.aborted)
+        throw Object.assign(new Error('The operation was aborted', { cause: signal.reason }), {
+          name: 'AbortError',
+          code: 'ABORT_ERR',
+        });
+    };
+    checkAbort();
     const killTree = process.platform === 'win32' && signal;
     const pending = execFileAsync(command, [...args], {
       ...options,
@@ -73,7 +80,12 @@ export const systemCommandRunner: CommandRunner = {
     const onAbort = () => terminateTree({ platform: 'win32', commands: systemCommandRunner }, pending.child);
     if (killTree) signal.addEventListener('abort', onAbort, { once: true });
     try {
-      return await pending;
+      const result = await pending;
+      checkAbort();
+      return result;
+    } catch (err) {
+      checkAbort();
+      throw err;
     } finally {
       if (killTree) signal.removeEventListener('abort', onAbort);
     }

@@ -1,3 +1,9 @@
+import { createAgent } from '@ui-sdk/react/agent';
+import { setup, resolveInitialLoad, loadedStore } from '../helpers/appStoreHarness.js';
+import { makeJob } from '../helpers/fakeAppStoreApi.js';
+import { AppStoreProvider } from '../../src/client/appStore/index.js';
+import { WorkbenchPage } from '../../src/client/components/WorkbenchPage.js';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 import http from 'node:http';
 import { boundPort, listenOnFetchSafePort } from '../helpers/ports.js';
 import { createDownloadJob, makeDownloadSourceVideo, waitForJob } from '../helpers/downloadJobs.js';
@@ -33,6 +39,102 @@ describe('Workbench re-inspection', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('clears the previous Job Command error when a pasted URL retries inspection', async () => {
+    const { store, api } = await loadedStore({
+      jobs: { jobs: [makeJob('failed', 'inspection_failed', 1)], revision: 1 },
+    });
+    const user = userEvent.setup();
+    const agent = createAgent();
+    render(
+      <AppStoreProvider store={store}>
+        <WorkbenchPage onNavigateSettings={() => {}} />
+      </AppStoreProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: '重试解析' }));
+    api.retryJobInspection.last().reject(new Error('上次重试失败'));
+    await screen.findByText('上次重试失败');
+    const result = await agent.act({
+      steps: [{ ref: 'YouTube 视频链接', action: 'setValue', args: ['https://youtu.be/jlVid000001'] }],
+    });
+    expect(result).toMatchObject({ ok: true });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
+    expect(api.createJob.calls).toHaveLength(1);
+    expect(screen.queryByText('上次重试失败')).toBeNull();
+    api.createJob.last().resolve(makeJob('failed', 'queued_inspection', 2));
+    await screen.findByText('等待解析');
+  });
+
+  it('allows deletion without files when an inspected Job has lost its Source Video', async () => {
+    const { store, api } = await loadedStore({ jobs: { jobs: [makeJob('broken', 'inspected', 1)], revision: 1 } });
+    render(
+      <AppStoreProvider store={store}>
+        <WorkbenchPage onNavigateSettings={() => {}} />
+      </AppStoreProvider>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: '删除' }));
+    expect(api.deleteJob.last().args).toEqual(['broken', { deleteFiles: false }]);
+    api.deleteJob.last().resolve({ ok: true, jobId: 'broken', deletedFiles: false });
+    await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
+  });
+
+  it('keeps the URL until Job history loads and asks before repeating a completed download', async () => {
+    const { store, api } = setup();
+    const loading = store.loadInitialData();
+    const user = userEvent.setup();
+    render(
+      <AppStoreProvider store={store}>
+        <WorkbenchPage onNavigateSettings={() => {}} />
+      </AppStoreProvider>,
+    );
+    const input = screen.getByLabelText('YouTube 视频链接');
+    const url = 'https://youtu.be/jlVid000001';
+    await user.type(input, url + '{Enter}');
+    expect(input).toHaveValue(url);
+    const submit = screen.getByRole('button', { name: '解析' });
+    expect(submit).toBeDisabled();
+    resolveInitialLoad(api, { jobs: { jobs: [makeJob('previous', 'completed', 1)], revision: 1 } });
+    await loading;
+    await clickWhenEnabled(user, submit);
+    expect(await screen.findByRole('alertdialog', { name: '已有下载任务，是否再次下载' })).toBeInTheDocument();
+    expect(api.createJob.calls).toHaveLength(0);
+  });
+
+  it('keeps a resubmission made while the cancelled inspection is exiting', async () => {
+    const gate = createDeferred<void>();
+    const aborted = createDeferred<void>();
+    const started = createDeferred<void>();
+    const fakeYtDlp = createFakeYtDlp({
+      async inspect(_, ctx) {
+        started.resolve();
+        ctx.signal.addEventListener('abort', () => aborted.resolve());
+        await gate.promise;
+        return { stdout: TWO_QUALITY_VIDEO_JSON };
+      },
+    });
+    const backend = await createTestApp({ fakeYtDlp });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    const user = userEvent.setup();
+    const input = screen.getByLabelText('YouTube 视频链接');
+    const submit = async () => {
+      await user.click(input);
+      await user.paste(VIDEO_URL);
+      await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
+      expect(input).toHaveValue('');
+    };
+    try {
+      await submit();
+      await started.promise;
+      await user.click(await screen.findByRole('button', { name: '取消' }));
+      await aborted.promise;
+      await submit();
+      gate.resolve();
+      expect(await screen.findByText('Re-inspected Lecture')).toBeInTheDocument();
+    } finally {
+      gate.resolve();
+    }
   });
 
   it('asks before repeating queued and running downloads and translations', async () => {

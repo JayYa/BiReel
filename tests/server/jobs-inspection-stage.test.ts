@@ -1,9 +1,11 @@
+import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { createFakeClock } from '../helpers/fakeClock.js';
 import fs from 'node:fs/promises';
 import { makeSourceVideo } from '../helpers/lifecycleJobs.js';
 import { makeSeedJob } from '../helpers/jobFixtures.js';
 import { holdFsCallFor } from '../helpers/fsFailure.js';
 import { expect, it, vi } from 'vitest';
-import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
+import { isApiErrorResponse, isDeleteJobResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { required, readJson } from '../helpers/narrow.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { createDeepSeekStubServer, createTestApp, connectSse } from '../helpers/testEnv.js';
@@ -31,7 +33,7 @@ function post(base: string, body: unknown, path = '') {
   });
 }
 
-it('rejects invalid URLs and streams a persistent job before inspection finishes', async () => {
+it('rejects invalid URLs and streams a persisted Job before inspection finishes', async () => {
   const gate = createDeferred<void>();
   const app = await createTestApp({
     fakeYtDlp: createFakeYtDlp({
@@ -47,7 +49,7 @@ it('rejects invalid URLs and streams a persistent job before inspection finishes
     await sse.ready;
     const bad = await post(base, { url: 'bad' });
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toMatchObject({ code: 'INVALID_VIDEO_URL' });
+    expect(await readJson(bad, isApiErrorResponse)).toMatchObject({ code: 'INVALID_VIDEO_URL' });
     expect(await readJson(await fetch(base + '/api/jobs'), isJobsListResponse)).toEqual({ jobs: [], revision: 0 });
     const res = await post(base, { url });
     expect(res.status).toBe(201);
@@ -77,7 +79,7 @@ it('rejects invalid URLs and streams a persistent job before inspection finishes
   }
 });
 
-it('runs three inspections, starts a fourth on release and lets download and translation run independently', async () => {
+it('runs three inspections, starts a fourth when a slot opens and lets download and translation run independently', async () => {
   const gate = createDeferred<void>();
   const first = createDeferred<void>();
   const started: string[] = [];
@@ -134,7 +136,7 @@ it('runs three inspections, starts a fourth on release and lets download and tra
   }
 });
 
-it('validates persisted options and settings, then starts the same job using its snapshot', async () => {
+it('validates persisted options and settings, then starts the same Job using its Inspection Snapshot', async () => {
   const fakeYtDlp = createFakeYtDlp({
     inspect: () => metadata(),
     download: (_, ctx) => ({ files: { [ctx.outputPath('mp4')]: 'video' } }),
@@ -148,7 +150,9 @@ it('validates persisted options and settings, then starts the same job using its
       post(base, { qualityHeight, subtitleTrackId }, '/' + job.id + '/start-download');
     expect((await start(480, null)).status).toBe(400);
     expect((await start(1080, 'bogus')).status).toBe(400);
-    expect(await (await start(1080, required(ready.sourceVideo?.subtitleTracks[0]).id)).json()).toMatchObject({
+    expect(
+      await readJson(await start(1080, required(ready.sourceVideo?.subtitleTracks[0]).id), isApiErrorResponse),
+    ).toMatchObject({
       code: 'MISSING_DEEPSEEK_API_KEY',
     });
     const res = await start(1080, null);
@@ -161,7 +165,9 @@ it('validates persisted options and settings, then starts the same job using its
       qualityHeight: 1080,
       subtitleTrack: null,
     });
-    expect((await start(1080, null)).status).toBe(409);
+    const repeated = await start(1080, null);
+    expect(repeated.status).toBe(409);
+    expect(await readJson(repeated, isApiErrorResponse)).toMatchObject({ error: '请在解析完成后开始下载。' });
     await waitForJob(base, job.id, (j) => j.status === 'completed');
     expect(fakeYtDlp.calls.find((c) => c.action === 'download')?.inspectionSnapshotPath).toEqual(expect.any(String));
   } finally {
@@ -169,7 +175,7 @@ it('validates persisted options and settings, then starts the same job using its
   }
 });
 
-it('recovers interrupted inspections and deletes inspection records without removing an existing folder', async () => {
+it('recovers interrupted inspections and deletes inspection records without removing an existing Video Folder', async () => {
   const sourceVideo = makeSourceVideo();
   const app = await createTestApp({
     jobs: ({ defaultDownloadDir }) =>
@@ -197,7 +203,7 @@ it('recovers interrupted inspections and deletes inspection records without remo
     await fs.mkdir(folder, { recursive: true });
     for (const job of list.jobs) {
       const res = await fetch(app.baseUrl + '/api/jobs/' + job.id + '?deleteFiles=true', { method: 'DELETE' });
-      expect(await res.json()).toMatchObject({ ok: true, deletedFiles: false });
+      expect(await readJson(res, isDeleteJobResponse)).toMatchObject({ ok: true, deletedFiles: false });
       expect((await fs.stat(folder)).isDirectory()).toBe(true);
     }
   } finally {
@@ -205,7 +211,7 @@ it('recovers interrupted inspections and deletes inspection records without remo
   }
 });
 
-it('rejects a stale start when another selection wins during download root validation', async () => {
+it('rejects a stale start when another selection wins during Download Root validation', async () => {
   const app = await createTestApp({
     fakeYtDlp: createFakeYtDlp({
       inspect: () => metadata(),
@@ -228,7 +234,7 @@ it('rejects a stale start when another selection wins during download root valid
     }
     const res = await stale;
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ code: 'JOB_CHANGED' });
+    expect(await readJson(res, isApiErrorResponse)).toMatchObject({ code: 'JOB_CHANGED' });
     await waitForJob(app.baseUrl, job.id, (j) => j.status === 'completed');
     expect(app.fakeYtDlp?.calls.filter((c) => c.action === 'download')).toHaveLength(1);
   } finally {
@@ -254,6 +260,44 @@ it('keeps structured inspection failures after restart', async () => {
   }
 });
 
+it('queues a replacement Job while its cancelled inspection still occupies the third slot', async () => {
+  const aborted = createDeferred<void>();
+  const gate = createDeferred<void>();
+  const started: string[] = [];
+  const app = await createTestApp({
+    hostPlatform: createFakeHostPlatform('linux', { clock: createFakeClock() }),
+    fakeYtDlp: createFakeYtDlp({
+      async inspect(call, ctx) {
+        const id = new URL(call.url ?? '').searchParams.get('v') ?? '';
+        started.push(id);
+        ctx.signal.addEventListener('abort', () => aborted.resolve());
+        await gate.promise;
+        return metadata(id);
+      },
+    }),
+  });
+  try {
+    const submit = async (n: number) =>
+      readJson(await post(app.baseUrl, { url: 'https://youtu.be/snapVid000' + n }), isJob);
+    const original = await submit(1);
+    await submit(2);
+    await submit(3);
+    await waitForCondition(async () => started.length === 3);
+    const cancellation = post(app.baseUrl, {}, '/' + original.id + '/cancel');
+    await aborted.promise;
+    const replacement = await submit(1);
+    expect(replacement.id).not.toBe(original.id);
+    expect(replacement.status).toBe('queued_inspection');
+    expect(started).toHaveLength(3);
+    gate.resolve();
+    expect((await cancellation).status).toBe(204);
+    await waitForJob(app.baseUrl, replacement.id, (j) => j.status === 'inspected');
+  } finally {
+    gate.resolve();
+    await app.cleanup();
+  }
+});
+
 it('aborts the inspection process and emits one deletion even when two cancels race a late result', async () => {
   const started = createDeferred<AbortSignal>();
   const gate = createDeferred<void>();
@@ -261,7 +305,7 @@ it('aborts the inspection process and emits one deletion even when two cancels r
     fakeYtDlp: createFakeYtDlp({
       async inspect(_, ctx) {
         started.resolve(ctx.signal);
-        await Promise.race([ctx.waitForAbort(), gate.promise]);
+        await gate.promise;
         return metadata();
       },
     }),
@@ -273,7 +317,12 @@ it('aborts the inspection process and emits one deletion even when two cancels r
     const job = await readJson(await post(base, { url }), isJob);
     const signal = await started.promise;
     const cancel = () => post(base, {}, '/' + job.id + '/cancel');
-    const responses = await Promise.all([cancel(), cancel()]);
+    const pending = Promise.all([cancel(), cancel()]);
+    await waitForCondition(async () => signal.aborted);
+    const during = await readJson(await fetch(base + '/api/jobs'), isJobsListResponse);
+    expect(during.jobs).toMatchObject([{ id: job.id, status: 'inspecting' }]);
+    gate.resolve();
+    const responses = await pending;
     expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([204, 404]);
     expect(signal.aborted).toBe(true);
     await waitForCondition(async () => sse.events.some((e) => e.type === 'job_deleted'));
@@ -314,6 +363,7 @@ it('retries an interrupted inspection and a subsequent login failure in place, r
       createdAt: first.createdAt,
       errorMessage: null,
     });
+    expect(second.originalUrl).toBe(url);
     expect(second.inspectionFailure).toBeUndefined();
     await waitForJob(app.baseUrl, first.id, (j) => j.status === 'inspected');
     expect((await retry()).status).toBe(409);

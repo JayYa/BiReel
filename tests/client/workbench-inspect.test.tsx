@@ -78,7 +78,7 @@ describe('Workbench video inspect & preview card UI', () => {
         const input = screen.getByLabelText('YouTube 视频链接');
         await user.click(input);
         await user.paste('https://youtu.be/snapVid000' + n);
-        await user.click(screen.getByRole('button', { name: '解析' }));
+        await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
         await screen.findByText('snapVid000' + n);
       }
       await screen.findByText('等待解析');
@@ -86,7 +86,7 @@ describe('Workbench video inspect & preview card UI', () => {
         const input = screen.getByLabelText('YouTube 视频链接');
         await user.click(input);
         await user.paste('https://www.youtube.com/watch?v=snapVid000' + n);
-        await user.click(screen.getByRole('button', { name: '解析' }));
+        await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
         expect(input).toHaveValue('');
         expect(screen.getAllByRole('article')).toHaveLength(4);
       }
@@ -111,7 +111,7 @@ describe('Workbench video inspect & preview card UI', () => {
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/dQw4w9WgXcQ');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
     await screen.findByText('解析失败');
     const card = within(screen.getByRole('article', { name: 'dQw4w9WgXcQ' }));
     expect(card.getByRole('alert')).toHaveTextContent(/登录或人机验证/);
@@ -121,7 +121,7 @@ describe('Workbench video inspect & preview card UI', () => {
     else {
       const input = screen.getByLabelText('YouTube 视频链接');
       await user.type(input, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-      await user.click(screen.getByRole('button', { name: '解析' }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
       expect(input).toHaveValue('');
     }
     expect(await screen.findByText('How Modern Browsers Render Web Pages')).toBeInTheDocument();
@@ -139,7 +139,7 @@ describe('Workbench video inspect & preview card UI', () => {
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest123&index=2');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => {
       expect(screen.getByText('How Modern Browsers Render Web Pages')).toBeInTheDocument();
@@ -192,7 +192,7 @@ describe('Workbench video inspect & preview card UI', () => {
     const urlInput = screen.getByLabelText('YouTube 视频链接');
 
     await user.type(urlInput, 'https://www.bilibili.com/video/BV1xx411c7mD');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => {
       expect(urlInput).toHaveAccessibleDescription(/仅支持 YouTube/);
@@ -200,7 +200,7 @@ describe('Workbench video inspect & preview card UI', () => {
 
     await user.clear(urlInput);
     await user.type(urlInput, 'https://youtu.be/jNQXAC9IVRw');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => {
       expect(screen.getByText('Silent Nature Footage')).toBeInTheDocument();
@@ -229,7 +229,7 @@ describe('Workbench video inspect & preview card UI', () => {
 
     render(<App apiBaseUrl={backend.baseUrl} />);
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/dQw4w9WgXcQ');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
     await screen.findByText('解析失败');
     const message = screen.getByText(/登录或人机验证/);
@@ -324,7 +324,7 @@ describe('Workbench video inspect & preview card UI', () => {
       expect(fakeYtDlp.calls.filter((call) => call.action === 'inspect')).toHaveLength(1);
     });
     expect(inspectButton).toBeEnabled();
-    await user.click(inspectButton);
+    await clickWhenEnabled(user, inspectButton);
     await user.type(screen.getByLabelText('YouTube 视频链接'), '{Enter}');
 
     inspectGate.resolve();
@@ -341,6 +341,7 @@ describe('Workbench video inspect & preview card UI', () => {
     harnesses.push(backend);
 
     render(<App apiBaseUrl={backend.baseUrl} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '解析' })).toBeEnabled());
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/jNQXAC9IVRw{Enter}');
 
     expect(await screen.findByText('Silent Nature Footage')).toBeInTheDocument();

@@ -32,6 +32,7 @@ export function downloadStageDefinition(
   const { preconditions, ytDlp, videoFolders, clock } = deps;
 
   return {
+    concurrency: 1,
     name: '下载',
     runningStatus: 'downloading',
     transitions: {

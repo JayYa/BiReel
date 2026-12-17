@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { clickWhenEnabled } from '../helpers/uiActions.js';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -68,17 +69,17 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     const submit = screen.getByRole('button', { name: '解析' });
     const list = within(screen.getByRole('region', { name: '任务列表' }));
     try {
-      await user.click(submit);
+      await clickWhenEnabled(user, submit);
       expect(await screen.findByText('请输入 YouTube 视频链接')).toBeInTheDocument();
       await user.type(input, 'bad');
-      await user.click(submit);
+      await clickWhenEnabled(user, submit);
       expect(input).toHaveValue('bad');
       expect(await screen.findByText(/链接格式无效/)).toBeInTheDocument();
       await user.clear(input);
       for (const id of ['vidA1111111', 'vidB2222222', 'vidC3333333', 'vidD4444444']) {
         await user.click(input);
         await user.paste('https://youtu.be/' + id);
-        await user.click(submit);
+        await clickWhenEnabled(user, submit);
         expect(input).toHaveValue('');
         expect(submit).toBeEnabled();
         await list.findByText(id);
@@ -134,7 +135,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     for (const id of ['vidA1111111', 'vidB2222222']) {
       await user.click(input);
       await user.paste('https://youtu.be/' + id);
-      await user.click(screen.getByRole('button', { name: '解析' }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
     }
     const list = within(screen.getByRole('region', { name: '任务列表' }));
     await list.findByText('解析失败');
@@ -193,7 +194,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
       });
       const urlInput = screen.getByLabelText('YouTube 视频链接');
       await user.type(urlInput, 'https://www.youtube.com/watch?v=vidA1111111');
-      await user.click(screen.getByRole('button', { name: '解析' }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
       await waitFor(() => {
         expect(screen.getByText('Alpha Video: Live Progress')).toBeInTheDocument();
@@ -218,7 +219,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
       await user.clear(urlInput);
       await user.type(urlInput, 'https://www.youtube.com/watch?v=vidB2222222');
-      await user.click(screen.getByRole('button', { name: '解析' }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
       await waitFor(() => {
         expect(screen.getByText('Beta Queued Video')).toBeInTheDocument();
       });
@@ -267,7 +268,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
     const urlInput = screen.getByLabelText('YouTube 视频链接');
     await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
 
     await waitFor(() => {
       expect(screen.getByText('Broken Stream Video')).toBeInTheDocument();
@@ -290,7 +291,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     });
 
     await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
     await user.click(screen.getByRole('button', { name: '再次下载' }));
     await user.click(await screen.findByRole('button', { name: '开始下载' }));
 
@@ -319,7 +320,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
 
     render(<App apiBaseUrl={proxyUrl} />);
     await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://www.youtube.com/watch?v=pendDl00001');
-    await user.click(screen.getByRole('button', { name: '解析' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
     expect(await screen.findByText('Pending Start Video')).toBeInTheDocument();
 
     const startBtn = screen.getByRole('button', { name: '开始下载' });

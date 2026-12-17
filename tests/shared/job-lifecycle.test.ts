@@ -83,11 +83,11 @@ describe('Job lifecycle', () => {
     const running = makeJob('inspecting');
     expect(beginInspectionTransition(queued)).toMatchObject({ ok: true, job: running });
     expect(beginInspectionTransition(running)).toMatchObject({ ok: false, code: 'JOB_NOT_QUEUED_FOR_INSPECTION' });
-    expect(inspectionOutcomeTransition(queued, { errorMessage: 'failed' })).toMatchObject({
+    expect(inspectionOutcomeTransition(queued, { errorMessage: 'failed', failure: undefined })).toMatchObject({
       ok: false,
       code: 'JOB_NOT_INSPECTING',
     });
-    expect(inspectionOutcomeTransition(running, { errorMessage: 'failed' })).toMatchObject({
+    expect(inspectionOutcomeTransition(running, { errorMessage: 'failed', failure: undefined })).toMatchObject({
       ok: true,
       job: { status: 'inspection_failed', errorMessage: 'failed' },
     });

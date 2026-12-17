@@ -44,7 +44,7 @@ function subtitleSelect() {
   return screen.getByRole('combobox', { name: '字幕轨道' });
 }
 
-describe('VideoPreviewCard', () => {
+describe('Configuring an inspected Job', () => {
   afterEach(() => {
     cleanup();
   });
@@ -105,7 +105,17 @@ describe('VideoPreviewCard', () => {
     expect(api.startDownload.last().args[1]).toMatchObject({ subtitleTrackId: null });
   });
 
-  it('shows a startDownload failure and clears it when the Video Quality or Subtitle Track changes', async () => {
+  it('ignores a late download error after the Video Quality changes', async () => {
+    const { api, user } = await renderInspectedCard(makeSourceVideo());
+    const start = screen.getByRole('button', { name: '开始下载' });
+    await user.click(start);
+    await chooseOption(user, qualitySelect(), /720p/);
+    api.startDownload.last().reject(new Error('下载目录不可写'));
+    await waitFor(() => expect(start).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a download failure and clears it when the Video Quality or Subtitle Track changes', async () => {
     const { api, user } = await renderInspectedCard(makeSourceVideo());
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));

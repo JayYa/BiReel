@@ -142,7 +142,7 @@ export function cancelInspectionTransition(job: Job): JobTransition {
 }
 
 export function cancelTransition(job: Job): JobTransition {
-  if (job.status === 'queued_inspection' || job.status === 'inspecting') {
+  if (cancelInspectionTransition(job).ok) {
     return reject('JOB_NOT_CANCELLABLE', '当前无法取消解析任务。');
   }
   if (!isActiveJob(job)) {
@@ -231,7 +231,40 @@ function downloadPreconditions(
   return { ok: true, layout: resolveLayout(facts.downloadDir.path) };
 }
 
-export function createInspectionTransition(
+export function isInspectionStatus(status: JobStatus) {
+  return (
+    status === 'queued_inspection' ||
+    status === 'inspecting' ||
+    status === 'inspected' ||
+    status === 'inspection_failed'
+  );
+}
+
+export function inspectionForVideo(jobs: readonly Job[], videoId: string) {
+  const matches = jobs.filter((job) => job.videoId === videoId && isInspectionStatus(job.status));
+  return matches.find((job) => job.status !== 'inspection_failed') ?? matches[0];
+}
+
+export type InspectionDecision =
+  | { kind: 'create' | 'existing' | 'retry'; job: Job }
+  | { kind: 'rejected'; rejection: JobCommandRejection };
+
+export function submitInspection(
+  jobs: readonly Job[],
+  id: string,
+  now: string,
+  url: Pick<SourceVideo, 'videoId' | 'canonicalUrl' | 'originalUrl'>,
+): InspectionDecision {
+  const existing = inspectionForVideo(jobs, url.videoId);
+  if (!existing) return { kind: 'create', job: createInspectionTransition(id, now, url).job };
+  if (existing.status !== 'inspection_failed') return { kind: 'existing', job: existing };
+  const retry = retryInspectionTransition(existing);
+  return retry.ok
+    ? { kind: 'retry', job: { ...retry.job, originalUrl: url.originalUrl } }
+    : { kind: 'rejected', rejection: retry };
+}
+
+function createInspectionTransition(
   id: string,
   now: string,
   url: Pick<SourceVideo, 'videoId' | 'canonicalUrl' | 'originalUrl'>,
@@ -276,7 +309,7 @@ export function beginInspectionTransition(job: Job): StageTransition {
   return { ok: true, job: { ...job, status: 'inspecting' } };
 }
 
-export type InspectionOutcome = { video: SourceVideo } | { errorMessage: string; failure?: YtDlpFailure };
+export type InspectionOutcome = { video: SourceVideo } | { errorMessage: string; failure: YtDlpFailure | undefined };
 export function inspectionOutcomeTransition(job: Job, outcome: InspectionOutcome): StageTransition {
   if (job.status !== 'inspecting') return rejectStage('JOB_NOT_INSPECTING', '任务已不在解析中。');
   if ('errorMessage' in outcome)
@@ -306,19 +339,25 @@ export function inspectionOutcomeTransition(job: Job, outcome: InspectionOutcome
   };
 }
 
+export function inspectedVideo(job: Job): { ok: true; video: SourceVideo } | JobCommandRejection {
+  if (job.status !== 'inspected' || !job.sourceVideo) return reject('JOB_CHANGED', '请在解析完成后开始下载。');
+  return { ok: true, video: job.sourceVideo };
+}
+
 export function startDownloadTransition(
   job: Job,
   request: DownloadSelection,
   facts: DownloadFacts,
   resolveLayout: VideoFolderResolver,
 ): JobTransition {
-  if (job.status !== 'inspected' || !job.sourceVideo) return reject('JOB_CHANGED', '请在解析完成后开始下载。');
+  const inspected = inspectedVideo(job);
+  if (!inspected.ok) return inspected;
   const ready = downloadPreconditions(request.subtitleTrack, facts, resolveLayout);
   if (!ready.ok) {
     return ready;
   }
   const { layout } = ready;
-  const video = job.sourceVideo;
+  const { video } = inspected;
   return {
     ok: true,
     job: {

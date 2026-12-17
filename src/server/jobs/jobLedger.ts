@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Response } from 'express';
 import {
   interruptedRecoveryTransition,
-  retryInspectionTransition,
+  type InspectionDecision,
   type JobCommandRejection,
 } from '../../shared/jobLifecycle.js';
 import { isRecord } from '../../shared/guards.js';
@@ -149,29 +149,20 @@ export class JobLedger {
     return found ? structuredClone(found) : null;
   }
 
-  async createInspection(job: Job): Promise<JobLedgerWrite<JobCommandRejection> | { kind: 'existing'; job: Job }> {
+  async create(
+    decide: (jobs: readonly Job[]) => InspectionDecision,
+  ): Promise<JobLedgerWrite<JobCommandRejection> | { kind: 'existing'; job: Job }> {
     await this.ensureLoaded();
-    const existing = this.jobs.find(
-      (candidate) =>
-        candidate.videoId === job.videoId &&
-        (candidate.status === 'queued_inspection' ||
-          candidate.status === 'inspecting' ||
-          candidate.status === 'inspected'),
-    );
-    if (existing) return { kind: 'existing', job: structuredClone(existing) };
-    const failed = this.jobs.findIndex(
-      (candidate) => candidate.videoId === job.videoId && candidate.status === 'inspection_failed',
-    );
-    const previous = this.jobs[failed];
-    if (previous) {
-      const retry = retryInspectionTransition(previous);
-      if (!retry.ok) return { kind: 'rejected', rejection: retry };
-      const saved = this.stamp(retry.job);
-      this.jobs[failed] = saved;
-      return this.commit(saved);
+    const result = decide(structuredClone(this.jobs));
+    if (result.kind === 'existing') return { kind: 'existing', job: structuredClone(result.job) };
+    if (result.kind === 'rejected') return result;
+    const saved = this.stamp(result.job);
+    if (result.kind === 'create') this.jobs.unshift(saved);
+    else {
+      const index = this.jobs.findIndex((job) => job.id === saved.id);
+      if (index < 0) return { kind: 'not_found' };
+      this.jobs[index] = saved;
     }
-    const saved = this.stamp(job);
-    this.jobs.unshift(saved);
     return this.commit(saved);
   }
 

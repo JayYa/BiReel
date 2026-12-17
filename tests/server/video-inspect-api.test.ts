@@ -262,7 +262,7 @@ describe('POST /api/jobs', () => {
     expect(ytDlp.calls).toHaveLength(0);
   });
 
-  it('returns 502 with the structured failure when yt-dlp hits a YouTube bot check', async () => {
+  it('persists a structured inspection failure on the Job when yt-dlp hits a YouTube bot check', async () => {
     const ytDlp = createFakeYtDlp({
       inspect: () => ({
         stderr:

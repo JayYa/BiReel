@@ -57,7 +57,7 @@ A persisted unit of work for one **Source Video** spanning inspection, download,
 _Avoid_: Task, process, request
 
 **Stage**:
-One of a **Job**'s three independently retryable phases: inspection, download, or translation.
+Inspection, download, or translation within a **Job**. Each can be retried independently.
 _Avoid_: Step, phase, pass
 
 **Job Command**:

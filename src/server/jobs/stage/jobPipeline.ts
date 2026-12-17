@@ -29,16 +29,18 @@ export interface JobPipelineOptions {
 }
 
 export interface JobPipeline {
+  isCancellingInspection(jobId: string): boolean;
   enqueueInspection(jobId: string): void;
   enqueueDownload(jobId: string, options: DownloadEnqueueOptions): void;
   enqueueTranslation(jobId: string): void;
-  cancel(jobId: string): Promise<JobLedgerWrite<JobCommandRejection>>;
+  cancel(jobId: string): Promise<JobLedgerWrite<JobCommandRejection> | { kind: 'removed' }>;
   shutdown(): Promise<void>;
 }
 
 export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   const { jobLedger, settingsStore, preconditions, ytDlp, videoFolders, clock, loadSubtitleFonts } = options;
   const cancelling = new Map<string, number>();
+  const inspectionStops = new Map<string, Promise<void>>();
   const heldHandOffs = new Set<string>();
 
   const inspectionStage = createStage<void, never, InspectionOutcome>(
@@ -47,7 +49,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
       concurrency: 3,
       runningStatus: 'inspecting',
       begin: async () => beginInspectionTransition,
-      transitions: { settle: inspectionOutcomeTransition },
+      transitions: { progress: null, settle: inspectionOutcomeTransition },
       work: async (job, { signal }) => ({
         video: await ytDlp.inspect(job.originalUrl ?? job.canonicalUrl, { signal }),
       }),
@@ -79,6 +81,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   });
 
   return {
+    isCancellingInspection: (id) => inspectionStops.has(id),
     enqueueInspection: (jobId) => inspectionStage.enqueue(jobId),
     enqueueDownload: (jobId, enqueueOptions) => {
       downloadStage.enqueue(jobId, enqueueOptions);
@@ -92,8 +95,15 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
         return { kind: 'not_found' };
       }
       if (cancelInspectionTransition(current).ok) {
-        await inspectionStage.cancel(jobId);
-        return jobLedger.remove(jobId, cancelInspectionTransition);
+        const stop = inspectionStops.get(jobId) ?? inspectionStage.cancel(jobId);
+        inspectionStops.set(jobId, stop);
+        try {
+          await stop;
+          const result = await jobLedger.remove(jobId, cancelInspectionTransition);
+          return result.kind === 'applied' ? { kind: 'removed' } : result;
+        } finally {
+          inspectionStops.delete(jobId);
+        }
       }
       const precheck = cancelTransition(current);
       if (!precheck.ok) {

@@ -6,7 +6,7 @@ import {
   AlertDialogDescription,
   AlertDialogClose,
 } from '@ui-sdk/react/alert-dialog';
-import { isInspection } from './workbench/jobDisplay.js';
+import { inspectionForVideo } from '../../shared/jobLifecycle.js';
 import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
@@ -27,25 +27,25 @@ export interface WorkbenchPageProps {
 
 export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
   const store = useAppStore();
-  const { environmentCheck, jobs } = useAppStoreSnapshot();
+  const { environmentCheck, jobs, jobsLoaded } = useAppStoreSnapshot();
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const inputRevision = useRef(0);
-  const [confirmDownload, setConfirmDownload] = useState(false);
+  const [repeatDownloadDialogOpen, setRepeatDownloadDialogOpen] = useState(false);
   function submit(confirmed = false) {
+    if (!jobsLoaded) return;
     const revision = ++inputRevision.current;
     try {
       const { originalUrl: url, videoId } = normalizeYouTubeUrl(urlInput);
       const matches = jobs.filter((job) => job.videoId === videoId && job.status !== 'cancelled');
-      const inspection = matches.find((job) => isInspection(job.status));
+      const inspection = inspectionForVideo(matches, videoId);
       if (!confirmed && !inspection && matches.length) {
-        setConfirmDownload(true);
+        setRepeatDownloadDialogOpen(true);
         return;
       }
       setUrlInput('');
       setInspectError(null);
-      if (inspection && inspection.status !== 'inspection_failed') return;
-      void store.createJob({ url }).catch((err) => {
+      void store.createJob({ url }, inspection).catch((err) => {
         if (inputRevision.current === revision) setInspectError(errorNotice(err, '创建解析任务失败'));
       });
     } catch (err) {
@@ -91,7 +91,7 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
               }}
               autoComplete="off"
             />
-            <Button type="submit" data-variant="solid">
+            <Button disabled={!jobsLoaded} type="submit" data-variant="solid">
               <ButtonIcon icon={Search} />
               解析
             </Button>
@@ -130,7 +130,7 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
         onNavigateSettings={onNavigateSettings}
       />
 
-      <AlertDialog open={confirmDownload} onOpenChange={setConfirmDownload}>
+      <AlertDialog open={repeatDownloadDialogOpen} onOpenChange={setRepeatDownloadDialogOpen}>
         <AlertDialogBackdrop />
         <AlertDialogContent>
           <div data-slot="stack">

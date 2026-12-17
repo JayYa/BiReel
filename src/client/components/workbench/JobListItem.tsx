@@ -1,5 +1,5 @@
 import { VideoPreviewCard } from './VideoPreviewCard.js';
-import { errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
+
 import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack, ProgressValue } from '@ui-sdk/react/progress';
 import {
@@ -25,10 +25,6 @@ import {
   type ExecutableJobCommandView,
   type JobCommandView,
   type JobStageView,
-  inspectionCommands,
-  isInspection,
-  JOB_STATUS_LABEL,
-  JOB_TONE,
   projectJobItem,
   type StageFailureView,
 } from './jobDisplay.js';
@@ -52,29 +48,35 @@ export function JobListItem({
   onDelete,
   onNavigateSettings,
 }: JobListItemProps) {
-  if (job.status === 'inspected' && job.sourceVideo)
-    return <VideoPreviewCard jobId={job.id} video={job.sourceVideo} onNavigateSettings={onNavigateSettings} />;
-  if (isInspection(job.status)) {
-    const tone = JOB_TONE[job.status];
+  const view = projectJobItem(job, translationConfigured, commandError);
+  if (view.layout === 'inspection') {
+    if (view.video)
+      return (
+        <VideoPreviewCard
+          jobId={job.id}
+          video={view.video}
+          commandError={view.notice}
+          onRemove={() => onRun('deleteInspectionJob')}
+          onNavigateSettings={onNavigateSettings}
+        />
+      );
+    const { tone } = view;
     return (
-      <article aria-label={job.videoId} className="job" data-tone={tone}>
+      <article aria-label={view.title} className="job" data-tone={tone}>
         <span className="job-thumb" data-empty="" aria-hidden="true" />
         <div className="job-body">
           <div className="job-head">
-            <h3>{job.videoId}</h3>
-            <StatusLabel tone={tone} label={JOB_STATUS_LABEL[job.status]} />
+            <h3>{view.title}</h3>
+            <StatusLabel tone={tone} label={view.statusLabel} />
           </div>
-          {job.inspectionFailure ? (
-            <CommandNotice
-              notice={errorNoticeForYtDlpFailure(job.inspectionFailure)}
-              onNavigateSettings={onNavigateSettings}
-            />
+          {view.failure ? (
+            <CommandNotice notice={view.failure} onNavigateSettings={onNavigateSettings} />
           ) : (
-            job.errorMessage && <p role="alert">{job.errorMessage}</p>
+            view.errorMessage && <p role="alert">{view.errorMessage}</p>
           )}
-          {commandError && <CommandNotice notice={commandError} onNavigateSettings={onNavigateSettings} />}
+          {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
           <div className="job-actions">
-            {inspectionCommands(job).map((command) => (
+            {view.commands.map((command) => (
               <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
             ))}
           </div>
@@ -82,7 +84,7 @@ export function JobListItem({
       </article>
     );
   }
-  const view = projectJobItem(job, translationConfigured, commandError);
+
   return view.layout === 'completed' ? (
     <CompletedJobRow view={view} onRun={onRun} onDelete={onDelete} onNavigateSettings={onNavigateSettings} />
   ) : (
@@ -141,7 +143,7 @@ function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; on
 
 const COMMAND_ICON = {
   cancel: Ban,
-  deleteInspection: Trash2,
+  deleteInspectionJob: Trash2,
   retryInspection: RotateCcw,
   retryDownload: RotateCcw,
   retryTranslation: RefreshCw,

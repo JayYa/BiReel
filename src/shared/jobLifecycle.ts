@@ -17,6 +17,7 @@ export const JOB_COMMAND_ERROR_CODES = [
   'VIDEO_FOLDER_NOT_FOUND',
   'TRANSLATION_NOT_APPLICABLE',
   'MISSING_DEEPSEEK_API_KEY',
+  'JOB_RETRY_INSPECTION_NOT_ALLOWED',
   'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
   'SOURCE_SUBTITLE_MISSING',
   'INVALID_DOWNLOAD_DIR',
@@ -133,6 +134,11 @@ function reject(code: JobCommandErrorCode, message: string): JobCommandRejection
 
 function rejectStage(code: StageRejectionCode, message: string): StageRejection {
   return { ok: false, code, message };
+}
+
+export function cancelInspectionTransition(job: Job): JobTransition {
+  if (job.status === 'queued_inspection' || job.status === 'inspecting') return { ok: true, job };
+  return reject('JOB_NOT_CANCELLABLE', '当前解析已结束，无法取消。');
 }
 
 export function cancelTransition(job: Job): JobTransition {
@@ -257,6 +263,12 @@ export function createInspectionTransition(
       revision: 0,
     },
   };
+}
+
+export function retryInspectionTransition(job: Job): JobTransition {
+  if (job.status !== 'inspection_failed')
+    return reject('JOB_RETRY_INSPECTION_NOT_ALLOWED', '仅支持对「解析失败」的任务重试解析。');
+  return { ok: true, job: { ...job, status: 'queued_inspection', errorMessage: null, inspectionFailure: undefined } };
 }
 
 export function beginInspectionTransition(job: Job): StageTransition {

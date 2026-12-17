@@ -2,7 +2,12 @@ import { isRecord } from '../../shared/guards.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import crypto from 'node:crypto';
 import type { DeleteJobResponse, Job } from '../../shared/types.js';
-import { createInspectionTransition, type JobCommandRejection, type JobTransition } from '../../shared/jobLifecycle.js';
+import {
+  createInspectionTransition,
+  retryInspectionTransition,
+  type JobCommandRejection,
+  type JobTransition,
+} from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
@@ -140,6 +145,12 @@ export class JobOrchestrator {
     return this.submit(
       { target: 'existing', jobId, gather: (job) => this.preconditions.startDownload(job, input) },
       (job) => this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: true }),
+    );
+  }
+
+  async retryInspectionJob(jobId: string): Promise<Job> {
+    return this.submit({ target: 'existing', jobId, gather: async () => retryInspectionTransition }, (job) =>
+      this.jobPipeline.enqueueInspection(job.id),
     );
   }
 

@@ -252,3 +252,73 @@ it('keeps structured inspection failures after restart', async () => {
     await app.cleanup();
   }
 });
+
+it('aborts the inspection process and emits one deletion even when two cancels race a late result', async () => {
+  const started = createDeferred<AbortSignal>();
+  const gate = createDeferred<void>();
+  const app = await createTestApp({
+    fakeYtDlp: createFakeYtDlp({
+      async inspect(_, ctx) {
+        started.resolve(ctx.signal);
+        await Promise.race([ctx.waitForAbort(), gate.promise]);
+        return metadata();
+      },
+    }),
+  });
+  const base = app.baseUrl;
+  const sse = connectSse(base + '/api/events');
+  try {
+    await sse.ready;
+    const job = await readJson(await post(base, { url }), isJob);
+    const signal = await started.promise;
+    const cancel = () => post(base, {}, '/' + job.id + '/cancel');
+    const responses = await Promise.all([cancel(), cancel()]);
+    expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([204, 404]);
+    expect(signal.aborted).toBe(true);
+    await waitForCondition(async () => sse.events.some((e) => e.type === 'job_deleted'));
+    expect(sse.events.filter((e) => e.type === 'job_deleted')).toEqual([{ type: 'job_deleted', jobId: job.id }]);
+    expect(sse.events.flatMap((e) => (e.type === 'job_updated' ? [e.job.status] : []))).toEqual([
+      'queued_inspection',
+      'inspecting',
+    ]);
+    expect(await readJson(await fetch(base + '/api/jobs'), isJobsListResponse)).toEqual({ jobs: [], revision: 3 });
+  } finally {
+    gate.resolve();
+    sse.close();
+    await app.cleanup();
+  }
+});
+
+it('retries an interrupted inspection and a subsequent login failure in place, rejecting stale actions', async () => {
+  const fakeYtDlp = createFakeYtDlp({
+    inspect: () => ({ exitCode: 1, stderr: 'ERROR: Sign in to confirm you’re not a bot' }),
+  });
+  const app = await createTestApp({
+    fakeYtDlp,
+    jobs: ({ defaultDownloadDir }) => [
+      makeSeedJob({ id: 'restart', videoId: 'snapVid0001', defaultDownloadDir, status: 'inspecting' }),
+    ],
+  });
+  const retry = () => post(app.baseUrl, {}, '/restart/retry-inspection');
+  try {
+    const first = await readJson(await retry(), isJob);
+    expect(first).toMatchObject({ id: 'restart', status: 'queued_inspection', errorMessage: null });
+    const failed = await waitForJob(app.baseUrl, first.id, (j) => j.status === 'inspection_failed');
+    expect(failed.inspectionFailure?.kind).toBe('login_required');
+    fakeYtDlp.on('inspect', () => metadata());
+    const second = await readJson(await retry(), isJob);
+    expect(second).toMatchObject({
+      id: 'restart',
+      status: 'queued_inspection',
+      createdAt: first.createdAt,
+      errorMessage: null,
+    });
+    expect(second.inspectionFailure).toBeUndefined();
+    await waitForJob(app.baseUrl, first.id, (j) => j.status === 'inspected');
+    expect((await retry()).status).toBe(409);
+    expect((await post(app.baseUrl, {}, '/restart/cancel')).status).toBe(409);
+    expect(fakeYtDlp.calls.filter((c) => c.action === 'inspect')).toHaveLength(2);
+  } finally {
+    await app.cleanup();
+  }
+});

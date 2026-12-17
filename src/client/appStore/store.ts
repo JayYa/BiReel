@@ -27,6 +27,7 @@ export type AppStoreApi = Pick<
   | 'createJob'
   | 'startDownload'
   | 'cancelJob'
+  | 'retryJobInspection'
   | 'retryJobDownload'
   | 'retryJobTranslation'
   | 'deleteJob'

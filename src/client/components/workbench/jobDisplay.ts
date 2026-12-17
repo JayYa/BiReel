@@ -1,10 +1,12 @@
 import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
 import {
+  cancelInspectionTransition,
   cancelTransition,
   deleteTransition,
   type JobCheck,
   openVideoFolderTransition,
   optimisticClientFacts,
+  retryInspectionTransition,
   retryDownloadTransition,
   retryTranslationTransition,
 } from '../../../shared/jobLifecycle.js';
@@ -145,11 +147,22 @@ const COUNT_FORMAT = new Intl.NumberFormat('zh-CN');
 
 const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   cancel: '取消',
+  deleteInspection: '删除',
+  retryInspection: '重试解析',
   retryDownload: '重试下载',
   retryTranslation: '仅重试翻译',
   openVideoFolder: '打开所在文件夹',
   delete: '删除',
 };
+
+export function inspectionCommands(job: Job): JobCommandView[] {
+  if (cancelInspectionTransition(job).ok) return collectCommands([executableCommandFrom('cancel', ENABLED)]);
+  if (!retryInspectionTransition(job).ok) return [];
+  return collectCommands([
+    executableCommandFrom('retryInspection', ENABLED),
+    executableCommandFrom('deleteInspection', ENABLED),
+  ]);
+}
 
 export function formatCount(value: number): string {
   return COUNT_FORMAT.format(value);

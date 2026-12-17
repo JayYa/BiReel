@@ -38,13 +38,45 @@ export function toHostPlatformName(platform: NodeJS.Platform): HostPlatformName 
   return 'linux';
 }
 
+export function terminateTree(host: Pick<HostPlatform, 'platform' | 'commands'>, child: ChildProcess): void {
+  if (child.exitCode !== null || child.killed) {
+    return;
+  }
+  if (host.platform === 'win32' && typeof child.pid === 'number') {
+    const killer = host.commands.spawn('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    killer.on('error', () => {
+      child.kill();
+    });
+    killer.on('close', (code) => {
+      if (code !== 0 && child.exitCode === null) {
+        child.kill();
+      }
+    });
+    return;
+  }
+  child.kill('SIGTERM');
+}
+
 export const systemCommandRunner: CommandRunner = {
   async execFile(command, args, options) {
-    const { stdout, stderr } = await execFileAsync(command, [...args], {
+    const { signal } = options;
+    signal?.throwIfAborted();
+    const killTree = process.platform === 'win32' && signal;
+    const pending = execFileAsync(command, [...args], {
       ...options,
+      signal: killTree ? undefined : signal,
       encoding: 'utf8',
     });
-    return { stdout, stderr };
+    const onAbort = () => terminateTree({ platform: 'win32', commands: systemCommandRunner }, pending.child);
+    if (killTree) signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      return await pending;
+    } finally {
+      if (killTree) signal.removeEventListener('abort', onAbort);
+    }
   },
   spawn(command, args, options) {
     return spawn(command, [...args], options);

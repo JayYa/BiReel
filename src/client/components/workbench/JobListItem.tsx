@@ -25,6 +25,7 @@ import {
   type ExecutableJobCommandView,
   type JobCommandView,
   type JobStageView,
+  inspectionCommands,
   isInspection,
   JOB_STATUS_LABEL,
   JOB_TONE,
@@ -71,6 +72,12 @@ export function JobListItem({
           ) : (
             job.errorMessage && <p role="alert">{job.errorMessage}</p>
           )}
+          {commandError && <CommandNotice notice={commandError} onNavigateSettings={onNavigateSettings} />}
+          <div className="job-actions">
+            {inspectionCommands(job).map((command) => (
+              <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
+            ))}
+          </div>
         </div>
       </article>
     );
@@ -134,6 +141,8 @@ function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; on
 
 const COMMAND_ICON = {
   cancel: Ban,
+  deleteInspection: Trash2,
+  retryInspection: RotateCcw,
   retryDownload: RotateCcw,
   retryTranslation: RefreshCw,
   openVideoFolder: FolderOpen,

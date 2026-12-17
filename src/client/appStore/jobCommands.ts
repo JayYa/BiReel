@@ -1,11 +1,17 @@
 import type { BiReelApiClient } from '../api.js';
 import type { JobListInput } from './jobList.js';
 
-export type ExecutableJobCommand = 'cancel' | 'retryDownload' | 'retryTranslation' | 'openVideoFolder';
+export type ExecutableJobCommand =
+  | 'cancel'
+  | 'deleteInspection'
+  | 'retryInspection'
+  | 'retryDownload'
+  | 'retryTranslation'
+  | 'openVideoFolder';
 
 export type JobCommandApi = Pick<
   BiReelApiClient,
-  'cancelJob' | 'retryJobDownload' | 'retryJobTranslation' | 'openVideoFolder'
+  'cancelJob' | 'deleteJob' | 'retryJobInspection' | 'retryJobDownload' | 'retryJobTranslation' | 'openVideoFolder'
 >;
 
 interface ExecutableJobCommandSpec {
@@ -15,8 +21,22 @@ interface ExecutableJobCommandSpec {
 
 export const EXECUTABLE_JOB_COMMANDS: Record<ExecutableJobCommand, ExecutableJobCommandSpec> = {
   cancel: {
-    execute: async (api, jobId) => ({ type: 'job', job: await api.cancelJob(jobId) }),
+    execute: async (api, jobId) => {
+      const job = await api.cancelJob(jobId);
+      return job ? { type: 'job', job } : { type: 'deleted', jobId };
+    },
     fallbackError: '取消任务失败',
+  },
+  deleteInspection: {
+    execute: async (api, jobId) => {
+      await api.deleteJob(jobId, { deleteFiles: false });
+      return { type: 'deleted', jobId };
+    },
+    fallbackError: '删除任务失败',
+  },
+  retryInspection: {
+    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobInspection(jobId) }),
+    fallbackError: '重试解析失败',
   },
   retryDownload: {
     execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobDownload(jobId) }),

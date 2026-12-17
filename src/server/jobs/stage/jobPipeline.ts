@@ -2,6 +2,7 @@ import {
   beginInspectionTransition,
   inspectionOutcomeTransition,
   type InspectionOutcome,
+  cancelInspectionTransition,
   cancelTransition,
   type JobCommandRejection,
 } from '../../../shared/jobLifecycle.js';
@@ -89,6 +90,10 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
       const current = await jobLedger.getById(jobId);
       if (!current) {
         return { kind: 'not_found' };
+      }
+      if (cancelInspectionTransition(current).ok) {
+        await inspectionStage.cancel(jobId);
+        return jobLedger.remove(jobId, cancelInspectionTransition);
       }
       const precheck = cancelTransition(current);
       if (!precheck.ok) {

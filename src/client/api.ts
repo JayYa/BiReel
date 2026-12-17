@@ -72,7 +72,8 @@ export interface BiReelApiClient {
   fetchJobs(): Promise<JobsListResponse>;
   createJob(payload: CreateJobRequest): Promise<Job>;
   startDownload(jobId: string, request: StartDownloadRequest): Promise<Job>;
-  cancelJob(jobId: string): Promise<Job>;
+  cancelJob(jobId: string): Promise<Job | null>;
+  retryJobInspection(jobId: string): Promise<Job>;
   retryJobDownload(jobId: string): Promise<Job>;
   retryJobTranslation(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
@@ -189,9 +190,13 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/cancel`, {
         method: 'POST',
       });
-      return parseJsonResponse(res, isJob);
+      return res.status === 204 ? null : parseJsonResponse(res, isJob);
     },
 
+    async retryJobInspection(jobId) {
+      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-inspection`, { method: 'POST' });
+      return parseJsonResponse(res, isJob);
+    },
     async retryJobDownload(jobId) {
       const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-download`, {
         method: 'POST',

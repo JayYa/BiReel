@@ -4,9 +4,9 @@ The `环境体检` section on the settings page shows whether yt-dlp and ffmpeg 
 
 ## Sub-features
 
-- `env-status` shows `region "yt-dlp"` and `region "ffmpeg"`, each with `已就绪` plus version and `路径：…`, `可更新` plus upgrade guidance, or `未检测到` plus an install hint.
+- `env-status` shows `region "yt-dlp"` and `region "ffmpeg"`, each with `已就绪` plus version and `路径：…`, `可更新` plus upgrade guidance, or `未检测到` plus an install hint. When Environment Check fails with no prior result, both tool regions are omitted, the `环境体检` toggle reads `待处理 环境体检 体检失败` (expanded), and the top-level alert offers `重试体检`.
 - `env-custom-path` uses a saved custom path instead of `PATH`. A bad custom path makes that tool `未检测到`.
-- `env-recheck` refreshes the status with `重新检测`, which sends `GET /api/environment-check?refresh=1` so the server asks GitHub again instead of reusing its cached latest yt-dlp release, and shows the `已重新检测` toast when the check result updates. Loading the app and saving settings send plain `GET /api/environment-check`.
+- `env-recheck` refreshes the status with `重新检测`, which sends `GET /api/environment-check?refresh=1` so the server asks GitHub again instead of reusing its cached latest yt-dlp release, and shows the `已重新检测` toast when the check result updates while still on settings (navigating away suppresses the toast; failure sets the top-level `环境体检失败` alert). Loading the app and saving settings send plain `GET /api/environment-check`.
 - `env-outdated` shows `可更新` with versions, the upgrade command and the note when a tool is outdated. Only reachable when the machine's own yt-dlp or ffmpeg is outdated.
 - `env-copy-command` copies the install command with `复制命令` and shows the toast `已复制` or `复制失败`.
 - `env-workbench-alert` shows an alert on the workbench: `本机缺少必要依赖：<tools>` with `前往设置`.

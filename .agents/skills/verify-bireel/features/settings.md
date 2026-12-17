@@ -4,11 +4,11 @@ The settings page has four collapsible sections: `环境体检`, `下载与数�
 
 ## Sub-features
 
-- `settings-open` opens the settings page from the main navigation or the Environment Check badge in any state. Sections in state `需要留意` or `待处理` start expanded, and the rest start collapsed.
+- `settings-open` opens the settings page from the main navigation or the Environment Check badge in any state. Sections in state `需要留意` or `待处理` start expanded (when Environment Check fails with no prior result, both `环境体检` and `DeepSeek 翻译配置` open as `待处理 <title> 体检失败`), and the rest start collapsed.
 - `settings-summary` shows each section's saved value in its toggle, for example `通过 下载与数据目录 <path>` or `通过 YouTube Cookie Source 扩展同步`.
 - `settings-download-dir` edits `默认下载路径` and saves it.
 - `settings-cookie-source` switches the radio among `不使用`, `扩展同步（推荐）`, and `从 Firefox 读取`. Firefox mode shows a `选择浏览器` select. Only the stored mode is in scope. The cookie check is not.
-- `settings-save` saves the form, shows the `设置已保存` toast, and writes `settings.json`.
+- `settings-save` sends edited (dirty) fields to `PUT /api/settings`, shows the `设置已保存` toast, and writes `settings.json`.
 - `settings-persist` shows the same values after a reload, and the Environment Check card shows the new path under `默认下载路径`.
 - `settings-required` blocks saving when `默认下载路径` is empty and shows `请填写默认下载路径`.
 
@@ -40,5 +40,6 @@ Preconditions:
 - A handle inside a collapsed section is "not found", not an error in the app. Expand the section first.
 - Do not choose `选择文件夹`. It opens a native OS folder dialog on the user's desktop, and headless verification cannot dismiss it.
 - The `设置已保存` toast disappears after a few seconds. Wait for it right after `保存设置`, then capture the snapshot immediately.
-- If you navigate to `工作台` before saving, your edits are discarded without a warning.
+- If you navigate to `工作台` before saving, your edits are discarded without a warning. Editing again or navigating away mid-save suppresses the `设置已保存` toast; if a save fails after leaving settings, an error toast appears.
+- Opening `设置` fires a background `POST /api/system/pick-folder/warmup` request (visible in `browser network`) to prewarm the native folder picker.
 - `保存设置` reloads the Environment Check with a plain `GET /api/environment-check` (the cached latest yt-dlp release is reused); only `重新检测` sends `?refresh=1`. After saving, the badge returns to the run's baseline, which is `工具可更新` rather than `翻译未配置` when a local tool is outdated.

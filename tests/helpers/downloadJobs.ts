@@ -104,12 +104,15 @@ export async function createDownloadJob(
   return readJson(res, isJob);
 }
 export async function waitForJob(baseUrl: string, jobId: string, predicate: (job: Job) => boolean): Promise<Job> {
-  return vi.waitFor(async () => {
-    const { jobs } = await readJson(await fetch(`${baseUrl}/api/jobs`), isJobsListResponse);
-    const job = jobs.find((candidate) => candidate.id === jobId);
-    if (!job || !predicate(job)) {
-      throw new Error(`Job ${jobId} is still ${job?.status ?? 'missing'}`);
-    }
-    return job;
-  });
+  return vi.waitFor(
+    async () => {
+      const { jobs } = await readJson(await fetch(`${baseUrl}/api/jobs`), isJobsListResponse);
+      const job = jobs.find((candidate) => candidate.id === jobId);
+      if (!job || !predicate(job)) {
+        throw new Error(`Job ${jobId} is still ${job?.status ?? 'missing'}`);
+      }
+      return job;
+    },
+    { timeout: 5000 },
+  );
 }

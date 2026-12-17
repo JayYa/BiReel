@@ -267,6 +267,7 @@ body {
 
 .choice-title {
   gap: 0.375rem;
+  overflow-wrap: anywhere;
 }
 
 .choice-outcome {
@@ -275,7 +276,7 @@ body {
 
 .choice-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
   gap: 1rem 1.5rem;
 }
 
@@ -295,10 +296,11 @@ body {
 
 .choice-submit {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-@media (width < 44rem) {
+@container (width < 44rem) {
   .choice {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -345,9 +347,12 @@ body {
   container-type: inline-size;
 }
 
+.job-list > * {
+  grid-column: 1 / -1;
+}
+
 .job {
   display: grid;
-  grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: start;
   row-gap: 1rem;

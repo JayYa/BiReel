@@ -5,6 +5,7 @@ import {
   deleteTransition,
   isActiveJob,
   openVideoFolderTransition,
+  startDownloadTransition,
   retryDownloadTransition,
   retryTranslationTransition,
   type BeginDownloadFacts,
@@ -18,6 +19,7 @@ import {
 import type { CreateJobRequest, Job } from '../../shared/types.js';
 import { isTranslationConfigured, type SettingsStore } from '../settings/index.js';
 import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
+import { validateStartDownload } from './jobValidation.js';
 
 export type ConfigReader = Pick<SettingsStore, 'getConfig'>;
 
@@ -43,6 +45,7 @@ export interface NewJob {
 
 export interface JobPreconditions {
   createJob(newJob: NewJob): Promise<JobTransition>;
+  startDownload(job: Job, input: unknown): Promise<GatheredTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
   beginDownload(job: Job): Promise<GatheredStageTransition>;
   beginTranslation(job: Job): Promise<GatheredStageTransition>;
@@ -95,6 +98,14 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
         facts: await gatherDownloadFacts(),
         resolveLayout: (downloadDir) => videoFolders.locate(downloadDir, request.video),
       }),
+    startDownload: async (job, input) => {
+      const request = validateStartDownload(job, input);
+      if (!request) return () => JOB_CHANGED;
+      const facts = await gatherDownloadFacts();
+      return unlessJobChanged(job, (current) =>
+        startDownloadTransition(current, request, facts, (dir) => videoFolders.locate(dir, current)),
+      );
+    },
     retryDownload: async (job) => {
       const facts = await gatherDownloadFacts();
       return unlessJobChanged(job, (current) =>
@@ -120,7 +131,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       return unlessJobChanged(job, (current) => openVideoFolderTransition(current, { videoFolderOnDisk }));
     },
     deleteJob: async (job, { deleteFiles }) => {
-      if (!deleteFiles) {
+      if (!deleteFiles || job.status === 'inspected' || job.status === 'inspection_failed') {
         return {
           deleteFiles: false,
           transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),

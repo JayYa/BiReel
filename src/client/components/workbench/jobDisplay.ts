@@ -110,6 +110,10 @@ export interface DetailedJobItemView extends BaseJobItemView {
 type JobItemView = CompletedJobItemView | DetailedJobItemView;
 
 const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+  queued_inspection: '等待解析',
+  inspecting: '解析中',
+  inspection_failed: '解析失败',
+  inspected: '已解析',
   queued_download: '排队下载中',
   downloading: '下载中',
   queued_translation: '等待翻译',
@@ -125,6 +129,10 @@ const JOB_TONE: Record<JobStatus, JobTone> = {
   translation_failed: 'failed',
   downloading: 'active',
   translating: 'active',
+  queued_inspection: 'waiting',
+  inspecting: 'active',
+  inspection_failed: 'failed',
+  inspected: 'waiting',
   queued_download: 'waiting',
   queued_translation: 'waiting',
   cancelled: 'cancelled',

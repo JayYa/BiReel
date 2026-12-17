@@ -25,6 +25,7 @@ export interface Jobs {
   getJob(id: string): Promise<Job | null>;
   createJob(rawInput: unknown): Promise<Job>;
   cancelJob(jobId: string): Promise<Job>;
+  startDownload(jobId: string, input: unknown): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;
   retryTranslationJob(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
@@ -53,6 +54,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     getJob: (id) => jobLedger.getById(id),
     createJob: (rawInput) => orchestrator.createJob(rawInput),
     cancelJob: (jobId) => orchestrator.cancelJob(jobId),
+    startDownload: (jobId, input) => orchestrator.startDownload(jobId, input),
     retryDownloadJob: (jobId) => orchestrator.retryDownloadJob(jobId),
     retryTranslationJob: (jobId) => orchestrator.retryTranslationJob(jobId),
     deleteJob: (jobId, deleteOptions) => orchestrator.deleteJob(jobId, deleteOptions),

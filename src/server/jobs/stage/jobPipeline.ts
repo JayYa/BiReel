@@ -1,10 +1,16 @@
-import { cancelTransition, type JobCommandRejection } from '../../../shared/jobLifecycle.js';
+import {
+  beginInspectionTransition,
+  inspectionOutcomeTransition,
+  type InspectionOutcome,
+  cancelTransition,
+  type JobCommandRejection,
+} from '../../../shared/jobLifecycle.js';
 import type { Clock } from '../../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
 import type { ConfigReader, JobPreconditions } from '../jobPreconditions.js';
 import type { SubtitleFontFiles } from '../../subtitles/index.js';
 import type { VideoFolders } from '../../videoFolder/index.js';
-import type { YtDlp } from '../../ytDlp/index.js';
+import { YtDlpError, type YtDlp } from '../../ytDlp/index.js';
 import { downloadStageDefinition, type DownloadEnqueueOptions } from './downloadStage.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
@@ -22,6 +28,7 @@ export interface JobPipelineOptions {
 }
 
 export interface JobPipeline {
+  enqueueInspection(jobId: string): void;
   enqueueDownload(jobId: string, options: DownloadEnqueueOptions): void;
   enqueueTranslation(jobId: string): void;
   cancel(jobId: string): Promise<JobLedgerWrite<JobCommandRejection>>;
@@ -33,6 +40,24 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   const cancelling = new Map<string, number>();
   const heldHandOffs = new Set<string>();
 
+  const inspectionStage = createStage<void, never, InspectionOutcome>(
+    {
+      name: '解析',
+      concurrency: 3,
+      runningStatus: 'inspecting',
+      begin: async () => beginInspectionTransition,
+      transitions: { settle: inspectionOutcomeTransition },
+      work: async (job, { signal }) => ({
+        video: await ytDlp.inspect(job.originalUrl ?? job.canonicalUrl, { signal }),
+      }),
+      failureOutcome: (err) => ({
+        errorMessage: err instanceof Error ? err.message : String(err),
+        failure: err instanceof YtDlpError ? err.failure : undefined,
+      }),
+      onCancelled: async () => {},
+    },
+    { jobLedger, clock, onSettled: () => {} },
+  );
   const translationStage = createStage(
     translationStageDefinition({ settingsStore, preconditions, clock, videoFolders, loadSubtitleFonts }),
     { jobLedger, clock, onSettled: () => {} },
@@ -53,6 +78,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   });
 
   return {
+    enqueueInspection: (jobId) => inspectionStage.enqueue(jobId),
     enqueueDownload: (jobId, enqueueOptions) => {
       downloadStage.enqueue(jobId, enqueueOptions);
     },
@@ -87,7 +113,7 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
       }
     },
     shutdown: async () => {
-      await Promise.all([downloadStage.shutdown(), translationStage.shutdown()]);
+      await Promise.all([inspectionStage.shutdown(), downloadStage.shutdown(), translationStage.shutdown()]);
     },
   };
 }

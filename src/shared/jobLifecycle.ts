@@ -1,5 +1,7 @@
 import type {
   CreateJobRequest,
+  SourceVideo,
+  YtDlpFailure,
   Job,
   JobDownloadProgress,
   JobOutputFiles,
@@ -30,6 +32,8 @@ export interface JobCommandRejection {
 }
 
 type StageRejectionCode =
+  | 'JOB_NOT_QUEUED_FOR_INSPECTION'
+  | 'JOB_NOT_INSPECTING'
   | 'JOB_NOT_QUEUED_FOR_DOWNLOAD'
   | 'JOB_NOT_DOWNLOADING'
   | 'JOB_NOT_QUEUED_FOR_TRANSLATION'
@@ -111,6 +115,8 @@ export function optimisticClientFacts(job: Job, translationConfigured: boolean):
 }
 
 export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
+  'queued_inspection',
+  'inspecting',
   'queued_download',
   'downloading',
   'queued_translation',
@@ -130,6 +136,9 @@ function rejectStage(code: StageRejectionCode, message: string): StageRejection 
 }
 
 export function cancelTransition(job: Job): JobTransition {
+  if (job.status === 'queued_inspection' || job.status === 'inspecting') {
+    return reject('JOB_NOT_CANCELLABLE', '当前无法取消解析任务。');
+  }
   if (!isActiveJob(job)) {
     return reject('JOB_NOT_CANCELLABLE', '当前任务已结束，无法取消。');
   }
@@ -140,6 +149,8 @@ export function interruptedRecoveryTransition(job: Job): Job | null {
   if (!isActiveJob(job)) {
     return null;
   }
+  if (job.status === 'queued_inspection' || job.status === 'inspecting')
+    return { ...job, status: 'inspection_failed', errorMessage: '服务重启导致解析中断，可重试解析' };
   if (job.status === 'queued_download' || job.status === 'downloading') {
     return { ...job, status: 'download_failed', errorMessage: '服务重启导致下载中断，可重试下载' };
   }
@@ -214,6 +225,75 @@ function downloadPreconditions(
   return { ok: true, layout: resolveLayout(facts.downloadDir.path) };
 }
 
+export function createInspectionTransition(
+  id: string,
+  now: string,
+  url: Pick<SourceVideo, 'videoId' | 'canonicalUrl' | 'originalUrl'>,
+): JobApplied {
+  return {
+    ok: true,
+    job: {
+      id,
+      videoId: url.videoId,
+      canonicalUrl: url.canonicalUrl,
+      originalUrl: url.originalUrl,
+      title: url.videoId,
+      channel: null,
+      thumbnailUrl: null,
+      durationSeconds: null,
+      durationText: '未知时长',
+      qualityHeight: 0,
+      qualityLabel: '',
+      orientation: 'landscape',
+      subtitleTrack: null,
+      status: 'queued_inspection',
+      downloadProgress: emptyDownloadProgress(),
+      translationProgress: null,
+      output: emptyJobOutput({ videoFolder: '', baseFileName: '' }),
+      errorMessage: null,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      revision: 0,
+    },
+  };
+}
+
+export function beginInspectionTransition(job: Job): StageTransition {
+  if (job.status !== 'queued_inspection') return rejectStage('JOB_NOT_QUEUED_FOR_INSPECTION', '任务已不在解析队列中。');
+  return { ok: true, job: { ...job, status: 'inspecting' } };
+}
+
+export type InspectionOutcome = { video: SourceVideo } | { errorMessage: string; failure?: YtDlpFailure };
+export function inspectionOutcomeTransition(job: Job, outcome: InspectionOutcome): StageTransition {
+  if (job.status !== 'inspecting') return rejectStage('JOB_NOT_INSPECTING', '任务已不在解析中。');
+  if ('errorMessage' in outcome)
+    return {
+      ok: true,
+      job: {
+        ...job,
+        status: 'inspection_failed',
+        errorMessage: outcome.errorMessage,
+        inspectionFailure: outcome.failure,
+      },
+    };
+  const { video } = outcome;
+  const { title, channel, thumbnailUrl, durationSeconds, durationText } = video;
+  return {
+    ok: true,
+    job: {
+      ...job,
+      status: 'inspected',
+      title,
+      channel,
+      thumbnailUrl,
+      durationSeconds,
+      durationText,
+      sourceVideo: video,
+    },
+  };
+}
+
 export interface NewJobInput {
   id: string;
   now: string;
@@ -257,6 +337,18 @@ export function createJobTransition(input: NewJobInput): JobTransition {
       revision: 0,
     },
   };
+}
+
+export function startDownloadTransition(
+  job: Job,
+  request: CreateJobRequest,
+  facts: DownloadFacts,
+  resolveLayout: VideoFolderResolver,
+): JobTransition {
+  if (job.status !== 'inspected' || !job.sourceVideo) return reject('JOB_CHANGED', '请在解析完成后开始下载。');
+  const result = createJobTransition({ id: job.id, now: job.createdAt, request, facts, resolveLayout });
+  if (!result.ok) return result;
+  return { ok: true, job: { ...job, ...result.job, revision: job.revision, updatedAt: job.updatedAt } };
 }
 
 export function retryDownloadTransition(

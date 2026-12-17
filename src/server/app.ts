@@ -204,6 +204,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(job);
   });
 
+  expressApp.post('/api/jobs/:id/start-download', async (req: Request, res: Response<Job>) => {
+    res.json(await jobs.startDownload(jobIdParamOf(req), req.body));
+  });
   expressApp.post('/api/jobs/:id/retry-download', async (req: Request, res: Response<Job>) => {
     const jobId = jobIdParamOf(req);
     const job = await jobs.retryDownloadJob(jobId);

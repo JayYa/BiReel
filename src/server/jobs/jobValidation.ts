@@ -1,7 +1,7 @@
 import type { ApiErrorCode } from '../../shared/apiErrors.js';
 import { isRecord } from '../../shared/guards.js';
 import { isSourceVideoDetails } from '../../shared/payloadGuards.js';
-import type { CreateJobRequest, SubtitleTrack } from '../../shared/types.js';
+import type { CreateJobRequest, Job, SubtitleTrack } from '../../shared/types.js';
 import { CodedError } from '../codedError.js';
 import { isChineseSubtitleLanguage, normalizeYouTubeUrl, SourceVideoUrlError } from '../sourceVideo.js';
 
@@ -25,6 +25,23 @@ function requiredText(value: unknown, message: string): string {
     throw new JobValidationError(message, 'JOB_VALIDATION_ERROR');
   }
   return value;
+}
+
+export function validateStartDownload(job: Job, input: unknown): CreateJobRequest | null {
+  const video = job.sourceVideo;
+  if (job.status !== 'inspected' || !video) return null;
+  if (
+    !isRecord(input) ||
+    typeof input.qualityHeight !== 'number' ||
+    !video.qualities.some((q) => q.height === input.qualityHeight)
+  ) {
+    throw new JobValidationError('请选择解析结果中的视频清晰度。', 'JOB_VALIDATION_ERROR');
+  }
+  const subtitleTrack =
+    input.subtitleTrackId === null ? null : video.subtitleTracks.find((t) => t.id === input.subtitleTrackId);
+  if (subtitleTrack === undefined)
+    throw new JobValidationError('请选择解析结果中的字幕轨道。', 'INVALID_SUBTITLE_TRACK');
+  return { video, qualityHeight: input.qualityHeight, subtitleTrack };
 }
 
 export function validateCreateJobInput(input: unknown): CreateJobRequest {

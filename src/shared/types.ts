@@ -234,6 +234,10 @@ export interface SourceVideo {
 export type InspectVideoResponse = SourceVideo;
 
 export const JOB_STATUSES = [
+  'queued_inspection',
+  'inspecting',
+  'inspected',
+  'inspection_failed',
   'queued_download',
   'downloading',
   'queued_translation',
@@ -274,6 +278,9 @@ export interface JobOutputFiles {
 }
 
 export interface Job {
+  originalUrl?: string;
+  sourceVideo?: SourceVideo;
+  inspectionFailure?: YtDlpFailure;
   id: string;
   videoId: string;
   canonicalUrl: string;

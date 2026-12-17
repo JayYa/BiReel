@@ -190,6 +190,9 @@ export const isSourceVideo: Guard<SourceVideo> = allOf(
 );
 
 export const isJob = objectOf<Job>({
+  originalUrl: optional(isString),
+  sourceVideo: optional(isSourceVideo),
+  inspectionFailure: optional(isYtDlpFailure),
   id: isString,
   videoId: isString,
   canonicalUrl: isString,

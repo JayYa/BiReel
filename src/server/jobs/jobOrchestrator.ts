@@ -1,6 +1,8 @@
+import { isRecord } from '../../shared/guards.js';
+import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import crypto from 'node:crypto';
 import type { DeleteJobResponse, Job } from '../../shared/types.js';
-import { type JobCommandRejection, type JobTransition } from '../../shared/jobLifecycle.js';
+import { createInspectionTransition, type JobCommandRejection, type JobTransition } from '../../shared/jobLifecycle.js';
 import { isoNow, type Clock } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
@@ -124,6 +126,13 @@ export class JobOrchestrator {
   }
 
   async createJob(rawInput: unknown): Promise<Job> {
+    if (isRecord(rawInput) && 'url' in rawInput) {
+      const url = normalizeYouTubeUrl(typeof rawInput.url === 'string' ? rawInput.url : '');
+      return this.submit(
+        { target: 'new', gather: async () => createInspectionTransition(crypto.randomUUID(), isoNow(this.clock), url) },
+        (job) => this.jobPipeline.enqueueInspection(job.id),
+      );
+    }
     const input = validateCreateJobInput(rawInput);
     return this.submit(
       {
@@ -137,6 +146,13 @@ export class JobOrchestrator {
 
   async cancelJob(jobId: string): Promise<Job> {
     return appliedJob(await this.jobPipeline.cancel(jobId));
+  }
+
+  async startDownload(jobId: string, input: unknown): Promise<Job> {
+    return this.submit(
+      { target: 'existing', jobId, gather: (job) => this.preconditions.startDownload(job, input) },
+      (job) => this.jobPipeline.enqueueDownload(job.id, { mayUseInspectionSnapshot: true }),
+    );
   }
 
   async retryDownloadJob(jobId: string): Promise<Job> {

@@ -46,6 +46,8 @@ const TRANSLATION_INTERRUPTED = '服务重启导致翻译中断，可仅重试�
 
 describe('Job lifecycle: recovering Jobs interrupted by a restart', () => {
   it.each<[JobStatus, JobStatus, string]>([
+    ['queued_inspection', 'inspection_failed', '服务重启导致解析中断，可重试解析'],
+    ['inspecting', 'inspection_failed', '服务重启导致解析中断，可重试解析'],
     ['queued_download', 'download_failed', DOWNLOAD_INTERRUPTED],
     ['downloading', 'download_failed', DOWNLOAD_INTERRUPTED],
     ['queued_translation', 'translation_failed', TRANSLATION_INTERRUPTED],
@@ -59,6 +61,7 @@ describe('Job lifecycle: recovering Jobs interrupted by a restart', () => {
     });
   });
 
+  it('keeps inspected jobs ready', () => expect(interruptedRecoveryTransition(makeJob('inspected'))).toBeNull());
   it('a translation_failed Job needs no recovery', () => {
     expect(interruptedRecoveryTransition(makeJob('translation_failed'))).toBeNull();
   });

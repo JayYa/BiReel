@@ -2,14 +2,19 @@ import type { DownloadDirCheck, VideoFolderLocation } from '../../shared/jobLife
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { removeVideoFolder, type RemoveOptions } from './deletion.js';
-import { prepareDownloadRoot } from './downloadRoot.js';
 import { receiveDownload, type DownloadRun, type ReceivedDownload } from './download.js';
+import {
+  cleanupPartials,
+  folderExists,
+  hasSourceSubtitle,
+  prepareDownloadRoot,
+  readSourceSubtitle,
+  writeBilingual,
+} from './files.js';
 import { locateVideoFolder, pathsOf, type VideoIdentity } from './naming.js';
-import { cleanupPartials } from './partials.js';
-import { folderExists, hasSourceSubtitle, readSourceSubtitle, writeBilingual } from './subtitles.js';
 
 export { isSameVideoFolderPath, type RemoveOptions } from './deletion.js';
-export { SourceSubtitleMissingError, VideoFolderError, type VideoFolderErrorKind } from './errors.js';
+export { SourceSubtitleMissingError } from './files.js';
 export type { DownloadRun, ReceivedDownload } from './download.js';
 export type { VideoIdentity } from './naming.js';
 

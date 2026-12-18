@@ -4,8 +4,8 @@ import type { DownloadedFiles, DownloadOutcome } from '../../shared/jobLifecycle
 import type { SubtitleTrack } from '../../shared/types.js';
 import { isErrnoCode } from '../errno.js';
 import { normalizeSubtitleToSrt } from '../subtitles/index.js';
+import { overwrite, removeWithRetry } from './files.js';
 import { sourceSubtitlePathOf, type FolderPaths } from './naming.js';
-import { overwrite, removeWithRetry } from './removal.js';
 
 const VIDEO_CONTAINER_EXTS: readonly string[] = ['.mp4', '.mkv', '.webm', '.mov'];
 const SUBTITLE_EXTS: readonly string[] = ['.vtt', '.srt'];

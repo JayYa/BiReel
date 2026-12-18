@@ -44,8 +44,8 @@ describe('remove', () => {
     return dir;
   }
 
-  const UNSAFE_PATH = { name: 'VideoFolderError', kind: 'unsafe_path' };
-  const DELETE_FAILED = { name: 'VideoFolderError', kind: 'delete_failed' };
+  const UNSAFE_PATH = { name: 'VideoFolderError', code: 'UNSAFE_VIDEO_FOLDER_PATH' };
+  const DELETE_FAILED = { name: 'VideoFolderError', code: 'DELETE_FILES_FAILED' };
 
   it('reports false when the Video Folder is already gone', async () => {
     const downloadDir = await makeDownloadDir();

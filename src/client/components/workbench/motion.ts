@@ -84,10 +84,9 @@ function cancelAnimations(animations: Map<Element, Animation>) {
 
 export function useJobListMotion(items: readonly JobMotionItem[], ready: boolean) {
   const listRef = useRef<HTMLDivElement>(null);
-  const previous = useRef<readonly JobMotionItem[] | null>(null);
+  const previousItems = useRef<readonly JobMotionItem[] | null>(null);
   const seen = useRef<Set<string> | null>(null);
-  const prevTops = useRef(new Map<string, number>());
-  const prevLayouts = useRef(new Map<string, string>());
+  const positions = useRef(new Map<string, { top: number; layoutKey: string }>());
   const running = useRef(new Map<Element, Animation>());
 
   useLayoutEffect(() => {
@@ -96,42 +95,27 @@ export function useJobListMotion(items: readonly JobMotionItem[], ready: boolean
   }, []);
 
   useLayoutEffect(() => {
-    const last = previous.current;
-    previous.current = ready ? items : null;
+    const lastItems = previousItems.current;
+    previousItems.current = ready ? items : null;
     if (!ready) return;
     if (
-      last?.length === items.length &&
-      items.every(({ id, layoutKey }, index) => last[index]?.id === id && last[index]?.layoutKey === layoutKey)
+      lastItems?.length === items.length &&
+      items.every(
+        ({ id, layoutKey }, index) => lastItems[index]?.id === id && lastItems[index]?.layoutKey === layoutKey,
+      )
     )
       return;
     const list = listRef.current;
 
-    if (seen.current === null) {
-      seen.current = new Set(items.map((item) => item.id));
-      if (!list) return;
-      const listTop = list.getBoundingClientRect().top;
-      const nextTops = new Map<string, number>();
-      const nextLayouts = new Map<string, string>();
-      for (let i = 0; i < items.length; i++) {
-        const el = list.children[i];
-        const item = items[i];
-        if (!el || !item) continue;
-        nextTops.set(item.id, el.getBoundingClientRect().top - listTop);
-        nextLayouts.set(item.id, item.layoutKey);
-      }
-      prevTops.current = nextTops;
-      prevLayouts.current = nextLayouts;
-      return;
-    }
-
+    const initial = seen.current === null;
+    seen.current ??= new Set(items.map(({ id }) => id));
     if (!list) {
       cancelAnimations(running.current);
-      prevTops.current = new Map();
-      prevLayouts.current = new Map();
+      positions.current.clear();
       return;
     }
 
-    const canAnimate = canAnimateElement(list);
+    const canAnimate = !initial && canAnimateElement(list);
     const reduce = canAnimate && prefersReducedMotion();
     const easeOut = canAnimate ? readMotionCurve('--bireel-ease-out', EASE_OUT_FALLBACK) : EASE_OUT_FALLBACK;
     const easeInOut = canAnimate ? readMotionCurve('--bireel-ease-in-out', EASE_IN_OUT_FALLBACK) : EASE_IN_OUT_FALLBACK;
@@ -160,25 +144,17 @@ export function useJobListMotion(items: readonly JobMotionItem[], ready: boolean
     cancelAnimations(running.current);
 
     const viewportHeight = window.innerHeight || Number.POSITIVE_INFINITY;
-    const naturalTops = new Map<Element, number>();
     const inViewport = new Set<Element>();
-    const nextTops = new Map<string, number>();
-    const nextLayouts = new Map<string, string>();
+    const oldPositions = positions.current;
+    positions.current = new Map();
     for (const { el, item } of entries) {
       const rect = el.getBoundingClientRect();
       const naturalTop = rect.top - listTop;
-      naturalTops.set(el, naturalTop);
+      positions.current.set(item.id, { top: naturalTop, layoutKey: item.layoutKey });
       if (rect.bottom >= -VIEWPORT_BUFFER_PX && rect.top <= viewportHeight + VIEWPORT_BUFFER_PX) {
         inViewport.add(el);
       }
-      nextTops.set(item.id, naturalTop);
-      nextLayouts.set(item.id, item.layoutKey);
     }
-
-    const oldTops = prevTops.current;
-    const oldLayouts = prevLayouts.current;
-    prevTops.current = nextTops;
-    prevLayouts.current = nextLayouts;
 
     if (!canAnimate) return;
 
@@ -216,13 +192,13 @@ export function useJobListMotion(items: readonly JobMotionItem[], ready: boolean
         continue;
       }
 
-      const prevTop = oldTops.get(item.id);
-      const prevLayout = oldLayouts.get(item.id);
-      const naturalTop = naturalTops.get(el) ?? 0;
+      const previousPosition = oldPositions.get(item.id);
+      if (!previousPosition) continue;
+      const naturalTop = positions.current.get(item.id)?.top ?? 0;
       const visualTop = visualTops.get(el);
       const residual = visualTop !== undefined ? visualTop - naturalTop : 0;
-      const deltaY = prevTop !== undefined ? prevTop - naturalTop + residual : 0;
-      const layoutChanged = prevLayout !== undefined && prevLayout !== item.layoutKey;
+      const deltaY = previousPosition.top - naturalTop + residual;
+      const layoutChanged = previousPosition.layoutKey !== item.layoutKey;
       const hasShift = !reduce && Math.abs(deltaY) >= 1;
 
       if (hasShift && layoutChanged) {

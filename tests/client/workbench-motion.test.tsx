@@ -85,11 +85,15 @@ it('skips batches of four new Jobs and arrivals outside the viewport buffer', ()
   expect(animate).not.toHaveBeenCalled();
 });
 
+function mockJobTop(readTop: () => number) {
+  return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return new DOMRect(0, this.children.length ? 0 : readTop(), 100, 40);
+  });
+}
+
 it('continues an interrupted shift from the visible position and skips progress-only renders', () => {
   let top = 0;
-  const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    return new DOMRect(0, this.children.length ? 0 : top, 100, 40);
-  });
+  const measure = mockJobTop(() => top);
   const view = render(<List ids={['a']} />);
   measure.mockClear();
   view.rerender(<List ids={['a']} />);
@@ -111,9 +115,7 @@ it.each([
   [161, 200, '0 -8px'],
 ] as const)('a layout change with a %ipx shift uses the matching transition', (shift, duration, translate) => {
   let top = 0;
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    return new DOMRect(0, this.children.length ? 0 : top, 100, 40);
-  });
+  mockJobTop(() => top);
   const view = render(<List ids={['a']} />);
   top = shift;
   view.rerender(<List ids={['a']} layout="detailed" />);
@@ -152,4 +154,24 @@ it('reads the current easing when an active status transition is replaced', () =
   } finally {
     root.style.removeProperty('--bireel-ease-out');
   }
+});
+
+it('skips arrivals above the viewport buffer', () => {
+  mockJobTop(() => -201);
+  const view = render(<List ids={[]} />);
+  view.rerender(<List ids={['a']} />);
+  expect(animate).not.toHaveBeenCalled();
+});
+
+it('reduced motion skips pure shifts and fades status changes', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  let top = 80;
+  mockJobTop(() => top);
+  const view = render(<List ids={['a', 'b']} />);
+  top = 0;
+  view.rerender(<List ids={['b']} />);
+  expect(animate).not.toHaveBeenCalled();
+  const status = render(<Label state="queued" preset="status" />);
+  status.rerender(<Label state="active" preset="status" />);
+  expect(animate).toHaveBeenCalledWith([{ opacity: 0.35 }, { opacity: 1 }], expect.objectContaining({ duration: 150 }));
 });

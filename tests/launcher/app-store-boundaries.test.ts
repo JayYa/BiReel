@@ -6,10 +6,7 @@ const { writeSource, importDiagnostics } = useImportBoundaryLint('bireel-app-sto
 describe('appStore module lint boundaries', () => {
   it('rejects importing an appStore internal file from outside the module', async () => {
     await writeSource('src/client/App.tsx', "export { createAppStore } from './appStore/store.js';\n");
-    await writeSource(
-      'src/client/components/Workbench.tsx',
-      "export { EXECUTABLE_JOB_COMMANDS } from '../appStore/jobCommands.js';\n",
-    );
+    await writeSource('src/client/components/Workbench.tsx', "export { selectJobs } from '../appStore/jobList.js';\n");
     await writeSource(
       'src/client/components/settings/SettingsPage.tsx',
       "export { useAppStore } from '../../appStore/hooks.js';\n",

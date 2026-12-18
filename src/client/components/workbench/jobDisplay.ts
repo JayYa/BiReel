@@ -1,53 +1,10 @@
-import { type ErrorNotice, errorNoticeForYtDlpFailure, errorNoticeForCode } from '../../../shared/apiErrors.js';
-import {
-  isInspectionStatus,
-  cancelInspectionTransition,
-  cancelTransition,
-  deleteTransition,
-  type JobCheck,
-  openVideoFolderTransition,
-  optimisticClientFacts,
-  retryInspectionTransition,
-  retryDownloadTransition,
-  retryTranslationTransition,
-} from '../../../shared/jobLifecycle.js';
+import { type ErrorNotice, errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
+import { isInspectionStatus } from '../../../shared/jobLifecycle.js';
+import { previewJobCommands, type JobCommandAvailability } from '../../../shared/jobCommandPreview.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
 
 type NonDeleteJobCommand = Exclude<ExecutableJobCommand, 'deleteRecord'>;
-type JobCommand = NonDeleteJobCommand | 'delete';
-
-type JobCommandAvailability = { disabled: false } | { disabled: true; notice: ErrorNotice };
-
-type OfferedJobCommands = Partial<Record<JobCommand, JobCommandAvailability>>;
-
-const ENABLED: JobCommandAvailability = { disabled: false };
-
-function offeredUnlessBlockedByMoreThanMissingKey(check: JobCheck): JobCommandAvailability | undefined {
-  if (check.ok) return ENABLED;
-  if (check.code === 'MISSING_DEEPSEEK_API_KEY') {
-    return { disabled: true, notice: errorNoticeForCode(check.code, check.message) };
-  }
-  return undefined;
-}
-
-function offeredJobCommands(job: Job, translationConfigured: boolean): OfferedJobCommands {
-  const { facts, resolveLayout } = optimisticClientFacts(job, translationConfigured);
-  const offered: OfferedJobCommands = {};
-  if (deleteTransition(job, facts).ok) offered.delete = ENABLED;
-  if (isInspectionStatus(job.status)) {
-    if (cancelInspectionTransition(job).ok) offered.cancel = ENABLED;
-    if (retryInspectionTransition(job).ok) offered.retryInspection = ENABLED;
-    return offered;
-  }
-  if (cancelTransition(job).ok) offered.cancel = ENABLED;
-  const retryDownload = offeredUnlessBlockedByMoreThanMissingKey(retryDownloadTransition(job, facts, resolveLayout));
-  if (retryDownload) offered.retryDownload = retryDownload;
-  const retryTranslation = offeredUnlessBlockedByMoreThanMissingKey(retryTranslationTransition(job, facts));
-  if (retryTranslation) offered.retryTranslation = retryTranslation;
-  if (openVideoFolderTransition(job, facts).ok) offered.openVideoFolder = ENABLED;
-  return offered;
-}
 
 type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
 type StaticStageState = 'waiting' | 'done' | 'failed' | 'skipped' | 'cancelled';
@@ -373,7 +330,7 @@ export function projectJobItem(
   commandError: ErrorNotice | undefined,
 ): JobItemView {
   const inspection = isInspectionStatus(job.status);
-  const offeredCommands = offeredJobCommands(job, translationConfigured);
+  const offeredCommands = previewJobCommands(job, translationConfigured);
   const deleteCommand = deleteCommandFrom(!inspection, offeredCommands.delete);
   const suffix = commandError ? ':error' : '';
   if (inspection) {

@@ -97,24 +97,6 @@ function translationFailedMessage(reason: string): string {
   return `翻译失败：${reason}`;
 }
 
-export interface OptimisticClientFacts {
-  facts: JobCommandFacts;
-  resolveLayout: VideoFolderResolver;
-}
-
-export function optimisticClientFacts(job: Job, translationConfigured: boolean): OptimisticClientFacts {
-  return {
-    facts: {
-      translationConfigured,
-      downloadDir: { ok: true, path: '' },
-      sourceSubtitleOnDisk: true,
-      videoFolderOnDisk: true,
-      videoFolderInUse: false,
-    },
-    resolveLayout: () => job.output,
-  };
-}
-
 export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'queued_inspection',
   'inspecting',

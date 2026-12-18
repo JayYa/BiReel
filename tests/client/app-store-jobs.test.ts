@@ -1,4 +1,4 @@
-import type { InspectionSubmission } from '../../src/client/appStore/index.js';
+import type { InspectionSubmission, InspectionSubmissionOutcome } from '../../src/client/appStore/index.js';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, errorNotice } from '../../src/client/api.js';
 import { makeJob, makeSettings } from '../helpers/fakeAppStoreApi.js';
@@ -7,7 +7,7 @@ import { makeSourceVideo } from '../helpers/translationJobs.js';
 
 const url = 'https://youtu.be/jlVid000001';
 
-function accepted(result: InspectionSubmission) {
+function accepted(result: InspectionSubmission): Promise<InspectionSubmissionOutcome> {
   if (result.kind !== 'accepted') throw new Error(result.kind);
   return result.promise;
 }

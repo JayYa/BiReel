@@ -22,6 +22,7 @@
     --bireel-progress: light-dark(oklch(0.3 0.012 70), oklch(0.86 0.01 85));
     --bireel-track: light-dark(oklch(0.88 0.01 80), oklch(0.34 0.01 70));
     --bireel-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --bireel-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   }
 }
 
@@ -166,6 +167,17 @@ body {
   font-weight: 600;
 }
 
+.job-alert {
+  transition:
+    opacity 180ms var(--bireel-ease-out),
+    translate 180ms var(--bireel-ease-out);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
 .job-alert:not([data-tone]) {
   border: 1px solid var(--ui-border);
 }
@@ -207,6 +219,7 @@ body {
 .job-status {
   font-size: 0.8125rem;
   font-weight: 600;
+  transition: color 180ms ease;
 }
 
 .job-status[data-tone='failed'] {
@@ -217,16 +230,29 @@ body {
   color: var(--bireel-success);
 }
 
+.job-status[data-tone='done'] svg.lucide {
+  transition:
+    opacity 200ms var(--bireel-ease-out),
+    scale 200ms var(--bireel-ease-out);
+
+  @starting-style {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+
 .job-status:is([data-tone='waiting'], [data-tone='cancelled']) {
   color: var(--ui-muted-foreground);
 }
 
 .stage-name {
   font-weight: 600;
+  transition: color 180ms ease;
 }
 
 .stage-value {
   color: var(--ui-muted-foreground);
+  transition: color 180ms ease;
 }
 
 .stage [data-slot='progress-value'] {
@@ -237,6 +263,11 @@ body {
 .stage-bar,
 .stage [data-slot='progress-track'] {
   background: var(--bireel-track);
+  transition: background-color 180ms ease;
+}
+
+.stage-bar > span {
+  transition: background-color 180ms ease;
 }
 
 .stage [data-slot='progress-indicator'] {
@@ -252,7 +283,12 @@ body {
 }
 
 .stage[data-stage-state='done'] .stage-bar > span {
-  background: var(--bireel-success);
+  background-color: var(--bireel-success);
+  transition: background-color 240ms ease;
+
+  @starting-style {
+    background-color: var(--bireel-progress);
+  }
 }
 
 .stage[data-stage-state='done'] .stage-value {
@@ -322,17 +358,6 @@ body {
   &:is([data-starting-style], [data-ending-style]) {
     height: 0;
     opacity: 0;
-  }
-}
-
-.choice {
-  transition:
-    opacity 200ms var(--bireel-ease-out),
-    translate 200ms var(--bireel-ease-out);
-
-  @starting-style {
-    opacity: 0;
-    translate: 0 8px;
   }
 }
 
@@ -464,9 +489,15 @@ body {
     transition-property: opacity;
   }
 
-  .choice {
+  .job-alert {
     @starting-style {
       translate: none;
+    }
+  }
+
+  .job-status[data-tone='done'] svg.lucide {
+    @starting-style {
+      scale: none;
     }
   }
 }

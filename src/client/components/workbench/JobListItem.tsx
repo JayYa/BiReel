@@ -14,7 +14,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import type { Job } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
@@ -28,6 +28,13 @@ import {
   projectJobItem,
   type StageFailureView,
 } from './jobDisplay.js';
+import {
+  canAnimateElement,
+  EASE_OUT_FALLBACK,
+  MOTION_DURATION,
+  prefersReducedMotion,
+  readMotionCurve,
+} from './motion.js';
 
 export interface JobListItemProps {
   job: Job;
@@ -113,9 +120,43 @@ function JobMeta({ items }: { items: readonly string[] }) {
   );
 }
 
+function useStateTransitionMotion(
+  ref: RefObject<HTMLElement | null>,
+  stateKey: string,
+  options: { duration: number; fromOpacity: number; fromY: number },
+) {
+  const prevKey = useRef(stateKey);
+  const running = useRef<Animation | null>(null);
+
+  useLayoutEffect(() => {
+    if (prevKey.current === stateKey) return;
+    prevKey.current = stateKey;
+    const el = ref.current;
+    if (!canAnimateElement(el)) return;
+    running.current?.cancel();
+    const reduce = prefersReducedMotion();
+    const easing = readMotionCurve('--bireel-ease-out', EASE_OUT_FALLBACK);
+    const anim = el.animate(
+      reduce
+        ? [{ opacity: options.fromOpacity }, { opacity: 1 }]
+        : [
+            { opacity: options.fromOpacity, translate: `0 ${options.fromY}px` },
+            { opacity: 1, translate: '0 0' },
+          ],
+      { duration: reduce ? MOTION_DURATION.reduced : options.duration, easing },
+    );
+    running.current = anim;
+    anim.onfinish = () => {
+      if (running.current === anim) running.current = null;
+    };
+  }, [ref, stateKey, options.duration, options.fromOpacity, options.fromY]);
+}
+
 function StatusLabel({ tone, label }: { tone: DetailedJobItemView['tone']; label: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useStateTransitionMotion(ref, `${tone}:${label}`, { duration: MOTION_DURATION.status, fromOpacity: 0.35, fromY: 4 });
   return (
-    <span className="job-status" data-tone={tone}>
+    <span ref={ref} className="job-status" data-tone={tone}>
       {tone === 'done' && <CheckCircle2 aria-hidden="true" />}
       {tone === 'failed' && <XCircle aria-hidden="true" />}
       {label}
@@ -234,9 +275,13 @@ function StageItem({
   onRun: JobListItemProps['onRun'];
   onNavigateSettings: () => void;
 }) {
+  const stageRef = useRef<HTMLLIElement>(null);
+  const stageState = stage.mode === 'active' ? 'active' : stage.state;
+  useStateTransitionMotion(stageRef, stageState, { duration: MOTION_DURATION.stage, fromOpacity: 0.5, fromY: 4 });
+
   if (stage.mode === 'active') {
     return (
-      <li className="stage" data-stage-state="active">
+      <li ref={stageRef} className="stage" data-stage-state="active">
         <Progress aria-label={stage.ariaLabel} value={stage.value} max={stage.max} format={stage.format}>
           <span className="stage-name">{stage.name}</span>
           {stage.value === null ? <span className="stage-value">{stage.fallbackValueText}</span> : <ProgressValue />}
@@ -249,7 +294,7 @@ function StageItem({
     );
   }
   return (
-    <li className="stage" data-stage-state={stage.state}>
+    <li ref={stageRef} className="stage" data-stage-state={stage.state}>
       <div className="stage-head">
         <span className="stage-name">{stage.name}</span>
         <span className="stage-value">{stage.label}</span>

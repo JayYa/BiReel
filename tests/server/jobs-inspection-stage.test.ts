@@ -291,6 +291,9 @@ it('queues a replacement Job while its cancelled inspection still occupies the t
     expect(started).toHaveLength(3);
     gate.resolve();
     expect((await cancellation).status).toBe(204);
+    const repeat = await post(app.baseUrl, {}, '/' + original.id + '/cancel');
+    expect(repeat.status).toBe(404);
+    expect(await readJson(repeat, isApiErrorResponse)).toMatchObject({ code: 'JOB_NOT_FOUND' });
     await waitForJob(app.baseUrl, replacement.id, (j) => j.status === 'inspected');
   } finally {
     gate.resolve();

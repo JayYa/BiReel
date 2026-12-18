@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { errorNoticeForCode } from '../../src/shared/apiErrors.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
 import { projectJobItem, sortJobsForAttention } from '../../src/client/components/workbench/jobDisplay.js';
-import { makeJob } from '../helpers/fakeAppStoreApi.js';
+import { makeJob, makeSourceVideo } from '../helpers/fakeAppStoreApi.js';
 
 const ENGLISH_TRACK: SubtitleTrack = {
   id: 'manual:en',
@@ -87,6 +87,49 @@ describe('sortJobsForAttention', () => {
 });
 
 describe('projectJobItem', () => {
+  it.each([
+    ['queued_inspection', 'inspection', 'inspecting'],
+    ['inspecting', 'inspection', 'inspecting'],
+    ['inspection_failed', 'inspection', 'inspecting:failed'],
+    ['inspected', 'preview', 'preview'],
+    ['queued_download', 'detailed', 'detailed'],
+    ['downloading', 'detailed', 'detailed'],
+    ['download_failed', 'detailed', 'detailed:failed'],
+    ['queued_translation', 'detailed', 'detailed'],
+    ['translating', 'detailed', 'detailed'],
+    ['translation_failed', 'detailed', 'detailed:failed'],
+    ['cancelled', 'detailed', 'detailed'],
+    ['completed', 'completed', 'completed'],
+  ] as const)('groups %s by card layout and command error for motion', (status, layout, key) => {
+    const job = commandReadyJob(status, { sourceVideo: makeSourceVideo() });
+    const view = projectJobItem(job, true, undefined);
+    expect(view.layout).toBe(layout);
+    expect(view.layoutKey).toBe(key);
+    const error = errorNoticeForCode('MISSING_DEEPSEEK_API_KEY', 'missing key');
+    expect(projectJobItem(job, true, error).layoutKey).toBe(key + ':error');
+  });
+  it.each([
+    ['queued_inspection', ['cancel']],
+    ['inspecting', ['cancel']],
+    ['inspection_failed', ['retryInspection', 'delete']],
+    ['inspected', ['delete']],
+  ] as const)('offers only inspection commands for %s', (status, kinds) => {
+    const view = projectJobItem(jobWith({ status, sourceVideo: makeSourceVideo() }), true, undefined);
+    expect(view.commands.map((c) => c.kind)).toEqual(kinds);
+    if (kinds.some((kind) => kind === 'delete')) expect(view.commands.at(-1)).toMatchObject({ confirm: false });
+  });
+  it('offers direct removal for a missing inspection result and confirms deletion after download', () => {
+    const view = projectJobItem(jobWith({ status: 'inspected' }), true, undefined);
+    expect(view).toMatchObject({
+      layout: 'inspection',
+      errorMessage: '解析结果缺失，请删除后重新解析。',
+      commands: [{ kind: 'delete', confirm: false }],
+    });
+    expect(projectJobItem(commandReadyJob('completed'), true, undefined).commands.at(-1)).toMatchObject({
+      kind: 'delete',
+      confirm: true,
+    });
+  });
   it('projects a completed job with subtitle cue summary, command error, and hides disabled retry', () => {
     const job = commandReadyJob('completed', {
       durationText: '12:34',

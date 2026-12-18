@@ -1,8 +1,8 @@
-import { inspectionForVideo } from '../../shared/jobLifecycle.js';
+import { translationKeyCheck, inspectionForVideo } from '../../shared/jobLifecycle.js';
 import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
 import { createSavedSettings } from './savedSettings.js';
 import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.js';
-import type { ErrorNotice } from '../../shared/apiErrors.js';
+import { type ErrorNotice, errorNoticeForCode } from '../../shared/apiErrors.js';
 import type {
   StartDownloadRequest,
   EnvironmentCheckResult,
@@ -71,7 +71,7 @@ export interface AppStore {
   saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
   submitInspection: (rawUrl: string, options?: { confirmRepeat?: boolean }) => InspectionSubmission;
-  startDownload(jobId: string, request: StartDownloadRequest): Promise<Job>;
+  startDownload(jobId: string, request: StartDownloadRequest): Promise<void>;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
   clearJobCommandError: (jobId: string) => void;
   deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
@@ -94,6 +94,7 @@ function messageOf(err: unknown, fallback: string): string {
 }
 
 export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSource }: AppStoreOptions): AppStore {
+  const commandErrorTokens = new Map<string, symbol>();
   const cancellations = new Map<string, Promise<JobListInput | null>>();
   const listeners = new Set<() => void>();
   let snapshot: AppStoreSnapshot = {
@@ -180,6 +181,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   const setJobCommandError = (jobId: string, notice: ErrorNotice | null) => {
     const current = snapshot.jobCommandErrors;
     if (notice === null) {
+      commandErrorTokens.delete(jobId);
       if (!(jobId in current)) return;
       const next = { ...current };
       delete next[jobId];
@@ -188,6 +190,20 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     }
     publish({ jobCommandErrors: { ...current, [jobId]: notice } });
   };
+
+  async function executeCommand(jobId: string, fallback: string, execute: () => Promise<JobListInput | null>) {
+    setJobCommandError(jobId, null);
+    const token = Symbol();
+    commandErrorTokens.set(jobId, token);
+    try {
+      const input = await execute();
+      if (input) applyJobInput(input);
+    } catch (err) {
+      if (commandErrorTokens.get(jobId) === token) setJobCommandError(jobId, errorNotice(err, fallback));
+    } finally {
+      if (commandErrorTokens.get(jobId) === token) commandErrorTokens.delete(jobId);
+    }
+  }
 
   return {
     getSnapshot: () => snapshot,
@@ -239,22 +255,27 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       return { kind: 'accepted', promise: ensureInspectionJob(originalUrl, inspection) };
     },
     async startDownload(jobId, request) {
-      const created = await api.startDownload(jobId, request);
-      applyJobInput({ type: 'job', job: created });
-      return created;
+      await executeCommand(jobId, '开始下载失败', async () => {
+        const video = snapshot.jobs.find((job) => job.id === jobId)?.sourceVideo;
+        const track = video?.subtitleTracks.find((track) => track.id === request.subtitleTrackId) ?? null;
+        const blocked = translationKeyCheck(track, snapshot.translationConfigured);
+        if (blocked) {
+          setJobCommandError(jobId, errorNoticeForCode(blocked.code, blocked.message));
+          return null;
+        }
+        return { type: 'job', job: await api.startDownload(jobId, request) };
+      });
     },
 
     async runJobCommand(jobId, command) {
       if (command === 'cancel' && cancellations.has(jobId)) return;
-      setJobCommandError(jobId, null);
       const { execute, fallbackError } = EXECUTABLE_JOB_COMMANDS[command];
       try {
-        const operation = execute(api, jobId);
-        if (command === 'cancel') cancellations.set(jobId, operation);
-        const input = await operation;
-        if (input) applyJobInput(input);
-      } catch (err) {
-        setJobCommandError(jobId, errorNotice(err, fallbackError));
+        await executeCommand(jobId, fallbackError, () => {
+          const operation = execute(api, jobId);
+          if (command === 'cancel') cancellations.set(jobId, operation);
+          return operation;
+        });
       } finally {
         if (command === 'cancel') cancellations.delete(jobId);
       }

@@ -12,11 +12,10 @@ import {
   Info,
   Languages,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
-import { errorNotice } from '../../api.js';
-import { type ErrorNotice, errorNoticeForCode } from '../../../shared/apiErrors.js';
+import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import { translationKeyCheck } from '../../../shared/jobLifecycle.js';
 import { DEFAULT_DEEPSEEK_MODEL } from '../../../shared/types.js';
 import { ButtonIcon } from '../ButtonIcon.js';
@@ -63,39 +62,25 @@ export interface VideoPreviewCardProps {
   jobId: string;
   video: SourceVideo;
   commandError: ErrorNotice | null;
-  onRemove: () => Promise<void>;
-
+  commands: ReactNode;
   onNavigateSettings: () => void;
 }
 
-export function VideoPreviewCard({ jobId, video, commandError, onRemove, onNavigateSettings }: VideoPreviewCardProps) {
+export function VideoPreviewCard({ jobId, video, commandError, commands, onNavigateSettings }: VideoPreviewCardProps) {
   const store = useAppStore();
   const { settings, translationConfigured } = useAppStoreSnapshot();
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
   const [selectedQualityHeight, setQuality] = useState(String(video.defaultQualityHeight ?? ''));
   const [selectedSubtitleId, setSubtitle] = useState(video.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
-  const selectionRevision = useRef(0);
-  const [downloadError, setError] = useState<ErrorNotice | null>(null);
-  const submitError = commandError ?? downloadError;
   const selectedTrack = video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null;
   const missingApiKey = translationKeyCheck(selectedTrack, translationConfigured);
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
   const downloadRootLabel = settings?.defaultDownloadDir ?? '默认下载目录';
-  async function submit() {
-    const revision = selectionRevision.current;
-    if (missingApiKey) {
-      setError(errorNoticeForCode(missingApiKey.code, missingApiKey.message));
-      return;
-    }
-    setError(null);
-    try {
-      await store.startDownload(jobId, {
-        qualityHeight: Number(selectedQualityHeight),
-        subtitleTrackId: selectedTrack?.id ?? null,
-      });
-    } catch (err) {
-      if (revision === selectionRevision.current) setError(errorNotice(err, '开始下载失败'));
-    }
+  function submit() {
+    return store.startDownload(jobId, {
+      qualityHeight: Number(selectedQualityHeight),
+      subtitleTrackId: selectedTrack?.id ?? null,
+    });
   }
   const manualTracks = video.subtitleTracks.filter((track) => track.origin === 'manual');
   const autoTracks = video.subtitleTracks.filter((track) => track.origin === 'auto');
@@ -145,8 +130,7 @@ export function VideoPreviewCard({ jobId, video, commandError, onRemove, onNavig
               onValueChange={(value) => {
                 if (typeof value === 'string') {
                   setQuality(value);
-                  selectionRevision.current++;
-                  setError(null);
+                  store.clearJobCommandError(jobId);
                 }
               }}
               placeholder="未检测到可用视频清晰度"
@@ -167,8 +151,7 @@ export function VideoPreviewCard({ jobId, video, commandError, onRemove, onNavig
               onValueChange={(value) => {
                 if (typeof value === 'string') {
                   setSubtitle(value);
-                  selectionRevision.current++;
-                  setError(null);
+                  store.clearJobCommandError(jobId);
                 }
               }}
             >
@@ -221,13 +204,13 @@ export function VideoPreviewCard({ jobId, video, commandError, onRemove, onNavig
           )}
         </div>
 
-        {submitError && (
+        {commandError && (
           <div role="alert" className="job-alert" data-tone="failed">
             <p>
               <AlertTriangle aria-hidden="true" />
-              {submitError.message}
+              {commandError.message}
             </p>
-            {submitError.needsSettingsFix && (
+            {commandError.needsSettingsFix && (
               <Button onClick={onNavigateSettings}>
                 前往设置
                 <ArrowRight aria-hidden="true" />
@@ -237,7 +220,7 @@ export function VideoPreviewCard({ jobId, video, commandError, onRemove, onNavig
         )}
 
         <div className="choice-submit">
-          <Button onClick={onRemove}>删除</Button>
+          {commands}
           <Button data-variant="solid" onClick={submit} disabled={!selectedQualityHeight} pendingAnnouncement="提交中">
             <ButtonIcon icon={Download} />
             开始下载

@@ -4,7 +4,7 @@ import type { Job } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ClearCompletedDialog } from './ClearCompletedDialog.js';
 import { JobListItem } from './JobListItem.js';
-import { formatCount, sortJobsForAttention } from './jobDisplay.js';
+import { formatCount, projectJobItem, sortJobsForAttention } from './jobDisplay.js';
 import {
   canAnimateElement,
   EASE_IN_OUT_FALLBACK,
@@ -21,20 +21,6 @@ const VIEWPORT_BUFFER_PX = 160;
 interface JobMotionItem {
   readonly id: string;
   readonly layoutKey: string;
-}
-
-function layoutKeyForJob(job: Job, hasCommandError: boolean): string {
-  const errorSuffix = hasCommandError ? ':error' : '';
-  if (job.status === 'completed') return `completed${errorSuffix}`;
-  if (job.status === 'inspected' && job.sourceVideo) return `preview${errorSuffix}`;
-  if (job.status === 'inspection_failed') return `inspecting:failed${errorSuffix}`;
-  if (job.status === 'queued_inspection' || job.status === 'inspecting') {
-    return `inspecting${errorSuffix}`;
-  }
-  if (job.status === 'download_failed' || job.status === 'translation_failed') {
-    return `detailed:failed${errorSuffix}`;
-  }
-  return `detailed${errorSuffix}`;
 }
 
 function parseStructureSignature(signature: string): JobMotionItem[] {
@@ -240,12 +226,13 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
   const { jobs, jobsLoaded, jobCommandErrors, loadError, translationConfigured } = useAppStoreSnapshot();
   const loaded = jobsLoaded || loadError !== null;
   const [clearOpen, setClearOpen] = useState(false);
-  const sorted = sortJobsForAttention(jobs);
+  const sorted = sortJobsForAttention(jobs).map((job) => ({
+    job,
+    view: projectJobItem(job, translationConfigured, jobCommandErrors[job.id]),
+  }));
   const completedCount = jobs.filter((job) => job.status === 'completed').length;
   const listRef = useRef<HTMLDivElement>(null);
-  const structureSignature = sorted
-    .map((job) => `${job.id}\t${layoutKeyForJob(job, jobCommandErrors[job.id] !== undefined)}`)
-    .join('\n');
+  const structureSignature = sorted.map(({ job, view }) => `${job.id}\t${view.layoutKey}`).join('\n');
   useJobListMotion(listRef, structureSignature, jobsLoaded);
 
   return (
@@ -272,12 +259,11 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
         )
       ) : (
         <div className="job-list" ref={listRef}>
-          {sorted.map((job) => (
+          {sorted.map(({ job, view }) => (
             <JobListItem
               key={job.id}
-              job={job}
-              translationConfigured={translationConfigured}
-              commandError={jobCommandErrors[job.id]}
+              jobId={job.id}
+              view={view}
               onNavigateSettings={onNavigateSettings}
               onRun={(command) => store.runJobCommand(job.id, command)}
               onDelete={() => {

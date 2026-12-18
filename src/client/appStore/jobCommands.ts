@@ -3,7 +3,7 @@ import type { JobListInput } from './jobList.js';
 
 export type ExecutableJobCommand =
   | 'cancel'
-  | 'deleteInspectionJob'
+  | 'deleteRecord'
   | 'retryInspection'
   | 'retryDownload'
   | 'retryTranslation'
@@ -27,7 +27,7 @@ export const EXECUTABLE_JOB_COMMANDS: Record<ExecutableJobCommand, ExecutableJob
     },
     fallbackError: '取消任务失败',
   },
-  deleteInspectionJob: {
+  deleteRecord: {
     execute: async (api, jobId) => {
       await api.deleteJob(jobId, { deleteFiles: false });
       return { type: 'deleted', jobId };

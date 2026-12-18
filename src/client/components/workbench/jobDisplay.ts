@@ -14,7 +14,8 @@ import {
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
 
-type JobCommand = ExecutableJobCommand | 'delete';
+type NonDeleteJobCommand = Exclude<ExecutableJobCommand, 'deleteRecord'>;
+type JobCommand = NonDeleteJobCommand | 'delete';
 
 type JobCommandAvailability = { disabled: false } | { disabled: true; notice: ErrorNotice };
 
@@ -33,13 +34,18 @@ function offeredUnlessBlockedByMoreThanMissingKey(check: JobCheck): JobCommandAv
 function offeredJobCommands(job: Job, translationConfigured: boolean): OfferedJobCommands {
   const { facts, resolveLayout } = optimisticClientFacts(job, translationConfigured);
   const offered: OfferedJobCommands = {};
+  if (deleteTransition(job, facts).ok) offered.delete = ENABLED;
+  if (isInspectionStatus(job.status)) {
+    if (cancelInspectionTransition(job).ok) offered.cancel = ENABLED;
+    if (retryInspectionTransition(job).ok) offered.retryInspection = ENABLED;
+    return offered;
+  }
   if (cancelTransition(job).ok) offered.cancel = ENABLED;
   const retryDownload = offeredUnlessBlockedByMoreThanMissingKey(retryDownloadTransition(job, facts, resolveLayout));
   if (retryDownload) offered.retryDownload = retryDownload;
   const retryTranslation = offeredUnlessBlockedByMoreThanMissingKey(retryTranslationTransition(job, facts));
   if (retryTranslation) offered.retryTranslation = retryTranslation;
   if (openVideoFolderTransition(job, facts).ok) offered.openVideoFolder = ENABLED;
-  if (deleteTransition(job, facts).ok) offered.delete = ENABLED;
   return offered;
 }
 
@@ -47,7 +53,7 @@ type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
 type StaticStageState = 'waiting' | 'done' | 'failed' | 'skipped' | 'cancelled';
 
 export interface ExecutableJobCommandView {
-  readonly kind: ExecutableJobCommand;
+  readonly kind: NonDeleteJobCommand;
   readonly label: string;
   readonly disabled: boolean;
 }
@@ -56,6 +62,7 @@ export type JobCommandView =
   | ExecutableJobCommandView
   | {
       readonly kind: 'delete';
+      readonly confirm: boolean;
       readonly label: string;
       readonly disabled: boolean;
     };
@@ -91,6 +98,7 @@ interface StaticStageView {
 export type JobStageView = ActiveStageView | StaticStageView;
 
 interface BaseJobItemView {
+  readonly layoutKey: string;
   readonly title: string;
   readonly thumbnailUrl: string | null;
   readonly tone: JobTone;
@@ -110,19 +118,26 @@ export interface DetailedJobItemView extends BaseJobItemView {
   readonly errorMessage: string | null;
 }
 
-type JobItemView =
+export type JobItemView =
+  | {
+      readonly layout: 'preview';
+      readonly layoutKey: string;
+      readonly video: NonNullable<Job['sourceVideo']>;
+      readonly notice: ErrorNotice | null;
+      readonly commands: readonly JobCommandView[];
+    }
   | CompletedJobItemView
   | DetailedJobItemView
   | {
-      layout: 'inspection';
-      video: Job['sourceVideo'];
-      title: string;
-      tone: JobTone;
-      statusLabel: string;
-      commands: JobCommandView[];
-      notice: ErrorNotice | null;
-      failure: ErrorNotice | null;
-      errorMessage: string | null;
+      readonly layout: 'inspection';
+      readonly layoutKey: string;
+      readonly title: string;
+      readonly tone: JobTone;
+      readonly statusLabel: string;
+      readonly commands: readonly JobCommandView[];
+      readonly notice: ErrorNotice | null;
+      readonly failure: ErrorNotice | null;
+      readonly errorMessage: string | null;
     };
 
 const JOB_STATUS_LABEL: Record<JobStatus, string> = {
@@ -161,23 +176,12 @@ const COUNT_FORMAT = new Intl.NumberFormat('zh-CN');
 
 const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   cancel: '取消',
-  deleteInspectionJob: '删除',
   retryInspection: '重试解析',
   retryDownload: '重试下载',
   retryTranslation: '仅重试翻译',
   openVideoFolder: '打开所在文件夹',
   delete: '删除',
 };
-
-function inspectionCommands(job: Job): JobCommandView[] {
-  if (cancelInspectionTransition(job).ok) return collectCommands([executableCommandFrom('cancel', ENABLED)]);
-  if (job.status === 'inspected') return collectCommands([executableCommandFrom('deleteInspectionJob', ENABLED)]);
-  if (!retryInspectionTransition(job).ok) return [];
-  return collectCommands([
-    executableCommandFrom('retryInspection', ENABLED),
-    executableCommandFrom('deleteInspectionJob', ENABLED),
-  ]);
-}
 
 export function formatCount(value: number): string {
   return COUNT_FORMAT.format(value);
@@ -212,7 +216,7 @@ function clampFraction(value: number | null): number | null {
 }
 
 function executableCommandFrom(
-  kind: ExecutableJobCommand,
+  kind: NonDeleteJobCommand,
   availability: JobCommandAvailability | undefined,
   onlyEnabled = false,
 ): ExecutableJobCommandView | null {
@@ -220,9 +224,9 @@ function executableCommandFrom(
   return { kind, label: COMMAND_LABEL[kind], disabled: availability.disabled };
 }
 
-function deleteCommandFrom(availability: JobCommandAvailability | undefined): JobCommandView | null {
+function deleteCommandFrom(confirm: boolean, availability: JobCommandAvailability | undefined): JobCommandView | null {
   if (!availability) return null;
-  return { kind: 'delete', label: COMMAND_LABEL.delete, disabled: availability.disabled };
+  return { kind: 'delete', confirm, label: COMMAND_LABEL.delete, disabled: availability.disabled };
 }
 
 function collectCommands(candidates: readonly (JobCommandView | null)[]): JobCommandView[] {
@@ -368,20 +372,37 @@ export function projectJobItem(
   translationConfigured: boolean,
   commandError: ErrorNotice | undefined,
 ): JobItemView {
-  if (isInspectionStatus(job.status))
+  const inspection = isInspectionStatus(job.status);
+  const offeredCommands = offeredJobCommands(job, translationConfigured);
+  const deleteCommand = deleteCommandFrom(!inspection, offeredCommands.delete);
+  const suffix = commandError ? ':error' : '';
+  if (inspection) {
+    const commands = collectCommands([
+      executableCommandFrom('cancel', offeredCommands.cancel),
+      executableCommandFrom('retryInspection', offeredCommands.retryInspection),
+      deleteCommand,
+    ]);
+    if (job.status === 'inspected' && job.sourceVideo)
+      return {
+        layout: 'preview',
+        layoutKey: 'preview' + suffix,
+        video: job.sourceVideo,
+        commands,
+        notice: commandError ?? null,
+      };
     return {
       layout: 'inspection',
-      video: job.status === 'inspected' ? job.sourceVideo : undefined,
+      layoutKey: (job.status === 'inspection_failed' ? 'inspecting:failed' : 'inspecting') + suffix,
       title: job.videoId,
       tone: JOB_TONE[job.status],
       statusLabel: JOB_STATUS_LABEL[job.status],
-      commands: inspectionCommands(job),
+      commands,
       notice: commandError ?? null,
       failure: job.inspectionFailure ? errorNoticeForYtDlpFailure(job.inspectionFailure) : null,
       errorMessage:
         job.status === 'inspected' && !job.sourceVideo ? '解析结果缺失，请删除后重新解析。' : job.errorMessage,
     };
-  const offeredCommands = offeredJobCommands(job, translationConfigured);
+  }
   const base = {
     title: job.title,
     thumbnailUrl: job.thumbnailUrl,
@@ -392,13 +413,14 @@ export function projectJobItem(
   if (job.status === 'completed') {
     return {
       layout: 'completed',
+      layoutKey: 'completed' + suffix,
       ...base,
       metaItems: buildMetaItems(job, true),
       notice: commandError ?? null,
       commands: collectCommands([
         executableCommandFrom('openVideoFolder', offeredCommands.openVideoFolder),
         executableCommandFrom('retryTranslation', offeredCommands.retryTranslation, true),
-        deleteCommandFrom(offeredCommands.delete),
+        deleteCommand,
       ]),
     };
   }
@@ -430,6 +452,7 @@ export function projectJobItem(
 
   return {
     layout: 'detailed',
+    layoutKey: (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
     ...base,
     metaItems: buildMetaItems(job, false),
     stages: [buildDownloadStage(job, downloadFailure), buildTranslationStage(job, translationFailure)],
@@ -440,7 +463,7 @@ export function projectJobItem(
       downloadFailed ? null : executableCommandFrom('retryDownload', offeredCommands.retryDownload, true),
       translationFailed ? null : executableCommandFrom('retryTranslation', offeredCommands.retryTranslation, true),
       executableCommandFrom('openVideoFolder', offeredCommands.openVideoFolder),
-      deleteCommandFrom(offeredCommands.delete),
+      deleteCommand,
     ]),
   };
 }

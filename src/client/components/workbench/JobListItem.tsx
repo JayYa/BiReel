@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
-import type { Job } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 import {
@@ -25,7 +24,7 @@ import {
   type ExecutableJobCommandView,
   type JobCommandView,
   type JobStageView,
-  projectJobItem,
+  type JobItemView,
   type StageFailureView,
 } from './jobDisplay.js';
 import {
@@ -37,9 +36,8 @@ import {
 } from './motion.js';
 
 export interface JobListItemProps {
-  job: Job;
-  translationConfigured: boolean;
-  commandError: ErrorNotice | undefined;
+  jobId: string;
+  view: JobItemView;
   onRun: (command: ExecutableJobCommand) => Promise<void>;
   onDelete: () => void;
   onNavigateSettings: () => void;
@@ -47,26 +45,20 @@ export interface JobListItemProps {
 
 type JobCommandHandlers = Pick<JobListItemProps, 'onRun' | 'onDelete'>;
 
-export function JobListItem({
-  job,
-  translationConfigured,
-  commandError,
-  onRun,
-  onDelete,
-  onNavigateSettings,
-}: JobListItemProps) {
-  const view = projectJobItem(job, translationConfigured, commandError);
+export function JobListItem({ jobId, view, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
+  if (view.layout === 'preview')
+    return (
+      <VideoPreviewCard
+        jobId={jobId}
+        video={view.video}
+        commandError={view.notice}
+        actions={view.commands.map((command) => (
+          <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
+        ))}
+        onNavigateSettings={onNavigateSettings}
+      />
+    );
   if (view.layout === 'inspection') {
-    if (view.video)
-      return (
-        <VideoPreviewCard
-          jobId={job.id}
-          video={view.video}
-          commandError={view.notice}
-          onRemove={() => onRun('deleteInspectionJob')}
-          onNavigateSettings={onNavigateSettings}
-        />
-      );
     const { tone } = view;
     return (
       <article aria-label={view.title} className="job" data-tone={tone}>
@@ -184,7 +176,6 @@ function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; on
 
 const COMMAND_ICON = {
   cancel: Ban,
-  deleteInspectionJob: Trash2,
   retryInspection: RotateCcw,
   retryDownload: RotateCcw,
   retryTranslation: RefreshCw,
@@ -209,7 +200,10 @@ function ExecutableJobCommandButton({
 function JobCommandButton({ command, onRun, onDelete }: { command: JobCommandView } & JobCommandHandlers) {
   if (command.kind === 'delete') {
     return (
-      <Button data-variant="ghost" onClick={onDelete}>
+      <Button
+        data-variant={command.confirm ? 'ghost' : undefined}
+        onClick={command.confirm ? onDelete : () => onRun('deleteRecord')}
+      >
         <Trash2 aria-hidden="true" />
         {command.label}
       </Button>

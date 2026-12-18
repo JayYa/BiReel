@@ -1,7 +1,12 @@
 import type { InspectionSubmission, InspectionSubmissionOutcome } from '../../src/client/appStore/index.js';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, errorNotice } from '../../src/client/api.js';
-import { makeJob, makeSettings } from '../helpers/fakeAppStoreApi.js';
+import {
+  makeJob,
+  makeSettings,
+  makeUnconfiguredTranslationSettings,
+  makeSourceVideo as previewVideo,
+} from '../helpers/fakeAppStoreApi.js';
 import { loadedStore, setup } from '../helpers/appStoreHarness.js';
 import { makeSourceVideo } from '../helpers/translationJobs.js';
 
@@ -323,5 +328,55 @@ describe('appStore Job Commands', () => {
 
     await expect(clearing).rejects.toThrow('第二条删除失败');
     expect(store.getSnapshot().jobs).toEqual([active, completed2]);
+  });
+});
+
+describe('Job Command errors', () => {
+  const preview = { ...makeJob('preview', 'inspected', 1), sourceVideo: previewVideo() };
+  const jobs = { jobs: [preview], revision: 1 };
+  it('reports a missing translation key without contacting the server', async () => {
+    const { store, api } = await loadedStore({ jobs, settings: makeUnconfiguredTranslationSettings() });
+    await store.startDownload(preview.id, { qualityHeight: 1080, subtitleTrackId: 'manual:en' });
+    expect(api.startDownload.calls).toHaveLength(0);
+    expect(store.getSnapshot().jobCommandErrors[preview.id]).toMatchObject({ needsSettingsFix: true });
+  });
+  it('keeps the latest download error when an earlier record removal fails late', async () => {
+    const { store, api } = await loadedStore({ jobs });
+    const remove = store.runJobCommand(preview.id, 'deleteRecord');
+    expect(api.deleteJob.last().args).toEqual([preview.id, { deleteFiles: false }]);
+    const request = { qualityHeight: 1080, subtitleTrackId: null };
+    const start = store.startDownload(preview.id, request);
+    api.startDownload.last().reject(new Error('download failed'));
+    await start;
+    api.deleteJob.last().reject(new Error('late deletion'));
+    await remove;
+    expect(store.getSnapshot().jobCommandErrors[preview.id]?.message).toBe('download failed');
+    const retry = store.startDownload(preview.id, request);
+    expect(store.getSnapshot().jobCommandErrors).toEqual({});
+    const queued = makeJob(preview.id, 'queued_download', 2);
+    api.startDownload.last().resolve(queued);
+    await retry;
+    expect(store.getSnapshot().jobs).toEqual([queued]);
+  });
+  it('keeps a failed removal on the card until a successful retry removes the record', async () => {
+    const { store, api } = await loadedStore({ jobs });
+    const remove = store.runJobCommand(preview.id, 'deleteRecord');
+    api.deleteJob.last().reject(new Error('cannot remove'));
+    await remove;
+    expect(store.getSnapshot().jobCommandErrors[preview.id]?.message).toBe('cannot remove');
+    const retry = store.runJobCommand(preview.id, 'deleteRecord');
+    api.deleteJob.last().resolve({ ok: true, jobId: preview.id, deletedFiles: false });
+    await retry;
+    expect(store.getSnapshot().jobs).toEqual([]);
+    expect(store.getSnapshot().jobCommandErrors).toEqual({});
+  });
+  it('ignores a late download failure after changing the selection', async () => {
+    const job = { ...makeJob('preview', 'inspected', 1), sourceVideo: makeSourceVideo() };
+    const { store, api } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });
+    const pending = store.startDownload(job.id, { qualityHeight: 720, subtitleTrackId: null });
+    store.clearJobCommandError(job.id);
+    api.startDownload.last().reject(new Error('old selection'));
+    await expect(pending).resolves.toBeUndefined();
+    expect(store.getSnapshot().jobCommandErrors).toEqual({});
   });
 });

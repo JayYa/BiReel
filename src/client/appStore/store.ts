@@ -161,7 +161,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     }
   };
 
-  async function resolveInspection(url: string, inspection?: Job): Promise<InspectionSubmissionOutcome> {
+  async function ensureInspectionJob(url: string, inspection: Job | undefined): Promise<InspectionSubmissionOutcome> {
     try {
       if (inspection) {
         const cancellation = cancellations.get(inspection.id);
@@ -236,7 +236,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       const matches = snapshot.jobs.filter((job) => job.videoId === videoId && job.status !== 'cancelled');
       const inspection = inspectionForVideo(matches, videoId);
       if (!options?.confirmRepeat && !inspection && matches.length) return { kind: 'needs_repeat_confirmation' };
-      return { kind: 'accepted', promise: resolveInspection(originalUrl, inspection) };
+      return { kind: 'accepted', promise: ensureInspectionJob(originalUrl, inspection) };
     },
     async startDownload(jobId, request) {
       const created = await api.startDownload(jobId, request);

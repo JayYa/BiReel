@@ -62,11 +62,11 @@ export interface VideoPreviewCardProps {
   jobId: string;
   video: SourceVideo;
   commandError: ErrorNotice | null;
-  actions: ReactNode;
+  commands: ReactNode;
   onNavigateSettings: () => void;
 }
 
-export function VideoPreviewCard({ jobId, video, commandError, actions, onNavigateSettings }: VideoPreviewCardProps) {
+export function VideoPreviewCard({ jobId, video, commandError, commands, onNavigateSettings }: VideoPreviewCardProps) {
   const store = useAppStore();
   const { settings, translationConfigured } = useAppStoreSnapshot();
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
@@ -220,7 +220,7 @@ export function VideoPreviewCard({ jobId, video, commandError, actions, onNaviga
         )}
 
         <div className="choice-submit">
-          {actions}
+          {commands}
           <Button data-variant="solid" onClick={submit} disabled={!selectedQualityHeight} pendingAnnouncement="提交中">
             <ButtonIcon icon={Download} />
             开始下载

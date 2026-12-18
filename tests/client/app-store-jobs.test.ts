@@ -5,10 +5,9 @@ import {
   makeJob,
   makeSettings,
   makeUnconfiguredTranslationSettings,
-  makeSourceVideo as previewVideo,
+  makeSourceVideo,
 } from '../helpers/fakeAppStoreApi.js';
 import { loadedStore, setup } from '../helpers/appStoreHarness.js';
-import { makeSourceVideo } from '../helpers/translationJobs.js';
 
 const url = 'https://youtu.be/jlVid000001';
 
@@ -332,7 +331,7 @@ describe('appStore Job Commands', () => {
 });
 
 describe('Job Command errors', () => {
-  const preview = { ...makeJob('preview', 'inspected', 1), sourceVideo: previewVideo() };
+  const preview = { ...makeJob('preview', 'inspected', 1), sourceVideo: makeSourceVideo() };
   const jobs = { jobs: [preview], revision: 1 };
   it('reports a missing translation key without contacting the server', async () => {
     const { store, api } = await loadedStore({ jobs, settings: makeUnconfiguredTranslationSettings() });
@@ -371,10 +370,9 @@ describe('Job Command errors', () => {
     expect(store.getSnapshot().jobCommandErrors).toEqual({});
   });
   it('ignores a late download failure after changing the selection', async () => {
-    const job = { ...makeJob('preview', 'inspected', 1), sourceVideo: makeSourceVideo() };
-    const { store, api } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });
-    const pending = store.startDownload(job.id, { qualityHeight: 720, subtitleTrackId: null });
-    store.clearJobCommandError(job.id);
+    const { store, api } = await loadedStore({ jobs });
+    const pending = store.startDownload(preview.id, { qualityHeight: 1080, subtitleTrackId: null });
+    store.clearJobCommandError(preview.id);
     api.startDownload.last().reject(new Error('old selection'));
     await expect(pending).resolves.toBeUndefined();
     expect(store.getSnapshot().jobCommandErrors).toEqual({});

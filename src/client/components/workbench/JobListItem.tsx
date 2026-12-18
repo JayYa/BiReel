@@ -52,7 +52,7 @@ export function JobListItem({ jobId, view, onRun, onDelete, onNavigateSettings }
         jobId={jobId}
         video={view.video}
         commandError={view.notice}
-        actions={view.commands.map((command) => (
+        commands={view.commands.map((command) => (
           <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
         ))}
         onNavigateSettings={onNavigateSettings}
@@ -204,7 +204,7 @@ function JobCommandButton({ command, onRun, onDelete }: { command: JobCommandVie
         data-variant={command.confirm ? 'ghost' : undefined}
         onClick={command.confirm ? onDelete : () => onRun('deleteRecord')}
       >
-        <Trash2 aria-hidden="true" />
+        <ButtonIcon icon={Trash2} />
         {command.label}
       </Button>
     );

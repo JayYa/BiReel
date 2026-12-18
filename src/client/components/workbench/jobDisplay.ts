@@ -14,8 +14,8 @@ import {
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
 
-type ButtonCommand = Exclude<ExecutableJobCommand, 'deleteRecord'>;
-type JobCommand = ButtonCommand | 'delete';
+type NonDeleteJobCommand = Exclude<ExecutableJobCommand, 'deleteRecord'>;
+type JobCommand = NonDeleteJobCommand | 'delete';
 
 type JobCommandAvailability = { disabled: false } | { disabled: true; notice: ErrorNotice };
 
@@ -53,7 +53,7 @@ type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
 type StaticStageState = 'waiting' | 'done' | 'failed' | 'skipped' | 'cancelled';
 
 export interface ExecutableJobCommandView {
-  readonly kind: ButtonCommand;
+  readonly kind: NonDeleteJobCommand;
   readonly label: string;
   readonly disabled: boolean;
 }
@@ -120,24 +120,24 @@ export interface DetailedJobItemView extends BaseJobItemView {
 
 export type JobItemView =
   | {
-      layout: 'preview';
-      layoutKey: string;
-      video: NonNullable<Job['sourceVideo']>;
-      notice: ErrorNotice | null;
-      commands: JobCommandView[];
+      readonly layout: 'preview';
+      readonly layoutKey: string;
+      readonly video: NonNullable<Job['sourceVideo']>;
+      readonly notice: ErrorNotice | null;
+      readonly commands: readonly JobCommandView[];
     }
   | CompletedJobItemView
   | DetailedJobItemView
   | {
-      layout: 'inspection';
-      layoutKey: string;
-      title: string;
-      tone: JobTone;
-      statusLabel: string;
-      commands: JobCommandView[];
-      notice: ErrorNotice | null;
-      failure: ErrorNotice | null;
-      errorMessage: string | null;
+      readonly layout: 'inspection';
+      readonly layoutKey: string;
+      readonly title: string;
+      readonly tone: JobTone;
+      readonly statusLabel: string;
+      readonly commands: readonly JobCommandView[];
+      readonly notice: ErrorNotice | null;
+      readonly failure: ErrorNotice | null;
+      readonly errorMessage: string | null;
     };
 
 const JOB_STATUS_LABEL: Record<JobStatus, string> = {
@@ -216,7 +216,7 @@ function clampFraction(value: number | null): number | null {
 }
 
 function executableCommandFrom(
-  kind: ButtonCommand,
+  kind: NonDeleteJobCommand,
   availability: JobCommandAvailability | undefined,
   onlyEnabled = false,
 ): ExecutableJobCommandView | null {

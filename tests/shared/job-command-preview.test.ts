@@ -79,7 +79,7 @@ describe('Job Command preview', () => {
 
   it('checks the pending Subtitle Track independently of the saved selection', () => {
     const english = makeEnglishTrack();
-    const chinese = { ...english, id: 'manual:zh', languageCode: 'zh', languageName: '??', isChinese: true };
+    const chinese = { ...english, id: 'manual:zh', languageCode: 'zh', languageName: '中文', isChinese: true };
     const job = {
       ...makeJob('inspected'),
       subtitleTrack: null,

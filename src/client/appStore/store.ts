@@ -254,6 +254,12 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     }
   }
 
+  const deleteJob: AppStore['deleteJob'] = async (jobId, options) => {
+    setJobCommandError(jobId, null);
+    await api.deleteJob(jobId, options);
+    applyJobInput({ type: 'deleted', jobId });
+  };
+
   return {
     getSnapshot: () => snapshot,
 
@@ -331,18 +337,13 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
 
     clearJobCommandError: (jobId) => setJobCommandError(jobId, null),
 
-    async deleteJob(jobId, options) {
-      setJobCommandError(jobId, null);
-      await api.deleteJob(jobId, options);
-      applyJobInput({ type: 'deleted', jobId });
-    },
+    deleteJob,
 
     async clearCompletedJobs() {
       const completedIds = snapshot.jobs.filter((job) => job.status === 'completed').map((job) => job.id);
       for (const jobId of completedIds) {
         if (disposed) return;
-        await api.deleteJob(jobId, { deleteFiles: false });
-        applyJobInput({ type: 'deleted', jobId });
+        await deleteJob(jobId, { deleteFiles: false });
       }
     },
   };

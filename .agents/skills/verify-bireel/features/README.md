@@ -2,7 +2,7 @@
 
 This directory is the maintained source for verifying the user-facing behavior of BiReel. Read the index before you drive the app, then use the matching feature file as the recipe.
 
-Source reviewed at: 20f9e2c
+Source reviewed at: 8414560367c2f789ab513f38c037431b4f72bbfd
 
 ## Baseline preconditions
 
@@ -51,6 +51,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [App shell and Environment Check badge](./app-shell.md) covers the main navigation, the environment badge, and the load-error retry.
 - [Settings](./settings.md) covers editing, saving, and persisting the download path and cookie source mode, and the required-field check. This feature was proven end to end when the map was written.
 - [Environment check](./environment-check.md) covers yt-dlp and ffmpeg detection, custom binary paths, re-checking, and the missing-tool warnings.
-- [Video inspect and download jobs](./video-jobs.md) (**mock run**) covers `解析`, the preview, `开始下载`, progress, cancel, download failures, retry, and delete.
+- [Video inspect and download jobs](./video-jobs.md) (**mock run**) covers `解析`, the preview, `开始下载`, progress, list reordering, cancel, download failures, retry, and delete.
 - [DeepSeek configuration and translation](./translation.md) (**mock run**) covers the key, Base URL, `测试连通性`, the `翻译` stage, its failure, and `仅重试翻译`.
 - [YouTube cookie check](./cookie-check.md) (**mock run**) covers `检测 Cookies`.

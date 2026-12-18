@@ -16,7 +16,7 @@ import { type ReactNode, useState } from 'react';
 import type { SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
-import { translationKeyCheck } from '../../../shared/jobLifecycle.js';
+import { previewStartDownload } from '../../../shared/jobCommandPreview.js';
 import { DEFAULT_DEEPSEEK_MODEL } from '../../../shared/types.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
@@ -73,7 +73,7 @@ export function VideoPreviewCard({ jobId, video, commandError, commands, onNavig
   const [selectedQualityHeight, setQuality] = useState(String(video.defaultQualityHeight ?? ''));
   const [selectedSubtitleId, setSubtitle] = useState(video.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
   const selectedTrack = video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null;
-  const missingApiKey = translationKeyCheck(selectedTrack, translationConfigured);
+  const missingApiKey = previewStartDownload({ sourceVideo: video }, selectedTrack?.id ?? null, translationConfigured);
   const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
   const downloadRootLabel = settings?.defaultDownloadDir ?? '默认下载目录';
   function submit() {

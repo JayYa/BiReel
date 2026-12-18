@@ -279,6 +279,22 @@ describe('appStore Job Commands', () => {
     expect(unconfigured.store.getSnapshot().translationConfigured).toBe(false);
   });
 
+  it.each(['deleteJob', 'clearCompletedJobs'])(
+    'ignores late Job Command errors after %s starts, even if deletion fails',
+    async (command) => {
+      const job = makeJob('job-1', 'completed', 1);
+      const { api, store } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });
+      const opening = store.runJobCommand(job.id, 'openVideoFolder');
+      const deleting =
+        command === 'clearCompletedJobs' ? store.clearCompletedJobs() : store.deleteJob(job.id, { deleteFiles: false });
+      api.deleteJob.last().reject(new Error('删除失败'));
+      await expect(deleting).rejects.toThrow('删除失败');
+      api.openVideoFolder.last().reject(new Error('folder missing'));
+      await opening;
+      expect(store.getSnapshot().jobCommandErrors).toEqual({});
+    },
+  );
+
   it('rejects a failed delete and keeps the Job listed', async () => {
     const job = makeJob('job-1', 'completed', 1);
     const { api, store } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });

@@ -1,8 +1,9 @@
-import { translationKeyCheck, inspectionForVideo } from '../../shared/jobLifecycle.js';
+import { previewStartDownload } from '../../shared/jobCommandPreview.js';
+import { inspectionForVideo } from '../../shared/jobLifecycle.js';
 import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
 import { createSavedSettings } from './savedSettings.js';
 import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.js';
-import { type ErrorNotice, errorNoticeForCode } from '../../shared/apiErrors.js';
+import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
   StartDownloadRequest,
   EnvironmentCheckResult,
@@ -12,7 +13,6 @@ import type {
   SettingsUpdateInput,
 } from '../../shared/types.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
-import { EXECUTABLE_JOB_COMMANDS, type ExecutableJobCommand } from './jobCommands.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
 import { initialJobListState, type JobListInput, type JobListState, reduceJobList, selectJobs } from './jobList.js';
 
@@ -43,6 +43,55 @@ export type AppStoreApi = Pick<
   | 'openVideoFolder'
   | 'getEventsUrl'
 >;
+
+export type ExecutableJobCommand =
+  | 'cancel'
+  | 'deleteRecord'
+  | 'retryInspection'
+  | 'retryDownload'
+  | 'retryTranslation'
+  | 'openVideoFolder';
+
+interface ExecutableJobCommandSpec {
+  execute: (api: AppStoreApi, jobId: string) => Promise<JobListInput | null>;
+  fallbackError: string;
+}
+
+const EXECUTABLE_JOB_COMMANDS: Record<ExecutableJobCommand, ExecutableJobCommandSpec> = {
+  cancel: {
+    execute: async (api, jobId) => {
+      const job = await api.cancelJob(jobId);
+      return job ? { type: 'job', job } : { type: 'deleted', jobId };
+    },
+    fallbackError: '取消任务失败',
+  },
+  deleteRecord: {
+    execute: async (api, jobId) => {
+      await api.deleteJob(jobId, { deleteFiles: false });
+      return { type: 'deleted', jobId };
+    },
+    fallbackError: '删除任务失败',
+  },
+  retryInspection: {
+    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobInspection(jobId) }),
+    fallbackError: '重试解析失败',
+  },
+  retryDownload: {
+    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobDownload(jobId) }),
+    fallbackError: '重试下载失败',
+  },
+  retryTranslation: {
+    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobTranslation(jobId) }),
+    fallbackError: '重试翻译失败',
+  },
+  openVideoFolder: {
+    execute: async (api, jobId) => {
+      await api.openVideoFolder(jobId);
+      return null;
+    },
+    fallbackError: '打开所在文件夹失败',
+  },
+};
 
 export interface AppStoreOptions {
   api: AppStoreApi;
@@ -205,6 +254,12 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     }
   }
 
+  const deleteJob: AppStore['deleteJob'] = async (jobId, options) => {
+    setJobCommandError(jobId, null);
+    await api.deleteJob(jobId, options);
+    applyJobInput({ type: 'deleted', jobId });
+  };
+
   return {
     getSnapshot: () => snapshot,
 
@@ -256,11 +311,10 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     },
     async startDownload(jobId, request) {
       await executeCommand(jobId, '开始下载失败', async () => {
-        const video = snapshot.jobs.find((job) => job.id === jobId)?.sourceVideo;
-        const track = video?.subtitleTracks.find((track) => track.id === request.subtitleTrackId) ?? null;
-        const blocked = translationKeyCheck(track, snapshot.translationConfigured);
+        const job = snapshot.jobs.find((job) => job.id === jobId);
+        const blocked = job && previewStartDownload(job, request.subtitleTrackId, snapshot.translationConfigured);
         if (blocked) {
-          setJobCommandError(jobId, errorNoticeForCode(blocked.code, blocked.message));
+          setJobCommandError(jobId, blocked);
           return null;
         }
         return { type: 'job', job: await api.startDownload(jobId, request) };
@@ -283,17 +337,13 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
 
     clearJobCommandError: (jobId) => setJobCommandError(jobId, null),
 
-    async deleteJob(jobId, options) {
-      await api.deleteJob(jobId, options);
-      applyJobInput({ type: 'deleted', jobId });
-    },
+    deleteJob,
 
     async clearCompletedJobs() {
       const completedIds = snapshot.jobs.filter((job) => job.status === 'completed').map((job) => job.id);
       for (const jobId of completedIds) {
         if (disposed) return;
-        await api.deleteJob(jobId, { deleteFiles: false });
-        applyJobInput({ type: 'deleted', jobId });
+        await deleteJob(jobId, { deleteFiles: false });
       }
     },
   };

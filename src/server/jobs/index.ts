@@ -1,13 +1,17 @@
 import type { Response } from 'express';
-import type { DeleteJobResponse, Job, JobsListResponse } from '../../shared/types.js';
+import type { DeleteJobResponse, DownloadSelection, Job, JobsListResponse, SourceVideo } from '../../shared/types.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
-import { JobLedger } from './jobLedger.js';
-import { JobOrchestrator } from './jobOrchestrator.js';
-import type { ConfigReader } from './jobPreconditions.js';
+import { isRecord } from '../../shared/guards.js';
+import { inspectedVideo, type JobCommandRejection } from '../../shared/jobLifecycle.js';
+import { normalizeYouTubeUrl } from '../sourceVideo.js';
+import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
+import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
+import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
+import { createJobPipeline } from './stage/index.js';
 
 export interface CreateJobsOptions {
   dataDir: string;
@@ -19,12 +23,14 @@ export interface CreateJobsOptions {
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
 }
 
+export type CancelJobResult = { kind: 'cancelled'; job: Job } | { kind: 'removed' };
+
 export interface Jobs {
   ensureLoaded(): Promise<void>;
   listJobs(): Promise<JobsListResponse>;
   getJob(id: string): Promise<Job | null>;
   createJob(rawInput: unknown): Promise<Job>;
-  cancelJob(jobId: string): Promise<Job | null>;
+  cancelJob(jobId: string): Promise<CancelJobResult>;
   startDownload(jobId: string, input: unknown): Promise<Job>;
   retryInspectionJob(jobId: string): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;
@@ -37,32 +43,141 @@ export interface Jobs {
 }
 
 export function createJobs(options: CreateJobsOptions): Jobs {
-  const jobLedger = new JobLedger(options.dataDir, options.hostPlatform.clock);
-  const orchestrator = new JobOrchestrator({
+  const {
+    settingsStore,
+    videoFolders,
+    openFolder,
+    hostPlatform: { clock },
+  } = options;
+  const jobLedger = new JobLedger(options.dataDir, clock);
+  const preconditions = createJobPreconditions({ settingsStore, videoFolders, jobs: jobLedger });
+  const jobPipeline = createJobPipeline({
     jobLedger,
-    settingsStore: options.settingsStore,
-    openFolder: options.openFolder,
+    settingsStore,
+    preconditions,
+    videoFolders,
+    clock,
     ytDlp: options.ytDlp,
-    videoFolders: options.videoFolders,
     loadSubtitleFonts: options.loadSubtitleFonts,
-    clock: options.hostPlatform.clock,
   });
+
+  async function requireJob(jobId: string): Promise<Job> {
+    const job = await jobLedger.getById(jobId);
+    if (!job) throw new JobNotFoundError();
+    return job;
+  }
+
+  async function submit(
+    jobId: string,
+    gather: (job: Job) => Promise<GatheredTransition>,
+    enqueue: (id: string) => void,
+  ): Promise<Job> {
+    const transition = await gather(await requireJob(jobId));
+    const job = appliedJob(await jobLedger.transition(jobId, transition));
+    enqueue(job.id);
+    return job;
+  }
+
+  async function decide(jobId: string, transition: GatheredTransition): Promise<Job> {
+    const decided = transition(await requireJob(jobId));
+    if (!decided.ok) throw new JobLifecycleError(decided);
+    return decided.job;
+  }
+
   return {
     ensureLoaded: async () => {
       await jobLedger.ensureLoaded();
     },
     listJobs: () => jobLedger.snapshot(),
     getJob: (id) => jobLedger.getById(id),
-    createJob: (rawInput) => orchestrator.createJob(rawInput),
-    cancelJob: (jobId) => orchestrator.cancelJob(jobId),
-    startDownload: (jobId, input) => orchestrator.startDownload(jobId, input),
-    retryInspectionJob: (jobId) => orchestrator.retryInspectionJob(jobId),
-    retryDownloadJob: (jobId) => orchestrator.retryDownloadJob(jobId),
-    retryTranslationJob: (jobId) => orchestrator.retryTranslationJob(jobId),
-    deleteJob: (jobId, deleteOptions) => orchestrator.deleteJob(jobId, deleteOptions),
-    openVideoFolder: (jobId) => orchestrator.openVideoFolder(jobId),
     attachSseClient: (res) => jobLedger.attachSseClient(res),
     flush: () => jobLedger.flush(),
-    shutdown: () => orchestrator.shutdown(),
+
+    async createJob(rawInput) {
+      const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
+      const result = await jobPipeline.submitInspection(url);
+      return result.kind === 'existing' ? result.job : appliedJob(result);
+    },
+    async cancelJob(jobId) {
+      const result = await jobPipeline.cancel(jobId);
+      return result.kind === 'removed' ? result : { kind: 'cancelled', job: appliedJob(result) };
+    },
+    startDownload(jobId, input) {
+      return submit(
+        jobId,
+        (job) => {
+          const inspected = inspectedVideo(job);
+          if (!inspected.ok) throw new JobLifecycleError(inspected);
+          return preconditions.startDownload(job, validateStartDownload(inspected.video, input));
+        },
+        (id) => jobPipeline.enqueueDownload(id, { mayUseInspectionSnapshot: true }),
+      );
+    },
+    retryInspectionJob: (jobId) =>
+      submit(
+        jobId,
+        (job) => preconditions.retryInspection(job),
+        (id) => jobPipeline.enqueueInspection(id),
+      ),
+    retryDownloadJob: (jobId) =>
+      submit(
+        jobId,
+        (job) => preconditions.retryDownload(job),
+        (id) => jobPipeline.enqueueDownload(id, { mayUseInspectionSnapshot: false }),
+      ),
+    retryTranslationJob: (jobId) =>
+      submit(
+        jobId,
+        (job) => preconditions.retryTranslation(job),
+        (id) => jobPipeline.enqueueTranslation(id),
+      ),
+
+    async deleteJob(jobId, deleteOptions) {
+      const gathered = await preconditions.deleteJob(await requireJob(jobId), deleteOptions);
+      const deleting = await decide(jobId, gathered.transition);
+      const deletedFiles = gathered.deleteFiles
+        ? await videoFolders
+            .at(deleting.output)
+            .remove({ defaultDownloadDir: gathered.defaultDownloadDir, videoId: deleting.videoId })
+        : false;
+      appliedJob(await jobLedger.remove(jobId, gathered.transition));
+      return { ok: true, jobId, deletedFiles };
+    },
+    async openVideoFolder(jobId) {
+      const transition = await preconditions.openVideoFolder(await requireJob(jobId));
+      const opened = await decide(jobId, transition);
+      const folderPath = opened.output.videoFolder;
+      await openFolder(folderPath);
+      return folderPath;
+    },
+    async shutdown() {
+      await jobPipeline.shutdown();
+      await jobLedger.close();
+    },
   };
+}
+
+function appliedJob(written: JobLedgerWrite<JobCommandRejection>): Job {
+  if (written.kind === 'not_found') {
+    throw new JobNotFoundError();
+  }
+  if (written.kind === 'rejected') {
+    throw new JobLifecycleError(written.rejection);
+  }
+  return written.job;
+}
+
+function validateStartDownload(video: SourceVideo, input: unknown): DownloadSelection {
+  if (
+    !isRecord(input) ||
+    typeof input.qualityHeight !== 'number' ||
+    !video.qualities.some((q) => q.height === input.qualityHeight)
+  ) {
+    throw new JobValidationError('请选择解析结果中的视频清晰度。', 'JOB_VALIDATION_ERROR');
+  }
+  const subtitleTrack =
+    input.subtitleTrackId === null ? null : video.subtitleTracks.find((t) => t.id === input.subtitleTrackId);
+  if (subtitleTrack === undefined)
+    throw new JobValidationError('请选择解析结果中的字幕轨道。', 'INVALID_SUBTITLE_TRACK');
+  return { qualityHeight: input.qualityHeight, subtitleTrack };
 }

@@ -29,13 +29,13 @@ describe('Jobs module lint boundaries', () => {
 
 describe('Stage module lint boundaries inside Jobs', () => {
   it('rejects importing a Stage internal file from the rest of the Jobs module', async () => {
-    await writeSource('src/server/jobs/jobOrchestrator.ts', "export { createStage } from './stage/stage.js';\n");
+    await writeSource('src/server/jobs/jobPreconditions.ts', "export { createStage } from './stage/stage.js';\n");
     await writeSource('src/server/jobs/index.ts', "export { createJobPipeline } from './stage/jobPipeline.js';\n");
 
     const diagnostics = importDiagnostics();
     expect(diagnostics.map((d) => d.filename)).toEqual([
       'src/server/jobs/index.ts',
-      'src/server/jobs/jobOrchestrator.ts',
+      'src/server/jobs/jobPreconditions.ts',
     ]);
     for (const d of diagnostics) {
       expect(d.message).toContain('src/server/jobs/stage/index.ts');
@@ -43,7 +43,7 @@ describe('Stage module lint boundaries inside Jobs', () => {
   });
 
   it('allows the Stage entry from Jobs and internal files from inside Stage', async () => {
-    await writeSource('src/server/jobs/jobOrchestrator.ts', "export { createJobPipeline } from './stage/index.js';\n");
+    await writeSource('src/server/jobs/index.ts', "export { createJobPipeline } from './stage/index.js';\n");
     await writeSource('src/server/jobs/stage/downloadStage.ts', "export type { StageDefinition } from './stage.js';\n");
 
     expect(importDiagnostics()).toEqual([]);
@@ -64,7 +64,7 @@ describe('Jobs module file system boundary', () => {
     const files = [
       'src/server/jobs/stage/downloadStage.ts',
       'src/server/jobs/stage/translationStage.ts',
-      'src/server/jobs/jobOrchestrator.ts',
+      'src/server/jobs/index.ts',
       'src/server/jobs/jobPreconditions.ts',
     ];
     for (const file of files) {

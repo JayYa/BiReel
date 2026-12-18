@@ -1,1 +1,1 @@
-export { createJobPipeline, type JobPipeline } from './jobPipeline.js';
+export { createJobPipeline } from './jobPipeline.js';

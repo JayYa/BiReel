@@ -1,12 +1,16 @@
+import crypto from 'node:crypto';
+import type { Job } from '../../../shared/types.js';
+import type { NormalizedYouTubeUrl } from '../../../shared/youtubeUrl.js';
 import {
   beginInspectionTransition,
+  submitInspection,
   inspectionOutcomeTransition,
   type InspectionOutcome,
   cancelInspectionTransition,
   cancelTransition,
   type JobCommandRejection,
 } from '../../../shared/jobLifecycle.js';
-import type { Clock } from '../../clock.js';
+import { isoNow, type Clock } from '../../clock.js';
 import type { JobLedger, JobLedgerWrite } from '../jobLedger.js';
 import type { ConfigReader, JobPreconditions } from '../jobPreconditions.js';
 import type { SubtitleFontFiles } from '../../subtitles/index.js';
@@ -15,8 +19,6 @@ import { YtDlpError, type YtDlp } from '../../ytDlp/index.js';
 import { downloadStageDefinition, type DownloadEnqueueOptions } from './downloadStage.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
-
-export type { DownloadEnqueueOptions } from './downloadStage.js';
 
 export interface JobPipelineOptions {
   jobLedger: JobLedger;
@@ -28,8 +30,10 @@ export interface JobPipelineOptions {
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
 }
 
-export interface JobPipeline {
-  isCancellingInspection(jobId: string): boolean;
+interface JobPipeline {
+  submitInspection(
+    url: NormalizedYouTubeUrl,
+  ): Promise<JobLedgerWrite<JobCommandRejection> | { kind: 'existing'; job: Job }>;
   enqueueInspection(jobId: string): void;
   enqueueDownload(jobId: string, options: DownloadEnqueueOptions): void;
   enqueueTranslation(jobId: string): void;
@@ -81,7 +85,18 @@ export function createJobPipeline(options: JobPipelineOptions): JobPipeline {
   });
 
   return {
-    isCancellingInspection: (id) => inspectionStops.has(id),
+    submitInspection: async (url) => {
+      const result = await jobLedger.create((jobs) =>
+        submitInspection(
+          jobs.filter((job) => !inspectionStops.has(job.id)),
+          crypto.randomUUID(),
+          isoNow(clock),
+          url,
+        ),
+      );
+      if (result.kind === 'applied') inspectionStage.enqueue(result.job.id);
+      return result;
+    },
     enqueueInspection: (jobId) => inspectionStage.enqueue(jobId),
     enqueueDownload: (jobId, enqueueOptions) => {
       downloadStage.enqueue(jobId, enqueueOptions);

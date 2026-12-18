@@ -3,7 +3,6 @@ import {
   beginTranslationTransition,
   deleteTransition,
   isInspectionStatus,
-  inspectedVideo,
   isActiveJob,
   openVideoFolderTransition,
   startDownloadTransition,
@@ -18,10 +17,7 @@ import {
   type JobTransition,
   type StageTransition,
 } from '../../shared/jobLifecycle.js';
-import type { ApiErrorCode } from '../../shared/apiErrors.js';
-import { isRecord } from '../../shared/guards.js';
-import type { DownloadSelection, Job, SourceVideo } from '../../shared/types.js';
-import { CodedError } from '../codedError.js';
+import type { DownloadSelection, Job } from '../../shared/types.js';
 
 import { isTranslationConfigured, type SettingsStore } from '../settings/index.js';
 import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
@@ -43,7 +39,7 @@ export type GatheredDeletion =
   | { deleteFiles: true; transition: GatheredTransition; defaultDownloadDir: string };
 
 export interface JobPreconditions {
-  startDownload(job: Job, input: unknown): Promise<GatheredTransition>;
+  startDownload(job: Job, selection: DownloadSelection): Promise<GatheredTransition>;
   retryInspection(job: Job): Promise<GatheredTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
   beginDownload(job: Job): Promise<GatheredStageTransition>;
@@ -89,13 +85,10 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   };
 
   return {
-    startDownload: async (job, input) => {
-      const inspected = inspectedVideo(job);
-      if (!inspected.ok) return unlessJobChanged(job, () => inspected);
-      const request = validateStartDownload(inspected.video, input);
+    startDownload: async (job, selection) => {
       const facts = await gatherDownloadFacts();
       return unlessJobChanged(job, (current) =>
-        startDownloadTransition(current, request, facts, (dir) => videoFolders.locate(dir, current)),
+        startDownloadTransition(current, selection, facts, (dir) => videoFolders.locate(dir, current)),
       );
     },
     retryInspection: async (job) => unlessJobChanged(job, retryInspectionTransition),
@@ -158,27 +151,4 @@ function unlessJobChanged<Result extends JobTransition | StageTransition>(
 
 function factsUnavailable(err: unknown): FactsUnavailable {
   return { unavailable: err instanceof Error ? err.message : String(err) };
-}
-
-type JobValidationErrorCode = Extract<ApiErrorCode, 'JOB_VALIDATION_ERROR' | 'INVALID_SUBTITLE_TRACK'>;
-
-class JobValidationError extends CodedError<JobValidationErrorCode> {
-  constructor(message: string, code: JobValidationErrorCode) {
-    super(code, message);
-  }
-}
-
-function validateStartDownload(video: SourceVideo, input: unknown): DownloadSelection {
-  if (
-    !isRecord(input) ||
-    typeof input.qualityHeight !== 'number' ||
-    !video.qualities.some((q) => q.height === input.qualityHeight)
-  ) {
-    throw new JobValidationError('请选择解析结果中的视频清晰度。', 'JOB_VALIDATION_ERROR');
-  }
-  const subtitleTrack =
-    input.subtitleTrackId === null ? null : video.subtitleTracks.find((t) => t.id === input.subtitleTrackId);
-  if (subtitleTrack === undefined)
-    throw new JobValidationError('请选择解析结果中的字幕轨道。', 'INVALID_SUBTITLE_TRACK');
-  return { qualityHeight: input.qualityHeight, subtitleTrack };
 }

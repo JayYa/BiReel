@@ -188,12 +188,12 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   expressApp.post('/api/jobs/:id/cancel', async (req: Request, res: Response<Job>) => {
     const jobId = jobIdParamOf(req);
-    const job = await jobs.cancelJob(jobId);
-    if (job === null) {
+    const result = await jobs.cancelJob(jobId);
+    if (result.kind === 'removed') {
       res.status(204).end();
       return;
     }
-    res.json(job);
+    res.json(result.job);
   });
 
   expressApp.post('/api/jobs/:id/start-download', async (req: Request, res: Response<Job>) => {

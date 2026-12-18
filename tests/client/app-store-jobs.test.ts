@@ -49,6 +49,15 @@ describe('appStore Job list', () => {
     },
   );
 
+  it('prefers an active inspection over a failed inspection and a prior download of the same video', async () => {
+    const active = makeJob('active', 'inspecting', 2);
+    const jobs = [makeJob('failed', 'inspection_failed', 3), makeJob('download', 'completed', 1), active];
+    const { store, api } = await loadedStore({ jobs: { jobs, revision: 3 } });
+    const outcome = accepted(store.submitInspection(url));
+    expect(api.createJob.calls).toHaveLength(0);
+    await expect(outcome).resolves.toEqual({ ok: true, job: active });
+  });
+
   it('ignores cancelled downloads when deciding whether to confirm', async () => {
     const { store, api } = await loadedStore({ jobs: { jobs: [makeJob('old', 'cancelled', 1)], revision: 1 } });
     const outcome = accepted(store.submitInspection(url));

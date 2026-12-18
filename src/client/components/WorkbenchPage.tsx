@@ -6,7 +6,6 @@ import {
   AlertDialogDescription,
   AlertDialogClose,
 } from '@ui-sdk/react/alert-dialog';
-import { inspectionForVideo } from '../../shared/jobLifecycle.js';
 import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
@@ -14,8 +13,6 @@ import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
 import { useState, useRef } from 'react';
 import type { Job } from '../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
-import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
-import { errorNotice } from '../api.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import { ButtonIcon } from './ButtonIcon.js';
 import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
@@ -27,30 +24,30 @@ export interface WorkbenchPageProps {
 
 export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
   const store = useAppStore();
-  const { environmentCheck, jobs, jobsLoaded } = useAppStoreSnapshot();
+  const { environmentCheck, jobsLoaded } = useAppStoreSnapshot();
   const [urlInput, setUrlInput] = useState('');
   const [inspectError, setInspectError] = useState<ErrorNotice | null>(null);
   const inputRevision = useRef(0);
   const [repeatDownloadDialogOpen, setRepeatDownloadDialogOpen] = useState(false);
   function submit(confirmed = false) {
-    if (!jobsLoaded) return;
+    const result = store.submitInspection(urlInput, { confirmRepeat: confirmed });
+    if (result.kind === 'not_ready') return;
     const revision = ++inputRevision.current;
-    try {
-      const { originalUrl: url, videoId } = normalizeYouTubeUrl(urlInput);
-      const matches = jobs.filter((job) => job.videoId === videoId && job.status !== 'cancelled');
-      const inspection = inspectionForVideo(matches, videoId);
-      if (!confirmed && !inspection && matches.length) {
-        setRepeatDownloadDialogOpen(true);
-        return;
-      }
-      setUrlInput('');
-      setInspectError(null);
-      void store.createJob({ url }, inspection).catch((err) => {
-        if (inputRevision.current === revision) setInspectError(errorNotice(err, '创建解析任务失败'));
-      });
-    } catch (err) {
-      setInspectError(errorNotice(err, '视频链接无效'));
+    if (result.kind === 'invalid_url') {
+      setInspectError(result.error);
+      return;
     }
+    if (result.kind === 'needs_repeat_confirmation') {
+      setRepeatDownloadDialogOpen(true);
+      return;
+    }
+    setUrlInput('');
+    setInspectError(null);
+    result.promise
+      .then((outcome) => {
+        if (!outcome.ok && inputRevision.current === revision) setInspectError(outcome.error);
+      })
+      .catch((err: unknown) => reportError(err));
   }
   const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
 

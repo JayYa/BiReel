@@ -1,8 +1,9 @@
+import { inspectionForVideo } from '../../shared/jobLifecycle.js';
+import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
 import { createSavedSettings } from './savedSettings.js';
 import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
-  CreateJobRequest,
   StartDownloadRequest,
   EnvironmentCheckResult,
   Job,
@@ -14,6 +15,14 @@ import { type BiReelApiClient, errorNotice } from '../api.js';
 import { EXECUTABLE_JOB_COMMANDS, type ExecutableJobCommand } from './jobCommands.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
 import { initialJobListState, type JobListInput, type JobListState, reduceJobList, selectJobs } from './jobList.js';
+
+export type InspectionSubmissionOutcome = { ok: true; job: Job } | { ok: false; error: ErrorNotice };
+
+export type InspectionSubmission =
+  | { kind: 'not_ready' }
+  | { kind: 'invalid_url'; error: ErrorNotice }
+  | { kind: 'needs_repeat_confirmation' }
+  | { kind: 'accepted'; promise: Promise<InspectionSubmissionOutcome> };
 
 export type SubscribeToJobEvents = (eventsUrl: string, onEvent: (event: JobSseEvent) => void) => () => void;
 
@@ -61,7 +70,7 @@ export interface AppStore {
   recheckEnvironmentCheckUncached: () => Promise<RecheckOutcome>;
   saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
-  createJob: (request: CreateJobRequest, inspection?: Job) => Promise<Job>;
+  submitInspection: (rawUrl: string, options?: { confirmRepeat?: boolean }) => InspectionSubmission;
   startDownload(jobId: string, request: StartDownloadRequest): Promise<Job>;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
   clearJobCommandError: (jobId: string) => void;
@@ -152,6 +161,22 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     }
   };
 
+  async function resolveInspection(url: string, inspection?: Job): Promise<InspectionSubmissionOutcome> {
+    try {
+      if (inspection) {
+        const cancellation = cancellations.get(inspection.id);
+        if (cancellation) await cancellation;
+        else if (inspection.status !== 'inspection_failed') return { ok: true, job: inspection };
+        setJobCommandError(inspection.id, null);
+      }
+      const job = await api.createJob({ url });
+      applyJobInput({ type: 'job', job });
+      return { ok: true, job };
+    } catch (err) {
+      return { ok: false, error: errorNotice(err, '创建解析任务失败') };
+    }
+  }
+
   const setJobCommandError = (jobId: string, notice: ErrorNotice | null) => {
     const current = snapshot.jobCommandErrors;
     if (notice === null) {
@@ -199,16 +224,19 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     saveSettings: savedSettings.save,
     acknowledgeCookieMigrationNotice: savedSettings.acknowledgeCookieMigrationNotice,
 
-    async createJob(request, inspection) {
-      if (inspection) {
-        const cancellation = cancellations.get(inspection.id);
-        if (cancellation) await cancellation;
-        else if (inspection.status !== 'inspection_failed') return inspection;
-        setJobCommandError(inspection.id, null);
+    submitInspection(rawUrl, options) {
+      if (!snapshot.jobsLoaded) return { kind: 'not_ready' };
+      let normalized;
+      try {
+        normalized = normalizeYouTubeUrl(rawUrl);
+      } catch (err) {
+        return { kind: 'invalid_url', error: errorNotice(err, '视频链接无效') };
       }
-      const created = await api.createJob(request);
-      applyJobInput({ type: 'job', job: created });
-      return created;
+      const { originalUrl, videoId } = normalized;
+      const matches = snapshot.jobs.filter((job) => job.videoId === videoId && job.status !== 'cancelled');
+      const inspection = inspectionForVideo(matches, videoId);
+      if (!options?.confirmRepeat && !inspection && matches.length) return { kind: 'needs_repeat_confirmation' };
+      return { kind: 'accepted', promise: resolveInspection(originalUrl, inspection) };
     },
     async startDownload(jobId, request) {
       const created = await api.startDownload(jobId, request);

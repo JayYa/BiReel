@@ -1,22 +1,112 @@
+import type { InspectionSubmission } from '../../src/client/appStore/index.js';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, errorNotice } from '../../src/client/api.js';
 import { makeJob, makeSettings } from '../helpers/fakeAppStoreApi.js';
 import { loadedStore, setup } from '../helpers/appStoreHarness.js';
 import { makeSourceVideo } from '../helpers/translationJobs.js';
 
+const url = 'https://youtu.be/jlVid000001';
+
+function accepted(result: InspectionSubmission) {
+  if (result.kind !== 'accepted') throw new Error(result.kind);
+  return result.promise;
+}
+
 describe('appStore Job list', () => {
   it('lists a newly created Job right away', async () => {
     const { api, store } = await loadedStore();
-    const created = makeJob('job-new', 'queued_download', 1);
+    const created = makeJob('job-new', 'queued_inspection', 1);
     const request = { url: makeSourceVideo().canonicalUrl };
 
-    const creating = store.createJob(request);
+    const creating = accepted(store.submitInspection(request.url));
     api.createJob.last().resolve(created);
 
-    await expect(creating).resolves.toEqual(created);
+    await expect(creating).resolves.toEqual({ ok: true, job: created });
     expect(api.createJob.last().args).toEqual([request]);
     expect(store.getSnapshot().jobs).toEqual([created]);
   });
+
+  it('blocks submissions until Jobs load and rejects invalid links locally', async () => {
+    const initial = setup();
+    expect(initial.store.submitInspection(makeSourceVideo().canonicalUrl)).toEqual({ kind: 'not_ready' });
+    expect(initial.api.createJob.calls).toHaveLength(0);
+    const { store, api } = await loadedStore();
+    expect(store.submitInspection(' ')).toMatchObject({
+      kind: 'invalid_url',
+      error: { message: '请输入 YouTube 视频链接' },
+    });
+    expect(api.createJob.calls).toHaveLength(0);
+  });
+
+  it.each(['queued_inspection', 'inspecting', 'inspected'] as const)(
+    'reuses an existing %s Job without creating another',
+    async (status) => {
+      const job = makeJob('existing', status, 1);
+      const { store, api } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });
+      const outcome = accepted(store.submitInspection(url));
+      expect(api.createJob.calls).toHaveLength(0);
+      await expect(outcome).resolves.toEqual({ ok: true, job });
+    },
+  );
+
+  it('ignores cancelled downloads when deciding whether to confirm', async () => {
+    const { store, api } = await loadedStore({ jobs: { jobs: [makeJob('old', 'cancelled', 1)], revision: 1 } });
+    const outcome = accepted(store.submitInspection(url));
+    const job = makeJob('new', 'queued_inspection', 2);
+    api.createJob.last().resolve(job);
+    await expect(outcome).resolves.toEqual({ ok: true, job });
+  });
+
+  it.each(['downloading', 'completed'] as const)('requires confirmation to repeat a %s download', async (status) => {
+    const job = makeJob('existing', status, 1);
+    const { store, api } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });
+    expect(store.submitInspection(url).kind).toBe('needs_repeat_confirmation');
+    expect(api.createJob.calls).toHaveLength(0);
+    const outcome = accepted(store.submitInspection(url, { confirmRepeat: true }));
+    const created = makeJob('new', 'queued_inspection', 2);
+    api.createJob.last().resolve(created);
+    await expect(outcome).resolves.toEqual({ ok: true, job: created });
+  });
+
+  it('clears a failed retry immediately and reports creation errors to the submitter', async () => {
+    const job = makeJob('failed', 'inspection_failed', 1);
+    const { store, api } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });
+    const retry = store.runJobCommand(job.id, 'retryInspection');
+    api.retryJobInspection.last().reject(new Error('retry failed'));
+    await retry;
+    expect(store.getSnapshot().jobCommandErrors[job.id]?.message).toBe('retry failed');
+    const outcome = accepted(store.submitInspection(url));
+    expect(store.getSnapshot().jobCommandErrors).toEqual({});
+    api.createJob.last().reject(new Error('creation failed'));
+    await expect(outcome).resolves.toEqual({
+      ok: false,
+      error: { message: 'creation failed', needsSettingsFix: false },
+    });
+  });
+
+  it.each(['succeeds', 'fails'])(
+    'waits for cancellation and only recreates the inspection if cancellation succeeds (cancel %s)',
+    async (status) => {
+      const job = makeJob('active', 'inspecting', 1);
+      const { store, api } = await loadedStore({ jobs: { jobs: [job], revision: 1 } });
+      const cancel = store.runJobCommand(job.id, 'cancel');
+      const outcome = accepted(store.submitInspection(url));
+      expect(api.createJob.calls).toHaveLength(0);
+      if (status === 'fails') {
+        api.cancelJob.last().reject(new Error('cancel failed'));
+        await cancel;
+        await expect(outcome).resolves.toMatchObject({ ok: false, error: { message: 'cancel failed' } });
+        expect(api.createJob.calls).toHaveLength(0);
+        return;
+      }
+      api.cancelJob.last().resolve(null);
+      await cancel;
+      const created = makeJob('replacement', 'queued_inspection', 2);
+      api.createJob.last().resolve(created);
+      await expect(outcome).resolves.toEqual({ ok: true, job: created });
+      expect(store.getSnapshot().jobs).toEqual([created]);
+    },
+  );
 
   it('replaces a Job with a higher-revision update and ignores lower or equal revisions', async () => {
     const { jobEvents, store } = setup();
@@ -81,7 +171,7 @@ describe('appStore Job list', () => {
     });
     store.start();
     const downloading = makeJob('job-1', 'downloading', 5, '2026-01-02T00:00:00.000Z');
-    const createdLater = makeJob('job-new', 'queued_download', 7, '2026-01-03T00:00:00.000Z');
+    const createdLater = makeJob('job-new', 'queued_inspection', 7, '2026-01-03T00:00:00.000Z');
     jobEvents.emit({ type: 'job_updated', job: downloading });
     jobEvents.emit({ type: 'job_updated', job: createdLater });
 

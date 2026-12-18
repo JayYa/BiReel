@@ -24,6 +24,27 @@ import { makeSeedJob } from '../helpers/jobFixtures.js';
 describe('Job lifecycle: cancel (integration)', () => {
   const { harnesses, rawServers } = trackLifecycleResources();
 
+  it('reports removal when cancelling an inspection and rejects a second cancel as missing', async () => {
+    const started = createDeferred<void>();
+    const harness = await createTestApp({
+      fakeYtDlp: createFakeYtDlp({
+        async inspect(_, { signal }) {
+          const stopped = createDeferred<void>();
+          signal.addEventListener('abort', () => stopped.resolve(), { once: true });
+          started.resolve();
+          await stopped.promise;
+          return { exitCode: 1, stderr: 'Aborted' };
+        },
+      }),
+    });
+    harnesses.push(harness);
+    const { jobs } = harness.app;
+    const job = await jobs.createJob({ url: 'https://youtu.be/cancelA0001' });
+    await started.promise;
+    await expect(jobs.cancelJob(job.id)).resolves.toEqual({ kind: 'removed' });
+    await expect(jobs.cancelJob(job.id)).rejects.toMatchObject({ code: 'JOB_NOT_FOUND' });
+  });
+
   it('cancels an actively downloading job, aborts yt-dlp, cleans .part files, broadcasts SSE, advances to the next queued job, and rejects cancelling finished jobs', async () => {
     const jobAStarted = createDeferred<void>();
     let jobASignalAborted = false;

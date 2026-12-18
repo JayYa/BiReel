@@ -1,7 +1,6 @@
 import type { ApiErrorCode } from '../shared/apiErrors.js';
 import type { ApiErrorResponse, YtDlpFailureKind } from '../shared/types.js';
 import { CodedError, isCodedError, type CodedApiErrorCode } from './codedError.js';
-import { VideoFolderError, type VideoFolderErrorKind } from './videoFolder/index.js';
 import { YtDlpError } from './ytDlp/index.js';
 
 export class ApiRouteNotFoundError extends CodedError<'API_ROUTE_NOT_FOUND'> {
@@ -52,17 +51,9 @@ const YT_DLP_FAILURE_STATUS: Record<YtDlpFailureKind, number> = {
   unknown: 502,
 };
 
-const VIDEO_FOLDER_ERROR_CODE: Record<VideoFolderErrorKind, CodedApiErrorCode> = {
-  unsafe_path: 'UNSAFE_VIDEO_FOLDER_PATH',
-  delete_failed: 'DELETE_FILES_FAILED',
-};
-
 function codedErrorOf(err: unknown): { code: CodedApiErrorCode; message: string } {
   if (isCodedError(err)) {
     return { code: err.code, message: err.message };
-  }
-  if (err instanceof VideoFolderError) {
-    return { code: VIDEO_FOLDER_ERROR_CODE[err.kind], message: err.message };
   }
   return { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : '服务器内部错误' };
 }

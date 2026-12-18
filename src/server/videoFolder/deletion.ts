@@ -1,10 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { CodedError } from '../codedError.js';
 import { isErrnoCode } from '../errno.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import { invalidVideoFolderPathError, VideoFolderError } from './errors.js';
+import { removeTreeWithRetry } from './files.js';
 import { safeVideoIdOf, type FolderPaths } from './naming.js';
-import { removeTreeWithRetry } from './removal.js';
 
 export interface RemoveOptions {
   defaultDownloadDir: string;
@@ -29,14 +29,16 @@ function isSameOrAncestorDir(candidateDir: string, protectedDir: string): boolea
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+class VideoFolderError extends CodedError<'UNSAFE_VIDEO_FOLDER_PATH' | 'DELETE_FILES_FAILED'> {}
+
 function unsafe(message: string): VideoFolderError {
-  return new VideoFolderError('unsafe_path', message);
+  return new VideoFolderError('UNSAFE_VIDEO_FOLDER_PATH', message);
 }
 
 function resolveSafeTarget(folderPath: string, options: RemoveOptions, context: DeletionContext): string {
   const trimmed = folderPath.trim();
   if (!trimmed || !path.isAbsolute(trimmed)) {
-    throw invalidVideoFolderPathError();
+    throw unsafe('任务记录中的本地文件夹路径无效，已阻止删除磁盘目录以防误删。');
   }
 
   const resolved = path.resolve(trimmed);
@@ -62,7 +64,7 @@ function resolveSafeTarget(folderPath: string, options: RemoveOptions, context: 
 
 function deleteFailed(err: unknown): VideoFolderError {
   return new VideoFolderError(
-    'delete_failed',
+    'DELETE_FILES_FAILED',
     `删除本地文件夹失败：${err instanceof Error ? err.message : String(err)}`,
   );
 }

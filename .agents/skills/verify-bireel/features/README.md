@@ -2,7 +2,7 @@
 
 This directory is the maintained source for verifying the user-facing behavior of BiReel. Read the index before you drive the app, then use the matching feature file as the recipe.
 
-Source reviewed at: 8414560367c2f789ab513f38c037431b4f72bbfd
+Source reviewed at: 24c970a3daf18c5c477aa1e425978be2c27a61de
 
 ## Baseline preconditions
 

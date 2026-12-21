@@ -26,6 +26,7 @@ type FieldName = keyof SettingsDraftFields;
 export interface SettingsDraftSnapshot extends SettingsDraftFields {
   readonly saveError: string | null;
   readonly pickError: string | null;
+  readonly extensionFolderError: string | null;
   readonly deepSeekTestResult: DeepSeekTestResponse | null;
   readonly cookieTestResult: CookiesTestResponse | null;
   readonly showCookieMigrationNotice: boolean;
@@ -49,6 +50,7 @@ export interface SettingsDraft {
   setCookieBrowser: (browser: SupportedBrowser) => void;
   save: () => Promise<SettingsDraftSaveOutcome>;
   pickFolder: () => Promise<void>;
+  openCompanionExtensionFolder: () => Promise<void>;
   testDeepSeek: () => Promise<void>;
   testCookies: () => Promise<void>;
 }
@@ -60,7 +62,7 @@ export type SettingsDraftStore = Pick<
 
 export type SettingsDraftApi = Pick<
   BiReelApiClient,
-  'pickFolder' | 'warmupFolderPicker' | 'testDeepSeek' | 'testCookies'
+  'pickFolder' | 'warmupFolderPicker' | 'testDeepSeek' | 'testCookies' | 'openCompanionExtensionFolder'
 >;
 
 export interface SettingsDraftOptions {
@@ -150,6 +152,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
     ...EMPTY_FIELDS,
     saveError: null,
     pickError: null,
+    extensionFolderError: null,
     deepSeekTestResult: null,
     cookieTestResult: null,
     showCookieMigrationNotice: false,
@@ -160,6 +163,7 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
   let editRevision = 0;
   let saveRevision = 0;
   let pickRevision = 0;
+  let extensionFolderRevision = 0;
   let deepSeekRevision = 0;
   let cookieRevision = 0;
   let stopNoticeWatch: (() => void) | null = null;
@@ -167,7 +171,9 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
 
   const publish = (next: Partial<SettingsDraftSnapshot>) => {
     if (disposed) return;
-    snapshot = { ...snapshot, ...next };
+    const modeChanged = next.cookieMode !== undefined && next.cookieMode !== snapshot.cookieMode;
+    if (modeChanged) extensionFolderRevision += 1;
+    snapshot = { ...snapshot, ...next, ...(modeChanged ? { extensionFolderError: null } : {}) };
     for (const listener of listeners) listener();
   };
 
@@ -308,6 +314,18 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
       }
     },
 
+    async openCompanionExtensionFolder() {
+      if (disposed) return;
+      extensionFolderRevision += 1;
+      const revision = extensionFolderRevision;
+      publish({ extensionFolderError: null });
+      try {
+        await api.openCompanionExtensionFolder();
+      } catch (err) {
+        if (disposed || revision !== extensionFolderRevision) return;
+        publish({ extensionFolderError: messageOf(err, '打开扩展文件夹失败') });
+      }
+    },
     async pickFolder() {
       if (disposed) return;
       pickRevision += 1;

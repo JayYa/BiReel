@@ -3,7 +3,7 @@ import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useMemo, useState } from 'react';
 import { type BiReelApiClient, createApiClient } from './api.js';
-import { ApiClientProvider } from './ApiClientProvider.js';
+import type { SettingsDraftApi } from './settingsDraft/index.js';
 import { type AppStore, AppStoreProvider, createAppStore, useAppStore, useAppStoreSnapshot } from './appStore/index.js';
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
 import { SettingsPage } from './components/SettingsPage.js';
@@ -30,20 +30,19 @@ export function App({ apiBaseUrl = '', initialTab = 'workbench' }: AppProps) {
   const store = useExternalStoreLifecycle(api, connectAppStore);
   if (!store) return null;
   return (
-    <ApiClientProvider client={api}>
-      <AppStoreProvider store={store}>
-        <AppShell key={apiBaseUrl} activeTab={activeTab} onSelectTab={setActiveTab} />
-      </AppStoreProvider>
-    </ApiClientProvider>
+    <AppStoreProvider store={store}>
+      <AppShell key={apiBaseUrl} api={api} activeTab={activeTab} onSelectTab={setActiveTab} />
+    </AppStoreProvider>
   );
 }
 
 interface AppShellProps {
+  api: SettingsDraftApi;
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
 }
 
-function AppShell({ activeTab, onSelectTab }: AppShellProps) {
+function AppShell({ api, activeTab, onSelectTab }: AppShellProps) {
   const store = useAppStore();
   const { environmentCheck, environmentCheckError, settings, loadError } = useAppStoreSnapshot();
 
@@ -94,7 +93,7 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
           <WorkbenchPage onNavigateSettings={() => onSelectTab('settings')} />
         </div>
 
-        {activeTab === 'settings' && <SettingsPage />}
+        {activeTab === 'settings' && <SettingsPage api={api} />}
       </main>
 
       <ToastRegion aria-label="通知" />

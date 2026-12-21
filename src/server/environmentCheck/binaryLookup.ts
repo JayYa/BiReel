@@ -1,10 +1,10 @@
 import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ManagedBinaryName } from '../shared/types.js';
-import { isRecord } from '../shared/guards.js';
-import { describeFsError, isErrnoCode } from './errno.js';
-import type { HostEnv, HostPlatform } from './hostPlatform.js';
+import type { ManagedBinaryName } from '../../shared/types.js';
+import { isRecord } from '../../shared/guards.js';
+import { describeFsError, isErrnoCode } from '../errno.js';
+import type { HostEnv, HostPlatform } from '../hostPlatform.js';
 
 export interface BinaryVersionResult {
   available: boolean;
@@ -178,7 +178,7 @@ async function probeManagedBinary(
     return {
       available: true,
       version: parseVersion(stdout),
-      resolvedPath: await resolveExecutablePath(host, target),
+      resolvedPath: customPath?.trim() ? await resolveExecutablePath(host, target) : target,
     };
   } catch (err) {
     return {

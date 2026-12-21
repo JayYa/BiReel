@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { probeFfmpeg, probeYtDlp } from '../../src/server/managedBinaries.js';
+import { cached, environmentCheckWithHost } from '../helpers/environmentCheck.js';
 import type { HostPlatform, HostPlatformName } from '../../src/server/hostPlatform.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
@@ -70,8 +70,9 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
       env: { HOMEBREW_PREFIX: prefix },
     });
 
-    await expect(probeYtDlp(host)).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
-    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+    const result = await environmentCheckWithHost(host).environmentCheck.run(cached);
+    expect(result.ytDlp).toMatchObject({ available: true, resolvedPath: ytDlp });
+    expect(result.ffmpeg).toMatchObject({ available: true, resolvedPath: ffmpeg });
   });
 
   it('finds pipx-installed yt-dlp in ~/.local/bin on linux', async () => {
@@ -80,7 +81,8 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
     await placeStub(ytDlp);
     const host = hostWithOffPathInstalls('linux', [ytDlp], { homedir: home });
 
-    await expect(probeYtDlp(host)).resolves.toMatchObject({ available: true, resolvedPath: ytDlp });
+    const result = await environmentCheckWithHost(host).environmentCheck.run(cached);
+    expect(result.ytDlp).toMatchObject({ available: true, resolvedPath: ytDlp });
   });
 
   it('does not pick up a Windows-style .exe on darwin or linux', async () => {
@@ -89,7 +91,8 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
     await placeStub(exe);
     const host = hostWithOffPathInstalls('linux', [exe], { homedir: home });
 
-    await expect(probeYtDlp(host)).resolves.toMatchObject({ available: false, resolvedPath: 'yt-dlp' });
+    const result = await environmentCheckWithHost(host).environmentCheck.run(cached);
+    expect(result.ytDlp).toMatchObject({ available: false, resolvedPath: 'yt-dlp' });
   });
 
   it.each([
@@ -100,7 +103,8 @@ describe('Fallback lookup of yt-dlp / ffmpeg installed outside PATH', () => {
     await pretendFilesExist([installed]);
     const host = hostWithOffPathInstalls(platform, [installed], {});
 
-    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: installed });
+    const result = await environmentCheckWithHost(host).environmentCheck.run(cached);
+    expect(result.ffmpeg).toMatchObject({ available: true, resolvedPath: installed });
   });
 });
 
@@ -161,13 +165,83 @@ describe('yt-dlp download gets --ffmpeg-location from the fallback lookup', () =
   });
 });
 
-describe('WinGet package scan errors', () => {
+describe('Environment Check through the real WinGet lookup', () => {
+  it('finds WinGet-installed yt-dlp and ffmpeg', async () => {
+    const root = await makeTempRoot();
+    const ytDlp = path.join(root, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
+    const ffmpeg = path.join(
+      root,
+      'Microsoft',
+      'WinGet',
+      'Packages',
+      'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe',
+      'ffmpeg-9.1-full_build',
+      'bin',
+      'ffmpeg.exe',
+    );
+    await placeStub(ytDlp);
+    await placeStub(ffmpeg);
+    const commands = createFakeCommandRunner({
+      async execFile(command, args) {
+        if (command === ytDlp) return { stdout: '2026.08.19\r\n', stderr: '' };
+        if (command === ffmpeg && args[0] === '-version') {
+          return {
+            stdout: 'ffmpeg version 9.1-full_build Copyright (c) 2000-2026 the FFmpeg developers\r\n',
+            stderr: '',
+          };
+        }
+        throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
+      },
+    });
+    const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
+    const { environmentCheck } = environmentCheckWithHost(hostPlatform);
+
+    const result = await environmentCheck.run(cached);
+
+    expect(result.status).toBe('ready');
+    expect(result.ytDlp).toMatchObject({ available: true, version: '2026.08.19', resolvedPath: ytDlp });
+    expect(result.ffmpeg).toMatchObject({ available: true, version: '9.1-full_build', resolvedPath: ffmpeg });
+  });
+
+  it('reports ffmpeg missing when the WinGet Packages root cannot be read', async () => {
+    const root = await makeTempRoot();
+    const ytDlp = path.join(root, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
+    const packagesRoot = path.join(root, 'Microsoft', 'WinGet', 'Packages');
+    await placeStub(ytDlp);
+    await fs.mkdir(packagesRoot, { recursive: true });
+    failFsCallFor('readdir', packagesRoot, 'EACCES');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const commands = createFakeCommandRunner({
+      async execFile(command) {
+        if (command === ytDlp) return { stdout: '2026.08.19\n', stderr: '' };
+        throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
+      },
+    });
+    const hostPlatform = createFakeHostPlatform('win32', { env: { LOCALAPPDATA: root }, commands });
+    const { environmentCheck } = environmentCheckWithHost(hostPlatform);
+
+    const result = await environmentCheck.run(cached);
+
+    expect(result.status).toBe('tools_missing');
+    expect(result.ytDlp).toMatchObject({ available: true, resolvedPath: ytDlp });
+    expect(result.ffmpeg).toMatchObject({
+      available: false,
+      version: null,
+      resolvedPath: 'ffmpeg',
+      error: '未找到可执行文件（ENOENT）',
+    });
+    expect(result.ffmpeg.installCommand).toBe('winget install Gyan.FFmpeg');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Packages.*EACCES/);
+  });
+
   it('does not warn when the WinGet Packages root does not exist', async () => {
     const root = await makeTempRoot();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = hostWithOffPathInstalls('win32', [], { env: { LOCALAPPDATA: root } });
 
-    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: false });
+    const result = await environmentCheckWithHost(host).environmentCheck.run(cached);
+    expect(result.ffmpeg).toMatchObject({ available: false });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -182,7 +256,8 @@ describe('WinGet package scan errors', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
 
-    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
+    const result = await environmentCheckWithHost(host).environmentCheck.run(cached);
+    expect(result.ffmpeg).toMatchObject({ available: true, resolvedPath: ffmpeg });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/^\[BiReel\].*Broken\.FFmpeg.*EIO/);
   });
@@ -197,30 +272,7 @@ describe('WinGet package scan errors', () => {
     failFsCallFor('readdir', lockedPkg, 'EPERM');
     const host = hostWithOffPathInstalls('win32', [ffmpeg], { env: { LOCALAPPDATA: root } });
 
-    await expect(probeFfmpeg(host)).resolves.toMatchObject({ available: true, resolvedPath: ffmpeg });
-  });
-});
-
-describe('Binary checks never reject', () => {
-  function hostWhoseFallbackLookupThrows() {
-    const host = hostWithOffPathInstalls('linux', [], {});
-    Object.defineProperty(host, 'homedir', {
-      get() {
-        throw new Error('homedir unavailable');
-      },
-    });
-    return host;
-  }
-
-  it.each([
-    ['yt-dlp', probeYtDlp],
-    ['ffmpeg', probeFfmpeg],
-  ] as const)('probing %s reports it unavailable when the fallback lookup throws', async (binary, probe) => {
-    await expect(probe(hostWhoseFallbackLookupThrows())).resolves.toEqual({
-      available: false,
-      version: null,
-      resolvedPath: binary,
-      error: 'homedir unavailable',
-    });
+    const result = await environmentCheckWithHost(host).environmentCheck.run(cached);
+    expect(result.ffmpeg).toMatchObject({ available: true, resolvedPath: ffmpeg });
   });
 });

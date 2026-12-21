@@ -5,7 +5,6 @@ import {
   DEFAULT_DEEPSEEK_BASE_URL,
   DEFAULT_DEEPSEEK_MODEL,
   type AppConfig,
-  type CookieSource,
   type DeepSeekConfig,
   type PublicSettings,
   type SettingsUpdateInput,
@@ -86,11 +85,9 @@ function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
   };
 }
 
-interface CookieTestDraft {
-  cookieSource: CookieSource;
-  syncedCookiesFile: string | null;
-  ytDlpPath: string;
-}
+type DeepSeekTestDraft =
+  | { ok: true; config: DeepSeekConfig }
+  | { ok: false; message: string; model: string; baseUrl: string };
 
 interface SettingsStoreOptions {
   dataDir?: string;
@@ -241,16 +238,15 @@ export class SettingsStore {
     return this.syncedCookies.receivePush(origin, body);
   }
 
-  async resolveSyncedCookiesFile(): Promise<string | null> {
-    return this.syncedCookies.fileIfSynced();
-  }
-
-  async resolveDeepSeekDraft(input: unknown): Promise<DeepSeekConfig> {
+  async resolveDeepSeekTestDraft(input: unknown): Promise<DeepSeekTestDraft> {
     const saved = (await this.ensureLoaded()).deepseek;
-    return resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
+    const config = resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
+    const { apiKey, model, baseUrl } = config;
+    const message = apiKey ? deepSeekBaseUrlProblem(baseUrl) : '请先填写或保存 DeepSeek API Key 后再进行连通性测试';
+    return message ? { ok: false, message, model, baseUrl } : { ok: true, config };
   }
 
-  async resolveCookieTestDraft(input: unknown): Promise<CookieTestDraft> {
+  async resolveYtDlpSettings(input?: unknown) {
     const raw = recordOf(input);
     const draftSource = raw.cookieSource !== undefined ? validateCookieSourceInput(raw.cookieSource) : undefined;
     const draftPath = typeof raw.ytDlpPath === 'string' ? raw.ytDlpPath.trim() : '';
@@ -259,6 +255,7 @@ export class SettingsStore {
       cookieSource: draftSource ?? structuredClone(saved.cookieSource),
       syncedCookiesFile,
       ytDlpPath: draftPath || saved.binaries.ytDlpPath,
+      ffmpegPath: saved.binaries.ffmpegPath,
     };
   }
 

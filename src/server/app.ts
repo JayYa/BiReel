@@ -70,18 +70,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const ytDlp = createYtDlp({
     dataDir: settingsStore.dataDir,
     hostPlatform,
-    readSettings: async () => {
-      const [config, syncedCookiesFile] = await Promise.all([
-        settingsStore.getConfig(),
-        settingsStore.resolveSyncedCookiesFile(),
-      ]);
-      return {
-        cookieSource: config.cookieSource,
-        syncedCookiesFile,
-        ytDlpPath: config.binaries.ytDlpPath,
-        ffmpegPath: config.binaries.ffmpegPath,
-      };
-    },
+    readSettings: () => settingsStore.resolveYtDlpSettings(),
   });
   const jobs = createJobs({
     dataDir: settingsStore.dataDir,
@@ -147,13 +136,17 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   );
 
   expressApp.post('/api/settings/cookies/test', async (req: Request, res: Response<CookiesTestResponse>) => {
-    const draft = await settingsStore.resolveCookieTestDraft(req.body);
+    const draft = await settingsStore.resolveYtDlpSettings(req.body);
     res.json(await ytDlp.testCookies(draft));
   });
 
   expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
-    const config = await settingsStore.resolveDeepSeekDraft(req.body);
-    res.json(await testDeepSeekConnection(config, { clock: hostPlatform.clock }));
+    const draft = await settingsStore.resolveDeepSeekTestDraft(req.body);
+    if (!draft.ok) {
+      res.json({ ...draft, latencyMs: 0 });
+      return;
+    }
+    res.json(await testDeepSeekConnection(draft.config, { clock: hostPlatform.clock }));
   });
 
   expressApp.post(

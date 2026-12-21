@@ -141,7 +141,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
 
   expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
-    const draft = await settingsStore.resolveDeepSeekDraft(req.body);
+    const draft = await settingsStore.resolveDeepSeekTestDraft(req.body);
     if (!draft.ok) {
       res.json({ ...draft, latencyMs: 0 });
       return;

@@ -238,7 +238,7 @@ export class SettingsStore {
     return this.syncedCookies.receivePush(origin, body);
   }
 
-  async resolveDeepSeekDraft(input: unknown): Promise<DeepSeekTestDraft> {
+  async resolveDeepSeekTestDraft(input: unknown): Promise<DeepSeekTestDraft> {
     const saved = (await this.ensureLoaded()).deepseek;
     const config = resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
     const { apiKey, model, baseUrl } = config;

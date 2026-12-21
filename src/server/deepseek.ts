@@ -232,11 +232,10 @@ export async function testDeepSeekConnection(
   deps: { clock: Clock },
 ): Promise<DeepSeekTestResponse> {
   const { apiKey, baseUrl, model } = config;
-  const url = completionsUrlOf(baseUrl);
   const startedAt = deps.clock.now();
   try {
     const response = await postJson({
-      url,
+      url: completionsUrlOf(baseUrl),
       apiKey,
       timeoutMs: TEST_CONNECTION_TIMEOUT_MS,
       signal: undefined,

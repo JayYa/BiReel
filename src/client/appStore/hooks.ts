@@ -1,6 +1,7 @@
-import { use, useSyncExternalStore } from 'react';
-import { AppStoreContext } from './context.js';
+import { createContext, use, useSyncExternalStore } from 'react';
 import type { AppStore, AppStoreSnapshot } from './store.js';
+
+export const AppStoreContext = createContext<AppStore | null>(null);
 
 export function useAppStore(): AppStore {
   const store = use(AppStoreContext);

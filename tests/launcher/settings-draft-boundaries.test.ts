@@ -36,7 +36,10 @@ describe('Settings Draft module lint boundaries', () => {
       "export { useSettingsDraft } from '../../settingsDraft/index.js';\n",
     );
     await writeSource('src/client/settingsDraft/index.ts', "export { createSettingsDraft } from './draft.js';\n");
-    await writeSource('src/client/settingsDraft/hooks.ts', "export { SettingsDraftContext } from './context.js';\n");
+    await writeSource(
+      'src/client/settingsDraft/SettingsDraftProvider.tsx',
+      "import { SettingsDraftContext } from './hooks.js';\n",
+    );
 
     expect(importDiagnostics()).toEqual([]);
   });

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AppStoreContext } from './context.js';
+import { AppStoreContext } from './hooks.js';
 import type { AppStore } from './store.js';
 
 export function AppStoreProvider({ store, children }: { store: AppStore; children: ReactNode }) {

@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { useAppStore } from '../appStore/index.js';
 import { useExternalStoreLifecycle } from '../externalStoreLifecycle.js';
-import { SettingsDraftContext } from './context.js';
+import { SettingsDraftContext } from './hooks.js';
 import { createSettingsDraft, type SettingsDraft, type SettingsDraftApi, type SettingsDraftOptions } from './draft.js';
 
 function connectSettingsDraft(deps: SettingsDraftOptions): SettingsDraft {

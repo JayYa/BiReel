@@ -1,8 +1,6 @@
 import { previewStartDownload } from '../../shared/jobCommandPreview.js';
 import { inspectionForVideo } from '../../shared/jobLifecycle.js';
 import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
-import { createSavedSettings } from './savedSettings.js';
-import { createEnvironmentCheck, type RecheckOutcome } from './environmentCheck.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
   StartDownloadRequest,
@@ -15,6 +13,8 @@ import type {
 import { type BiReelApiClient, errorNotice } from '../api.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
 import { initialJobListState, type JobListInput, type JobListState, reduceJobList, selectJobs } from './jobList.js';
+
+type RecheckOutcome = 'applied' | 'failed' | 'superseded';
 
 export type InspectionSubmissionOutcome = { ok: true; job: Job } | { ok: false; error: ErrorNotice };
 
@@ -161,15 +161,35 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let disposed = false;
   let unsubscribeJobEvents: (() => void) | null = null;
   let initialLoadRevision = 0;
+  let settingsRevision = 0;
+  let pendingSave: Promise<PublicSettings> | undefined;
+  let checkRevision = 0;
+  let retryUncached = false;
 
   const publish = (next: Partial<AppStoreSnapshot>) => {
     if (disposed) return;
+    if (next.settings !== undefined) settingsRevision += 1;
     const settings = next.settings === undefined ? snapshot.settings : next.settings;
     snapshot = { ...snapshot, ...next, translationConfigured: settings?.translationConfigured ?? true };
     for (const listener of listeners) listener();
   };
 
-  const checks = createEnvironmentCheck(api, publish);
+  const runEnvironmentCheck = async (refresh: boolean): Promise<RecheckOutcome> => {
+    if (disposed) return 'superseded';
+    const request = ++checkRevision;
+    let result: EnvironmentCheckResult;
+    try {
+      result = await api.fetchEnvironmentCheck({ refresh });
+    } catch (err) {
+      if (disposed || request !== checkRevision) return 'superseded';
+      retryUncached = refresh;
+      publish({ environmentCheckError: err instanceof Error && err.message.trim() ? err.message : '环境体检请求失败' });
+      return 'failed';
+    }
+    if (disposed || request !== checkRevision) return 'superseded';
+    publish({ environmentCheck: result, environmentCheckError: null });
+    return 'applied';
+  };
 
   const applyJobInput = (input: JobListInput) => {
     if (disposed) return;
@@ -180,33 +200,24 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     });
   };
 
-  const savedSettings = createSavedSettings(
-    api,
-    (settings) => publish({ settings }),
-    () => checks.refresh(),
-  );
-
   const loadInitialData = async (): Promise<void> => {
     if (disposed) return;
-    initialLoadRevision += 1;
-    const initialLoadRevisionAtStart = initialLoadRevision;
-    checks.refresh();
+    const request = ++initialLoadRevision;
+    const settingsAtStart = settingsRevision;
+    runEnvironmentCheck(false).catch(() => undefined);
     try {
-      const [commitSettingsIfCurrent, jobs] = await Promise.all([
-        savedSettings.prepareInitialSettings(),
-        api.fetchJobs(),
-      ]);
+      const [settings, jobs] = await Promise.all([api.fetchSettings(), api.fetchJobs()]);
       if (disposed) return;
       jobList = reduceJobList(jobList, { type: 'snapshot', ...jobs });
-      const clearLoadError = initialLoadRevision === initialLoadRevisionAtStart;
+      const current = request === initialLoadRevision;
       publish({
         jobs: selectJobs(jobList),
         jobsLoaded: true,
-        ...commitSettingsIfCurrent(),
-        ...(clearLoadError ? { loadError: null } : {}),
+        ...(current && settingsAtStart === settingsRevision ? { settings } : {}),
+        ...(current ? { loadError: null } : {}),
       });
     } catch (err) {
-      if (initialLoadRevision !== initialLoadRevisionAtStart) return;
+      if (request !== initialLoadRevision) return;
       publish({ loadError: messageOf(err, '加载配置失败') });
     }
   };
@@ -280,8 +291,6 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     dispose() {
       if (disposed) return;
       disposed = true;
-      savedSettings.dispose();
-      checks.dispose();
       unsubscribeJobEvents?.();
       unsubscribeJobEvents = null;
       listeners.clear();
@@ -289,11 +298,30 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
 
     loadInitialData,
 
-    recheckEnvironmentCheckUncached: checks.recheck,
-    retryEnvironmentCheck: checks.retry,
+    recheckEnvironmentCheckUncached: () => runEnvironmentCheck(true),
+    async retryEnvironmentCheck() {
+      await runEnvironmentCheck(retryUncached);
+    },
 
-    saveSettings: savedSettings.save,
-    acknowledgeCookieMigrationNotice: savedSettings.acknowledgeCookieMigrationNotice,
+    saveSettings(patch) {
+      const write = async () => {
+        if (disposed) throw new DOMException('AppStore disposed', 'AbortError');
+        const settings = await api.updateSettings(patch);
+        publish({ settings });
+        runEnvironmentCheck(false).catch(() => undefined);
+        return settings;
+      };
+      const result = pendingSave ? pendingSave.then(write, write) : write();
+      pendingSave = result;
+      return result.finally(() => {
+        if (pendingSave === result) pendingSave = undefined;
+      });
+    },
+    async acknowledgeCookieMigrationNotice() {
+      const settingsAtStart = settingsRevision;
+      const settings = await api.markCookieMigrationNoticeSeen().catch(() => null);
+      if (settings && settingsAtStart === settingsRevision) publish({ settings });
+    },
 
     submitInspection(rawUrl, options) {
       if (!snapshot.jobsLoaded) return { kind: 'not_ready' };

@@ -1,6 +1,7 @@
-import { use, useSyncExternalStore } from 'react';
-import { SettingsDraftContext } from './context.js';
+import { createContext, use, useSyncExternalStore } from 'react';
 import type { SettingsDraft, SettingsDraftSnapshot } from './draft.js';
+
+export const SettingsDraftContext = createContext<SettingsDraft | null>(null);
 
 export function useSettingsDraft(): SettingsDraft {
   const draft = use(SettingsDraftContext);

@@ -145,9 +145,11 @@ const listbox = createListbox(context, {
 ```
 
 ```ts
-input: slot({
+input: slot<object>({
+  role: "combobox",
+  focus: "native",
+  keys: ["ArrowDown", "ArrowUp", "Enter"],
   attrs: (state, { id, api }) => ({
-    role: "combobox",
     "aria-expanded": "true",
     "aria-controls": `${id}-list`,
     "aria-activedescendant": api.listbox.activeId(state),
@@ -242,5 +244,7 @@ export type DataGridValueChangeReason =
 ```
 
 ## Stepper
+
+Use the built-in Stepper when available. For React, see `node_modules/@ui-sdk/react/docs/components/stepper.md` (added in 0.1.0-beta.26). Use the custom pattern below only if the installed version lacks Stepper.
 
 A stepper is a list of buttons with one tab stop, and the current step has `aria-current="step"`. Don't use radio or tab roles for it. A step a person can't go to yet is `aria-disabled`.

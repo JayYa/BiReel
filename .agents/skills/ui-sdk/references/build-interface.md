@@ -40,11 +40,13 @@ Read `node_modules/@ui-sdk/<framework>/docs/llms.txt` for the list, or https://u
 | Name a control or add a short hint                   | Tooltip                                                                  |
 | Preview a link                                       | Hover Card                                                               |
 | Site navigation with panels                          | Navigation Menu                                                          |
+| Guide someone through a multi-step task              | Stepper (React beta.26 and later)                                        |
 | Switch between panels                                | Tabs                                                                     |
 | Show and hide sections                               | Accordion, or Collapsible for one                                        |
 | Browse a hierarchy                                   | Tree                                                                     |
 | Pick from a grid, like seats                         | Your own component on `createGridFocus`                                  |
 | Drag to reorder a list, or cards between columns     | Your own component on `createReorder` or `createTransfer`                |
+| Show dated events in order, like an activity feed    | Timeline                                                                 |
 | Show a trace or request timings on a time axis       | Waterfall                                                                |
 | Page through results                                 | Pagination                                                               |
 | Page through slides                                  | Carousel                                                                 |

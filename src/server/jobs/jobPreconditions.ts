@@ -6,7 +6,6 @@ import {
   isActiveJob,
   openVideoFolderTransition,
   startDownloadTransition,
-  retryInspectionTransition,
   retryDownloadTransition,
   retryTranslationTransition,
   type BeginDownloadFacts,
@@ -40,7 +39,6 @@ export type GatheredDeletion =
 
 export interface JobPreconditions {
   startDownload(job: Job, selection: DownloadSelection): Promise<GatheredTransition>;
-  retryInspection(job: Job): Promise<GatheredTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
   beginDownload(job: Job): Promise<GatheredStageTransition>;
   beginTranslation(job: Job): Promise<GatheredStageTransition>;
@@ -91,7 +89,6 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
         startDownloadTransition(current, selection, facts, (dir) => videoFolders.locate(dir, current)),
       );
     },
-    retryInspection: async (job) => unlessJobChanged(job, retryInspectionTransition),
     retryDownload: async (job) => {
       const facts = await gatherDownloadFacts();
       return unlessJobChanged(job, (current) =>

@@ -10,9 +10,8 @@ import { isRecord } from '../../shared/guards.js';
 import { isJob } from '../../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
 import { atomicWriteJson } from '../atomicWrite.js';
-import { isoNow, type Clock } from '../clock.js';
+import { isoNow, type Clock, type ClockTimer } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
-import { JobEventStream } from './jobEventStream.js';
 
 export type JobLedgerOutcome<Rejection extends { ok: false }> = { ok: true; job: Job } | Rejection;
 
@@ -46,6 +45,69 @@ function storedJob(item: unknown): Job | null {
     orientation: item.orientation ?? 'landscape',
   };
   return isJob(candidate) ? candidate : null;
+}
+
+class JobEventStream {
+  private readonly clients = new Set<Response>();
+  private readonly heartbeatTimer: ClockTimer;
+
+  constructor(clock: Clock) {
+    this.heartbeatTimer = clock.setInterval(() => {
+      for (const client of this.clients) {
+        if (!client.writableEnded) {
+          client.write(': keepalive\n\n');
+        }
+      }
+    }, 25_000);
+    this.heartbeatTimer.unref();
+  }
+
+  async attach(res: Response, loadSnapshot: () => Promise<JobsListResponse>): Promise<void> {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    this.clients.add(res);
+    res.on('close', () => {
+      this.clients.delete(res);
+    });
+
+    const { jobs, revision } = await loadSnapshot();
+    this.write(res, { type: 'snapshot', jobs, revision });
+  }
+
+  broadcast(event: JobSseEvent): void {
+    for (const client of this.clients) {
+      if (client.writableEnded) {
+        this.clients.delete(client);
+        continue;
+      }
+      this.write(client, event);
+    }
+  }
+
+  stopHeartbeat(): void {
+    this.heartbeatTimer.cancel();
+  }
+
+  closeAll(): void {
+    for (const client of this.clients) {
+      if (!client.writableEnded) {
+        client.end();
+      }
+    }
+    this.clients.clear();
+  }
+
+  private write(res: Response, event: JobSseEvent): void {
+    if (res.writableEnded) {
+      return;
+    }
+    res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  }
 }
 
 export class JobLedger {

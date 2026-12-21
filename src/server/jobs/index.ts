@@ -6,7 +6,7 @@ import type { SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import type { YtDlp } from '../ytDlp/index.js';
 import { isRecord } from '../../shared/guards.js';
-import { inspectedVideo, type JobCommandRejection } from '../../shared/jobLifecycle.js';
+import { inspectedVideo, retryInspectionTransition, type JobCommandRejection } from '../../shared/jobLifecycle.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
@@ -113,12 +113,11 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         (id) => jobPipeline.enqueueDownload(id, { mayUseInspectionSnapshot: true }),
       );
     },
-    retryInspectionJob: (jobId) =>
-      submit(
-        jobId,
-        (job) => preconditions.retryInspection(job),
-        (id) => jobPipeline.enqueueInspection(id),
-      ),
+    async retryInspectionJob(jobId) {
+      const job = appliedJob(await jobLedger.transition(jobId, retryInspectionTransition));
+      jobPipeline.enqueueInspection(job.id);
+      return job;
+    },
     retryDownloadJob: (jobId) =>
       submit(
         jobId,
@@ -134,12 +133,13 @@ export function createJobs(options: CreateJobsOptions): Jobs {
 
     async deleteJob(jobId, deleteOptions) {
       const gathered = await preconditions.deleteJob(await requireJob(jobId), deleteOptions);
-      const deleting = await decide(jobId, gathered.transition);
-      const deletedFiles = gathered.deleteFiles
-        ? await videoFolders
-            .at(deleting.output)
-            .remove({ defaultDownloadDir: gathered.defaultDownloadDir, videoId: deleting.videoId })
-        : false;
+      let deletedFiles = false;
+      if (gathered.deleteFiles) {
+        const deleting = await decide(jobId, gathered.transition);
+        deletedFiles = await videoFolders
+          .at(deleting.output)
+          .remove({ defaultDownloadDir: gathered.defaultDownloadDir, videoId: deleting.videoId });
+      }
       appliedJob(await jobLedger.remove(jobId, gathered.transition));
       return { ok: true, jobId, deletedFiles };
     },

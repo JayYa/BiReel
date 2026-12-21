@@ -127,8 +127,6 @@ const JOB_TONE: Record<JobStatus, JobTone> = {
   completed: 'done',
 };
 
-const TONE_ORDER: Record<JobTone, number> = { failed: 0, active: 1, waiting: 2, cancelled: 3, done: 4 };
-
 const COUNT_FORMAT = new Intl.NumberFormat('zh-CN');
 
 const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
@@ -142,18 +140,6 @@ const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
 
 export function formatCount(value: number): string {
   return COUNT_FORMAT.format(value);
-}
-
-export function sortJobsForAttention(jobs: readonly Job[]): Job[] {
-  return jobs
-    .map((job, index) => ({ job, index }))
-    .sort((a, b) => {
-      const left = isInspectionStatus(a.job.status),
-        right = isInspectionStatus(b.job.status);
-      if (left || right) return left && right ? b.job.createdAt.localeCompare(a.job.createdAt) : left ? -1 : 1;
-      return TONE_ORDER[JOB_TONE[a.job.status]] - TONE_ORDER[JOB_TONE[b.job.status]] || a.index - b.index;
-    })
-    .map(({ job }) => job);
 }
 
 function formatJobSubtitleSummary(track: SubtitleTrack | null): string {

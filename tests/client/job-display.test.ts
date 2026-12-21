@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { errorNoticeForCode } from '../../src/shared/apiErrors.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../src/shared/types.js';
-import { projectJobItem, sortJobsForAttention } from '../../src/client/components/workbench/jobDisplay.js';
+import { projectJobItem } from '../../src/client/components/workbench/jobDisplay.js';
 import { makeJob, makeSourceVideo } from '../helpers/fakeAppStoreApi.js';
 
 const ENGLISH_TRACK: SubtitleTrack = {
@@ -61,30 +61,6 @@ function summarizePresentedCommands(view: ReturnType<typeof projectJobItem>): {
   }
   return { bar, stageRetry: null };
 }
-
-describe('sortJobsForAttention', () => {
-  it('orders jobs by failed, active, waiting, cancelled, then done while preserving ties', () => {
-    const done1 = makeJob('done-1', 'completed', 1);
-    const waiting = makeJob('wait-1', 'queued_download', 1);
-    const active = makeJob('act-1', 'downloading', 1);
-    const failed1 = makeJob('fail-1', 'download_failed', 1);
-    const cancelled = makeJob('cancel-1', 'cancelled', 1);
-    const failed2 = makeJob('fail-2', 'translation_failed', 1);
-    const done2 = makeJob('done-2', 'completed', 1);
-
-    const sorted = sortJobsForAttention([done1, waiting, active, failed1, cancelled, failed2, done2]);
-
-    expect(sorted.map((job) => job.id)).toEqual([
-      'fail-1',
-      'fail-2',
-      'act-1',
-      'wait-1',
-      'cancel-1',
-      'done-1',
-      'done-2',
-    ]);
-  });
-});
 
 describe('projectJobItem', () => {
   it.each([

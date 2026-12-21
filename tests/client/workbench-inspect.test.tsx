@@ -102,7 +102,7 @@ describe('Workbench video inspect & preview card UI', () => {
     }
   });
 
-  it.each(['card', 'link'])('retries a failed video via %s and clears the failure guidance', async (via) => {
+  it.each(['card', 'link'])('retries a failed video in place via %s and clears the failure guidance', async (via) => {
     const user = userEvent.setup();
     const fakeYtDlp = createFakeYtDlp({
       inspect: () => ({ exitCode: 1, stderr: 'ERROR: Sign in to confirm you’re not a bot' }),
@@ -116,8 +116,12 @@ describe('Workbench video inspect & preview card UI', () => {
     const card = within(screen.getByRole('article', { name: 'dQw4w9WgXcQ' }));
     expect(card.getByRole('alert')).toHaveTextContent(/登录或人机验证/);
     expect(card.getByRole('button', { name: '前往设置' })).toBeEnabled();
+    fakeYtDlp.on('inspect', () => ({ stdout: NO_SUBTITLE_VIDEO_JSON }));
+    await user.type(screen.getByLabelText('YouTube 视频链接'), 'https://youtu.be/jNQXAC9IVRw');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
+    await screen.findByText('Silent Nature Footage');
     fakeYtDlp.on('inspect', () => ({ stdout: RICH_VIDEO_JSON }));
-    if (via === 'card') await user.click(card.getByRole('button', { name: '重试解析' }));
+    if (via === 'card') await clickWhenEnabled(user, card.getByRole('button', { name: '重试解析' }));
     else {
       const input = screen.getByLabelText('YouTube 视频链接');
       await user.type(input, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
@@ -126,6 +130,10 @@ describe('Workbench video inspect & preview card UI', () => {
     }
     expect(await screen.findByText('How Modern Browsers Render Web Pages')).toBeInTheDocument();
     expect(screen.queryByText('解析失败')).not.toBeInTheDocument();
+    const previews = screen.getAllByRole('region', { name: '视频解析预览' });
+    expect(previews).toHaveLength(2);
+    expect(previews[0]).toHaveTextContent('Silent Nature Footage');
+    expect(previews[1]).toHaveTextContent('How Modern Browsers Render Web Pages');
   });
 
   it('inspects a URL with list=, renders preview card with 1080p default, distinguishes manual/auto tracks, and updates live translation mode hints', async () => {

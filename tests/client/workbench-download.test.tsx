@@ -50,7 +50,7 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     cleanup();
   });
 
-  it('keeps the input ready and orders concurrent inspection placeholders newest first', async () => {
+  it('keeps the input ready and Jobs newest first through inspection and download failure', async () => {
     const user = userEvent.setup();
     const gate = createDeferred<void>();
     const backend = await createTestApp({
@@ -107,10 +107,12 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     expect(within(cards[1]).getByRole('combobox', { name: '字幕轨道' })).not.toHaveTextContent('不下载字幕');
     await user.click(first.getByRole('button', { name: '开始下载' }));
     await list.findByText('下载失败');
-    expect(
-      list.getByText('Title vidC3333333').compareDocumentPosition(list.getByText('Title vidD4444444')) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(list.getAllByText(/^Title vid/).map((el) => el.textContent)).toEqual([
+      'Title vidD4444444',
+      'Title vidC3333333',
+      'Title vidB2222222',
+      'Title vidA1111111',
+    ]);
     expect(list.getByText('4')).toBeInTheDocument();
     await user.click(within(cards[1]).getByRole('button', { name: '删除' }));
     await waitFor(() => expect(list.getByText('3')).toBeInTheDocument());
@@ -231,6 +233,8 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
         expect(within(jobList).getByText('排队下载中')).toBeInTheDocument();
       });
 
+      expect(within(jobList).getAllByRole('article')[0]).toHaveAccessibleName('任务 Beta Queued Video');
+
       firstGate.resolve();
 
       await waitFor(() => {
@@ -294,6 +298,10 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');
     await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
     await user.click(screen.getByRole('button', { name: '再次下载' }));
+    const preview = await within(jobList).findByRole('region', { name: '视频解析预览' });
+    expect(
+      preview.compareDocumentPosition(within(jobList).getByText('下载失败')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: '开始下载' }));
 
     await waitFor(() => {

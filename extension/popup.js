@@ -50,7 +50,9 @@ async function syncNow() {
   }
 }
 
-button.addEventListener('click', () => void syncNow());
+button.addEventListener('click', () => {
+  syncNow().catch(() => undefined);
+});
 
 const stored = await chrome.storage.local.get(SYNC_RECORD_KEY);
 render(stored[SYNC_RECORD_KEY]);

@@ -150,8 +150,12 @@ export function createCookieSync({ cookies, alarms, storage, runtime, fetch, clo
 
   return {
     start() {
-      runtime.onStartup.addListener(() => void sync());
-      runtime.onInstalled.addListener(() => void sync());
+      runtime.onStartup.addListener(() => {
+        sync().catch(() => undefined);
+      });
+      runtime.onInstalled.addListener(() => {
+        sync().catch(() => undefined);
+      });
       runtime.onMessage.addListener(onMessage);
       cookies.onChanged.addListener(onCookieChanged);
       alarms.onAlarm.addListener((alarm) => {

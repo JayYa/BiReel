@@ -134,43 +134,20 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
     const server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on(
-        'end',
-        () =>
-          void (async () => {
-            const bodyText = Buffer.concat(chunks).toString('utf8');
-            if (isPreAnalysisRequest(JSON.parse(bodyText))) {
-              preAnalysisReached.resolve();
-              await preAnalysisGate.promise;
-              answerPreAnalysis(bodyText, res);
-              return;
-            }
-            batchRequests += 1;
-            const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-            const cues = extractTargetCues(body);
+      req.on('end', () => {
+        (async () => {
+          const bodyText = Buffer.concat(chunks).toString('utf8');
+          if (isPreAnalysisRequest(JSON.parse(bodyText))) {
+            preAnalysisReached.resolve();
+            await preAnalysisGate.promise;
+            answerPreAnalysis(bodyText, res);
+            return;
+          }
+          batchRequests += 1;
+          const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const cues = extractTargetCues(body);
 
-            if (cues.some((c) => c.index === 1)) {
-              res.statusCode = 200;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(
-                JSON.stringify({
-                  choices: [
-                    {
-                      message: {
-                        role: 'assistant',
-                        content: JSON.stringify({
-                          translations: cues.map((c) => ({ index: c.index, text: `译文 ${c.index}` })),
-                        }),
-                      },
-                    },
-                  ],
-                }),
-              );
-              batch1Done.resolve();
-              return;
-            }
-
-            await batch2Gate.promise;
+          if (cues.some((c) => c.index === 1)) {
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             res.end(
@@ -187,8 +164,29 @@ describe('Workbench API Key pre-submission guard & live translation progress UI'
                 ],
               }),
             );
-          })(),
-      );
+            batch1Done.resolve();
+            return;
+          }
+
+          await batch2Gate.promise;
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: JSON.stringify({
+                      translations: cues.map((c) => ({ index: c.index, text: `译文 ${c.index}` })),
+                    }),
+                  },
+                },
+              ],
+            }),
+          );
+        })().catch(() => undefined);
+      });
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);

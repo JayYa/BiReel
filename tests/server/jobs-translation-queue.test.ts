@@ -54,42 +54,40 @@ describe('DeepSeek translation queue and retries (integration)', () => {
       maxTranslationConcurrency = Math.max(maxTranslationConcurrency, activeTranslations);
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on(
-        'end',
-        () =>
-          void (async () => {
-            if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) {
-              activeTranslations -= 1;
-              return;
-            }
-            const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-            const targetCues = extractTargetCues(body);
-            const isVideoA = targetCues.some((c) => c.text.includes('VideoA'));
-
-            if (isVideoA) {
-              transAStarted.resolve();
-              await transAGate.promise;
-            }
-
+      req.on('end', () => {
+        (async () => {
+          if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) {
             activeTranslations -= 1;
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(
-              JSON.stringify({
-                choices: [
-                  {
-                    message: {
-                      role: 'assistant',
-                      content: JSON.stringify({
-                        translations: targetCues.map((c) => ({ index: c.index, text: `中:${c.text}` })),
-                      }),
-                    },
+            return;
+          }
+          const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const targetCues = extractTargetCues(body);
+          const isVideoA = targetCues.some((c) => c.text.includes('VideoA'));
+
+          if (isVideoA) {
+            transAStarted.resolve();
+            await transAGate.promise;
+          }
+
+          activeTranslations -= 1;
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: JSON.stringify({
+                      translations: targetCues.map((c) => ({ index: c.index, text: `中:${c.text}` })),
+                    }),
                   },
-                ],
-              }),
-            );
-          })(),
-      );
+                },
+              ],
+            }),
+          );
+        })().catch(() => undefined);
+      });
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);

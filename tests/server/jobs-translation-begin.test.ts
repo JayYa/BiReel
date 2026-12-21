@@ -37,33 +37,31 @@ describe('Translation Stage begin', () => {
     const server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on(
-        'end',
-        () =>
-          void (async () => {
-            if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
-            const targetCues = extractTargetCues(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-            if (targetCues.some((cue) => cue.text.includes(BLOCKER_VIDEO_ID))) {
-              blockerReachedDeepSeek.resolve();
-              await releaseBlocker.promise;
-            }
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(
-              JSON.stringify({
-                choices: [
-                  {
-                    message: {
-                      role: 'assistant',
-                      content: JSON.stringify({
-                        translations: targetCues.map((cue) => ({ index: cue.index, text: `中:${cue.text}` })),
-                      }),
-                    },
+      req.on('end', () => {
+        (async () => {
+          if (answerPreAnalysis(Buffer.concat(chunks).toString('utf8'), res)) return;
+          const targetCues = extractTargetCues(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          if (targetCues.some((cue) => cue.text.includes(BLOCKER_VIDEO_ID))) {
+            blockerReachedDeepSeek.resolve();
+            await releaseBlocker.promise;
+          }
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: JSON.stringify({
+                      translations: targetCues.map((cue) => ({ index: cue.index, text: `中:${cue.text}` })),
+                    }),
                   },
-                ],
-              }),
-            );
-          })(),
-      );
+                },
+              ],
+            }),
+          );
+        })().catch(() => undefined);
+      });
     });
     rawServers.push(server);
     await listenOnFetchSafePort(server);

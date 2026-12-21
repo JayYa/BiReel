@@ -164,7 +164,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let settingsRevision = 0;
   let pendingSave: Promise<PublicSettings> | undefined;
   let checkRevision = 0;
-  let retryUncached = false;
+  let retryCheckUncached = false;
 
   const publish = (next: Partial<AppStoreSnapshot>) => {
     if (disposed) return;
@@ -182,7 +182,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       result = await api.fetchEnvironmentCheck({ refresh });
     } catch (err) {
       if (disposed || request !== checkRevision) return 'superseded';
-      retryUncached = refresh;
+      retryCheckUncached = refresh;
       publish({ environmentCheckError: err instanceof Error && err.message.trim() ? err.message : '环境体检请求失败' });
       return 'failed';
     }
@@ -300,7 +300,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
 
     recheckEnvironmentCheckUncached: () => runEnvironmentCheck(true),
     async retryEnvironmentCheck() {
-      await runEnvironmentCheck(retryUncached);
+      await runEnvironmentCheck(retryCheckUncached);
     },
 
     saveSettings(patch) {

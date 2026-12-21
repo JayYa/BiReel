@@ -5,14 +5,14 @@ const { writeSource, importDiagnostics } = useImportBoundaryLint('bireel-environ
 
 describe('Environment Check module lint boundaries', () => {
   it('rejects importing an Environment Check internal file from outside the module', async () => {
-    await writeSource('src/server/app.ts', "export { toolGuidanceFor } from './environmentCheck/toolGuidance.js';\n");
+    await writeSource('src/server/app.ts', "export { probeFfmpeg } from './environmentCheck/binaryLookup.js';\n");
     await writeSource(
       'src/server/jobs/stage/downloadStage.ts',
-      "export { assessYtDlpVersion } from '../../environmentCheck/toolVersions.js';\n",
+      "export { probeYtDlp } from '../../environmentCheck/binaryLookup.js';\n",
     );
     await writeSource(
       'src/server/subtitles/pipeline.ts',
-      "export { assessFfmpegVersion } from '../environmentCheck/toolVersions.js';\n",
+      "export { resolveFfmpegLocation } from '../environmentCheck/binaryLookup.js';\n",
     );
 
     const diagnostics = importDiagnostics();
@@ -33,7 +33,7 @@ describe('Environment Check module lint boundaries', () => {
     );
     await writeSource(
       'src/server/environmentCheck/index.ts',
-      "export { assessFfmpegVersion } from './toolVersions.js';\n",
+      "export { resolveFfmpegLocation } from './binaryLookup.js';\n",
     );
 
     expect(importDiagnostics()).toEqual([]);

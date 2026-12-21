@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
-import { probeYtDlp } from '../../src/server/managedBinaries.js';
+import { cached, environmentCheckWithHost } from '../helpers/environmentCheck.js';
 import { systemCommandRunner, type HostPlatform } from '../../src/server/hostPlatform.js';
 import { SettingsStore } from '../../src/server/settings/index.js';
 import { createFakeCommandRunner, createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
@@ -28,8 +28,8 @@ describe('Managed binary probing with injected host platform', () => {
     'looks up yt-dlp on %s with %s and reports the resolved path',
     async (platform, lookupCommand, foundPath) => {
       const commands = createFakeCommandRunner({
-        async execFile(command) {
-          if (command === lookupCommand) {
+        async execFile(command, args) {
+          if (command === lookupCommand && args[0] === 'yt-dlp') {
             return { stdout: `${foundPath}\r\n`, stderr: '' };
           }
           if (command === foundPath) {
@@ -39,10 +39,11 @@ describe('Managed binary probing with injected host platform', () => {
         },
       });
       const host = createFakeHostPlatform(platform, { commands });
-      const result = await probeYtDlp(host);
+      const { environmentCheck } = environmentCheckWithHost(host);
+      const result = await environmentCheck.run(cached);
 
-      expect(result).toEqual({ available: true, version: '2026.08.19', resolvedPath: foundPath });
-      expect(commands.commands[0]).toMatchObject({ command: lookupCommand, args: ['yt-dlp'] });
+      expect(result.ytDlp).toMatchObject({ available: true, version: '2026.08.19', resolvedPath: foundPath });
+      expect(commands.commands).toContainEqual(expect.objectContaining({ command: lookupCommand, args: ['yt-dlp'] }));
     },
   );
 });

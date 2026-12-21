@@ -39,7 +39,7 @@ node .agents/skills/verify-bireel/scripts/bireel-verify.mjs <command> --run <RUN
 
 Pick a fresh `RUN_ID` per run, such as `settings-$(date +%s)`. It may contain letters, digits, `_`, `.`, and `-`. Every command needs it. Run all commands from the repo root.
 
-Per-run locations (print them with `paths --run <id>`):
+Per-run locations (print them as JSON with `paths --run <id>`):
 
 | What                                                                                                     | Where                                            | Removed by cleanup? |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------- |
@@ -134,6 +134,7 @@ Matching rules:
 
 - `--role` is the Chromium accessibility role, such as `button`, `textbox`, `radio`, `region`, `heading`, `navigation`, `alert`, `StaticText`, or `listitem`.
 - `--name` is the exact accessible name with whitespace collapsed. `--name-contains` matches a substring.
+- Inline `<strong>`/`<code>` tags split adjacent text into separate `StaticText` nodes; match `--name-contains` within one text span.
 - More than one match is an error. Scope with `--within role:name`, for example `--within "region:yt-dlp"`, or pick one with `--nth N`.
 - `click` and `fill` scroll the element into view, then dispatch real mouse and keyboard input at its center. `fill` clicks, selects all, deletes, and inserts text, so React sees genuine input events.
 - `wait` polls the ARIA tree with a 10-second default timeout. Use it instead of `sleep`.
@@ -183,4 +184,4 @@ Cleanup closes the browser through CDP `Browser.close`. Then it kills the browse
 
 - yt-dlp and ffmpeg are resolved from `PATH` or from custom paths in settings. In a plain run only their `--version` output is used. In a mock run the fake yt-dlp handles every yt-dlp call, while the real ffmpeg is only probed with `--version`, because the fake writes the merged file itself. If either tool is missing, the badge reads `环境待配置`.
 - Edge may open an `edge://` sync page target in the background. The helper ignores `edge://` and `chrome://` targets and pins the app page.
-- Inside a Windows sandbox where background processes cannot outlive or be reached across separate shell invocations, run `launch`, every `browser` step, and `cleanup` inside a single command or one Node driver script (with `try`/`finally` calling `cleanup`) rather than separate tool calls.
+- In a Windows sandbox, run `launch`, `browser`, and `cleanup` inside one command or Node script (`try`/`finally` calling `cleanup`). Headless Edge/Chrome also exits in a restricted Windows sandbox; if `doctor` fails on browser pid/CDP right after `launch`, run outside the sandbox.

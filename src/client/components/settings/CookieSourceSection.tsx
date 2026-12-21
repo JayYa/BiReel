@@ -2,12 +2,17 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
-import { Info, ShieldCheck } from 'lucide-react';
-import { SUPPORTED_BROWSER_OPTIONS, type CookieSource } from '../../../shared/types.js';
+import type { ReactNode } from 'react';
+import { AlertCircle, CheckCircle2, FolderOpen, Info, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  SUPPORTED_BROWSER_OPTIONS,
+  type CookieSource,
+  type CookiesTestResponse,
+  type SyncedCookiesStatus,
+  type YtDlpFailureKind,
+} from '../../../shared/types.js';
 import { useAppStoreSnapshot } from '../../appStore/index.js';
 import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
-import { CookieTestFeedback } from './CookieTestFeedback.js';
-import { SyncedCookiesPanel } from './SyncedCookiesPanel.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
 const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string; description: string }[] = [
@@ -18,7 +23,8 @@ const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string
 
 export function CookieSourceSection() {
   const draft = useSettingsDraft();
-  const { cookieMode, cookieBrowser, cookieTestResult, showCookieMigrationNotice } = useSettingsDraftSnapshot();
+  const { cookieMode, cookieBrowser, cookieTestResult, extensionFolderError, showCookieMigrationNotice } =
+    useSettingsDraftSnapshot();
   const { settings } = useAppStoreSnapshot();
 
   return (
@@ -60,7 +66,14 @@ export function CookieSourceSection() {
         ))}
       </RadioGroup>
 
-      {cookieMode === 'extension' && <SyncedCookiesPanel syncedCookies={settings?.syncedCookies ?? null} />}
+      {cookieMode === 'extension' && (
+        <SyncedCookiesPanel syncedCookies={settings?.syncedCookies ?? null}>
+          <CompanionExtensionInstallGuide
+            extensionFolderError={extensionFolderError}
+            onOpenFolder={draft.openCompanionExtensionFolder}
+          />
+        </SyncedCookiesPanel>
+      )}
 
       {cookieMode === 'browser' && (
         <Field>
@@ -95,6 +108,124 @@ export function CookieSourceSection() {
           onSwitchToExtensionMode={() => draft.setCookieMode('extension')}
         />
       )}
+    </div>
+  );
+}
+
+function formatSyncedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleString('zh-CN', { hour12: false });
+}
+
+function SyncedCookiesPanel({
+  syncedCookies,
+  children,
+}: {
+  syncedCookies: SyncedCookiesStatus | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className="stack-tight">
+      <div className="media-row">
+        <RefreshCw />
+        <div>
+          {syncedCookies && syncedCookies.cookieCount === 0 ? (
+            <p>
+              <strong>未登录</strong>
+              最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，但浏览器中未登录
+              YouTube，请登录后在扩展弹窗中点击「立即同步」
+            </p>
+          ) : syncedCookies ? (
+            <p>
+              <strong>已同步</strong>
+              最近同步：{formatSyncedAt(syncedCookies.syncedAt)}，共 {syncedCookies.cookieCount} 个 Cookies
+            </p>
+          ) : (
+            <p>
+              <strong>未同步</strong>
+              尚未收到配套扩展同步的 Cookies
+            </p>
+          )}
+          <p>
+            配套扩展（Companion Extension）会在浏览器中自动把 youtube.com 的登录 Cookies 同步到 BiReel，解析与下载时交给
+            yt-dlp 使用。
+          </p>
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function CompanionExtensionInstallGuide({
+  extensionFolderError,
+  onOpenFolder,
+}: {
+  extensionFolderError: string | null;
+  onOpenFolder: () => Promise<void>;
+}) {
+  return (
+    <div className="stack-tight">
+      <div className="row">
+        <strong>安装配套扩展</strong>
+        <Button onClick={onOpenFolder}>
+          <ButtonIcon icon={FolderOpen} />
+          打开扩展文件夹
+        </Button>
+      </div>
+      <ol aria-label="安装配套扩展">
+        <li>
+          在 Edge、Chrome 或 Brave 中打开扩展管理页（地址栏输入 edge://extensions、chrome://extensions 或
+          brave://extensions）。
+        </li>
+        <li>打开页面上的「开发者模式」开关。</li>
+        <li>点击「加载已解压的扩展程序」，选择上方按钮打开的 BiReel 扩展文件夹。</li>
+        <li>保持浏览器登录 YouTube，扩展会自动把登录态同步到 BiReel。</li>
+      </ol>
+      {extensionFolderError && (
+        <div role="status">
+          <AlertCircle />
+          <span>{extensionFolderError}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SWITCH_TO_EXTENSION_KINDS: ReadonlySet<YtDlpFailureKind> = new Set([
+  'browser_locked_or_encrypted',
+  'browser_not_found',
+]);
+
+function CookieTestFeedback({
+  cookieTestResult,
+  onSwitchToExtensionMode,
+}: {
+  cookieTestResult: CookiesTestResponse;
+  onSwitchToExtensionMode: () => void;
+}) {
+  const failure = cookieTestResult.ok ? null : cookieTestResult.failure;
+  return (
+    <div role="status" className="media-row">
+      {cookieTestResult.ok ? <CheckCircle2 /> : <AlertCircle />}
+      <div>
+        <p>
+          {cookieTestResult.ok
+            ? `${cookieTestResult.message}（耗时 ${cookieTestResult.latencyMs} ms）`
+            : cookieTestResult.failure.message}
+        </p>
+        {failure?.hint && <p>{failure.hint}</p>}
+        {failure && SWITCH_TO_EXTENSION_KINDS.has(failure.kind) && (
+          <Button onClick={onSwitchToExtensionMode}>
+            <RefreshCw />
+            切换到扩展同步
+          </Button>
+        )}
+        {failure?.detail && <pre>{failure.detail}</pre>}
+      </div>
     </div>
   );
 }

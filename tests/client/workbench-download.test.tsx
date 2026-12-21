@@ -298,6 +298,10 @@ describe('Workbench download queue, live SSE progress, error state, and open fol
     await user.type(urlInput, 'https://www.youtube.com/watch?v=failUI00001');
     await clickWhenEnabled(user, screen.getByRole('button', { name: '解析' }));
     await user.click(screen.getByRole('button', { name: '再次下载' }));
+    const preview = await within(jobList).findByRole('region', { name: '视频解析预览' });
+    expect(
+      preview.compareDocumentPosition(within(jobList).getByText('下载失败')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: '开始下载' }));
 
     await waitFor(() => {

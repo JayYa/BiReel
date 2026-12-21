@@ -4,7 +4,7 @@ import type { Job } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ClearCompletedDialog } from './ClearCompletedDialog.js';
 import { JobListItem } from './JobListItem.js';
-import { formatCount, projectJobItem, sortJobsForAttention } from './jobDisplay.js';
+import { formatCount, projectJobItem } from './jobDisplay.js';
 import { useJobListMotion } from './motion.js';
 
 export interface JobListProps {
@@ -18,13 +18,13 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
   const { jobs, jobsLoaded, jobCommandErrors, loadError, translationConfigured } = useAppStoreSnapshot();
   const loaded = jobsLoaded || loadError !== null;
   const [clearOpen, setClearOpen] = useState(false);
-  const sorted = sortJobsForAttention(jobs).map((job) => ({
+  const items = jobs.map((job) => ({
     job,
     view: projectJobItem(job, translationConfigured, jobCommandErrors[job.id]),
   }));
   const completedCount = jobs.filter((job) => job.status === 'completed').length;
   const listRef = useJobListMotion(
-    sorted.map(({ job, view }) => ({ id: job.id, layoutKey: view.layoutKey })),
+    items.map(({ job, view }) => ({ id: job.id, layoutKey: view.layoutKey })),
     jobsLoaded,
   );
 
@@ -52,7 +52,7 @@ export function JobList({ setupNeeded, onRequestDelete, onNavigateSettings }: Jo
         )
       ) : (
         <div className="job-list" ref={listRef}>
-          {sorted.map(({ job, view }) => (
+          {items.map(({ job, view }) => (
             <JobListItem
               key={job.id}
               jobId={job.id}

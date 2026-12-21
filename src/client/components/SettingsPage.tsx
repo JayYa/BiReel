@@ -4,7 +4,12 @@ import { AlertCircle, Save } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import type { EnvironmentCheckResult, PublicSettings } from '../../shared/types.js';
 import { useAppStoreSnapshot } from '../appStore/index.js';
-import { SettingsDraftProvider, useSettingsDraft, useSettingsDraftSnapshot } from '../settingsDraft/index.js';
+import {
+  SettingsDraftProvider,
+  useSettingsDraft,
+  useSettingsDraftSnapshot,
+  type SettingsDraftApi,
+} from '../settingsDraft/index.js';
 import { describeCookieSource } from './cookieSourceDescription.js';
 import { CookieSourceSection } from './settings/CookieSourceSection.js';
 import { type CheckState, ChecklistItem } from './settings/ChecklistItem.js';
@@ -55,9 +60,9 @@ function cookieConclusion(settings: PublicSettings | null): CheckConclusion {
     : { state: 'ok', summary: describeCookieSource(settings.cookieSource) };
 }
 
-export function SettingsPage() {
+export function SettingsPage({ api }: { api: SettingsDraftApi }) {
   return (
-    <SettingsDraftProvider>
+    <SettingsDraftProvider api={api}>
       <SettingsForm />
     </SettingsDraftProvider>
   );

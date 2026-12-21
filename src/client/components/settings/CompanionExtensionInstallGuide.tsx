@@ -1,27 +1,17 @@
 import { Button } from '@ui-sdk/react/button';
 import { AlertCircle, FolderOpen } from 'lucide-react';
-import { useState } from 'react';
-import { useApiClient } from '../../apiClientContext.js';
+import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
 export function CompanionExtensionInstallGuide() {
-  const api = useApiClient();
-  const [openError, setOpenError] = useState<string | null>(null);
-
-  const handleOpenFolder = async () => {
-    setOpenError(null);
-    try {
-      await api.openCompanionExtensionFolder();
-    } catch (err) {
-      setOpenError(err instanceof Error ? err.message : '打开扩展文件夹失败');
-    }
-  };
+  const draft = useSettingsDraft();
+  const { extensionFolderError } = useSettingsDraftSnapshot();
 
   return (
     <div className="stack-tight">
       <div className="row">
         <strong>安装配套扩展</strong>
-        <Button onClick={handleOpenFolder}>
+        <Button onClick={draft.openCompanionExtensionFolder}>
           <ButtonIcon icon={FolderOpen} />
           打开扩展文件夹
         </Button>
@@ -35,10 +25,10 @@ export function CompanionExtensionInstallGuide() {
         <li>点击「加载已解压的扩展程序」，选择上方按钮打开的 BiReel 扩展文件夹。</li>
         <li>保持浏览器登录 YouTube，扩展会自动把登录态同步到 BiReel。</li>
       </ol>
-      {openError && (
+      {extensionFolderError && (
         <div role="status">
           <AlertCircle />
-          <span>{openError}</span>
+          <span>{extensionFolderError}</span>
         </div>
       )}
     </div>

@@ -4,6 +4,64 @@ import { loadedStore, resolveInitialLoad, setup } from '../helpers/appStoreHarne
 import { makeEnvironmentCheck, makeSettings } from '../helpers/fakeAppStoreApi.js';
 import { loadedDraft, persistedSettings } from '../helpers/settingsDraftHarness.js';
 
+describe('Settings Draft Companion Extension folder', () => {
+  it('keeps the newest failure when an older request fails later', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setCookieMode('extension');
+    const older = draft.openCompanionExtensionFolder();
+    const olderCall = api.openCompanionExtensionFolder.last();
+    const newer = draft.openCompanionExtensionFolder();
+    api.openCompanionExtensionFolder.last().reject(new Error('new'));
+    await newer;
+    olderCall.reject(new Error('old'));
+    await older;
+    expect(draft.getSnapshot().extensionFolderError).toBe('new');
+  });
+
+  it('clears visible errors and ignores pending failures across Cookie Source mode changes', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setCookieMode('extension');
+    const failed = draft.openCompanionExtensionFolder();
+    api.openCompanionExtensionFolder.last().reject(new Error('failed'));
+    await failed;
+    draft.setCookieMode('none');
+    expect(draft.getSnapshot().extensionFolderError).toBeNull();
+    draft.setCookieMode('extension');
+    const pending = draft.openCompanionExtensionFolder();
+    draft.setCookieMode('browser');
+    draft.setCookieMode('extension');
+    api.openCompanionExtensionFolder.last().reject(new Error('late'));
+    await pending;
+    expect(draft.getSnapshot().extensionFolderError).toBeNull();
+  });
+
+  it('keeps the snapshot unchanged when a request fails after disposal', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setCookieMode('extension');
+    const pending = draft.openCompanionExtensionFolder();
+    draft.dispose();
+    const snapshot = draft.getSnapshot();
+    api.openCompanionExtensionFolder.last().reject(new Error('late'));
+    await pending;
+    expect(draft.getSnapshot()).toBe(snapshot);
+  });
+
+  it('reports an open failure and clears it immediately on retry', async () => {
+    const { api, draft } = await loadedDraft();
+    draft.setCookieMode('extension');
+    const first = draft.openCompanionExtensionFolder();
+    api.openCompanionExtensionFolder.last().reject(new Error('无法打开目录'));
+    await first;
+    expect(draft.getSnapshot().extensionFolderError).toBe('无法打开目录');
+
+    const retry = draft.openCompanionExtensionFolder();
+    expect(draft.getSnapshot().extensionFolderError).toBeNull();
+    api.openCompanionExtensionFolder.last().resolve({ ok: true, folderPath: '/extension' });
+    await retry;
+    expect(draft.getSnapshot().extensionFolderError).toBeNull();
+  });
+});
+
 describe('Settings Draft hydration', () => {
   it('keeps any field edited before persisted settings arrive and hydrates every untouched field', async () => {
     type DraftSnapshot = ReturnType<ReturnType<typeof createSettingsDraft>['getSnapshot']>;

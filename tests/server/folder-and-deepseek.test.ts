@@ -257,8 +257,13 @@ describe('POST /api/settings/deepseek/test', () => {
     harnesses.push(app);
 
     const invalid = await testConnection(app, { apiKey: 'sk-key', baseUrl: ' not-a-valid-url/ ', model: ' ' });
-    expect(invalid).toMatchObject({ ok: false, baseUrl: 'not-a-valid-url', model: 'deepseek-flash', latencyMs: 0 });
-    expect(invalid.message).toContain('格式不正确');
+    expect(invalid).toEqual({
+      ok: false,
+      message: 'DeepSeek Base URL 格式不正确，请填写有效的 http(s) 地址',
+      baseUrl: 'not-a-valid-url',
+      model: 'deepseek-flash',
+      latencyMs: 0,
+    });
 
     for (const [raw, shown] of [
       ['/', '/'],

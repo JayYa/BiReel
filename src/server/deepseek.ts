@@ -4,7 +4,6 @@ import type { DeepSeekConfig, DeepSeekTestResponse } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { DeepSeekPortFailure, type DeepSeekPort } from './subtitles/index.js';
 import { isRecord } from '../shared/guards.js';
-import { deepSeekBaseUrlProblem } from './settings/index.js';
 
 function completionsUrlOf(baseUrl: string): URL {
   const parsed = new URL(baseUrl);
@@ -227,26 +226,12 @@ function extractAssistantContent(body: unknown): string {
 }
 
 const TEST_CONNECTION_TIMEOUT_MS = 15_000;
-const MISSING_TEST_KEY_MESSAGE = '请先填写或保存 DeepSeek API Key 后再进行连通性测试';
-
-function failedTest(message: string, shown: { model: string; baseUrl: string }): DeepSeekTestResponse {
-  return { ok: false, message, model: shown.model, baseUrl: shown.baseUrl, latencyMs: 0 };
-}
 
 export async function testDeepSeekConnection(
   config: DeepSeekConfig,
   deps: { clock: Clock },
 ): Promise<DeepSeekTestResponse> {
-  const apiKey = config.apiKey.trim();
-  if (!apiKey) {
-    return failedTest(MISSING_TEST_KEY_MESSAGE, config);
-  }
-  const baseUrlProblem = deepSeekBaseUrlProblem(config.baseUrl);
-  if (baseUrlProblem) {
-    return failedTest(baseUrlProblem, config);
-  }
-
-  const { baseUrl, model } = config;
+  const { apiKey, baseUrl, model } = config;
   const url = completionsUrlOf(baseUrl);
   const startedAt = deps.clock.now();
   try {

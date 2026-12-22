@@ -85,24 +85,6 @@ export function extractSubtitleText(bodyJson: unknown): string {
   return idx === -1 ? '' : userMsg.slice(idx + SUBTITLE_TEXT_MARKER.length).trim();
 }
 
-export function answerPreAnalysis(bodyText: string, res: http.ServerResponse, summary = '测试视频摘要'): boolean {
-  let body: unknown;
-  try {
-    body = JSON.parse(bodyText);
-  } catch {
-    return false;
-  }
-  if (!isPreAnalysisRequest(body)) return false;
-  res.statusCode = 200;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(
-    JSON.stringify({
-      choices: [{ message: { role: 'assistant', content: JSON.stringify({ summary }) } }],
-    }),
-  );
-  return true;
-}
-
 export function createDeferred<T = void>() {
   const { promise, resolve } = Promise.withResolvers<T>();
   return { promise, resolve };

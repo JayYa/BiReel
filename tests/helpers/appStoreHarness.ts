@@ -1,4 +1,3 @@
-import type { AppStore, AppStoreSnapshot } from '../../src/client/appStore/index.js';
 import { createAppStore } from '../../src/client/appStore/index.js';
 import type { EnvironmentCheckResult, JobsListResponse, PublicSettings } from '../../src/shared/types.js';
 import { createFakeJobEvents, createGatedApi, makeEnvironmentCheck, makeSettings } from './fakeAppStoreApi.js';
@@ -8,22 +7,6 @@ export function setup() {
   const jobEvents = createFakeJobEvents();
   const store = createAppStore({ api: api.client, subscribeToJobEvents: jobEvents.subscribe });
   return { api, jobEvents, store };
-}
-
-export function snapshotMatching(
-  store: AppStore,
-  predicate: (snapshot: AppStoreSnapshot) => boolean,
-): Promise<AppStoreSnapshot> {
-  return new Promise((resolve) => {
-    const check = () => {
-      const snapshot = store.getSnapshot();
-      if (!predicate(snapshot)) return;
-      unsubscribe();
-      resolve(snapshot);
-    };
-    const unsubscribe = store.subscribe(check);
-    check();
-  });
 }
 
 export function resolveInitialLoad(

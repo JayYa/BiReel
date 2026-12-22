@@ -1,9 +1,7 @@
-import http from 'node:http';
-import https from 'node:https';
+import { isRecord } from '../shared/guards.js';
 import type { DeepSeekConfig, DeepSeekTestResponse } from '../shared/types.js';
 import type { Clock } from './clock.js';
 import { DeepSeekPortFailure, type DeepSeekPort } from './subtitles/index.js';
-import { isRecord } from '../shared/guards.js';
 
 function completionsUrlOf(baseUrl: string): URL {
   const parsed = new URL(baseUrl);
@@ -21,114 +19,36 @@ export class DeepSeekCompletionError extends DeepSeekPortFailure {
   }
 }
 
-interface JsonResponse {
-  status: number;
-  body: unknown;
-}
-
 function createAbortError(): Error {
-  const abortErr = new Error('请求已取消');
-  abortErr.name = 'AbortError';
-  return abortErr;
+  const err = new Error('请求已取消');
+  err.name = 'AbortError';
+  return err;
 }
 
-function postJson(options: {
+async function postJson(options: {
   url: URL;
   apiKey: string;
   payload: unknown;
   timeoutMs: number;
   signal: AbortSignal | undefined;
-}): Promise<JsonResponse> {
-  const transport = options.url.protocol === 'https:' ? https : http;
-  const serialized = JSON.stringify(options.payload);
-
-  return new Promise<JsonResponse>((resolve, reject) => {
-    if (options.signal?.aborted) {
-      reject(createAbortError());
-      return;
-    }
-
-    let settled = false;
-
-    const cleanup = () => {
-      options.signal?.removeEventListener('abort', onAbort);
-    };
-
-    const resolveOnce = (value: JsonResponse) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(value);
-    };
-
-    const rejectOnce = (err: unknown) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(err);
-    };
-
-    const req = transport.request(
-      options.url,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${options.apiKey}`,
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(serialized),
-        },
-        timeout: options.timeoutMs,
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('error', (err) => {
-          rejectOnce(err);
-        });
-        res.on('close', () => {
-          if (!settled && !res.complete) {
-            rejectOnce(new Error('DeepSeek 响应连接提前中断'));
-          }
-        });
-        res.on('end', () => {
-          if (!res.complete) {
-            rejectOnce(new Error('DeepSeek 响应连接提前中断'));
-            return;
-          }
-          const rawText = Buffer.concat(chunks).toString('utf8');
-          let body: unknown;
-          try {
-            body = rawText ? JSON.parse(rawText) : undefined;
-          } catch {
-            body = undefined;
-          }
-          resolveOnce({ status: res.statusCode ?? 0, body });
-        });
-      },
-    );
-
-    const onAbort = () => {
-      const abortErr = createAbortError();
-      req.destroy(abortErr);
-      rejectOnce(abortErr);
-    };
-
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-
-    req.on('timeout', () => {
-      const timeoutErr = new Error('连接超时');
-      timeoutErr.name = 'TimeoutError';
-      req.destroy(timeoutErr);
-      rejectOnce(timeoutErr);
-    });
-
-    req.on('error', (err) => {
-      rejectOnce(err);
-    });
-
-    req.write(serialized);
-    req.end();
+}): Promise<{ status: number; body: unknown }> {
+  if (options.signal?.aborted) throw createAbortError();
+  const timeoutSignal = AbortSignal.timeout(options.timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+  const res = await fetch(options.url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(options.payload),
+    signal,
   });
+  const rawText = await res.text();
+  let body: unknown;
+  try {
+    body = rawText ? JSON.parse(rawText) : undefined;
+  } catch {
+    body = undefined;
+  }
+  return { status: res.status, body };
 }
 
 function isTimeoutError(err: unknown): boolean {
@@ -139,79 +59,77 @@ function isTimeoutError(err: unknown): boolean {
 }
 
 function errorDetailSuffix(body: unknown): string {
-  let detail = '';
-  if (isRecord(body)) {
-    if (isRecord(body.error) && typeof body.error.message === 'string') {
-      detail = body.error.message.trim();
-    } else if (typeof body.message === 'string') {
-      detail = body.message.trim();
-    }
-  }
+  const detail = isRecord(body)
+    ? isRecord(body.error) && typeof body.error.message === 'string'
+      ? body.error.message.trim()
+      : typeof body.message === 'string'
+        ? body.message.trim()
+        : ''
+    : '';
   return detail ? `（${detail}）` : '';
 }
-
-interface HttpErrorMessages {
-  auth(status: number, suffix: string): string;
-  insufficientBalance(suffix: string): string;
-  notFound(model: string, suffix: string): string;
-  rateLimited(suffix: string): string;
-  serverError(status: number, suffix: string): string;
-  other(status: number, suffix: string): string;
-}
-
-const testUnexpectedStatus = (status: number, suffix: string) => `DeepSeek 接口返回错误（HTTP ${status}）${suffix}`;
-
-const TEST_MESSAGES: HttpErrorMessages = {
-  auth: (status, suffix) => `认证失败（HTTP ${status}）：请检查 DeepSeek API Key 是否正确${suffix}`,
-  insufficientBalance: (suffix) => `账户余额不足（HTTP 402）：请前往 DeepSeek 控制台充值后重试${suffix}`,
-  notFound: (model, suffix) => `接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「${model}」${suffix}`,
-  rateLimited: (suffix) => `触发接口限流（HTTP 429）：请稍后再试${suffix}`,
-  serverError: testUnexpectedStatus,
-  other: testUnexpectedStatus,
-};
-
-const COMPLETION_MESSAGES: HttpErrorMessages = {
-  auth: (status, suffix) =>
-    `DeepSeek 认证失败（HTTP ${status}）：请前往「设置」页检查 DeepSeek API Key 是否正确${suffix}`,
-  insufficientBalance: (suffix) => `DeepSeek 账户余额不足（HTTP 402）：请充值后重试翻译${suffix}`,
-  notFound: (model, suffix) => `DeepSeek 接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「${model}」${suffix}`,
-  rateLimited: (suffix) => `DeepSeek 接口触发限流（HTTP 429），已自动重试仍失败，请稍后重试翻译${suffix}`,
-  serverError: (status, suffix) => `DeepSeek 服务暂时异常（HTTP ${status}），已自动重试仍失败${suffix}`,
-  other: (status, suffix) => `DeepSeek 接口返回异常状态（HTTP ${status}）${suffix}`,
-};
 
 function classifyHttpError(
   status: number,
   body: unknown,
   model: string,
-  messages: HttpErrorMessages,
+  mode: 'test' | 'completion',
 ): { message: string; retryable: boolean } {
-  const suffix = errorDetailSuffix(body);
+  const s = errorDetailSuffix(body);
   if (status === 401 || status === 403) {
-    return { message: messages.auth(status, suffix), retryable: false };
+    return {
+      message:
+        mode === 'test'
+          ? `认证失败（HTTP ${status}）：请检查 DeepSeek API Key 是否正确${s}`
+          : `DeepSeek 认证失败（HTTP ${status}）：请前往「设置」页检查 DeepSeek API Key 是否正确${s}`,
+      retryable: false,
+    };
   }
   if (status === 402) {
-    return { message: messages.insufficientBalance(suffix), retryable: false };
+    return {
+      message:
+        mode === 'test'
+          ? `账户余额不足（HTTP 402）：请前往 DeepSeek 控制台充值后重试${s}`
+          : `DeepSeek 账户余额不足（HTTP 402）：请充值后重试翻译${s}`,
+      retryable: false,
+    };
   }
   if (status === 404) {
-    return { message: messages.notFound(model, suffix), retryable: false };
+    return {
+      message: `${mode === 'test' ? '' : 'DeepSeek '}接口或模型不存在（HTTP 404）：请检查 Base URL 与模型名「${model}」${s}`,
+      retryable: false,
+    };
   }
-  if (status === 400) {
-    return { message: `DeepSeek 请求参数被拒绝（HTTP 400）${suffix}`, retryable: false };
-  }
+  if (status === 400) return { message: `DeepSeek 请求参数被拒绝（HTTP 400）${s}`, retryable: false };
   if (status === 429) {
-    return { message: messages.rateLimited(suffix), retryable: true };
+    return {
+      message:
+        mode === 'test'
+          ? `触发接口限流（HTTP 429）：请稍后再试${s}`
+          : `DeepSeek 接口触发限流（HTTP 429），已自动重试仍失败，请稍后重试翻译${s}`,
+      retryable: true,
+    };
   }
   if (status === 408 || status >= 500) {
-    return { message: messages.serverError(status, suffix), retryable: true };
+    return {
+      message:
+        mode === 'test'
+          ? `DeepSeek 接口返回错误（HTTP ${status}）${s}`
+          : `DeepSeek 服务暂时异常（HTTP ${status}），已自动重试仍失败${s}`,
+      retryable: true,
+    };
   }
-  return { message: messages.other(status, suffix), retryable: status === 0 };
+  return {
+    message:
+      mode === 'test'
+        ? `DeepSeek 接口返回错误（HTTP ${status}）${s}`
+        : `DeepSeek 接口返回异常状态（HTTP ${status}）${s}`,
+    retryable: status === 0,
+  };
 }
 
 function extractAssistantContent(body: unknown): string {
-  if (!isRecord(body)) {
-    throw new DeepSeekCompletionError('DeepSeek 返回了空的响应体，无法解析翻译结果', true);
-  }
+  if (!isRecord(body)) throw new DeepSeekCompletionError('DeepSeek 返回了空的响应体，无法解析翻译结果', true);
   const choices = body.choices;
   if (!Array.isArray(choices) || choices.length === 0) {
     throw new DeepSeekCompletionError('DeepSeek 响应缺少 choices 字段，无法解析翻译结果', true);
@@ -225,8 +143,6 @@ function extractAssistantContent(body: unknown): string {
   return content.trim();
 }
 
-const TEST_CONNECTION_TIMEOUT_MS = 15_000;
-
 export async function testDeepSeekConnection(
   config: DeepSeekConfig,
   deps: { clock: Clock },
@@ -237,7 +153,7 @@ export async function testDeepSeekConnection(
     const response = await postJson({
       url: completionsUrlOf(baseUrl),
       apiKey,
-      timeoutMs: TEST_CONNECTION_TIMEOUT_MS,
+      timeoutMs: 15_000,
       signal: undefined,
       payload: {
         model,
@@ -249,8 +165,13 @@ export async function testDeepSeekConnection(
     });
     const latencyMs = deps.clock.now() - startedAt;
     if (response.status < 200 || response.status >= 300) {
-      const { message } = classifyHttpError(response.status, response.body, model, TEST_MESSAGES);
-      return { ok: false, message, model, baseUrl, latencyMs };
+      return {
+        ok: false,
+        message: classifyHttpError(response.status, response.body, model, 'test').message,
+        model,
+        baseUrl,
+        latencyMs,
+      };
     }
     return { ok: true, message: `连接成功，模型 ${model} 响应正常`, model, baseUrl, latencyMs };
   } catch (err) {
@@ -266,10 +187,9 @@ export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
   const { baseUrl, model } = config;
   const apiKey = config.apiKey.trim();
   const url = completionsUrlOf(baseUrl);
-
   return {
     async complete(messages, options) {
-      let response: JsonResponse;
+      let response: { status: number; body: unknown };
       try {
         response = await postJson({
           url,
@@ -285,9 +205,7 @@ export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
           },
         });
       } catch (err) {
-        if (options.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
-          throw createAbortError();
-        }
+        if (options.signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw createAbortError();
         throw new DeepSeekCompletionError(
           isTimeoutError(err)
             ? 'DeepSeek 翻译请求超时（已自动重试），请检查网络连接后重试翻译'
@@ -295,9 +213,8 @@ export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
           true,
         );
       }
-
       if (response.status < 200 || response.status >= 300) {
-        const classified = classifyHttpError(response.status, response.body, model, COMPLETION_MESSAGES);
+        const classified = classifyHttpError(response.status, response.body, model, 'completion');
         throw new DeepSeekCompletionError(classified.message, classified.retryable);
       }
       return extractAssistantContent(response.body);

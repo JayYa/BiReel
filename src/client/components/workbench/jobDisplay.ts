@@ -1,11 +1,10 @@
 import { type ErrorNotice, errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
-import { isInspectionStatus } from '../../../shared/jobLifecycle.js';
 import { previewJobCommands, type JobCommandAvailability } from '../../../shared/jobCommandPreview.js';
+import { isInspectionStatus } from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
 
 type NonDeleteJobCommand = Exclude<ExecutableJobCommand, 'deleteRecord'>;
-
 type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
 type StaticStageState = 'waiting' | 'done' | 'failed' | 'skipped' | 'cancelled';
 
@@ -17,12 +16,7 @@ export interface ExecutableJobCommandView {
 
 export type JobCommandView =
   | ExecutableJobCommandView
-  | {
-      readonly kind: 'delete';
-      readonly confirm: boolean;
-      readonly label: string;
-      readonly disabled: boolean;
-    };
+  | { readonly kind: 'delete'; readonly confirm: boolean; readonly label: string; readonly disabled: boolean };
 
 export interface StageFailureView {
   readonly prefix: string | null;
@@ -31,28 +25,26 @@ export interface StageFailureView {
   readonly retryCommand: ExecutableJobCommandView | null;
 }
 
-interface ActiveStageView {
-  readonly mode: 'active';
-  readonly name: string;
-  readonly ariaLabel: string;
-  readonly value: number | null;
-  readonly max: number;
-  readonly format: Intl.NumberFormatOptions;
-  readonly fallbackValueText: string;
-  readonly fillFraction: number | null;
-  readonly detail: string | null;
-}
-
-interface StaticStageView {
-  readonly mode: 'static';
-  readonly name: string;
-  readonly state: StaticStageState;
-  readonly label: string;
-  readonly detail: string | null;
-  readonly failure: StageFailureView | null;
-}
-
-export type JobStageView = ActiveStageView | StaticStageView;
+export type JobStageView =
+  | {
+      readonly mode: 'active';
+      readonly name: string;
+      readonly ariaLabel: string;
+      readonly value: number | null;
+      readonly max: number;
+      readonly format: Intl.NumberFormatOptions;
+      readonly fallbackValueText: string;
+      readonly fillFraction: number | null;
+      readonly detail: string | null;
+    }
+  | {
+      readonly mode: 'static';
+      readonly name: string;
+      readonly state: StaticStageState;
+      readonly label: string;
+      readonly detail: string | null;
+      readonly failure: StageFailureView | null;
+    };
 
 interface BaseJobItemView {
   readonly layoutKey: string;
@@ -127,8 +119,6 @@ const JOB_TONE: Record<JobStatus, JobTone> = {
   completed: 'done',
 };
 
-const COUNT_FORMAT = new Intl.NumberFormat('zh-CN');
-
 const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   cancel: '取消',
   retryInspection: '重试解析',
@@ -138,53 +128,32 @@ const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   delete: '删除',
 };
 
-export function formatCount(value: number): string {
-  return COUNT_FORMAT.format(value);
-}
+const COUNT_FORMAT = new Intl.NumberFormat('zh-CN');
+export const formatCount = (value: number): string => COUNT_FORMAT.format(value);
 
-function formatJobSubtitleSummary(track: SubtitleTrack | null): string {
-  if (!track) {
-    return '不下载字幕';
-  }
+const clampFraction = (v: number | null) => (v === null || !Number.isFinite(v) ? null : Math.min(1, Math.max(0, v)));
+
+function formatSubtitleSummary(track: SubtitleTrack | null): string {
+  if (!track) return '不下载字幕';
   const originTag = track.origin === 'manual' ? '人工' : '自动';
-  if (track.isChinese) {
-    return `中文字幕（${originTag} · ${track.languageCode}）`;
-  }
-  return `双语翻译（${originTag} · ${track.languageCode}）`;
+  return `${track.isChinese ? '中文字幕' : '双语翻译'}（${originTag} · ${track.languageCode}）`;
 }
 
-function clampFraction(value: number | null): number | null {
-  if (value === null || !Number.isFinite(value)) return null;
-  return Math.min(1, Math.max(0, value));
-}
-
-function executableCommandFrom(
+const cmdFrom = (
   kind: NonDeleteJobCommand,
   availability: JobCommandAvailability | undefined,
   onlyEnabled = false,
-): ExecutableJobCommandView | null {
-  if (!availability || (onlyEnabled && availability.disabled)) return null;
-  return { kind, label: COMMAND_LABEL[kind], disabled: availability.disabled };
-}
+): ExecutableJobCommandView | null =>
+  !availability || (onlyEnabled && availability.disabled)
+    ? null
+    : { kind, label: COMMAND_LABEL[kind], disabled: availability.disabled };
 
-function deleteCommandFrom(confirm: boolean, availability: JobCommandAvailability | undefined): JobCommandView | null {
-  if (!availability) return null;
-  return { kind: 'delete', confirm, label: COMMAND_LABEL.delete, disabled: availability.disabled };
-}
-
-function collectCommands(candidates: readonly (JobCommandView | null)[]): JobCommandView[] {
-  const commands: JobCommandView[] = [];
-  for (const candidate of candidates) {
-    if (candidate) commands.push(candidate);
-  }
-  return commands;
-}
+const collect = (candidates: readonly (JobCommandView | null)[]): JobCommandView[] =>
+  candidates.filter((c): c is JobCommandView => c !== null);
 
 function buildMetaItems(job: Job, includeCompletedCues: boolean): string[] {
-  const items = [job.qualityLabel, formatJobSubtitleSummary(job.subtitleTrack)];
-  if (job.durationText) {
-    items.push(job.durationText);
-  }
+  const items = [job.qualityLabel, formatSubtitleSummary(job.subtitleTrack)];
+  if (job.durationText) items.push(job.durationText);
   if (includeCompletedCues && job.translationProgress) {
     items.push(
       `双语字幕 ${formatCount(job.translationProgress.completedCues)} / ${formatCount(job.translationProgress.totalCues)} 条`,
@@ -199,115 +168,77 @@ function buildStageFailure(
   notice: ErrorNotice | null,
   retryCommand: ExecutableJobCommandView | null,
 ): StageFailureView {
-  const hasPrefix = message?.startsWith(`${stageName}失败`) ?? false;
-  const prefix = hasPrefix ? null : message ? `${stageName}失败：` : `${stageName}失败`;
+  const prefix = message?.startsWith(`${stageName}失败`) ? null : message ? `${stageName}失败：` : `${stageName}失败`;
   return { prefix, message, notice, retryCommand };
-}
-
-function downloadFinished(job: Job): boolean {
-  return job.translationProgress !== null || job.output.videoFilePath !== null;
 }
 
 function buildDownloadStage(job: Job, failure: StageFailureView | null): JobStageView {
   if (job.status === 'downloading') {
-    const progress = job.downloadProgress;
+    const p = job.downloadProgress;
     const detail = [
-      progress.downloadedText && progress.totalSizeText
-        ? `${progress.downloadedText} / ${progress.totalSizeText}`
-        : progress.totalSizeText,
-      progress.speedText,
-      progress.etaText && `剩余 ${progress.etaText}`,
+      p.downloadedText && p.totalSizeText ? `${p.downloadedText} / ${p.totalSizeText}` : p.totalSizeText,
+      p.speedText,
+      p.etaText && `剩余 ${p.etaText}`,
     ].filter(Boolean);
     return {
       mode: 'active',
       name: '下载',
       ariaLabel: '下载进度',
-      value: progress.percent,
+      value: p.percent,
       max: 100,
       format: { style: 'percent', maximumFractionDigits: 1 },
       fallbackValueText: '准备中…',
-      fillFraction: clampFraction(progress.percent === null ? null : progress.percent / 100),
+      fillFraction: clampFraction(p.percent === null ? null : p.percent / 100),
       detail: detail.length > 0 ? detail.join(' · ') : null,
     };
   }
-  const { state, label } = staticDownloadState(job);
-  return {
-    mode: 'static',
-    name: '下载',
-    state,
-    label,
-    detail: null,
-    failure,
-  };
-}
-
-function staticDownloadState(job: Job): { state: StaticStageState; label: string } {
-  switch (job.status) {
-    case 'queued_download':
-      return { state: 'waiting', label: '排队中' };
-    case 'download_failed':
-      return { state: 'failed', label: '失败' };
-    case 'cancelled':
-      return downloadFinished(job) ? { state: 'done', label: '完成' } : { state: 'cancelled', label: '已停止' };
-    default:
-      return { state: 'done', label: '完成' };
-  }
+  const finished = job.translationProgress !== null || job.output.videoFilePath !== null;
+  const [state, label]: [StaticStageState, string] =
+    job.status === 'queued_download'
+      ? ['waiting', '排队中']
+      : job.status === 'download_failed'
+        ? ['failed', '失败']
+        : job.status === 'cancelled' && !finished
+          ? ['cancelled', '已停止']
+          : ['done', '完成'];
+  return { mode: 'static', name: '下载', state, label, detail: null, failure };
 }
 
 function buildTranslationStage(job: Job, failure: StageFailureView | null): JobStageView {
   const track = job.subtitleTrack;
-  const translation = job.translationProgress;
+  const tp = job.translationProgress;
   if (track && !track.isChinese && job.status === 'translating') {
-    const counting = translation?.phase === 'translating' && translation.totalCues > 0;
+    const counting = tp?.phase === 'translating' && tp.totalCues > 0;
     return {
       mode: 'active',
       name: '翻译',
       ariaLabel: '翻译进度',
-      value: counting ? translation.completedCues : null,
-      max: counting ? translation.totalCues : 100,
+      value: counting ? tp.completedCues : null,
+      max: counting ? tp.totalCues : 100,
       format: { style: 'percent' },
       fallbackValueText: '正在分析全文…',
-      fillFraction: clampFraction(counting ? translation.completedCues / translation.totalCues : null),
-      detail: counting ? `${formatCount(translation.completedCues)} / ${formatCount(translation.totalCues)} 条` : null,
+      fillFraction: clampFraction(counting ? tp.completedCues / tp.totalCues : null),
+      detail: counting ? `${formatCount(tp.completedCues)} / ${formatCount(tp.totalCues)} 条` : null,
     };
   }
-  const { state, label } = staticTranslationState(job);
+  const [state, label]: [StaticStageState, string] = !track
+    ? ['skipped', '不下载字幕']
+    : track.isChinese
+      ? ['skipped', '中文字幕，无需翻译']
+      : job.status === 'queued_download' || job.status === 'downloading' || job.status === 'download_failed'
+        ? ['waiting', '等下载完成']
+        : job.status === 'queued_translation'
+          ? ['waiting', '排队中']
+          : job.status === 'translation_failed'
+            ? ['failed', '失败']
+            : job.status === 'cancelled'
+              ? ['cancelled', '已停止']
+              : ['done', '完成'];
   const detail =
-    translation && state !== 'done' && state !== 'skipped'
-      ? `已翻译 ${formatCount(translation.completedCues)} / ${formatCount(translation.totalCues)} 条`
+    tp && state !== 'done' && state !== 'skipped'
+      ? `已翻译 ${formatCount(tp.completedCues)} / ${formatCount(tp.totalCues)} 条`
       : null;
-  return {
-    mode: 'static',
-    name: '翻译',
-    state,
-    label,
-    detail,
-    failure,
-  };
-}
-
-function staticTranslationState(job: Job): { state: StaticStageState; label: string } {
-  const track = job.subtitleTrack;
-  if (!track) {
-    return { state: 'skipped', label: '不下载字幕' };
-  }
-  if (track.isChinese) {
-    return { state: 'skipped', label: '中文字幕，无需翻译' };
-  }
-  switch (job.status) {
-    case 'queued_download':
-    case 'downloading':
-    case 'download_failed':
-      return { state: 'waiting', label: '等下载完成' };
-    case 'queued_translation':
-      return { state: 'waiting', label: '排队中' };
-    case 'translation_failed':
-      return { state: 'failed', label: '失败' };
-    case 'cancelled':
-      return { state: 'cancelled', label: '已停止' };
-    default:
-      return { state: 'done', label: '完成' };
-  }
+  return { mode: 'static', name: '翻译', state, label, detail, failure };
 }
 
 export function projectJobItem(
@@ -316,16 +247,18 @@ export function projectJobItem(
   commandError: ErrorNotice | undefined,
 ): JobItemView {
   const inspection = isInspectionStatus(job.status);
-  const offeredCommands = previewJobCommands(job, translationConfigured);
-  const deleteCommand = deleteCommandFrom(!inspection, offeredCommands.delete);
+  const offered = previewJobCommands(job, translationConfigured);
+  const deleteCmd: JobCommandView | null = offered.delete
+    ? { kind: 'delete', confirm: !inspection, label: COMMAND_LABEL.delete, disabled: offered.delete.disabled }
+    : null;
   const suffix = commandError ? ':error' : '';
   if (inspection) {
-    const commands = collectCommands([
-      executableCommandFrom('cancel', offeredCommands.cancel),
-      executableCommandFrom('retryInspection', offeredCommands.retryInspection),
-      deleteCommand,
+    const commands = collect([
+      cmdFrom('cancel', offered.cancel),
+      cmdFrom('retryInspection', offered.retryInspection),
+      deleteCmd,
     ]);
-    if (job.status === 'inspected' && job.sourceVideo)
+    if (job.status === 'inspected' && job.sourceVideo) {
       return {
         layout: 'preview',
         layoutKey: 'preview' + suffix,
@@ -333,6 +266,7 @@ export function projectJobItem(
         commands,
         notice: commandError ?? null,
       };
+    }
     return {
       layout: 'inspection',
       layoutKey: (job.status === 'inspection_failed' ? 'inspecting:failed' : 'inspecting') + suffix,
@@ -352,7 +286,6 @@ export function projectJobItem(
     tone: JOB_TONE[job.status],
     statusLabel: JOB_STATUS_LABEL[job.status],
   };
-
   if (job.status === 'completed') {
     return {
       layout: 'completed',
@@ -360,53 +293,44 @@ export function projectJobItem(
       ...base,
       metaItems: buildMetaItems(job, true),
       notice: commandError ?? null,
-      commands: collectCommands([
-        executableCommandFrom('openVideoFolder', offeredCommands.openVideoFolder),
-        executableCommandFrom('retryTranslation', offeredCommands.retryTranslation, true),
-        deleteCommand,
+      commands: collect([
+        cmdFrom('openVideoFolder', offered.openVideoFolder),
+        cmdFrom('retryTranslation', offered.retryTranslation, true),
+        deleteCmd,
       ]),
     };
   }
-
   const downloadFailed = job.status === 'download_failed';
   const translationFailed = job.status === 'translation_failed';
-  const failedRetry = downloadFailed
-    ? offeredCommands.retryDownload
-    : translationFailed
-      ? offeredCommands.retryTranslation
-      : undefined;
+  const failedRetry = downloadFailed ? offered.retryDownload : translationFailed ? offered.retryTranslation : undefined;
   const notice = commandError ?? (failedRetry?.disabled ? failedRetry.notice : null);
-  const downloadFailure = downloadFailed
-    ? buildStageFailure(
-        '下载',
-        job.errorMessage,
-        notice,
-        executableCommandFrom('retryDownload', offeredCommands.retryDownload),
-      )
-    : null;
-  const translationFailure = translationFailed
-    ? buildStageFailure(
-        '翻译',
-        job.errorMessage,
-        notice,
-        executableCommandFrom('retryTranslation', offeredCommands.retryTranslation),
-      )
-    : null;
-
   return {
     layout: 'detailed',
     layoutKey: (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
     ...base,
     metaItems: buildMetaItems(job, false),
-    stages: [buildDownloadStage(job, downloadFailure), buildTranslationStage(job, translationFailure)],
+    stages: [
+      buildDownloadStage(
+        job,
+        downloadFailed
+          ? buildStageFailure('下载', job.errorMessage, notice, cmdFrom('retryDownload', offered.retryDownload))
+          : null,
+      ),
+      buildTranslationStage(
+        job,
+        translationFailed
+          ? buildStageFailure('翻译', job.errorMessage, notice, cmdFrom('retryTranslation', offered.retryTranslation))
+          : null,
+      ),
+    ],
     errorMessage: !downloadFailed && !translationFailed ? job.errorMessage : null,
     notice: !downloadFailed && !translationFailed ? notice : null,
-    commands: collectCommands([
-      executableCommandFrom('cancel', offeredCommands.cancel),
-      downloadFailed ? null : executableCommandFrom('retryDownload', offeredCommands.retryDownload, true),
-      translationFailed ? null : executableCommandFrom('retryTranslation', offeredCommands.retryTranslation, true),
-      executableCommandFrom('openVideoFolder', offeredCommands.openVideoFolder),
-      deleteCommand,
+    commands: collect([
+      cmdFrom('cancel', offered.cancel),
+      downloadFailed ? null : cmdFrom('retryDownload', offered.retryDownload, true),
+      translationFailed ? null : cmdFrom('retryTranslation', offered.retryTranslation, true),
+      cmdFrom('openVideoFolder', offered.openVideoFolder),
+      deleteCmd,
     ]),
   };
 }

@@ -11,7 +11,6 @@ import {
   type SyncedCookiesStatus,
 } from '../../shared/types.js';
 import { atomicWriteText } from '../atomicWrite.js';
-import type { Clock } from '../clock.js';
 import { CodedError } from '../codedError.js';
 import { isErrnoCode } from '../errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from '../filePermissions.js';
@@ -37,24 +36,12 @@ const DEFAULT_DEEPSEEK_CONFIG: DeepSeekConfig = {
   model: DEFAULT_DEEPSEEK_MODEL,
 };
 
-function loadDeepSeekConfig(stored: unknown): DeepSeekConfig {
-  const config = resolveDeepSeekDraft(DEFAULT_DEEPSEEK_CONFIG, deepSeekDraftOf(stored));
-  return deepSeekBaseUrlProblem(config.baseUrl) ? { ...config, baseUrl: DEFAULT_DEEPSEEK_BASE_URL } : config;
-}
-
-function recordOf(input: unknown): Record<string, unknown> {
-  return isRecord(input) ? input : {};
-}
+const recordOf = (input: unknown): Record<string, unknown> => (isRecord(input) ? input : {});
 
 function maskApiKey(apiKey: string): string {
   const trimmed = apiKey.trim();
-  if (!trimmed) {
-    return '';
-  }
-  if (trimmed.length <= 8) {
-    return `${trimmed.slice(0, 2)}****`;
-  }
-  return `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
+  if (!trimmed) return '';
+  return trimmed.length <= 8 ? `${trimmed.slice(0, 2)}****` : `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
 }
 
 class SettingsSaveError extends CodedError<'SETTINGS_SAVE_FAILED'> {
@@ -63,24 +50,20 @@ class SettingsSaveError extends CodedError<'SETTINGS_SAVE_FAILED'> {
   }
 }
 
-function stringFields<K extends string>(input: unknown, keys: readonly K[]): Partial<Record<K, string>> | undefined {
-  if (!isRecord(input)) return undefined;
-  const fields: Partial<Record<K, string>> = {};
-  for (const key of keys) {
-    const value = input[key];
-    if (typeof value === 'string') fields[key] = value;
-  }
-  return fields;
-}
-
 function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
   const raw = recordOf(body);
-  const deepseek = isRecord(raw.deepseek) ? deepSeekDraftOf(raw.deepseek) : undefined;
-  const binaries = stringFields(raw.binaries, ['ytDlpPath', 'ffmpegPath']);
+  const rawBin = isRecord(raw.binaries) ? raw.binaries : undefined;
   return {
     ...(typeof raw.defaultDownloadDir === 'string' ? { defaultDownloadDir: raw.defaultDownloadDir } : {}),
-    ...(deepseek ? { deepseek } : {}),
-    ...(binaries ? { binaries } : {}),
+    ...(isRecord(raw.deepseek) ? { deepseek: deepSeekDraftOf(raw.deepseek) } : {}),
+    ...(rawBin
+      ? {
+          binaries: {
+            ...(typeof rawBin.ytDlpPath === 'string' ? { ytDlpPath: rawBin.ytDlpPath } : {}),
+            ...(typeof rawBin.ffmpegPath === 'string' ? { ffmpegPath: rawBin.ffmpegPath } : {}),
+          },
+        }
+      : {}),
     ...(raw.cookieSource !== undefined ? { cookieSource: validateCookieSourceInput(raw.cookieSource) } : {}),
   };
 }
@@ -89,25 +72,18 @@ type DeepSeekTestDraft =
   | { ok: true; config: DeepSeekConfig }
   | { ok: false; message: string; model: string; baseUrl: string };
 
-interface SettingsStoreOptions {
-  dataDir?: string;
-  defaultDownloadDir?: string;
-  hostPlatform?: HostPlatform;
-}
-
 export class SettingsStore {
   readonly dataDir: string;
   readonly settingsFilePath: string;
   private readonly syncedCookies: SyncedCookiesStore;
   private readonly fallbackDownloadDir: string;
   private readonly privateModes: PrivateFileModes | null;
-  private readonly clock: Clock;
   private config: AppConfig;
   private loaded = false;
   private loadPromise: Promise<AppConfig> | null = null;
   private mutationChain: Promise<void> = Promise.resolve();
 
-  constructor(options?: SettingsStoreOptions) {
+  constructor(options?: { dataDir?: string; defaultDownloadDir?: string; hostPlatform?: HostPlatform }) {
     const host = options?.hostPlatform ?? currentHostPlatform();
     this.dataDir = options?.dataDir ? path.resolve(options.dataDir) : resolveDefaultDataDir(host);
     this.settingsFilePath = path.join(this.dataDir, 'settings.json');
@@ -115,22 +91,16 @@ export class SettingsStore {
       ? path.resolve(options.defaultDownloadDir)
       : resolveDefaultDownloadDir(host);
     this.privateModes = privateFileModes(host);
-    this.clock = host.clock;
     this.syncedCookies = new SyncedCookiesStore({
       dataDir: this.dataDir,
       privateModes: this.privateModes,
-      clock: this.clock,
+      clock: host.clock,
     });
     this.config = this.createDefaultConfig();
   }
 
   async ensureDataDir(): Promise<void> {
     await ensurePrivateDir(this.dataDir, this.privateModes);
-  }
-
-  private async writePrivateText(filePath: string, content: string): Promise<void> {
-    await this.ensureDataDir();
-    await atomicWriteText(filePath, content, { mode: this.privateModes?.file });
   }
 
   private async runExclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -147,39 +117,30 @@ export class SettingsStore {
       version: 1,
       defaultDownloadDir: this.fallbackDownloadDir,
       deepseek: { ...DEFAULT_DEEPSEEK_CONFIG },
-      binaries: {
-        ytDlpPath: '',
-        ffmpegPath: '',
-      },
+      binaries: { ytDlpPath: '', ffmpegPath: '' },
       cookieSource: { mode: 'extension' },
       cookieMigrationNotice: false,
     };
   }
 
   async ensureLoaded(): Promise<AppConfig> {
-    if (this.loaded) {
-      return this.config;
-    }
-    if (this.loadPromise) {
-      return this.loadPromise;
-    }
-
+    if (this.loaded) return this.config;
+    if (this.loadPromise) return this.loadPromise;
     this.loadPromise = (async () => {
       try {
-        const raw = await fs.readFile(this.settingsFilePath, 'utf8');
-        const parsedJson: unknown = JSON.parse(raw);
-        const parsed = recordOf(parsedJson);
-        const storedBinaries = recordOf(parsed.binaries);
+        const parsed = recordOf(JSON.parse(await fs.readFile(this.settingsFilePath, 'utf8')));
+        const bin = recordOf(parsed.binaries);
+        const ds = resolveDeepSeekDraft(DEFAULT_DEEPSEEK_CONFIG, deepSeekDraftOf(parsed.deepseek));
         this.config = {
           version: 1,
           defaultDownloadDir:
             typeof parsed.defaultDownloadDir === 'string' && parsed.defaultDownloadDir.trim()
               ? parsed.defaultDownloadDir.trim()
               : this.fallbackDownloadDir,
-          deepseek: loadDeepSeekConfig(parsed.deepseek),
+          deepseek: deepSeekBaseUrlProblem(ds.baseUrl) ? { ...ds, baseUrl: DEFAULT_DEEPSEEK_BASE_URL } : ds,
           binaries: {
-            ytDlpPath: typeof storedBinaries.ytDlpPath === 'string' ? storedBinaries.ytDlpPath.trim() : '',
-            ffmpegPath: typeof storedBinaries.ffmpegPath === 'string' ? storedBinaries.ffmpegPath.trim() : '',
+            ytDlpPath: typeof bin.ytDlpPath === 'string' ? bin.ytDlpPath.trim() : '',
+            ffmpegPath: typeof bin.ffmpegPath === 'string' ? bin.ffmpegPath.trim() : '',
           },
           cookieSource: sanitizeCookieSource(parsed.cookieSource),
           cookieMigrationNotice: parsed.cookieMigrationNotice === true,
@@ -190,16 +151,13 @@ export class SettingsStore {
           await this.persist(this.config);
         }
       } catch (err) {
-        if (!isErrnoCode(err, 'ENOENT')) {
-          throw err;
-        }
+        if (!isErrnoCode(err, 'ENOENT')) throw err;
         this.config = this.createDefaultConfig();
       }
       await fs.rm(path.join(this.dataDir, RETIRED_UPLOADED_COOKIES_FILE), { force: true });
       this.loaded = true;
       return this.config;
     })();
-
     try {
       return await this.loadPromise;
     } finally {
@@ -208,8 +166,7 @@ export class SettingsStore {
   }
 
   async getConfig(): Promise<AppConfig> {
-    const cfg = await this.ensureLoaded();
-    return structuredClone(cfg);
+    return structuredClone(await this.ensureLoaded());
   }
 
   async getPublicSettings(): Promise<PublicSettings> {
@@ -224,10 +181,7 @@ export class SettingsStore {
         model: cfg.deepseek.model,
       },
       translationConfigured: isTranslationConfigured(cfg),
-      binaries: {
-        ytDlpPath: cfg.binaries.ytDlpPath,
-        ffmpegPath: cfg.binaries.ffmpegPath,
-      },
+      binaries: { ...cfg.binaries },
       cookieSource: structuredClone(cfg.cookieSource),
       syncedCookies: await this.syncedCookies.status(),
       cookieMigrationNotice: cfg.cookieMigrationNotice,
@@ -239,11 +193,11 @@ export class SettingsStore {
   }
 
   async resolveDeepSeekTestDraft(input: unknown): Promise<DeepSeekTestDraft> {
-    const saved = (await this.ensureLoaded()).deepseek;
-    const config = resolveDeepSeekDraft(saved, deepSeekDraftOf(input));
-    const { apiKey, model, baseUrl } = config;
-    const message = apiKey ? deepSeekBaseUrlProblem(baseUrl) : '请先填写或保存 DeepSeek API Key 后再进行连通性测试';
-    return message ? { ok: false, message, model, baseUrl } : { ok: true, config };
+    const config = resolveDeepSeekDraft((await this.ensureLoaded()).deepseek, deepSeekDraftOf(input));
+    const message = config.apiKey
+      ? deepSeekBaseUrlProblem(config.baseUrl)
+      : '请先填写或保存 DeepSeek API Key 后再进行连通性测试';
+    return message ? { ok: false, message, model: config.model, baseUrl: config.baseUrl } : { ok: true, config };
   }
 
   async resolveYtDlpSettings(input?: unknown) {
@@ -262,39 +216,25 @@ export class SettingsStore {
   async update(input: unknown): Promise<PublicSettings> {
     const patch = settingsUpdateInputOf(input);
     return this.runExclusive(async () => {
-      const current = await this.ensureLoaded();
-      const next: AppConfig = structuredClone(current);
-
+      const next: AppConfig = structuredClone(await this.ensureLoaded());
       if (typeof patch.defaultDownloadDir === 'string') {
         const trimmed = patch.defaultDownloadDir.trim();
-        if (!trimmed) {
-          throw new SettingsSaveError('默认下载路径不能为空');
-        }
+        if (!trimmed) throw new SettingsSaveError('默认下载路径不能为空');
         next.defaultDownloadDir = trimmed;
       }
-
       if (patch.deepseek) {
         next.deepseek = resolveDeepSeekDraft(next.deepseek, patch.deepseek);
-        const baseUrlProblem = deepSeekBaseUrlProblem(next.deepseek.baseUrl);
-        if (baseUrlProblem) {
-          throw new SettingsSaveError(baseUrlProblem);
-        }
+        const problem = deepSeekBaseUrlProblem(next.deepseek.baseUrl);
+        if (problem) throw new SettingsSaveError(problem);
       }
-
       if (patch.binaries) {
-        if (typeof patch.binaries.ytDlpPath === 'string') {
-          next.binaries.ytDlpPath = patch.binaries.ytDlpPath.trim();
-        }
-        if (typeof patch.binaries.ffmpegPath === 'string') {
-          next.binaries.ffmpegPath = patch.binaries.ffmpegPath.trim();
-        }
+        if (typeof patch.binaries.ytDlpPath === 'string') next.binaries.ytDlpPath = patch.binaries.ytDlpPath.trim();
+        if (typeof patch.binaries.ffmpegPath === 'string') next.binaries.ffmpegPath = patch.binaries.ffmpegPath.trim();
       }
-
       if (patch.cookieSource !== undefined) {
         next.cookieSource = patch.cookieSource;
         next.cookieMigrationNotice = false;
       }
-
       await this.persist(next);
       this.config = next;
       this.loaded = true;
@@ -315,6 +255,7 @@ export class SettingsStore {
   }
 
   private async persist(config: AppConfig): Promise<void> {
-    await this.writePrivateText(this.settingsFilePath, JSON.stringify(config, null, 2));
+    await this.ensureDataDir();
+    await atomicWriteText(this.settingsFilePath, JSON.stringify(config, null, 2), { mode: this.privateModes?.file });
   }
 }

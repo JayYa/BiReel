@@ -85,7 +85,6 @@ describe('Bilingual Subtitle embedded fonts', () => {
     expect(fontHasCodePoint(data, ' '.codePointAt(0) ?? 0)).toBe(true);
     expect(fontHasCodePoint(data, '｛'.codePointAt(0) ?? 0)).toBe(true);
     expect(fontHasCodePoint(data, '｝'.codePointAt(0) ?? 0)).toBe(true);
-    expect(fontHasCodePoint(data, '\u00a0'.codePointAt(0) ?? 0)).toBe(true);
   });
 });
 

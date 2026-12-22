@@ -140,8 +140,8 @@ describe('Bilingual Subtitle rules for cues that need no translation', () => {
     );
 
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 1,0:00:01.00,0:00:02.00,ZhMain,,0,0,0,,♪\\N{\\fs10}\\h\\N{\\rSourceSub}♪',
-      'Dialogue: 1,0:00:02.00,0:00:03.00,ZhMain,,0,0,0,,Lex Fridman\\N{\\fs10}\\h\\N{\\rSourceSub}Lex Fridman',
+      'Dialogue: 1,0:00:01.00,0:00:02.00,ZhMain,,0,0,0,,♪\\N{\\rSourceSub}♪',
+      'Dialogue: 1,0:00:02.00,0:00:03.00,ZhMain,,0,0,0,,Lex Fridman\\N{\\rSourceSub}Lex Fridman',
     ]);
   });
 
@@ -160,7 +160,7 @@ describe('Bilingual Subtitle rules for cues that need no translation', () => {
     await clock.advance(600);
 
     expect(dialogues((await translation).assContent)).toEqual([
-      'Dialogue: 1,0:00:01.00,0:00:02.00,ZhMain,,0,0,0,,中文 1\\N{\\fs10}\\h\\N{\\rSourceSub}♪',
+      'Dialogue: 1,0:00:01.00,0:00:02.00,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}♪',
     ]);
     expect(attempts).toBe(2);
   });

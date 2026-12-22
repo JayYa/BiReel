@@ -20,13 +20,13 @@ describe('Bilingual Subtitle from a Source Subtitle', () => {
     expect(result.totalCues).toBe(2);
     const plates = result.assContent.split('\n').filter((line) => line.startsWith('Dialogue: 0,'));
     expect(plates).toHaveLength(3);
-    expect(plates[0]).toMatch(/\\pos\([\d.]+,870\)/);
-    expect(plates[1]).toMatch(/\\pos\([\d.]+,7[01]\d\)/);
-    expect(plates[2]).toMatch(/\\pos\([\d.]+,870\)/);
+    expect(plates[0]).toMatch(/\\pos\([\d.]+,904\)/);
+    expect(plates[1]).toMatch(/\\pos\([\d.]+,776\)/);
+    expect(plates[2]).toMatch(/\\pos\([\d.]+,904\)/);
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 1,0:00:01.00,0:00:03.00,ZhMain,,0,0,0,,中文 1\\N{\\fs10}\\h\\N{\\rSourceSub}Welcome to',
-      'Dialogue: 1,0:00:02.80,0:00:03.00,ZhMain,,0,0,0,,中文 2\\N{\\fs10}\\h\\N{\\rSourceSub}Welcome to BiReel',
-      'Dialogue: 1,0:00:03.00,0:00:05.00,ZhMain,,0,0,0,,中文 2\\N{\\fs10}\\h\\N{\\rSourceSub}Welcome to BiReel',
+      'Dialogue: 1,0:00:01.00,0:00:03.00,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}Welcome to',
+      'Dialogue: 1,0:00:02.80,0:00:03.00,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Welcome to BiReel',
+      'Dialogue: 1,0:00:03.00,0:00:05.00,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Welcome to BiReel',
     ]);
   });
 });
@@ -61,8 +61,8 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
 
     expect(result.totalCues).toBe(2);
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 1,0:00:00.00,0:00:03.60,ZhMain,,0,0,0,,中文 1\\N{\\fs10}\\h\\N{\\rSourceSub}hello everyone welcome to this TypeScript tutorial.',
-      'Dialogue: 1,0:00:03.60,0:00:05.40,ZhMain,,0,0,0,,中文 2\\N{\\fs10}\\h\\N{\\rSourceSub}Today we build a server.',
+      'Dialogue: 1,0:00:00.00,0:00:03.60,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}hello everyone welcome to this TypeScript tutorial.',
+      'Dialogue: 1,0:00:03.60,0:00:05.40,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Today we build a server.',
     ]);
   });
 
@@ -80,8 +80,8 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
     );
 
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 1,0:00:00.00,0:00:02.20,ZhMain,,0,0,0,,中文 1\\N{\\fs10}\\h\\N{\\rSourceSub}We are testing overlaps.',
-      'Dialogue: 1,0:00:02.20,0:00:04.00,ZhMain,,0,0,0,,中文 2\\N{\\fs10}\\h\\N{\\rSourceSub}Next clean line.',
+      'Dialogue: 1,0:00:00.00,0:00:02.20,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}We are testing overlaps.',
+      'Dialogue: 1,0:00:02.20,0:00:04.00,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Next clean line.',
     ]);
   });
 
@@ -149,7 +149,7 @@ describe('Bilingual Subtitle ASS rendering', () => {
     );
 
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 1,0:01:00.00,1:01:02.00,ZhMain,,0,0,0,,中文 1\\N{\\fs10}\\h\\N{\\rSourceSub}Carry.',
+      'Dialogue: 1,0:01:00.00,1:01:02.00,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}Carry.',
     ]);
   });
 
@@ -162,7 +162,7 @@ describe('Bilingual Subtitle ASS rendering', () => {
     );
 
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 1,0:00:01.00,0:00:03.50,ZhMain,,0,0,0,,你好，｛世界｝！\\N第二行\\N{\\fs10}\\h\\N{\\rSourceSub}Use ｛\\⁠an8｝ & \\⁠N literal\\NSecond ｛line｝ \\⁠h ok',
+      'Dialogue: 1,0:00:01.00,0:00:03.50,ZhMain,,0,0,0,,你好，｛世界｝！\\N第二行\\N{\\rSourceSub}Use ｛\\⁠an8｝ & \\⁠N literal\\NSecond ｛line｝ \\⁠h ok',
     ]);
   });
 
@@ -176,7 +176,7 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(plate[0]).toContain(' b ');
     expect(assContent).not.toContain('\\blur');
     expect(assContent).not.toContain('\\fsc');
-    expect(assContent).toContain('\\pos(960,886)}');
+    expect(assContent).toContain('\\pos(960,908)}');
   });
 
   it('ignores overlaps that disappear at ASS timestamp precision', async () => {
@@ -333,7 +333,7 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
       { phase: 'translating', completedCues: 0, totalCues: 65 },
     ]);
     expect(progress.at(-1)).toEqual({ phase: 'translating', completedCues: 65, totalCues: 65 });
-    expect(dialogues(result.assContent)[64]).toContain('中文 65\\N{\\fs10}\\h\\N{\\rSourceSub}Sentence number 65.');
+    expect(dialogues(result.assContent)[64]).toContain('中文 65\\N{\\rSourceSub}Sentence number 65.');
   });
 
   it('keeps at most three batches in flight at once', async () => {

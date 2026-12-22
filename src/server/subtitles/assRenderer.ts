@@ -58,7 +58,6 @@ interface AssStyleSpec {
 interface AssLayoutProfile {
   playResX: number;
   playResY: number;
-  separatorFontSize: number;
   zhMain: AssStyleSpec;
   sourceSub: AssStyleSpec;
 }
@@ -67,7 +66,6 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   landscape: {
     playResX: 1920,
     playResY: 1080,
-    separatorFontSize: 10,
     zhMain: {
       fontName: SUBTITLE_FONT_FAMILIES.chinese,
       bold: true,
@@ -94,7 +92,6 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   portrait: {
     playResX: 1080,
     playResY: 1920,
-    separatorFontSize: 10,
     zhMain: {
       fontName: SUBTITLE_FONT_FAMILIES.chinese,
       bold: true,
@@ -120,8 +117,8 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   },
 };
 
-const PADDING_X = 28;
-const PADDING_Y = 16;
+const PADDING_X = 12;
+const PADDING_Y = 4;
 function formatBackplateDrawing(width: number, height: number) {
   const radius = 16;
   const control = Math.round(radius * 0.552285);
@@ -166,8 +163,6 @@ function formatAssStyle(name: string, spec: AssStyleSpec): string {
     1,
   ].join(',');
 }
-
-const ASS_NON_BREAKING_SPACE = '\u00a0';
 
 export function prepareBilingualAss(
   cues: readonly BilingualCue[],
@@ -220,9 +215,7 @@ export function prepareBilingualAss(
         maxLineWidth(sourceLines, sourceMeasure, sourceSize),
       );
       const width = Math.min(maxWidth, Math.ceil(textWidth) + PADDING_X * 2);
-      const height = assNumber(
-        PADDING_Y * 2 + zhLines.length * zhSize + sourceLines.length * sourceSize + profile.separatorFontSize,
-      );
+      const height = assNumber(PADDING_Y * 2 + zhLines.length * zhSize + sourceLines.length * sourceSize);
       return { width, height, zhLines, sourceLines };
     }
     const full = layoutAt(1);
@@ -243,17 +236,13 @@ export function prepareBilingualAss(
     const resize = (size: number) => (scale === 1 ? '' : `\\fs${assNumber(size * scale)}`);
     const drawingScale =
       frameScale === 1 ? '' : `\\fscx${assNumber(frameScale * 100)}\\fscy${assNumber(frameScale * 100)}`;
-    const separator = `\\N{\\fs${assNumber(profile.separatorFontSize * frameScale)}}\\h\\N{\\rSourceSub${resize(profile.sourceSub.fontSize)}}`;
+    const separator = `\\N{\\rSourceSub${resize(profile.sourceSub.fontSize)}}`;
     const plateTags = `\\an7\\pos(${assNumber(x - (width * frameScale) / 2)},${assNumber(y)})${drawingScale}\\bord0\\shad0\\1c&H000000&\\1a&H40&\\p1`;
     const textTags = `\\an8\\pos(${x},${assNumber(y + PADDING_Y * frameScale)})${resize(profile.zhMain.fontSize)}`;
     dialogueLines.push(
       `Dialogue: 0,${timing}{${plateTags}}${formatBackplateDrawing(width, height)}`,
       `Dialogue: 1,${timing}{${textTags}}${zhLines.join('\\N')}${separator}${sourceLines.join('\\N')}`,
     );
-  }
-
-  if (chineseChunks.length > 0) {
-    chineseChunks.push(ASS_NON_BREAKING_SPACE);
   }
 
   return {

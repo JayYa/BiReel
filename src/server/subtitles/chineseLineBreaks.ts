@@ -4,9 +4,7 @@ interface LineUnit {
   spaceBefore: boolean;
 }
 
-const NARROW_GLYPH_EMS = 0.6;
-const SPACE_EMS = 0.3;
-
+type Measure = (text: string) => number;
 const SENTENCE_BREAK_PENALTY = 0;
 const CLAUSE_BREAK_PENALTY = 4;
 const OPENING_BREAK_PENALTY = 6;
@@ -36,18 +34,6 @@ function isWideGlyph(char: string): boolean {
     (code >= 0x2014 && code <= 0x201d) ||
     code === 0x2026
   );
-}
-
-function glyphWidth(char: string): number {
-  return isWideGlyph(char) ? 1 : NARROW_GLYPH_EMS;
-}
-
-function textWidth(text: string): number {
-  let width = 0;
-  for (const char of text) {
-    width += glyphWidth(char);
-  }
-  return width;
 }
 
 function effectiveBreakChar(text: string): string {
@@ -87,7 +73,7 @@ function isPureNarrowNonOpening(segment: string): boolean {
   return segment.length > 0;
 }
 
-function splitIntoUnits(text: string): LineUnit[] {
+function splitIntoUnits(text: string, textWidth: Measure): LineUnit[] {
   const units: LineUnit[] = [];
   let pendingSpace = false;
   let attachNext = false;
@@ -113,7 +99,7 @@ function splitIntoUnits(text: string): LineUnit[] {
     if (previous && (joinsInsideTitle || joinsWithoutSpace)) {
       if (pendingSpace) {
         previous.text += ` ${segment}`;
-        previous.width += SPACE_EMS + textWidth(segment);
+        previous.width += textWidth(' ' + segment);
       } else {
         previous.text += segment;
         previous.width += textWidth(segment);
@@ -132,29 +118,6 @@ function splitIntoUnits(text: string): LineUnit[] {
   }
 
   return units;
-}
-
-function trailingStrippablePunctWidth(text: string): number {
-  const match = text.match(TRAILING_STRIP_PUNCT_RE);
-  if (!match || match[0].length >= text.length) {
-    return 0;
-  }
-  return textWidth(match[0]);
-}
-
-function lineWidth(units: readonly LineUnit[], start: number, end: number): number {
-  let width = 0;
-  for (let index = start; index < end; index += 1) {
-    const unit = units[index];
-    if (unit) {
-      width += unit.width + (index > start && unit.spaceBefore ? SPACE_EMS : 0);
-    }
-  }
-  const lastUnit = units[end - 1];
-  if (lastUnit) {
-    width -= trailingStrippablePunctWidth(lastUnit.text);
-  }
-  return Math.max(0, width);
 }
 
 function breakPenalty(units: readonly LineUnit[], end: number): number {
@@ -186,46 +149,63 @@ function breakPenalty(units: readonly LineUnit[], end: number): number {
   return penalty;
 }
 
-function bestBreaks(units: readonly LineUnit[], lineCount: number, maxEms: number): number[] | null {
-  const target = lineWidth(units, 0, units.length) / lineCount;
-  const size = units.length;
-  const costs: number[][] = Array.from({ length: lineCount + 1 }, () => Array<number>(size + 1).fill(Infinity));
-  const choices: number[][] = Array.from({ length: lineCount + 1 }, () => Array<number>(size + 1).fill(-1));
-  const firstRow = costs[0];
-  if (firstRow) {
-    firstRow[0] = 0;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function splitOversize(unit: LineUnit, limit: number, measure: Measure): LineUnit[] {
+  if (unit.width <= limit) return [unit];
+  const pieces: LineUnit[] = [];
+  let part = '';
+  let width = 0;
+  function flush() {
+    if (part) pieces.push({ text: part, width, spaceBefore: pieces.length === 0 && unit.spaceBefore });
+    part = '';
+    width = 0;
   }
-  for (let line = 1; line <= lineCount; line += 1) {
-    for (let end = 1; end <= size; end += 1) {
-      for (let start = 0; start < end; start += 1) {
-        const before = costs[line - 1]?.[start] ?? Infinity;
-        const width = lineWidth(units, start, end);
-        if (before === Infinity || (width > maxEms && end - start > 1)) {
-          continue;
-        }
-        const penalty = breakPenalty(units, end);
-        const cost = before + (width - target) ** 2 + penalty;
-        const row = costs[line];
-        if (row && cost < (row[end] ?? Infinity)) {
-          row[end] = cost;
-          const choiceRow = choices[line];
-          if (choiceRow) {
-            choiceRow[end] = start;
-          }
-        }
+  for (const { segment } of graphemes.segment(unit.text)) {
+    const advance = measure(segment);
+    if (width + advance > limit) flush();
+    part += segment;
+    width += advance;
+    if (/[/_?&=#-]/.test(segment)) flush();
+  }
+  flush();
+  return pieces;
+}
+
+function bestBreaks(units: readonly LineUnit[], limit: number, measure: Measure) {
+  const counts = [0];
+  const costs = [0];
+  const previous: number[] = [];
+  const space = measure(' ');
+  for (let end = 1; end <= units.length; end++) {
+    let width = 0;
+    let bestCount = Infinity;
+    let bestCost = Infinity;
+    const penalty = breakPenalty(units, end);
+    for (let start = end - 1; start >= 0; start--) {
+      const unit = units[start];
+      if (!unit) continue;
+      width += unit.width;
+      if (width > limit && start < end - 1) break;
+      const count = (counts[start] ?? Infinity) + 1;
+      const cost = (costs[start] ?? Infinity) + width ** 2 + penalty;
+      if (count < bestCount || (count === bestCount && cost < bestCost)) {
+        previous[end] = start;
+        bestCount = count;
+        bestCost = cost;
       }
+      if (unit.spaceBefore) width += space;
     }
+    counts.push(bestCount);
+    costs.push(bestCost);
   }
-  if ((costs[lineCount]?.[size] ?? Infinity) === Infinity) {
-    return null;
+  const lines: string[] = [];
+  for (let end = units.length; end > 0;) {
+    const start = previous[end] ?? 0;
+    lines.push(joinUnits(units, start, end));
+    end = start;
   }
-  const breaks: number[] = [];
-  let end = size;
-  for (let line = lineCount; line > 0; line -= 1) {
-    breaks.unshift(end);
-    end = choices[line]?.[end] ?? 0;
-  }
-  return breaks;
+  return lines.reverse();
 }
 
 function joinUnits(units: readonly LineUnit[], start: number, end: number): string {
@@ -235,18 +215,10 @@ function joinUnits(units: readonly LineUnit[], start: number, end: number): stri
     .join('');
 }
 
-function breakParagraph(paragraph: string, maxEms: number): string[] {
-  const units = splitIntoUnits(paragraph);
-  if (units.length === 0 || lineWidth(units, 0, units.length) <= maxEms) {
-    return [paragraph];
-  }
-  for (let lineCount = 2; lineCount <= units.length; lineCount += 1) {
-    const breaks = bestBreaks(units, lineCount, maxEms);
-    if (breaks) {
-      return breaks.map((end, index) => joinUnits(units, index === 0 ? 0 : (breaks[index - 1] ?? 0), end));
-    }
-  }
-  return [paragraph];
+function breakParagraph(paragraph: string, limit: number, measure: Measure) {
+  if (measure(paragraph) <= limit) return [paragraph];
+  const units = splitIntoUnits(paragraph, measure).flatMap((unit) => splitOversize(unit, limit, measure));
+  return bestBreaks(units, limit, measure);
 }
 
 const TRAILING_STRIP_PUNCT_RE = /[，。、；：,;:]+$/;
@@ -262,11 +234,17 @@ function stripTrailingLinePunctuation(line: string): string {
   return stripped.length > 0 ? stripped : line;
 }
 
-export function breakChineseLines(text: string, maxEms: number): string {
+export function wrapSubtitle(text: string, limit: number, measure: Measure, language: 'chinese' | 'source'): string[] {
+  const chinese = language === 'chinese';
   return text
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .flatMap((paragraph) => breakParagraph(addCjkLatinSpacing(paragraph), maxEms))
-    .map(stripTrailingLinePunctuation)
-    .join('\n');
+    .flatMap((paragraph) => {
+      const lines = breakParagraph(
+        chinese ? stripTrailingLinePunctuation(addCjkLatinSpacing(paragraph)) : paragraph,
+        limit,
+        measure,
+      );
+      return chinese ? lines.map(stripTrailingLinePunctuation) : lines;
+    });
 }

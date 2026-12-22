@@ -235,13 +235,13 @@ describe('DeepSeek bilingual subtitle translation pipeline & .ass generation (in
 
       const assContent = await fs.readFile(path.join(videoFolder, 'Auto Subtitles Test.ass'), 'utf8');
       expect(assContent).toContain('[V4+ Styles]');
-      const dialogues = assContent.split('\n').filter((l) => l.startsWith('Dialogue:'));
+      const dialogues = assContent.split('\n').filter((l) => l.startsWith('Dialogue: 1,'));
       expect(dialogues).toHaveLength(2);
       expect(dialogues[0]).toContain(
-        '译文[1]：Hello everyone\\Nwelcome to the ｛BiReel｝ demo.\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Hello everyone welcome to the ｛BiReel｝ demo.',
+        '译文[1]\\NHello everyone welcome to the ｛BiReel｝ demo.\\N{\\fs10}\\h\\N{\\rSourceSub}Hello everyone welcome to the ｛BiReel｝ demo.',
       );
       expect(dialogues[1]).toContain(
-        '译文[2]：Second sentence after pause.\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Second sentence after pause.',
+        '译文[2]：Second sentence after pause.\\N{\\fs10}\\h\\N{\\rSourceSub}Second sentence after pause.',
       );
 
       await waitForCondition(() =>

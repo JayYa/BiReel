@@ -11,7 +11,10 @@ export function srt(...cues: Array<[start: string, end: string, text: string]>):
 }
 
 export function dialogues(ass: string): string[] {
-  return ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
+  return ass
+    .split('\n')
+    .filter((line) => line.startsWith('Dialogue: 1,'))
+    .map((line) => line.replace(/\{\\an8\\pos\([^)]+\)\}/, ''));
 }
 
 export function manualCues(count: number): string {

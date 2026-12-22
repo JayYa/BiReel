@@ -14,7 +14,7 @@ describe('Bilingual Subtitle Chinese line breaking', () => {
       }),
     );
     const [dialogue] = dialogues(assContent);
-    const text = required(dialogue, 'dialogue').split('ZhMain,,0,0,0,,{\\blur0.5}')[1];
+    const text = required(dialogue, 'dialogue').split('ZhMain,,0,0,0,,')[1];
     const chinese = required(required(text, 'dialogue text').split('\\N{\\fs')[0], 'Chinese line');
     return chinese.split('\\N');
   }

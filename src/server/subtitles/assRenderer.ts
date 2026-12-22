@@ -1,9 +1,13 @@
+import { positionBackplates } from './backplateLayout.js';
 import type { VideoOrientation } from '../../shared/types.js';
-import { breakChineseLines } from './chineseLineBreaks.js';
+import { measureSubtitleText } from './subtitleMetrics.js';
+import type { SubtitleFontFiles } from './fontEmbedding.js';
+import { wrapSubtitle } from './chineseLineBreaks.js';
 import { formatAssFontsSection, type AssEmbeddedFont } from './fontEmbedding.js';
 import type { BilingualCue } from './pipeline.js';
 
 export interface PrepareBilingualAssOptions {
+  fonts: SubtitleFontFiles;
   title: string;
   orientation: VideoOrientation;
 }
@@ -28,11 +32,8 @@ function formatAssTimestamp(ms: number): string {
   return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
 }
 
-function escapeAssLines(rawText: string): string[] {
-  return rawText
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((line) => line.replace(/\{/g, '｛').replace(/\}/g, '｝').replace(/\\/g, '\\\u2060'));
+function escapeAssText(text: string): string {
+  return text.replace(/\{/g, '\uff5b').replace(/\}/g, '\uff5d').replace(/\\/g, '\\\u2060');
 }
 
 function sanitizeAssHeaderValue(value: string): string {
@@ -40,7 +41,7 @@ function sanitizeAssHeaderValue(value: string): string {
 }
 
 const SUBTITLE_FONT_FAMILIES = {
-  chinese: 'Source Han Sans CN Medium',
+  chinese: 'Source Han Sans CN',
   source: 'Source Sans 3 Medium',
 } as const;
 
@@ -67,24 +68,24 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   landscape: {
     playResX: 1920,
     playResY: 1080,
-    separatorFontSize: 14,
+    separatorFontSize: 10,
     zhMain: {
       fontName: SUBTITLE_FONT_FAMILIES.chinese,
       fontSize: 66,
       primaryColour: '&H00FFFFFF',
       spacing: 0,
-      outline: 2.6,
-      shadow: 1.5,
+      outline: 1.5,
+      shadow: 0,
       marginLR: 120,
       marginV: 56,
     },
     sourceSub: {
       fontName: SUBTITLE_FONT_FAMILIES.source,
       fontSize: 46,
-      primaryColour: '&H00EBEBEB',
-      spacing: 0.5,
-      outline: 1.7,
-      shadow: 1.2,
+      primaryColour: '&H00F0F0F0',
+      spacing: 0,
+      outline: 1,
+      shadow: 0,
       marginLR: 120,
       marginV: 56,
     },
@@ -92,37 +93,41 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   portrait: {
     playResX: 1080,
     playResY: 1920,
-    separatorFontSize: 18,
+    separatorFontSize: 10,
     zhMain: {
       fontName: SUBTITLE_FONT_FAMILIES.chinese,
       fontSize: 72,
       primaryColour: '&H00FFFFFF',
       spacing: 0,
-      outline: 2.8,
-      shadow: 1.5,
+      outline: 1.5,
+      shadow: 0,
       marginLR: 72,
       marginV: 300,
     },
     sourceSub: {
       fontName: SUBTITLE_FONT_FAMILIES.source,
       fontSize: 48,
-      primaryColour: '&H00EBEBEB',
-      spacing: 0.5,
-      outline: 1.7,
-      shadow: 1.2,
+      primaryColour: '&H00F0F0F0',
+      spacing: 0,
+      outline: 1,
+      shadow: 0,
       marginLR: 72,
       marginV: 300,
     },
   },
 };
 
-const SOFT_EDGE = '\\blur0.5';
-function bilingualSeparator(profile: AssLayoutProfile): string {
-  return `\\N{\\fs${profile.separatorFontSize}}\\h\\N{\\rSourceSub${SOFT_EDGE}}`;
-}
-
-function lineWidthInEms(profile: AssLayoutProfile, spec: AssStyleSpec): number {
-  return (profile.playResX - 2 * spec.marginLR) / spec.fontSize;
+const paddingX = 28;
+const paddingY = 16;
+function backplate(width: number, height: number) {
+  const right = width - 16;
+  const bottom = height - 16;
+  return [
+    `m 16 0 l ${right} 0 b ${right + 9} 0 ${width} 7 ${width} 16`,
+    `l ${width} ${bottom} b ${width} ${bottom + 9} ${right + 9} ${height} ${right} ${height}`,
+    `l 16 ${height} b 7 ${height} 0 ${bottom + 9} 0 ${bottom}`,
+    'l 0 16 b 0 7 7 0 16 0',
+  ].join(' ');
 }
 
 function formatAssStyle(name: string, spec: AssStyleSpec): string {
@@ -134,7 +139,7 @@ function formatAssStyle(name: string, spec: AssStyleSpec): string {
     '&H000000FF',
     '&H00000000',
     '&H8C000000',
-    0,
+    name === 'ZhMain' ? -1 : 0,
     '0,0,0,100,100',
     spec.spacing,
     '0,1',
@@ -156,13 +161,20 @@ export function prepareBilingualAss(
 ): PreparedBilingualAss {
   const title = sanitizeAssHeaderValue(options.title);
   const profile = ASS_LAYOUT_PROFILES[options.orientation];
-  const chineseLineEms = lineWidthInEms(profile, profile.zhMain);
+  const zhMeasure = measureSubtitleText(options.fonts.chinese);
+  const sourceMeasure = measureSubtitleText(options.fonts.source);
+  const maxWidth = profile.playResX * 0.9;
+  const maxText = maxWidth - 2 * paddingX;
+  const zhLimit = Math.min(
+    maxText / profile.zhMain.fontSize,
+    (zhMeasure('\u4e2d') * (profile.playResX - 2 * profile.zhMain.marginLR)) / profile.zhMain.fontSize,
+  );
 
   const headerLines: string[] = [
     '[Script Info]',
     `Title: ${title}`,
     'ScriptType: v4.00+',
-    'WrapStyle: 0',
+    'WrapStyle: 2',
     'ScaledBorderAndShadow: yes',
     'YCbCr Matrix: TV.709',
     `PlayResX: ${profile.playResX}`,
@@ -185,15 +197,48 @@ export function prepareBilingualAss(
   const chineseChunks: string[] = [];
   const sourceChunks: string[] = [];
 
-  for (const cue of cues) {
-    const start = formatAssTimestamp(cue.startMs);
-    const end = formatAssTimestamp(cue.endMs);
-    const zhLines = escapeAssLines(breakChineseLines(cue.translation, chineseLineEms));
-    const sourceLines = escapeAssLines(cue.text);
+  const plates = cues.map((cue) => {
+    const zhLines = wrapSubtitle(escapeAssText(cue.translation), zhLimit, zhMeasure, 'chinese');
+    const sourceLines = wrapSubtitle(
+      escapeAssText(cue.text),
+      maxText / profile.sourceSub.fontSize,
+      sourceMeasure,
+      'source',
+    );
     chineseChunks.push(...zhLines);
     sourceChunks.push(...sourceLines);
-    const dialogueText = `{${SOFT_EDGE}}${zhLines.join('\\N')}${bilingualSeparator(profile)}${sourceLines.join('\\N')}`;
-    dialogueLines.push(`Dialogue: 0,${start},${end},ZhMain,,0,0,0,,${dialogueText}`);
+    const width = Math.min(
+      maxWidth,
+      Math.ceil(
+        Math.max(
+          zhLines.reduce((max, line) => Math.max(max, zhMeasure(line) * profile.zhMain.fontSize), 0),
+          sourceLines.reduce((max, line) => Math.max(max, sourceMeasure(line) * profile.sourceSub.fontSize), 0),
+        ),
+      ) +
+        paddingX * 2,
+    );
+    const height =
+      paddingY * 2 +
+      zhLines.length * profile.zhMain.fontSize +
+      sourceLines.length * profile.sourceSub.fontSize +
+      profile.separatorFontSize;
+    return { startMs: cue.startMs, endMs: cue.endMs, width, height, zhLines, sourceLines };
+  });
+  const bottom = profile.playResY - profile.zhMain.marginV;
+  const x = profile.playResX / 2;
+  for (const { plate, offset, scale } of positionBackplates(plates, bottom)) {
+    const { zhLines, sourceLines, width, height } = plate;
+    const y = Math.max(0, bottom - (offset + height) * scale);
+    const timing = `${formatAssTimestamp(plate.startMs)},${formatAssTimestamp(plate.endMs)},ZhMain,,0,0,0,,`;
+    const resize = (size: number) => (scale === 1 ? '' : `\\fs${(size * scale).toFixed(3)}`);
+    const drawingScale = scale === 1 ? '' : `\\fscx${scale * 100}\\fscy${scale * 100}`;
+    const separator = `\\N{\\fs${profile.separatorFontSize * scale}}\\h\\N{\\rSourceSub${resize(profile.sourceSub.fontSize)}}`;
+    const shape = `\\an7\\pos(${x - (width * scale) / 2},${y})${drawingScale}\\bord0\\shad0\\1c&H000000&\\1a&H40&\\p1`;
+    const text = `\\an8\\pos(${x},${y + paddingY * scale})${resize(profile.zhMain.fontSize)}`;
+    dialogueLines.push(
+      `Dialogue: 0,${timing}{${shape}}${backplate(width, height)}`,
+      `Dialogue: 1,${timing}{${text}}${zhLines.join('\\N')}${separator}${sourceLines.join('\\N')}`,
+    );
   }
 
   if (cues.length > 0) {

@@ -42,6 +42,10 @@ _Avoid_: Raw subtitle, original caption
 The primary external playback subtitle file inside a **Video Folder**, pairing each cue of a non-Chinese **Source Subtitle** with its Simplified Chinese translation without re-encoding the video.
 _Avoid_: Dual subtitle, burned-in subtitle, embedded subtitle
 
+**Subtitle Backplate**:
+The shared background behind a **Bilingual Subtitle** cue's Chinese translation and source text, separating both from the picture.
+_Avoid_: Subtitle bar, per-line highlight
+
 **Pre-analysis**:
 The initial pass over a **Source Subtitle**'s text before translation that produces its **Video Summary**.
 _Avoid_: Preprocessing, first pass, analysis step

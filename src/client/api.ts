@@ -23,7 +23,6 @@ import type {
   CookiesTestRequest,
   CookiesTestResponse,
   CreateJobRequest,
-  StartDownloadRequest,
   DeepSeekTestRequest,
   DeepSeekTestResponse,
   DeleteJobResponse,
@@ -35,6 +34,7 @@ import type {
   PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
+  StartDownloadRequest,
   YtDlpFailure,
 } from '../shared/types.js';
 
@@ -51,11 +51,8 @@ export class ApiRequestError extends Error {
 }
 
 export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice {
-  if (err instanceof ApiRequestError && err.failure) {
-    return errorNoticeForYtDlpFailure(err.failure);
-  }
   if (err instanceof ApiRequestError) {
-    return errorNoticeForCode(err.code, err.message);
+    return err.failure ? errorNoticeForYtDlpFailure(err.failure) : errorNoticeForCode(err.code, err.message);
   }
   return errorNoticeForCode(undefined, err instanceof Error ? err.message : fallbackMessage);
 }
@@ -89,151 +86,52 @@ async function parseJsonResponse<T>(response: Response, isExpected: Guard<T>): P
   const data: unknown = text ? JSON.parse(text) : {};
   if (!response.ok) {
     const body = isRecord(data) ? data : {};
-    const errorMessage = typeof body.error === 'string' ? body.error : `请求失败（HTTP ${response.status}）`;
-    throw new ApiRequestError(errorMessage, {
+    throw new ApiRequestError(typeof body.error === 'string' ? body.error : `请求失败（HTTP ${response.status}）`, {
       code: isApiErrorCode(body.code) ? body.code : undefined,
       failure: isYtDlpFailure(body.failure) ? body.failure : undefined,
     });
   }
-  if (!isExpected(data)) {
-    throw new ApiRequestError(MALFORMED_RESPONSE_MESSAGE);
-  }
+  if (!isExpected(data)) throw new ApiRequestError(MALFORMED_RESPONSE_MESSAGE);
   return data;
 }
 
 export function createApiClient(baseUrl = ''): BiReelApiClient {
   const prefix = baseUrl.replace(/\/+$/, '');
+  const json = <T>(path: string, guard: Guard<T>, method?: string, body?: unknown) =>
+    fetch(`${prefix}${path}`, {
+      ...(method ? { method } : {}),
+      ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    }).then((res) => parseJsonResponse(res, guard));
+  const jobPath = (jobId: string, suffix = '') => `/api/jobs/${encodeURIComponent(jobId)}${suffix}`;
 
   return {
-    async fetchEnvironmentCheck({ refresh }) {
-      const res = await fetch(`${prefix}/api/environment-check${refresh ? '?refresh=1' : ''}`);
-      return parseJsonResponse(res, isEnvironmentCheckResult);
+    fetchEnvironmentCheck: ({ refresh }) =>
+      json(`/api/environment-check${refresh ? '?refresh=1' : ''}`, isEnvironmentCheckResult),
+    fetchSettings: () => json('/api/settings', isPublicSettings),
+    updateSettings: (patch) => json('/api/settings', isPublicSettings, 'PUT', patch),
+    pickFolder: (initialDir) =>
+      json('/api/settings/pick-folder', isPickFolderResponse, 'POST', initialDir ? { initialDir } : {}),
+    warmupFolderPicker: async () => {
+      await fetch(`${prefix}/api/settings/pick-folder/warmup`, { method: 'POST' });
     },
-
-    async fetchSettings() {
-      const res = await fetch(`${prefix}/api/settings`);
-      return parseJsonResponse(res, isPublicSettings);
-    },
-
-    async updateSettings(patch) {
-      const res = await fetch(`${prefix}/api/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      return parseJsonResponse(res, isPublicSettings);
-    },
-
-    async pickFolder(initialDir) {
-      const res = await fetch(`${prefix}/api/settings/pick-folder`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(initialDir ? { initialDir } : {}),
-      });
-      return parseJsonResponse(res, isPickFolderResponse);
-    },
-
-    async warmupFolderPicker() {
-      await fetch(`${prefix}/api/settings/pick-folder/warmup`, {
-        method: 'POST',
-      });
-    },
-
-    async testDeepSeek(payload) {
-      const res = await fetch(`${prefix}/api/settings/deepseek/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return parseJsonResponse(res, isDeepSeekTestResponse);
-    },
-
-    async markCookieMigrationNoticeSeen() {
-      const res = await fetch(`${prefix}/api/settings/cookie-migration-notice/seen`, {
-        method: 'POST',
-      });
-      return parseJsonResponse(res, isPublicSettings);
-    },
-
-    async testCookies(payload) {
-      const res = await fetch(`${prefix}/api/settings/cookies/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return parseJsonResponse(res, isCookiesTestResponse);
-    },
-
-    async fetchJobs() {
-      const res = await fetch(`${prefix}/api/jobs`);
-      return parseJsonResponse(res, isJobsListResponse);
-    },
-
-    async createJob(payload) {
-      const res = await fetch(`${prefix}/api/jobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return parseJsonResponse(res, isJob);
-    },
-    async startDownload(jobId, payload) {
-      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/start-download`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return parseJsonResponse(res, isJob);
-    },
-
-    async cancelJob(jobId) {
-      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/cancel`, {
-        method: 'POST',
-      });
+    testDeepSeek: (payload) => json('/api/settings/deepseek/test', isDeepSeekTestResponse, 'POST', payload),
+    markCookieMigrationNoticeSeen: () => json('/api/settings/cookie-migration-notice/seen', isPublicSettings, 'POST'),
+    testCookies: (payload) => json('/api/settings/cookies/test', isCookiesTestResponse, 'POST', payload),
+    fetchJobs: () => json('/api/jobs', isJobsListResponse),
+    createJob: (payload) => json('/api/jobs', isJob, 'POST', payload),
+    startDownload: (jobId, payload) => json(jobPath(jobId, '/start-download'), isJob, 'POST', payload),
+    cancelJob: async (jobId) => {
+      const res = await fetch(`${prefix}${jobPath(jobId, '/cancel')}`, { method: 'POST' });
       return res.status === 204 ? null : parseJsonResponse(res, isJob);
     },
-
-    async retryJobInspection(jobId) {
-      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-inspection`, { method: 'POST' });
-      return parseJsonResponse(res, isJob);
-    },
-    async retryJobDownload(jobId) {
-      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-download`, {
-        method: 'POST',
-      });
-      return parseJsonResponse(res, isJob);
-    },
-
-    async retryJobTranslation(jobId) {
-      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/retry-translation`, {
-        method: 'POST',
-      });
-      return parseJsonResponse(res, isJob);
-    },
-
-    async deleteJob(jobId, options) {
-      const deleteFiles = Boolean(options?.deleteFiles);
-      const query = deleteFiles ? '?deleteFiles=true' : '?deleteFiles=false';
-      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}${query}`, {
-        method: 'DELETE',
-      });
-      return parseJsonResponse(res, isDeleteJobResponse);
-    },
-
-    async openVideoFolder(jobId) {
-      const res = await fetch(`${prefix}/api/jobs/${encodeURIComponent(jobId)}/open-folder`, {
-        method: 'POST',
-      });
-      return parseJsonResponse(res, isOpenVideoFolderResponse);
-    },
-
-    async openCompanionExtensionFolder() {
-      const res = await fetch(`${prefix}/api/extension/open-folder`, { method: 'POST' });
-      return parseJsonResponse(res, isOpenCompanionExtensionFolderResponse);
-    },
-
-    getEventsUrl() {
-      return `${prefix}/api/events`;
-    },
+    retryJobInspection: (jobId) => json(jobPath(jobId, '/retry-inspection'), isJob, 'POST'),
+    retryJobDownload: (jobId) => json(jobPath(jobId, '/retry-download'), isJob, 'POST'),
+    retryJobTranslation: (jobId) => json(jobPath(jobId, '/retry-translation'), isJob, 'POST'),
+    deleteJob: (jobId, options) =>
+      json(`${jobPath(jobId)}?deleteFiles=${Boolean(options?.deleteFiles)}`, isDeleteJobResponse, 'DELETE'),
+    openVideoFolder: (jobId) => json(jobPath(jobId, '/open-folder'), isOpenVideoFolderResponse, 'POST'),
+    openCompanionExtensionFolder: () =>
+      json('/api/extension/open-folder', isOpenCompanionExtensionFolderResponse, 'POST'),
+    getEventsUrl: () => `${prefix}/api/events`,
   };
 }

@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import { vi } from 'vitest';
-import { createDeferred } from './lifecycleJobs.js';
 
 type FailableFsMethod = 'readdir' | 'lstat' | 'stat' | 'mkdir' | 'rm' | 'readFile' | 'rename';
 
@@ -69,37 +68,4 @@ export function failFsCallFor(
       return Reflect.apply(real, fs, args);
     });
   }
-}
-
-interface HeldFsCall {
-  reached: Promise<void>;
-  release(): void;
-}
-
-export function holdFsCallFor(method: 'stat' | 'rm', targetPath: string): HeldFsCall {
-  const reached = createDeferred();
-  const released = createDeferred();
-  let held = false;
-  const holdNow = async (target: unknown): Promise<void> => {
-    if (!held && String(target) === targetPath) {
-      held = true;
-      reached.resolve();
-      await released.promise;
-    }
-  };
-
-  const heldBefore =
-    <Args extends [unknown, ...unknown[]], Result>(real: (...args: Args) => Promise<Result>) =>
-    async (...args: Args): Promise<Result> => {
-      await holdNow(args[0]);
-      return real(...args);
-    };
-  if (method === 'rm') {
-    const held = heldBefore(fs.rm.bind(fs));
-    vi.spyOn(fs, 'rm').mockImplementation(held);
-  } else {
-    const held = heldBefore(fs.stat.bind(fs));
-    vi.spyOn(fs, 'stat').mockImplementation(held);
-  }
-  return { reached: reached.promise, release: () => released.resolve() };
 }

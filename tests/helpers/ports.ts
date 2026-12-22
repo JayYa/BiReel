@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:net';
+import type { Server } from 'node:net';
 import type { BiReelApp } from '../../src/server/app.js';
 
 const FETCH_BAD_PORTS = new Set([
@@ -51,11 +51,4 @@ export function startAppOnFetchSafePort(app: BiReelApp): Promise<{ url: string; 
     () => app.start(0, HOST),
     () => closeServer(app.server),
   );
-}
-
-export async function freeFetchSafePort(): Promise<number> {
-  const server = createServer();
-  const port = await listenOnFetchSafePort(server);
-  await closeServer(server);
-  return port;
 }

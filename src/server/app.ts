@@ -2,20 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import type {
-  CompanionExtensionIdentity,
-  CookiesTestResponse,
-  DeepSeekTestResponse,
-  DeleteJobResponse,
-  EnvironmentCheckResult,
-  Job,
-  JobsListResponse,
-  OpenCompanionExtensionFolderResponse,
-  OpenVideoFolderResponse,
-  PickFolderResponse,
-  PublicSettings,
-  SyncedCookiesStatus,
-} from '../shared/types.js';
+import { isRecord } from '../shared/guards.js';
 import { resolveCompanionExtensionDir } from './companionExtension.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
@@ -24,8 +11,8 @@ import {
   type EnvironmentCheck,
   type FetchLatestYtDlpRelease,
 } from './environmentCheck/index.js';
-import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { ApiRouteNotFoundError, errorResponseOf } from './errorResponse.js';
+import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { createJobs, type Jobs } from './jobs/index.js';
 import { loopbackGuard } from './loopbackGuard.js';
 import { SettingsStore } from './settings/index.js';
@@ -54,9 +41,7 @@ export interface BiReelApp {
   stop: () => Promise<void>;
 }
 
-function jobIdParamOf(req: Request): string {
-  return typeof req.params.id === 'string' ? req.params.id : '';
-}
+const jobIdOf = (req: Request) => (typeof req.params.id === 'string' ? req.params.id : '');
 
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const hostPlatform = options.hostPlatform ?? currentHostPlatform();
@@ -65,7 +50,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     defaultDownloadDir: options.defaultDownloadDir,
     hostPlatform,
   });
-
   const desktopShell = options.desktopShell ?? createSystemDesktopShell(hostPlatform);
   const ytDlp = createYtDlp({
     dataDir: settingsStore.dataDir,
@@ -77,14 +61,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     settingsStore,
     openFolder: (folderPath) => desktopShell.openFolder(folderPath),
     ytDlp,
-    videoFolders: createVideoFolders({
-      host: hostPlatform,
-      dataDir: settingsStore.dataDir,
-    }),
+    videoFolders: createVideoFolders({ host: hostPlatform, dataDir: settingsStore.dataDir }),
     loadSubtitleFonts: createSubtitleFontLoader(),
     hostPlatform,
   });
-
   const environmentCheck = createEnvironmentCheck({
     readConfig: () => settingsStore.getConfig(),
     hostPlatform,
@@ -95,137 +75,89 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.use(loopbackGuard);
   expressApp.use(express.json({ limit: '2mb' }));
 
-  expressApp.get('/api/environment-check', async (req: Request, res: Response<EnvironmentCheckResult>) => {
+  expressApp.get('/api/environment-check', async (req, res) => {
     res.json(await environmentCheck.run({ refreshLatestRelease: req.query.refresh === '1' }));
   });
-
-  expressApp.get('/api/settings', async (_req: Request, res: Response) => {
-    const settings = await settingsStore.getPublicSettings();
-    res.json(settings);
+  expressApp.get('/api/settings', async (_req, res) => {
+    res.json(await settingsStore.getPublicSettings());
   });
-
-  expressApp.put('/api/settings', async (req: Request, res: Response<PublicSettings>) => {
+  expressApp.put('/api/settings', async (req, res) => {
     res.json(await settingsStore.update(req.body));
   });
-
-  expressApp.post('/api/settings/pick-folder/warmup', (_req: Request, res: Response) => {
+  expressApp.post('/api/settings/pick-folder/warmup', (_req, res) => {
     desktopShell.warmupFolderPicker();
     res.status(204).end();
   });
-
-  expressApp.post('/api/settings/pick-folder', async (req: Request, res: Response<PickFolderResponse>) => {
-    const body: unknown = req.body;
+  expressApp.post('/api/settings/pick-folder', async (req, res) => {
     const requestedDir =
-      typeof body === 'object' && body !== null && 'initialDir' in body && typeof body.initialDir === 'string'
-        ? body.initialDir.trim()
-        : '';
-    const config = await settingsStore.getConfig();
-    const initialDir = requestedDir.length > 0 ? requestedDir : config.defaultDownloadDir;
-    const selected = await desktopShell.pickFolder(initialDir);
-    res.json({
-      cancelled: selected === null,
-      path: selected,
-    });
+      isRecord(req.body) && typeof req.body.initialDir === 'string' ? req.body.initialDir.trim() : '';
+    const selected = await desktopShell.pickFolder(
+      requestedDir || (await settingsStore.getConfig()).defaultDownloadDir,
+    );
+    res.json({ cancelled: selected === null, path: selected });
   });
-
-  expressApp.post(
-    '/api/settings/cookie-migration-notice/seen',
-    async (_req: Request, res: Response<PublicSettings>) => {
-      res.json(await settingsStore.markCookieMigrationNoticeSeen());
-    },
-  );
-
-  expressApp.post('/api/settings/cookies/test', async (req: Request, res: Response<CookiesTestResponse>) => {
-    const draft = await settingsStore.resolveYtDlpSettings(req.body);
-    res.json(await ytDlp.testCookies(draft));
+  expressApp.post('/api/settings/cookie-migration-notice/seen', async (_req, res) => {
+    res.json(await settingsStore.markCookieMigrationNoticeSeen());
   });
-
-  expressApp.post('/api/settings/deepseek/test', async (req: Request, res: Response<DeepSeekTestResponse>) => {
+  expressApp.post('/api/settings/cookies/test', async (req, res) => {
+    res.json(await ytDlp.testCookies(await settingsStore.resolveYtDlpSettings(req.body)));
+  });
+  expressApp.post('/api/settings/deepseek/test', async (req, res) => {
     const draft = await settingsStore.resolveDeepSeekTestDraft(req.body);
-    if (!draft.ok) {
-      res.json({ ...draft, latencyMs: 0 });
-      return;
-    }
-    res.json(await testDeepSeekConnection(draft.config, { clock: hostPlatform.clock }));
+    res.json(
+      draft.ok ? await testDeepSeekConnection(draft.config, { clock: hostPlatform.clock }) : { ...draft, latencyMs: 0 },
+    );
   });
-
-  expressApp.post(
-    '/api/extension/open-folder',
-    async (_req: Request, res: Response<OpenCompanionExtensionFolderResponse>) => {
-      const folderPath = resolveCompanionExtensionDir();
-      await desktopShell.openFolder(folderPath).catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        throw new Error(`打开扩展文件夹失败：${message}`, { cause: err });
-      });
-      res.json({ ok: true, folderPath });
-    },
-  );
-
-  expressApp.get('/api/extension/identity', (_req: Request, res: Response<CompanionExtensionIdentity>) => {
+  expressApp.post('/api/extension/open-folder', async (_req, res) => {
+    const folderPath = resolveCompanionExtensionDir();
+    await desktopShell.openFolder(folderPath).catch((err: unknown) => {
+      throw new Error(`打开扩展文件夹失败：${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    });
+    res.json({ ok: true, folderPath });
+  });
+  expressApp.get('/api/extension/identity', (_req, res) => {
     res.json({ app: 'BiReel', protocol: 1 });
   });
-
-  expressApp.post('/api/extension/cookies', async (req: Request, res: Response<SyncedCookiesStatus>) => {
+  expressApp.post('/api/extension/cookies', async (req, res) => {
     res.json(await settingsStore.receiveSyncedCookiesPush(req.get('origin'), req.body));
   });
-
-  expressApp.get('/api/jobs', async (_req: Request, res: Response<JobsListResponse>) => {
+  expressApp.get('/api/jobs', async (_req, res) => {
     res.json(await jobs.listJobs());
   });
-
-  expressApp.post('/api/jobs', async (req: Request, res: Response<Job>) => {
-    const body: unknown = req.body;
-    const job = await jobs.createJob(body);
-    res.status(201).json(job);
+  expressApp.post('/api/jobs', async (req, res) => {
+    res.status(201).json(await jobs.createJob(req.body));
   });
-
-  expressApp.post('/api/jobs/:id/cancel', async (req: Request, res: Response<Job>) => {
-    const jobId = jobIdParamOf(req);
-    const result = await jobs.cancelJob(jobId);
+  expressApp.post('/api/jobs/:id/cancel', async (req, res) => {
+    const result = await jobs.cancelJob(jobIdOf(req));
     if (result.kind === 'removed') {
       res.status(204).end();
       return;
     }
     res.json(result.job);
   });
-
-  expressApp.post('/api/jobs/:id/start-download', async (req: Request, res: Response<Job>) => {
-    res.json(await jobs.startDownload(jobIdParamOf(req), req.body));
+  expressApp.post('/api/jobs/:id/start-download', async (req, res) => {
+    res.json(await jobs.startDownload(jobIdOf(req), req.body));
   });
-  expressApp.post('/api/jobs/:id/retry-inspection', async (req: Request, res: Response<Job>) => {
-    res.json(await jobs.retryInspectionJob(jobIdParamOf(req)));
+  expressApp.post('/api/jobs/:id/retry-inspection', async (req, res) => {
+    res.json(await jobs.retryInspectionJob(jobIdOf(req)));
   });
-  expressApp.post('/api/jobs/:id/retry-download', async (req: Request, res: Response<Job>) => {
-    const jobId = jobIdParamOf(req);
-    const job = await jobs.retryDownloadJob(jobId);
-    res.json(job);
+  expressApp.post('/api/jobs/:id/retry-download', async (req, res) => {
+    res.json(await jobs.retryDownloadJob(jobIdOf(req)));
   });
-
-  expressApp.post('/api/jobs/:id/retry-translation', async (req: Request, res: Response<Job>) => {
-    const jobId = jobIdParamOf(req);
-    const job = await jobs.retryTranslationJob(jobId);
-    res.json(job);
+  expressApp.post('/api/jobs/:id/retry-translation', async (req, res) => {
+    res.json(await jobs.retryTranslationJob(jobIdOf(req)));
   });
-
-  expressApp.delete('/api/jobs/:id', async (req: Request, res: Response<DeleteJobResponse>) => {
-    const jobId = jobIdParamOf(req);
-    const rawQuery = req.query.deleteFiles;
-    const body: unknown = req.body;
+  expressApp.delete('/api/jobs/:id', async (req, res) => {
     const deleteFiles =
-      rawQuery === 'true' ||
-      rawQuery === '1' ||
-      (typeof body === 'object' && body !== null && 'deleteFiles' in body && body.deleteFiles === true);
-    const result = await jobs.deleteJob(jobId, { deleteFiles });
-    res.json(result);
+      req.query.deleteFiles === 'true' ||
+      req.query.deleteFiles === '1' ||
+      (isRecord(req.body) && req.body.deleteFiles === true);
+    res.json(await jobs.deleteJob(jobIdOf(req), { deleteFiles }));
   });
-
-  expressApp.post('/api/jobs/:id/open-folder', async (req: Request, res: Response<OpenVideoFolderResponse>) => {
-    const jobId = jobIdParamOf(req);
-    const folderPath = await jobs.openVideoFolder(jobId);
-    res.json({ ok: true, folderPath });
+  expressApp.post('/api/jobs/:id/open-folder', async (req, res) => {
+    res.json({ ok: true, folderPath: await jobs.openVideoFolder(jobIdOf(req)) });
   });
-
-  expressApp.get('/api/events', async (_req: Request, res: Response) => {
+  expressApp.get('/api/events', async (_req, res) => {
     await jobs.attachSseClient(res);
   });
 
@@ -233,19 +165,15 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     const resolvedStaticDir = path.resolve(options.staticDir);
     const indexHtmlPath = path.join(resolvedStaticDir, 'index.html');
     expressApp.use(express.static(resolvedStaticDir));
-    expressApp.get(/^\/(?!api(?:\/|$)).*/, (_req: Request, res: Response, next: NextFunction) => {
-      if (fs.existsSync(indexHtmlPath)) {
-        res.sendFile(indexHtmlPath);
-      } else {
-        next();
-      }
+    expressApp.get(/^\/(?!api(?:\/|$)).*/, (_req, res, next: NextFunction) => {
+      if (fs.existsSync(indexHtmlPath)) res.sendFile(indexHtmlPath);
+      else next();
     });
   }
 
   expressApp.use('/api', () => {
     throw new ApiRouteNotFoundError();
   });
-
   expressApp.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const { status, body } = errorResponseOf(err);
     res.status(status).json(body);
@@ -272,13 +200,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
       server.listen(port, host);
     });
     const addr = server.address();
-    if (addr === null || typeof addr === 'string') {
-      throw new Error('Server is not listening on a TCP port');
-    }
-    return {
-      port: addr.port,
-      url: `http://${host}:${addr.port}`,
-    };
+    if (addr === null || typeof addr === 'string') throw new Error('Server is not listening on a TCP port');
+    return { port: addr.port, url: `http://${host}:${addr.port}` };
   };
 
   const stop = async (): Promise<void> => {
@@ -287,9 +210,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     } finally {
       await desktopShell.dispose();
     }
-    if (!server.listening) {
-      return;
-    }
+    if (!server.listening) return;
     server.closeIdleConnections?.();
     server.closeAllConnections?.();
     await new Promise<void>((resolve, reject) => {

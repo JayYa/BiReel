@@ -6,13 +6,3 @@ export async function chooseOption(user: UserEvent, combobox: HTMLElement, name:
   const listbox = await screen.findByRole('listbox');
   await user.click(within(listbox).getByRole('option', { name }));
 }
-
-export async function readOptionNames(user: UserEvent, combobox: HTMLElement): Promise<string[]> {
-  await user.click(combobox);
-  const listbox = await screen.findByRole('listbox');
-  const names = within(listbox)
-    .getAllByRole('option')
-    .map((option) => option.textContent ?? '');
-  await user.keyboard('{Escape}');
-  return names;
-}

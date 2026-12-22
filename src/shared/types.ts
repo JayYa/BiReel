@@ -158,11 +158,6 @@ export type CookiesTestResponse =
   | { ok: true; mode: CookieSource['mode']; message: string; latencyMs: number }
   | { ok: false; mode: CookieSource['mode']; failure: YtDlpFailure; latencyMs: number };
 
-export interface CompanionExtensionIdentity {
-  app: 'BiReel';
-  protocol: 1;
-}
-
 export const YT_DLP_FAILURE_KINDS = [
   'yt_dlp_missing',
   'synced_cookies_missing',

@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Response } from 'express';
+import { isRecord } from '../../shared/guards.js';
 import {
   interruptedRecoveryTransition,
   type InspectionDecision,
   type JobCommandRejection,
 } from '../../shared/jobLifecycle.js';
-import { isRecord } from '../../shared/guards.js';
 import { isJob } from '../../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
 import { atomicWriteJson } from '../atomicWrite.js';
@@ -20,100 +20,25 @@ export type JobLedgerWrite<Rejection extends { ok: false }> =
   | { kind: 'rejected'; rejection: Rejection }
   | { kind: 'not_found' };
 
-interface PersistedJobsFile {
-  version: 1;
-  revision?: number;
-  jobs: unknown[];
-}
-
-function revisionOrZero(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
-function translationProgressWithPhase(value: unknown): unknown {
-  return isRecord(value) && value.phase === undefined ? { ...value, phase: 'translating' } : value;
-}
+const revisionOrZero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 function storedJob(item: unknown): Job | null {
-  if (!isRecord(item)) {
-    return null;
-  }
+  if (!isRecord(item)) return null;
+  const tp = item.translationProgress;
   const candidate = {
     ...item,
     revision: revisionOrZero(item.revision),
-    translationProgress: translationProgressWithPhase(item.translationProgress),
+    translationProgress: isRecord(tp) && tp.phase === undefined ? { ...tp, phase: 'translating' } : tp,
     orientation: item.orientation ?? 'landscape',
   };
   return isJob(candidate) ? candidate : null;
 }
 
-class JobEventStream {
-  private readonly clients = new Set<Response>();
-  private readonly heartbeatTimer: ClockTimer;
-
-  constructor(clock: Clock) {
-    this.heartbeatTimer = clock.setInterval(() => {
-      for (const client of this.clients) {
-        if (!client.writableEnded) {
-          client.write(': keepalive\n\n');
-        }
-      }
-    }, 25_000);
-    this.heartbeatTimer.unref();
-  }
-
-  async attach(res: Response, loadSnapshot: () => Promise<JobsListResponse>): Promise<void> {
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-
-    this.clients.add(res);
-    res.on('close', () => {
-      this.clients.delete(res);
-    });
-
-    const { jobs, revision } = await loadSnapshot();
-    this.write(res, { type: 'snapshot', jobs, revision });
-  }
-
-  broadcast(event: JobSseEvent): void {
-    for (const client of this.clients) {
-      if (client.writableEnded) {
-        this.clients.delete(client);
-        continue;
-      }
-      this.write(client, event);
-    }
-  }
-
-  stopHeartbeat(): void {
-    this.heartbeatTimer.cancel();
-  }
-
-  closeAll(): void {
-    for (const client of this.clients) {
-      if (!client.writableEnded) {
-        client.end();
-      }
-    }
-    this.clients.clear();
-  }
-
-  private write(res: Response, event: JobSseEvent): void {
-    if (res.writableEnded) {
-      return;
-    }
-    res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-  }
-}
-
 export class JobLedger {
   readonly dataDir: string;
   readonly jobsFilePath: string;
-  private readonly events: JobEventStream;
+  private readonly sseClients = new Set<Response>();
+  private readonly heartbeatTimer: ClockTimer;
   private jobs: Job[] = [];
   private unreadableEntries: unknown[] = [];
   private revision = 0;
@@ -127,35 +52,30 @@ export class JobLedger {
   ) {
     this.dataDir = path.resolve(dataDir);
     this.jobsFilePath = path.join(this.dataDir, 'jobs.json');
-    this.events = new JobEventStream(clock);
+    this.heartbeatTimer = clock.setInterval(() => {
+      for (const client of this.sseClients) {
+        if (!client.writableEnded) client.write(': keepalive\n\n');
+      }
+    }, 25_000);
+    this.heartbeatTimer.unref();
   }
 
   async ensureLoaded(): Promise<Job[]> {
-    if (this.loaded) {
-      return this.jobs;
-    }
-    if (this.loadPromise) {
-      return this.loadPromise;
-    }
-
+    if (this.loaded) return this.jobs;
+    if (this.loadPromise) return this.loadPromise;
     this.loadPromise = (async () => {
       let recoveredAny = false;
       try {
-        const raw = await fs.readFile(this.jobsFilePath, 'utf8');
-        const parsed: unknown = JSON.parse(raw);
-        const file = typeof parsed === 'object' && parsed !== null ? parsed : {};
-        const rawJobs: unknown[] = 'jobs' in file && Array.isArray(file.jobs) ? file.jobs : [];
-        const fileRevision = 'revision' in file ? file.revision : undefined;
+        const parsed: unknown = JSON.parse(await fs.readFile(this.jobsFilePath, 'utf8'));
+        const file = isRecord(parsed) ? parsed : {};
+        const rawJobs: unknown[] = Array.isArray(file.jobs) ? file.jobs : [];
         const now = isoNow(this.clock);
         const storedJobs: Job[] = [];
         const unreadable: unknown[] = [];
         for (const item of rawJobs) {
           const job = storedJob(item);
-          if (job === null) {
-            unreadable.push(item);
-          } else {
-            storedJobs.push(job);
-          }
+          if (job === null) unreadable.push(item);
+          else storedJobs.push(job);
         }
         if (unreadable.length > 0) {
           console.warn(
@@ -163,31 +83,22 @@ export class JobLedger {
           );
         }
         this.unreadableEntries = unreadable;
-        this.revision = storedJobs.reduce((max, job) => Math.max(max, job.revision), revisionOrZero(fileRevision));
-
+        this.revision = storedJobs.reduce((max, job) => Math.max(max, job.revision), revisionOrZero(file.revision));
         this.jobs = storedJobs.map((job) => {
           const recovered = interruptedRecoveryTransition(job);
-          if (recovered === null) {
-            return job;
-          }
+          if (recovered === null) return job;
           recoveredAny = true;
-          return { ...recovered, revision: this.nextRevision(), updatedAt: now };
+          return { ...recovered, revision: ++this.revision, updatedAt: now };
         });
       } catch (err) {
-        if (!isErrnoCode(err, 'ENOENT')) {
-          throw err;
-        }
+        if (!isErrnoCode(err, 'ENOENT')) throw err;
         this.jobs = [];
         this.revision = 0;
       }
-
       this.loaded = true;
-      if (recoveredAny) {
-        await this.persist();
-      }
+      if (recoveredAny) await this.persist();
       return this.jobs;
     })();
-
     try {
       return await this.loadPromise;
     } finally {
@@ -235,13 +146,9 @@ export class JobLedger {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     const current = this.jobs[index];
-    if (current === undefined) {
-      return { kind: 'not_found' };
-    }
+    if (current === undefined) return { kind: 'not_found' };
     const outcome = transition(structuredClone(current));
-    if (!outcome.ok) {
-      return { kind: 'rejected', rejection: outcome };
-    }
+    if (!outcome.ok) return { kind: 'rejected', rejection: outcome };
     const saved = this.stamp(outcome.job);
     this.jobs[index] = saved;
     return this.commit(saved);
@@ -254,28 +161,36 @@ export class JobLedger {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     const current = this.jobs[index];
-    if (current === undefined) {
-      return { kind: 'not_found' };
-    }
+    if (current === undefined) return { kind: 'not_found' };
     const outcome = deletion(structuredClone(current));
-    if (!outcome.ok) {
-      return { kind: 'rejected', rejection: outcome };
-    }
+    if (!outcome.ok) return { kind: 'rejected', rejection: outcome };
     const snapshot = structuredClone(current);
     this.jobs.splice(index, 1);
-    this.advanceListCutoff();
+    this.revision += 1;
     await this.persist();
     this.emit({ type: 'job_deleted', jobId: id });
     return { kind: 'applied', job: snapshot };
   }
 
   async attachSseClient(res: Response): Promise<void> {
-    await this.events.attach(res, () => this.snapshot());
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    this.sseClients.add(res);
+    res.on('close', () => this.sseClients.delete(res));
+    const { jobs, revision } = await this.snapshot();
+    this.writeSse(res, { type: 'snapshot', jobs, revision });
   }
 
   async close(): Promise<void> {
-    this.events.stopHeartbeat();
-    this.events.closeAll();
+    this.heartbeatTimer.cancel();
+    for (const client of this.sseClients) {
+      if (!client.writableEnded) client.end();
+    }
+    this.sseClients.clear();
     await this.flush();
   }
 
@@ -284,7 +199,7 @@ export class JobLedger {
   }
 
   private stamp(job: Job): Job {
-    return { ...structuredClone(job), updatedAt: isoNow(this.clock), revision: this.nextRevision() };
+    return { ...structuredClone(job), updatedAt: isoNow(this.clock), revision: ++this.revision };
   }
 
   private async commit(saved: Job): Promise<{ kind: 'applied'; job: Job }> {
@@ -294,21 +209,19 @@ export class JobLedger {
     return { kind: 'applied', job: snapshot };
   }
 
+  private writeSse(res: Response, event: JobSseEvent): void {
+    if (!res.writableEnded) res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  }
+
   private emit(event: JobSseEvent): void {
-    this.events.broadcast(event);
-  }
-
-  private nextRevision(): number {
-    this.revision += 1;
-    return this.revision;
-  }
-
-  private advanceListCutoff(): void {
-    this.revision += 1;
+    for (const client of this.sseClients) {
+      if (client.writableEnded) this.sseClients.delete(client);
+      else this.writeSse(client, event);
+    }
   }
 
   private async persist(): Promise<void> {
-    const snapshot: PersistedJobsFile = {
+    const snapshot = {
       version: 1,
       revision: this.revision,
       jobs: [...structuredClone(this.jobs), ...structuredClone(this.unreadableEntries)],

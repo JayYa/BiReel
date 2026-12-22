@@ -1,13 +1,9 @@
-import { expect } from 'vitest';
 import { createEnvironmentCheck, type FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
-import { isEnvironmentCheckResult } from '../../src/shared/payloadGuards.js';
-import type { AppConfig, EnvironmentCheckResult, HostPlatformName } from '../../src/shared/types.js';
+import type { AppConfig, HostPlatformName } from '../../src/shared/types.js';
 import { createFakeClock, type FakeClock } from './fakeClock.js';
-import { readJson } from './narrow.js';
 import { createFakeHostPlatform } from './fakeHostPlatform.js';
 import { withFakeManagedBinaries, type FakeManagedBinaries } from './fakeManagedBinaries.js';
-import type { TestAppHarness } from './testEnv.js';
 
 interface ConfigOverrides {
   apiKey?: string;
@@ -79,14 +75,7 @@ export function environmentCheckWith(
 }
 
 export const cached = { refreshLatestRelease: false };
-export const refreshed = { refreshLatestRelease: true };
 
 export function latestRelease(version: string | null): FetchLatestYtDlpRelease {
   return async () => version;
-}
-
-export async function fetchEnvironmentCheck(app: TestAppHarness, query = ''): Promise<EnvironmentCheckResult> {
-  const res = await fetch(`${app.baseUrl}/api/environment-check${query}`);
-  expect(res.status).toBe(200);
-  return readJson(res, isEnvironmentCheckResult);
 }

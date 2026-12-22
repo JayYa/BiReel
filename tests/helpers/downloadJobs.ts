@@ -4,41 +4,6 @@ import { isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import type { Job, SourceVideo, SubtitleTrack } from '../../src/shared/types.js';
 import { readJson } from './narrow.js';
 
-export function makeDownloadSourceVideo(overrides: Partial<SourceVideo> = {}): SourceVideo {
-  return {
-    videoId: overrides.videoId ?? 'dQw4w9WgXcQ',
-    canonicalUrl: overrides.canonicalUrl ?? `https://www.youtube.com/watch?v=${overrides.videoId ?? 'dQw4w9WgXcQ'}`,
-    originalUrl: overrides.originalUrl ?? `https://www.youtube.com/watch?v=${overrides.videoId ?? 'dQw4w9WgXcQ'}`,
-    strippedPlaylist: overrides.strippedPlaylist ?? false,
-    title: overrides.title ?? 'How: To Build <AI> Agents?',
-    channel: overrides.channel ?? 'BiReel Channel',
-    thumbnailUrl: overrides.thumbnailUrl ?? 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
-    durationSeconds: overrides.durationSeconds ?? 120,
-    durationText: overrides.durationText ?? '02:00',
-    qualities: overrides.qualities ?? [
-      {
-        height: 1080,
-        orientation: 'landscape',
-        label: '1080p',
-        fps: 60,
-        estimatedSizeBytes: 50_000_000,
-        estimatedSizeText: '约 47.7 MB',
-      },
-      {
-        height: 720,
-        orientation: 'landscape',
-        label: '720p',
-        fps: 30,
-        estimatedSizeBytes: 25_000_000,
-        estimatedSizeText: '约 23.8 MB',
-      },
-    ],
-    defaultQualityHeight: overrides.defaultQualityHeight ?? 1080,
-    subtitleTracks: overrides.subtitleTracks ?? [],
-    defaultSubtitleTrackId: overrides.defaultSubtitleTrackId ?? null,
-  };
-}
-
 export async function inspectJob(baseUrl: string, url: string) {
   const res = await fetch(baseUrl + '/api/jobs', {
     method: 'POST',
@@ -93,15 +58,6 @@ export async function postDownload(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ qualityHeight, subtitleTrackId: track ? track.origin + ':' + track.languageCode : null }),
   });
-}
-export async function createDownloadJob(
-  harness: TestAppHarness,
-  video: SourceVideo = makeDownloadSourceVideo(),
-  subtitleTrack: SubtitleTrack | null = null,
-): Promise<Job> {
-  const res = await postDownload(harness, { video, qualityHeight: video.defaultQualityHeight ?? 1080, subtitleTrack });
-  expect(res.status).toBe(200);
-  return readJson(res, isJob);
 }
 export async function waitForJob(baseUrl: string, jobId: string, predicate: (job: Job) => boolean): Promise<Job> {
   return vi.waitFor(

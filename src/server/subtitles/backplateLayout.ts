@@ -4,33 +4,43 @@ interface TimedPlate {
   height: number;
 }
 
+const STACK_GAP = 8;
+
 export function positionBackplates<T extends TimedPlate>(plates: readonly T[], bottom: number) {
-  const ordered = plates.toSorted((a, b) => a.startMs - b.startMs);
+  const transitions = plates
+    .flatMap((plate) => [
+      { time: plate.startMs, plate, enter: true },
+      { time: plate.endMs, plate, enter: false },
+    ])
+    .sort((a, b) => a.time - b.time);
+  const active = new Set<T>();
   const placed: Array<{ plate: T; offset: number; scale: number }> = [];
-  let active: typeof placed = [];
-  let groupStart = 0;
-  let extent = 0;
-  function finishGroup() {
-    if (extent > bottom) {
-      for (const item of placed.slice(groupStart)) item.scale = bottom / extent;
+  const latest = new Map<T, { plate: T; offset: number; scale: number }>();
+  let start = 0;
+  for (const { time, plate, enter } of transitions) {
+    if (time > start && active.size) {
+      let height = -STACK_GAP;
+      for (const cue of active) height += cue.height + STACK_GAP;
+      const scale = Math.min(1, bottom / height);
+      let offset = 0;
+      for (const cue of active) {
+        const last = latest.get(cue);
+        if (last && last.offset === offset && last.scale === scale) {
+          last.plate.endMs = time;
+        } else {
+          const item = { plate: { ...cue, startMs: start, endMs: time }, offset, scale };
+          placed.push(item);
+          latest.set(cue, item);
+        }
+        offset += cue.height + STACK_GAP;
+      }
     }
-    groupStart = placed.length;
-    extent = 0;
-  }
-  for (const plate of ordered) {
-    active = active.filter((item) => item.plate.endMs > plate.startMs);
-    if (!active.length) finishGroup();
-    let offset = 0;
-    for (const item of active) {
-      if (offset + plate.height + 8 <= item.offset) break;
-      offset = item.offset + item.plate.height + 8;
+    start = time;
+    if (enter && plate.endMs > time) active.add(plate);
+    else {
+      active.delete(plate);
+      latest.delete(plate);
     }
-    const item = { plate, offset, scale: 1 };
-    active.push(item);
-    active.sort((a, b) => a.offset - b.offset);
-    placed.push(item);
-    extent = Math.max(extent, offset + plate.height);
   }
-  finishGroup();
   return placed;
 }

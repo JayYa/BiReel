@@ -19,12 +19,14 @@ describe('Bilingual Subtitle from a Source Subtitle', () => {
 
     expect(result.totalCues).toBe(2);
     const plates = result.assContent.split('\n').filter((line) => line.startsWith('Dialogue: 0,'));
-    expect(plates).toHaveLength(2);
+    expect(plates).toHaveLength(3);
     expect(plates[0]).toMatch(/\\pos\([\d.]+,870\)/);
     expect(plates[1]).toMatch(/\\pos\([\d.]+,7[01]\d\)/);
+    expect(plates[2]).toMatch(/\\pos\([\d.]+,870\)/);
     expect(dialogues(result.assContent)).toEqual([
       'Dialogue: 1,0:00:01.00,0:00:03.00,ZhMain,,0,0,0,,中文 1\\N{\\fs10}\\h\\N{\\rSourceSub}Welcome to',
-      'Dialogue: 1,0:00:02.80,0:00:05.00,ZhMain,,0,0,0,,中文 2\\N{\\fs10}\\h\\N{\\rSourceSub}Welcome to BiReel',
+      'Dialogue: 1,0:00:02.80,0:00:03.00,ZhMain,,0,0,0,,中文 2\\N{\\fs10}\\h\\N{\\rSourceSub}Welcome to BiReel',
+      'Dialogue: 1,0:00:03.00,0:00:05.00,ZhMain,,0,0,0,,中文 2\\N{\\fs10}\\h\\N{\\rSourceSub}Welcome to BiReel',
     ]);
   });
 });

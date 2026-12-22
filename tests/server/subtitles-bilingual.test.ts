@@ -18,9 +18,15 @@ describe('Bilingual Subtitle from a Source Subtitle', () => {
     );
 
     expect(result.totalCues).toBe(2);
+    const plates = result.assContent.split('\n').filter((line) => line.startsWith('Dialogue: 0,'));
+    expect(plates).toHaveLength(3);
+    expect(plates[0]).toMatch(/\\pos\([\d.]+,904\)/);
+    expect(plates[1]).toMatch(/\\pos\([\d.]+,776\)/);
+    expect(plates[2]).toMatch(/\\pos\([\d.]+,904\)/);
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 0,0:00:01.00,0:00:03.00,ZhMain,,0,0,0,,{\\blur0.5}中文 1\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Welcome to',
-      'Dialogue: 0,0:00:02.80,0:00:05.00,ZhMain,,0,0,0,,{\\blur0.5}中文 2\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Welcome to BiReel',
+      'Dialogue: 1,0:00:01.00,0:00:03.00,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}Welcome to',
+      'Dialogue: 1,0:00:02.80,0:00:03.00,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Welcome to BiReel',
+      'Dialogue: 1,0:00:03.00,0:00:05.00,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Welcome to BiReel',
     ]);
   });
 });
@@ -55,8 +61,8 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
 
     expect(result.totalCues).toBe(2);
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 0,0:00:00.00,0:00:03.60,ZhMain,,0,0,0,,{\\blur0.5}中文 1\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}hello everyone welcome to this TypeScript tutorial.',
-      'Dialogue: 0,0:00:03.60,0:00:05.40,ZhMain,,0,0,0,,{\\blur0.5}中文 2\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Today we build a server.',
+      'Dialogue: 1,0:00:00.00,0:00:03.60,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}hello everyone welcome to this TypeScript tutorial.',
+      'Dialogue: 1,0:00:03.60,0:00:05.40,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Today we build a server.',
     ]);
   });
 
@@ -74,8 +80,8 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
     );
 
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 0,0:00:00.00,0:00:02.20,ZhMain,,0,0,0,,{\\blur0.5}中文 1\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}We are testing overlaps.',
-      'Dialogue: 0,0:00:02.20,0:00:04.00,ZhMain,,0,0,0,,{\\blur0.5}中文 2\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Next clean line.',
+      'Dialogue: 1,0:00:00.00,0:00:02.20,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}We are testing overlaps.',
+      'Dialogue: 1,0:00:02.20,0:00:04.00,ZhMain,,0,0,0,,中文 2\\N{\\rSourceSub}Next clean line.',
     ]);
   });
 
@@ -107,7 +113,7 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
     );
 
     const sources = dialogues(result.assContent).map((line) =>
-      required(line.split('{\\rSourceSub\\blur0.5}')[1], 'source text'),
+      required(line.split('{\\rSourceSub}')[1], 'source text'),
     );
     expect(sources).toEqual([
       'OpenAI is back for real this time.',
@@ -130,7 +136,7 @@ describe('Bilingual Subtitle preprocessing by Subtitle Origin', () => {
     );
 
     const sources = dialogues(result.assContent).map((line) =>
-      required(line.split('{\\rSourceSub\\blur0.5}')[1], 'source text'),
+      required(line.split('{\\rSourceSub}')[1], 'source text'),
     );
     expect(sources).toEqual(['This is running at a locked 60fps on my MacBook and could on my 5K display as well.']);
   });
@@ -143,7 +149,7 @@ describe('Bilingual Subtitle ASS rendering', () => {
     );
 
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 0,0:01:00.00,1:01:02.00,ZhMain,,0,0,0,,{\\blur0.5}中文 1\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Carry.',
+      'Dialogue: 1,0:01:00.00,1:01:02.00,ZhMain,,0,0,0,,中文 1\\N{\\rSourceSub}Carry.',
     ]);
   });
 
@@ -156,8 +162,96 @@ describe('Bilingual Subtitle ASS rendering', () => {
     );
 
     expect(dialogues(result.assContent)).toEqual([
-      'Dialogue: 0,0:00:01.00,0:00:03.50,ZhMain,,0,0,0,,{\\blur0.5}你好，｛世界｝！\\N第二行\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Use ｛\\⁠an8｝ & \\⁠N literal\\NSecond ｛line｝ \\⁠h ok',
+      'Dialogue: 1,0:00:01.00,0:00:03.50,ZhMain,,0,0,0,,你好，｛世界｝！\\N第二行\\N{\\rSourceSub}Use ｛\\⁠an8｝ & \\⁠N literal\\NSecond ｛line｝ \\⁠h ok',
     ]);
+  });
+
+  it('puts one rounded translucent black Subtitle Backplate behind both languages', async () => {
+    const { assContent } = await buildBilingualSubtitle(
+      input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', 'Hello']) }),
+    );
+    const plate = assContent.split('\n').filter((line) => line.startsWith('Dialogue: 0,') && line.includes('\\p1'));
+    expect(plate).toHaveLength(1);
+    expect(plate[0]).toContain('\\1c&H000000&\\1a&H40&');
+    expect(plate[0]).toContain(' b ');
+    expect(assContent).not.toContain('\\blur');
+    expect(assContent).not.toContain('\\fsc');
+    expect(assContent).toContain('\\pos(960,908)}');
+  });
+
+  it('ignores overlaps that disappear at ASS timestamp precision', async () => {
+    const { assContent } = await buildBilingualSubtitle(
+      input({
+        sourceSubtitle: srt(['00:00:01,000', '00:00:02,004', 'First'], ['00:00:02,002', '00:00:04,000', 'Second']),
+      }),
+    );
+    expect(assContent).not.toContain('0:00:02.00,0:00:02.00');
+    expect(dialogues(assContent)).toHaveLength(2);
+  });
+
+  async function portraitSource(text: string) {
+    const { assContent } = await buildBilingualSubtitle(
+      input({ orientation: 'portrait', sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', text]) }),
+    );
+    return required(dialogues(assContent)[0]?.split('{\\rSourceSub}')[1], 'source').split('\\N');
+  }
+
+  it('keeps calls and subscripts intact when they fit a line', async () => {
+    for (const token of ['console.log(result)', 'arr[0]']) {
+      const lines = await portraitSource(
+        'You can call ' + token + ' right now to inspect all the output values clearly',
+      );
+      expect(lines.some((line) => line.includes(token))).toBe(true);
+    }
+  });
+  it('breaks code and paths at separators and balances long unbroken runs', async () => {
+    const chain = 'window.navigator.clipboard.writeText.prototype.constructor.toString.call';
+    const path = 'C:\\Users\\Developer\\Projects\\BiReel\\Subtitles\\Renderer\\VeryLongDirectoryName\\file.ts';
+    expect((await portraitSource(chain))[0]).toMatch(/\.$/);
+    const parts = await portraitSource(path);
+    expect(parts[0]).toMatch(/\\\u2060$/);
+    expect(parts.join('').replaceAll('\u2060', '')).toBe(path);
+    const word = await portraitSource('abcdefghij'.repeat(6));
+    expect(word).toHaveLength(2);
+    expect(Math.abs(required(word[0], 'first').length - required(word[1], 'second').length)).toBeLessThan(5);
+  });
+
+  it('wraps a long portrait URL without losing characters', async () => {
+    const url = 'https://example.com/' + 'W'.repeat(90);
+    const { assContent } = await buildBilingualSubtitle(
+      input({ orientation: 'portrait', sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', url]) }),
+    );
+    const source = required(dialogues(assContent)[0]?.split('{\\rSourceSub}')[1], 'source');
+    expect(source.split('\\N').length).toBeGreaterThan(3);
+    expect(source.replaceAll('\\N', '')).toBe(url);
+  });
+
+  it('rewraps a tall paragraph to keep the largest readable type', async () => {
+    const source = 'W'.repeat(1800);
+    const { assContent } = await buildBilingualSubtitle(
+      input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', source]) }),
+    );
+    const text = required(
+      assContent.split('\n').find((line) => line.startsWith('Dialogue: 1,')),
+      'text',
+    );
+    const size = Number(text.match(/\\rSourceSub\\fs([\d.]+)/)?.[1]);
+    expect(size).toBeGreaterThan(33);
+    expect(size).toBeLessThan(46);
+    expect(text.replaceAll('\\N', '')).toContain(source);
+  });
+
+  it('reduces both sizes only when a tall cue would leave the canvas', async () => {
+    const source = Array.from({ length: 25 }, (_, i) => 'Line ' + i).join('\n');
+    const { assContent } = await buildBilingualSubtitle(
+      input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', source]) }),
+    );
+    const text = assContent.split('\n').find((line) => line.startsWith('Dialogue: 1,'));
+    expect(text).toMatch(/\\pos\(960,[\d.]+\)\\fs[1-5]\d/);
+    expect(text).toMatch(/\\rSourceSub\\fs[1-3]\d/);
+    expect(text).toContain('Line 24');
+    expect(assContent).toMatch(/\\an7\\pos\([\d.]+,0(?:\.\d+)?\)\\bord0/);
+    expect(assContent).not.toContain('\\fsc');
   });
 
   it('titles the script with the video and styles Chinese large white above the smaller pale source line', async () => {
@@ -239,9 +333,7 @@ describe('Bilingual Subtitle translation through the DeepSeek port', () => {
       { phase: 'translating', completedCues: 0, totalCues: 65 },
     ]);
     expect(progress.at(-1)).toEqual({ phase: 'translating', completedCues: 65, totalCues: 65 });
-    expect(dialogues(result.assContent)[64]).toContain(
-      '中文 65\\N{\\fs14}\\h\\N{\\rSourceSub\\blur0.5}Sentence number 65.',
-    );
+    expect(dialogues(result.assContent)[64]).toContain('中文 65\\N{\\rSourceSub}Sentence number 65.');
   });
 
   it('keeps at most three batches in flight at once', async () => {

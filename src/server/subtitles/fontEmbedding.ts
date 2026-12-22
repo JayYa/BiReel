@@ -33,7 +33,7 @@ export async function subsetSubtitleFonts(
   if (rendered.chinese.length > 0) {
     tasks.push(
       subsetFont(fonts.chinese, rendered.chinese, SUBSET_FONT_OPTIONS).then((data) => ({
-        fileName: 'SourceHanSansCN-Medium_0.otf',
+        fileName: 'SourceHanSansCN-Bold_0.otf',
         data,
       })),
     );

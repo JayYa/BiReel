@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SubtitleFontFiles } from './subtitles/index.js';
 
-const CHINESE_FONT_FILE = 'SourceHanSansCN-Medium.otf';
+const CHINESE_FONT_FILE = 'SourceHanSansCN-Bold.otf';
 const SOURCE_FONT_FILE = 'SourceSans3-Medium.otf';
 
 export function resolveSubtitleFontDir(): string {

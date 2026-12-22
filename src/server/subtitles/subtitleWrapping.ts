@@ -4,9 +4,7 @@ interface LineUnit {
   spaceBefore: boolean;
 }
 
-const NARROW_GLYPH_EMS = 0.6;
-const SPACE_EMS = 0.3;
-
+type Measure = (text: string) => number;
 const SENTENCE_BREAK_PENALTY = 0;
 const CLAUSE_BREAK_PENALTY = 4;
 const OPENING_BREAK_PENALTY = 6;
@@ -23,6 +21,7 @@ const CLAUSE_BREAK_PUNCTUATION = new Set(Array.from('，、；：—,;:'));
 const LEADING_PARTICLES = new Set(Array.from('的地得了着过吗呢吧啊呀嘛哦喔么们'));
 const TRAILING_FUNCTION_WORDS = new Set(Array.from('不没很最更太都就也还只再又把被给让对向从在这那每某一第'));
 
+const SOURCE_WORD_SEGMENTER = new Intl.Segmenter('und', { granularity: 'word' });
 const ZH_WORD_SEGMENTER = new Intl.Segmenter('zh-CN', { granularity: 'word' });
 
 function isWideGlyph(char: string): boolean {
@@ -36,18 +35,6 @@ function isWideGlyph(char: string): boolean {
     (code >= 0x2014 && code <= 0x201d) ||
     code === 0x2026
   );
-}
-
-function glyphWidth(char: string): number {
-  return isWideGlyph(char) ? 1 : NARROW_GLYPH_EMS;
-}
-
-function textWidth(text: string): number {
-  let width = 0;
-  for (const char of text) {
-    width += glyphWidth(char);
-  }
-  return width;
 }
 
 function effectiveBreakChar(text: string): string {
@@ -87,13 +74,13 @@ function isPureNarrowNonOpening(segment: string): boolean {
   return segment.length > 0;
 }
 
-function splitIntoUnits(text: string): LineUnit[] {
+function splitIntoUnits(text: string, textWidth: Measure, segmenter: Intl.Segmenter): LineUnit[] {
   const units: LineUnit[] = [];
   let pendingSpace = false;
   let attachNext = false;
   let titleDepth = 0;
 
-  for (const { segment } of ZH_WORD_SEGMENTER.segment(text)) {
+  for (const { segment } of segmenter.segment(text)) {
     if (/^\s+$/.test(segment)) {
       pendingSpace = units.length > 0;
       continue;
@@ -108,12 +95,13 @@ function splitIntoUnits(text: string): LineUnit[] {
       !pendingSpace &&
       (attachNext ||
         isPureClosingPunctuation(segment) ||
+        (/^[([]$/.test(segment) && /[\w)\]]/.test(prevLastChar)) ||
         (isPureNarrowNonOpening(segment) && !isWideGlyph(prevLastChar) && !OPENING_PUNCTUATION.has(prevLastChar)));
 
     if (previous && (joinsInsideTitle || joinsWithoutSpace)) {
       if (pendingSpace) {
         previous.text += ` ${segment}`;
-        previous.width += SPACE_EMS + textWidth(segment);
+        previous.width += textWidth(' ' + segment);
       } else {
         previous.text += segment;
         previous.width += textWidth(segment);
@@ -134,30 +122,7 @@ function splitIntoUnits(text: string): LineUnit[] {
   return units;
 }
 
-function trailingStrippablePunctWidth(text: string): number {
-  const match = text.match(TRAILING_STRIP_PUNCT_RE);
-  if (!match || match[0].length >= text.length) {
-    return 0;
-  }
-  return textWidth(match[0]);
-}
-
-function lineWidth(units: readonly LineUnit[], start: number, end: number): number {
-  let width = 0;
-  for (let index = start; index < end; index += 1) {
-    const unit = units[index];
-    if (unit) {
-      width += unit.width + (index > start && unit.spaceBefore ? SPACE_EMS : 0);
-    }
-  }
-  const lastUnit = units[end - 1];
-  if (lastUnit) {
-    width -= trailingStrippablePunctWidth(lastUnit.text);
-  }
-  return Math.max(0, width);
-}
-
-function breakPenalty(units: readonly LineUnit[], end: number): number {
+function breakPenalty(units: readonly LineUnit[], end: number, chinese: boolean): number {
   const next = units[end];
   if (next === undefined) {
     return 0;
@@ -166,6 +131,7 @@ function breakPenalty(units: readonly LineUnit[], end: number): number {
   const prevText = prev?.text ?? '';
   const breakChar = effectiveBreakChar(prevText);
 
+  if (/[/_?&=#-]$|\\\u2060$/.test(prevText)) return CLAUSE_BREAK_PENALTY;
   if (SENTENCE_END_PUNCTUATION.has(breakChar)) {
     return SENTENCE_BREAK_PENALTY;
   }
@@ -177,55 +143,71 @@ function breakPenalty(units: readonly LineUnit[], end: number): number {
   }
 
   let penalty = next.spaceBefore ? SPACE_BREAK_PENALTY : WORD_BREAK_PENALTY;
-  if (LEADING_PARTICLES.has(firstCharOf(next.text))) {
+  if (chinese && LEADING_PARTICLES.has(firstCharOf(next.text))) {
     penalty += LEADING_PARTICLE_EXTRA_PENALTY;
   }
-  if (TRAILING_FUNCTION_WORDS.has(prevText)) {
+  if (chinese && TRAILING_FUNCTION_WORDS.has(prevText)) {
     penalty += TRAILING_FUNCTION_WORD_EXTRA_PENALTY;
   }
   return penalty;
 }
 
-function bestBreaks(units: readonly LineUnit[], lineCount: number, maxEms: number): number[] | null {
-  const target = lineWidth(units, 0, units.length) / lineCount;
-  const size = units.length;
-  const costs: number[][] = Array.from({ length: lineCount + 1 }, () => Array<number>(size + 1).fill(Infinity));
-  const choices: number[][] = Array.from({ length: lineCount + 1 }, () => Array<number>(size + 1).fill(-1));
-  const firstRow = costs[0];
-  if (firstRow) {
-    firstRow[0] = 0;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function splitOversize(unit: LineUnit, limit: number, measure: Measure): LineUnit[] {
+  if (unit.width <= limit) return [unit];
+  const pieces: LineUnit[] = [];
+  function append(text: string) {
+    pieces.push({ text, width: measure(text), spaceBefore: !pieces.length && unit.spaceBefore });
   }
-  for (let line = 1; line <= lineCount; line += 1) {
-    for (let end = 1; end <= size; end += 1) {
-      for (let start = 0; start < end; start += 1) {
-        const before = costs[line - 1]?.[start] ?? Infinity;
-        const width = lineWidth(units, start, end);
-        if (before === Infinity || (width > maxEms && end - start > 1)) {
-          continue;
-        }
-        const penalty = breakPenalty(units, end);
-        const cost = before + (width - target) ** 2 + penalty;
-        const row = costs[line];
-        if (row && cost < (row[end] ?? Infinity)) {
-          row[end] = cost;
-          const choiceRow = choices[line];
-          if (choiceRow) {
-            choiceRow[end] = start;
-          }
-        }
-      }
+  for (const part of unit.text.split(/(?<=[/._?&=#:;,-]|\\\u2060)/u)) {
+    if (measure(part) <= limit) {
+      append(part);
+      continue;
+    }
+    for (const { segment } of graphemes.segment(part)) {
+      const last = pieces.at(-1);
+      if (segment === '\u2060' && last?.text === '\\') last.text += segment;
+      else append(segment);
     }
   }
-  if ((costs[lineCount]?.[size] ?? Infinity) === Infinity) {
-    return null;
+  return pieces;
+}
+
+function bestBreaks(units: readonly LineUnit[], limit: number, measure: Measure, chinese: boolean) {
+  const counts = [0];
+  const costs = [0];
+  const previous: number[] = [];
+  const space = measure(' ');
+  for (let end = 1; end <= units.length; end++) {
+    let width = 0;
+    let bestCount = Infinity;
+    let bestCost = Infinity;
+    const penalty = breakPenalty(units, end, chinese);
+    for (let start = end - 1; start >= 0; start--) {
+      const unit = units[start];
+      if (!unit) continue;
+      width += unit.width;
+      if (width > limit && start < end - 1) break;
+      const count = (counts[start] ?? Infinity) + 1;
+      const cost = (costs[start] ?? Infinity) + width ** 2 + penalty;
+      if (count < bestCount || (count === bestCount && cost < bestCost)) {
+        previous[end] = start;
+        bestCount = count;
+        bestCost = cost;
+      }
+      if (unit.spaceBefore) width += space;
+    }
+    counts.push(bestCount);
+    costs.push(bestCost);
   }
-  const breaks: number[] = [];
-  let end = size;
-  for (let line = lineCount; line > 0; line -= 1) {
-    breaks.unshift(end);
-    end = choices[line]?.[end] ?? 0;
+  const lines: string[] = [];
+  for (let end = units.length; end > 0;) {
+    const start = previous[end] ?? 0;
+    lines.push(joinUnits(units, start, end));
+    end = start;
   }
-  return breaks;
+  return lines.reverse();
 }
 
 function joinUnits(units: readonly LineUnit[], start: number, end: number): string {
@@ -235,18 +217,12 @@ function joinUnits(units: readonly LineUnit[], start: number, end: number): stri
     .join('');
 }
 
-function breakParagraph(paragraph: string, maxEms: number): string[] {
-  const units = splitIntoUnits(paragraph);
-  if (units.length === 0 || lineWidth(units, 0, units.length) <= maxEms) {
-    return [paragraph];
-  }
-  for (let lineCount = 2; lineCount <= units.length; lineCount += 1) {
-    const breaks = bestBreaks(units, lineCount, maxEms);
-    if (breaks) {
-      return breaks.map((end, index) => joinUnits(units, index === 0 ? 0 : (breaks[index - 1] ?? 0), end));
-    }
-  }
-  return [paragraph];
+function breakParagraph(paragraph: string, limit: number, measure: Measure, chinese: boolean) {
+  if (measure(paragraph) <= limit) return [paragraph];
+  const units = splitIntoUnits(paragraph, measure, chinese ? ZH_WORD_SEGMENTER : SOURCE_WORD_SEGMENTER).flatMap(
+    (unit) => splitOversize(unit, limit, measure),
+  );
+  return bestBreaks(units, limit, measure, chinese);
 }
 
 const TRAILING_STRIP_PUNCT_RE = /[，。、；：,;:]+$/;
@@ -262,11 +238,18 @@ function stripTrailingLinePunctuation(line: string): string {
   return stripped.length > 0 ? stripped : line;
 }
 
-export function breakChineseLines(text: string, maxEms: number): string {
+export function wrapSubtitle(text: string, limit: number, measure: Measure, language: 'chinese' | 'source'): string[] {
+  const chinese = language === 'chinese';
   return text
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .flatMap((paragraph) => breakParagraph(addCjkLatinSpacing(paragraph), maxEms))
-    .map(stripTrailingLinePunctuation)
-    .join('\n');
+    .flatMap((paragraph) => {
+      const lines = breakParagraph(
+        chinese ? stripTrailingLinePunctuation(addCjkLatinSpacing(paragraph)) : paragraph,
+        limit,
+        measure,
+        chinese,
+      );
+      return chinese ? lines.map(stripTrailingLinePunctuation) : lines;
+    });
 }

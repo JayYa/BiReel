@@ -28,13 +28,28 @@ async function bilingualAss(translation: string): Promise<string> {
 }
 
 describe('Bilingual Subtitle embedded fonts', () => {
+  it.each(['truncated', 'zero height'])(
+    'rejects %s font metrics before writing invalid ASS positions',
+    async (fault) => {
+      const request = input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', 'Hello']) });
+      const source = Buffer.from(request.fonts.source);
+      const record = source.indexOf('OS/2');
+      expect(record).toBeGreaterThan(0);
+      if (fault === 'truncated') source.writeUInt32BE(76, record + 12);
+      else source.writeUInt32BE(0, source.readUInt32BE(record + 8) + 74);
+      await expect(buildBilingualSubtitle({ ...request, fonts: { ...request.fonts, source } })).rejects.toThrow(
+        '字幕字体度量数据无效',
+      );
+    },
+  );
+
   it('embeds subset fonts between the styles and the events, named as the styles ask', async () => {
     const ass = await bilingualAss('你好。');
     const sections = ass.split('\n').filter((line) => line.startsWith('['));
     expect(sections).toEqual(['[Script Info]', '[V4+ Styles]', '[Fonts]', '[Events]']);
 
     const fonts = assFontsSection(ass);
-    expect(fonts.map((font) => font.fileName)).toEqual(['SourceHanSansCN-Medium_0.otf', 'SourceSans3-Medium_0.otf']);
+    expect(fonts.map((font) => font.fileName)).toEqual(['SourceHanSansCN-Bold_0.otf', 'SourceSans3-Medium_0.otf']);
     expect(fonts.map((font) => fontFamilyName(font.data))).toEqual([
       styleFontName(ass, 'ZhMain'),
       styleFontName(ass, 'SourceSub'),
@@ -70,7 +85,6 @@ describe('Bilingual Subtitle embedded fonts', () => {
     expect(fontHasCodePoint(data, ' '.codePointAt(0) ?? 0)).toBe(true);
     expect(fontHasCodePoint(data, '｛'.codePointAt(0) ?? 0)).toBe(true);
     expect(fontHasCodePoint(data, '｝'.codePointAt(0) ?? 0)).toBe(true);
-    expect(fontHasCodePoint(data, '\u00a0'.codePointAt(0) ?? 0)).toBe(true);
   });
 });
 
@@ -81,7 +95,7 @@ describe('Subtitle font loader', () => {
 
     expect(second).toBe(first);
     expect(first.chinese.length).toBe(
-      (await fs.stat(path.join(resolveSubtitleFontDir(), 'SourceHanSansCN-Medium.otf'))).size,
+      (await fs.stat(path.join(resolveSubtitleFontDir(), 'SourceHanSansCN-Bold.otf'))).size,
     );
   });
 
@@ -89,7 +103,7 @@ describe('Subtitle font loader', () => {
     const fontDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-fonts-'));
     try {
       const load = createSubtitleFontLoader(fontDir);
-      await expect(load()).rejects.toThrow(`读取字幕字体失败：${path.join(fontDir, 'SourceHanSansCN-Medium.otf')}`);
+      await expect(load()).rejects.toThrow(`读取字幕字体失败：${path.join(fontDir, 'SourceHanSansCN-Bold.otf')}`);
 
       await fs.cp(resolveSubtitleFontDir(), fontDir, { recursive: true });
       await expect(load()).resolves.toHaveProperty('source');

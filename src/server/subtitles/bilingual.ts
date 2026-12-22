@@ -54,6 +54,7 @@ export async function buildBilingualSubtitle(input: BilingualSubtitleInput): Pro
   });
 
   const prepared = prepareBilingualAss(bilingualCues, {
+    fonts: input.fonts,
     title: videoTitle,
     orientation: input.orientation,
   });

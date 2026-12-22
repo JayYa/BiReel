@@ -166,7 +166,7 @@ describe('Bilingual Subtitle ASS rendering', () => {
     ]);
   });
 
-  it('puts one rounded translucent black backplate behind both languages', async () => {
+  it('puts one rounded translucent black Subtitle Backplate behind both languages', async () => {
     const { assContent } = await buildBilingualSubtitle(
       input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', 'Hello']) }),
     );
@@ -175,6 +175,8 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(plate[0]).toContain('\\1c&H000000&\\1a&H40&');
     expect(plate[0]).toContain(' b ');
     expect(assContent).not.toContain('\\blur');
+    expect(assContent).not.toContain('\\fsc');
+    expect(assContent).toContain('\\pos(960,886)}');
   });
 
   it('wraps a long portrait URL without losing characters', async () => {
@@ -196,6 +198,7 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(text).toMatch(/\\pos\(960,[\d.]+\)\\fs[1-5]\d/);
     expect(text).toMatch(/\\rSourceSub\\fs[1-3]\d/);
     expect(text).toContain('Line 24');
+    expect(assContent).toMatch(/\\pos\([\d.]+,0\)\\fscx(8\d\.\d+)\\fscy\1\\/);
   });
 
   it('titles the script with the video and styles Chinese large white above the smaller pale source line', async () => {

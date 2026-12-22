@@ -6,7 +6,7 @@ interface TimedPlate {
 
 const STACK_GAP = 8;
 
-export function positionBackplates<T extends TimedPlate>(plates: readonly T[], bottom: number) {
+export function positionBackplates<T extends TimedPlate>(plates: readonly T[], availableHeight: number) {
   const transitions = plates
     .flatMap((plate) => [
       { time: plate.startMs, plate, enter: true },
@@ -15,13 +15,13 @@ export function positionBackplates<T extends TimedPlate>(plates: readonly T[], b
     .sort((a, b) => a.time - b.time);
   const active = new Set<T>();
   const placed: Array<{ plate: T; offset: number; scale: number }> = [];
-  const latest = new Map<T, { plate: T; offset: number; scale: number }>();
+  const latest = new Map<T, (typeof placed)[number]>();
   let start = 0;
   for (const { time, plate, enter } of transitions) {
     if (time > start && active.size) {
       let height = -STACK_GAP;
       for (const cue of active) height += cue.height + STACK_GAP;
-      const scale = Math.min(1, bottom / height);
+      const scale = Math.min(1, availableHeight / height);
       let offset = 0;
       for (const cue of active) {
         const last = latest.get(cue);

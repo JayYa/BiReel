@@ -28,6 +28,21 @@ async function bilingualAss(translation: string): Promise<string> {
 }
 
 describe('Bilingual Subtitle embedded fonts', () => {
+  it.each(['truncated', 'zero height'])(
+    'rejects %s font metrics before writing invalid ASS positions',
+    async (fault) => {
+      const request = input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', 'Hello']) });
+      const source = Buffer.from(request.fonts.source);
+      const record = source.indexOf('OS/2');
+      expect(record).toBeGreaterThan(0);
+      if (fault === 'truncated') source.writeUInt32BE(76, record + 12);
+      else source.writeUInt32BE(0, source.readUInt32BE(record + 8) + 74);
+      await expect(buildBilingualSubtitle({ ...request, fonts: { ...request.fonts, source } })).rejects.toThrow(
+        '字幕字体度量数据无效',
+      );
+    },
+  );
+
   it('embeds subset fonts between the styles and the events, named as the styles ask', async () => {
     const ass = await bilingualAss('你好。');
     const sections = ass.split('\n').filter((line) => line.startsWith('['));

@@ -21,6 +21,7 @@ const CLAUSE_BREAK_PUNCTUATION = new Set(Array.from('，、；：—,;:'));
 const LEADING_PARTICLES = new Set(Array.from('的地得了着过吗呢吧啊呀嘛哦喔么们'));
 const TRAILING_FUNCTION_WORDS = new Set(Array.from('不没很最更太都就也还只再又把被给让对向从在这那每某一第'));
 
+const SOURCE_WORD_SEGMENTER = new Intl.Segmenter('und', { granularity: 'word' });
 const ZH_WORD_SEGMENTER = new Intl.Segmenter('zh-CN', { granularity: 'word' });
 
 function isWideGlyph(char: string): boolean {
@@ -73,13 +74,13 @@ function isPureNarrowNonOpening(segment: string): boolean {
   return segment.length > 0;
 }
 
-function splitIntoUnits(text: string, textWidth: Measure): LineUnit[] {
+function splitIntoUnits(text: string, textWidth: Measure, segmenter: Intl.Segmenter): LineUnit[] {
   const units: LineUnit[] = [];
   let pendingSpace = false;
   let attachNext = false;
   let titleDepth = 0;
 
-  for (const { segment } of ZH_WORD_SEGMENTER.segment(text)) {
+  for (const { segment } of segmenter.segment(text)) {
     if (/^\s+$/.test(segment)) {
       pendingSpace = units.length > 0;
       continue;
@@ -120,7 +121,7 @@ function splitIntoUnits(text: string, textWidth: Measure): LineUnit[] {
   return units;
 }
 
-function breakPenalty(units: readonly LineUnit[], end: number): number {
+function breakPenalty(units: readonly LineUnit[], end: number, chinese: boolean): number {
   const next = units[end];
   if (next === undefined) {
     return 0;
@@ -140,10 +141,10 @@ function breakPenalty(units: readonly LineUnit[], end: number): number {
   }
 
   let penalty = next.spaceBefore ? SPACE_BREAK_PENALTY : WORD_BREAK_PENALTY;
-  if (LEADING_PARTICLES.has(firstCharOf(next.text))) {
+  if (chinese && LEADING_PARTICLES.has(firstCharOf(next.text))) {
     penalty += LEADING_PARTICLE_EXTRA_PENALTY;
   }
-  if (TRAILING_FUNCTION_WORDS.has(prevText)) {
+  if (chinese && TRAILING_FUNCTION_WORDS.has(prevText)) {
     penalty += TRAILING_FUNCTION_WORD_EXTRA_PENALTY;
   }
   return penalty;
@@ -172,7 +173,7 @@ function splitOversize(unit: LineUnit, limit: number, measure: Measure): LineUni
   return pieces;
 }
 
-function bestBreaks(units: readonly LineUnit[], limit: number, measure: Measure) {
+function bestBreaks(units: readonly LineUnit[], limit: number, measure: Measure, chinese: boolean) {
   const counts = [0];
   const costs = [0];
   const previous: number[] = [];
@@ -181,7 +182,7 @@ function bestBreaks(units: readonly LineUnit[], limit: number, measure: Measure)
     let width = 0;
     let bestCount = Infinity;
     let bestCost = Infinity;
-    const penalty = breakPenalty(units, end);
+    const penalty = breakPenalty(units, end, chinese);
     for (let start = end - 1; start >= 0; start--) {
       const unit = units[start];
       if (!unit) continue;
@@ -215,10 +216,12 @@ function joinUnits(units: readonly LineUnit[], start: number, end: number): stri
     .join('');
 }
 
-function breakParagraph(paragraph: string, limit: number, measure: Measure) {
+function breakParagraph(paragraph: string, limit: number, measure: Measure, chinese: boolean) {
   if (measure(paragraph) <= limit) return [paragraph];
-  const units = splitIntoUnits(paragraph, measure).flatMap((unit) => splitOversize(unit, limit, measure));
-  return bestBreaks(units, limit, measure);
+  const units = splitIntoUnits(paragraph, measure, chinese ? ZH_WORD_SEGMENTER : SOURCE_WORD_SEGMENTER).flatMap(
+    (unit) => splitOversize(unit, limit, measure),
+  );
+  return bestBreaks(units, limit, measure, chinese);
 }
 
 const TRAILING_STRIP_PUNCT_RE = /[，。、；：,;:]+$/;
@@ -244,6 +247,7 @@ export function wrapSubtitle(text: string, limit: number, measure: Measure, lang
         chinese ? stripTrailingLinePunctuation(addCjkLatinSpacing(paragraph)) : paragraph,
         limit,
         measure,
+        chinese,
       );
       return chinese ? lines.map(stripTrailingLinePunctuation) : lines;
     });

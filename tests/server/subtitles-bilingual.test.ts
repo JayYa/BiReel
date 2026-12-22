@@ -179,6 +179,43 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(assContent).toContain('\\pos(960,886)}');
   });
 
+  it('ignores overlaps that disappear at ASS timestamp precision', async () => {
+    const { assContent } = await buildBilingualSubtitle(
+      input({
+        sourceSubtitle: srt(['00:00:01,000', '00:00:02,004', 'First'], ['00:00:02,002', '00:00:04,000', 'Second']),
+      }),
+    );
+    expect(assContent).not.toContain('0:00:02.00,0:00:02.00');
+    expect(dialogues(assContent)).toHaveLength(2);
+  });
+
+  async function portraitSource(text: string) {
+    const { assContent } = await buildBilingualSubtitle(
+      input({ orientation: 'portrait', sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', text]) }),
+    );
+    return required(dialogues(assContent)[0]?.split('{\\rSourceSub}')[1], 'source').split('\\N');
+  }
+
+  it('keeps calls and subscripts intact when they fit a line', async () => {
+    for (const token of ['console.log(result)', 'arr[0]']) {
+      const lines = await portraitSource(
+        'You can call ' + token + ' right now to inspect all the output values clearly',
+      );
+      expect(lines.some((line) => line.includes(token))).toBe(true);
+    }
+  });
+  it('breaks code and paths at separators and balances long unbroken runs', async () => {
+    const chain = 'window.navigator.clipboard.writeText.prototype.constructor.toString.call';
+    const path = 'C:\\Users\\Developer\\Projects\\BiReel\\Subtitles\\Renderer\\VeryLongDirectoryName\\file.ts';
+    expect((await portraitSource(chain))[0]).toMatch(/\.$/);
+    const parts = await portraitSource(path);
+    expect(parts[0]).toMatch(/\\\u2060$/);
+    expect(parts.join('').replaceAll('\u2060', '')).toBe(path);
+    const word = await portraitSource('abcdefghij'.repeat(6));
+    expect(word).toHaveLength(2);
+    expect(Math.abs(required(word[0], 'first').length - required(word[1], 'second').length)).toBeLessThan(5);
+  });
+
   it('wraps a long portrait URL without losing characters', async () => {
     const url = 'https://example.com/' + 'W'.repeat(90);
     const { assContent } = await buildBilingualSubtitle(
@@ -187,6 +224,21 @@ describe('Bilingual Subtitle ASS rendering', () => {
     const source = required(dialogues(assContent)[0]?.split('{\\rSourceSub}')[1], 'source');
     expect(source.split('\\N').length).toBeGreaterThan(3);
     expect(source.replaceAll('\\N', '')).toBe(url);
+  });
+
+  it('rewraps a tall paragraph to keep the largest readable type', async () => {
+    const source = 'W'.repeat(1800);
+    const { assContent } = await buildBilingualSubtitle(
+      input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', source]) }),
+    );
+    const text = required(
+      assContent.split('\n').find((line) => line.startsWith('Dialogue: 1,')),
+      'text',
+    );
+    const size = Number(text.match(/\\rSourceSub\\fs([\d.]+)/)?.[1]);
+    expect(size).toBeGreaterThan(33);
+    expect(size).toBeLessThan(46);
+    expect(text.replaceAll('\\N', '')).toContain(source);
   });
 
   it('reduces both sizes only when a tall cue would leave the canvas', async () => {
@@ -198,7 +250,8 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(text).toMatch(/\\pos\(960,[\d.]+\)\\fs[1-5]\d/);
     expect(text).toMatch(/\\rSourceSub\\fs[1-3]\d/);
     expect(text).toContain('Line 24');
-    expect(assContent).toMatch(/\\pos\([\d.]+,0\)\\fscx(8\d\.\d+)\\fscy\1\\/);
+    expect(assContent).toMatch(/\\an7\\pos\([\d.]+,0(?:\.\d+)?\)\\bord0/);
+    expect(assContent).not.toContain('\\fsc');
   });
 
   it('titles the script with the video and styles Chinese large white above the smaller pale source line', async () => {

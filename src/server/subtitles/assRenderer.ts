@@ -19,9 +19,7 @@ export interface PreparedBilingualAss {
   sourceRenderedText: string;
 }
 
-function formatAssTimestamp(ms: number): string {
-  const clamped = Math.max(0, ms);
-  const totalCentis = Math.round(clamped / 10);
+function formatAssTimestamp(totalCentis: number): string {
   const centis = totalCentis % 100;
   const totalSeconds = Math.floor(totalCentis / 100);
   const seconds = totalSeconds % 60;
@@ -129,11 +127,11 @@ function formatBackplateDrawing(width: number, height: number) {
   const control = Math.round(radius * 0.552285);
   const inset = radius - control;
   const right = width - radius;
-  const bottom = height - radius;
+  const bottom = assNumber(height - radius);
   return [
     `m ${radius} 0 l ${right} 0 b ${right + control} 0 ${width} ${inset} ${width} ${radius}`,
-    `l ${width} ${bottom} b ${width} ${bottom + control} ${right + control} ${height} ${right} ${height}`,
-    `l ${radius} ${height} b ${inset} ${height} 0 ${bottom + control} 0 ${bottom}`,
+    `l ${width} ${bottom} b ${width} ${assNumber(bottom + control)} ${right + control} ${height} ${right} ${height}`,
+    `l ${radius} ${height} b ${inset} ${height} 0 ${assNumber(bottom + control)} 0 ${bottom}`,
     `l 0 ${radius} b 0 ${inset} ${inset} 0 ${radius} 0`,
   ].join(' ');
 }
@@ -181,8 +179,6 @@ export function prepareBilingualAss(
   const sourceMeasure = createSubtitleTextMeasurer(options.fonts.source);
   const maxWidth = profile.playResX * 0.9;
   const maxTextWidth = maxWidth - 2 * PADDING_X;
-  const preferredChineseCharacters = (profile.playResX - 2 * profile.zhMain.marginLR) / profile.zhMain.fontSize;
-  const zhLimit = Math.min(maxTextWidth / profile.zhMain.fontSize, zhMeasure('\u4e2d') * preferredChineseCharacters);
 
   const headerLines: string[] = [
     '[Script Info]',
@@ -212,45 +208,51 @@ export function prepareBilingualAss(
   const sourceChunks: string[] = [];
 
   const plates = cues.map((cue) => {
-    const zhLines = wrapSubtitle(escapeAssText(cue.translation), zhLimit, zhMeasure, 'chinese');
-    const sourceLines = wrapSubtitle(
-      escapeAssText(cue.text),
-      maxTextWidth / profile.sourceSub.fontSize,
-      sourceMeasure,
-      'source',
-    );
-    chineseChunks.push(...zhLines);
-    sourceChunks.push(...sourceLines);
-    const textWidth = Math.max(
-      maxLineWidth(zhLines, zhMeasure, profile.zhMain.fontSize),
-      maxLineWidth(sourceLines, sourceMeasure, profile.sourceSub.fontSize),
-    );
-    const width = Math.min(maxWidth, Math.ceil(textWidth) + PADDING_X * 2);
-    const height =
-      PADDING_Y * 2 +
-      zhLines.length * profile.zhMain.fontSize +
-      sourceLines.length * profile.sourceSub.fontSize +
-      profile.separatorFontSize;
-    return { startMs: cue.startMs, endMs: cue.endMs, width, height, zhLines, sourceLines };
+    const chinese = escapeAssText(cue.translation);
+    const source = escapeAssText(cue.text);
+    function layoutAt(scale: number) {
+      const zhSize = assNumber(profile.zhMain.fontSize * scale);
+      const sourceSize = assNumber(profile.sourceSub.fontSize * scale);
+      const zhLines = wrapSubtitle(chinese, maxTextWidth / zhSize, zhMeasure, 'chinese');
+      const sourceLines = wrapSubtitle(source, maxTextWidth / sourceSize, sourceMeasure, 'source');
+      const textWidth = Math.max(
+        maxLineWidth(zhLines, zhMeasure, zhSize),
+        maxLineWidth(sourceLines, sourceMeasure, sourceSize),
+      );
+      const width = Math.min(maxWidth, Math.ceil(textWidth) + PADDING_X * 2);
+      const height = assNumber(
+        PADDING_Y * 2 + zhLines.length * zhSize + sourceLines.length * sourceSize + profile.separatorFontSize,
+      );
+      return { width, height, zhLines, sourceLines };
+    }
+    const full = layoutAt(1);
+    return {
+      startCentis: Math.max(0, Math.round(cue.startMs / 10)),
+      endCentis: Math.max(0, Math.round(cue.endMs / 10)),
+      layout: (scale: number) => (scale === 1 ? full : layoutAt(scale)),
+    };
   });
   const bottom = profile.playResY - profile.zhMain.marginV;
   const x = profile.playResX / 2;
-  for (const { plate, offset, scale } of positionBackplates(plates, bottom)) {
+  for (const { plate, offset, scale, drawingScale: frameScale } of positionBackplates(plates, bottom)) {
     const { zhLines, sourceLines, width, height } = plate;
-    const y = Math.max(0, bottom - (offset + height) * scale);
-    const timing = `${formatAssTimestamp(plate.startMs)},${formatAssTimestamp(plate.endMs)},ZhMain,,0,0,0,,`;
+    chineseChunks.push(...zhLines);
+    sourceChunks.push(...sourceLines);
+    const y = Math.max(0, bottom - (offset + height) * frameScale);
+    const timing = `${formatAssTimestamp(plate.startCentis)},${formatAssTimestamp(plate.endCentis)},ZhMain,,0,0,0,,`;
     const resize = (size: number) => (scale === 1 ? '' : `\\fs${assNumber(size * scale)}`);
-    const drawingScale = scale === 1 ? '' : `\\fscx${assNumber(scale * 100)}\\fscy${assNumber(scale * 100)}`;
-    const separator = `\\N{\\fs${assNumber(profile.separatorFontSize * scale)}}\\h\\N{\\rSourceSub${resize(profile.sourceSub.fontSize)}}`;
-    const plateTags = `\\an7\\pos(${assNumber(x - (width * scale) / 2)},${assNumber(y)})${drawingScale}\\bord0\\shad0\\1c&H000000&\\1a&H40&\\p1`;
-    const textTags = `\\an8\\pos(${x},${assNumber(y + PADDING_Y * scale)})${resize(profile.zhMain.fontSize)}`;
+    const drawingScale =
+      frameScale === 1 ? '' : `\\fscx${assNumber(frameScale * 100)}\\fscy${assNumber(frameScale * 100)}`;
+    const separator = `\\N{\\fs${assNumber(profile.separatorFontSize * frameScale)}}\\h\\N{\\rSourceSub${resize(profile.sourceSub.fontSize)}}`;
+    const plateTags = `\\an7\\pos(${assNumber(x - (width * frameScale) / 2)},${assNumber(y)})${drawingScale}\\bord0\\shad0\\1c&H000000&\\1a&H40&\\p1`;
+    const textTags = `\\an8\\pos(${x},${assNumber(y + PADDING_Y * frameScale)})${resize(profile.zhMain.fontSize)}`;
     dialogueLines.push(
       `Dialogue: 0,${timing}{${plateTags}}${formatBackplateDrawing(width, height)}`,
       `Dialogue: 1,${timing}{${textTags}}${zhLines.join('\\N')}${separator}${sourceLines.join('\\N')}`,
     );
   }
 
-  if (cues.length > 0) {
+  if (chineseChunks.length > 0) {
     chineseChunks.push(ASS_NON_BREAKING_SPACE);
   }
 

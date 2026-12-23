@@ -104,7 +104,7 @@ it('retains the previous Exported Video when encoding produces an empty file', a
   await fs.writeFile(target, 'old');
   await expect(
     folder.publishExport(request, async ({ tempVideoPath }) => fs.writeFile(tempVideoPath, '')),
-  ).rejects.toThrow();
+  ).rejects.toThrow('编码未生成有效的导出视频。');
   expect(await fs.readFile(target, 'utf8')).toBe('old');
 });
 

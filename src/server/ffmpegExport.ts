@@ -1,11 +1,9 @@
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import type { JobDownloadProgress } from '../shared/types.js';
+import type { JobExportProgress } from '../shared/types.js';
 import { isRecord } from '../shared/guards.js';
 import { resolveManagedBinary } from './environmentCheck/index.js';
 import { terminateTree, type HostPlatform } from './hostPlatform.js';
-
-type Progress = Pick<JobDownloadProgress, 'percent' | 'speedText' | 'etaText'>;
 
 async function probe(host: HostPlatform, binary: string, input: string, signal: AbortSignal) {
   let info: string;
@@ -47,7 +45,7 @@ interface ExportOptions {
   sourceVideoPath: string;
   durationSeconds: number | null;
   signal: AbortSignal;
-  report: (progress: Progress) => void;
+  report: (progress: JobExportProgress) => void;
   assPath: string | null;
   outputPath: string;
 }
@@ -63,7 +61,7 @@ export async function exportVideo({
   outputPath,
 }: ExportOptions) {
   if (subtitle !== null && (!subtitle || path.resolve(subtitle) !== subtitle || path.dirname(subtitle) !== videoFolder))
-    throw Error('视频或字幕路径无效。');
+    throw Error('字幕路径无效。');
   const binary = await resolveManagedBinary(host, 'ffmpeg', customPath);
   const streamInfo = await probe(host, binary, sourceVideoPath, signal);
   const duration = streamInfo.duration || durationSeconds;

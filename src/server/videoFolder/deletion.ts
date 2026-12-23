@@ -62,7 +62,7 @@ function resolveSafeTarget(folderPath: string, options: RemoveOptions, context: 
   return resolved;
 }
 
-export function deleteFailed(err: unknown): VideoFolderError {
+function deleteFailed(err: unknown): VideoFolderError {
   return new VideoFolderError(
     'DELETE_FILES_FAILED',
     `删除本地文件夹失败：${err instanceof Error ? err.message : String(err)}`,

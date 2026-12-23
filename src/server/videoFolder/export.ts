@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { rmRetryingLocks } from './files.js';
 import { isErrnoCode, isWindowsLockError } from '../errno.js';
-import { unsafe, deleteFailed, VideoFolderError, isSameVideoFolderPath } from './deletion.js';
+import { unsafe, VideoFolderError, isSameVideoFolderPath } from './deletion.js';
 import { safeVideoIdOf, type FolderPaths } from './naming.js';
 
 async function validFolder(dir: string) {
@@ -13,6 +13,10 @@ async function validFolder(dir: string) {
 }
 async function validInput(paths: FolderPaths, file: string | null) {
   if (!file || path.dirname(file) !== paths.videoFolder || isSameVideoFolderPath(file, paths.exportVideo)) return false;
+  return isNonemptyRegularFile(file);
+}
+
+async function isNonemptyRegularFile(file: string) {
   try {
     const stat = await fs.lstat(file);
     return stat.isFile() && stat.size > 0;
@@ -36,8 +40,8 @@ export interface ExportRequest {
   signal: AbortSignal;
   subtitle:
     | null
-    | { kind: 'bilingual'; path: string | null }
-    | { kind: 'chinese'; path: string | null; renderAss: (srt: string) => Promise<string> };
+    | { kind: 'bilingual'; path: string }
+    | { kind: 'chinese'; path: string; renderAss: (srt: string) => Promise<string> };
 }
 export type EncodeVideo = (input: { tempVideoPath: string; assPath: string | null }) => Promise<void>;
 async function safeExportTarget(paths: FolderPaths, videoId: string) {
@@ -58,7 +62,11 @@ export async function removeExportedVideo(paths: FolderPaths, videoId: string) {
     await rmRetryingLocks(await safeExportTarget(paths, videoId), false);
   } catch (error) {
     if (error instanceof VideoFolderError) throw error;
-    if (!isErrnoCode(error, 'ENOENT')) throw deleteFailed(error);
+    if (!isErrnoCode(error, 'ENOENT'))
+      throw new VideoFolderError(
+        'DELETE_FILES_FAILED',
+        '删除导出视频失败：' + (error instanceof Error ? error.message : String(error)),
+      );
   }
 }
 
@@ -113,7 +121,7 @@ export async function publishExport(
       await withTemporaryAss(paths, content, signal, burn);
     } else await burn(subtitle?.path ?? null);
     signal.throwIfAborted();
-    if (!(await validInput(paths, temp))) throw unsafe('导出视频文件无效，已阻止替换。');
+    if (!(await isNonemptyRegularFile(temp))) throw Error('编码未生成有效的导出视频。');
     for (let attempt = 1; ; attempt++) {
       signal.throwIfAborted();
       try {

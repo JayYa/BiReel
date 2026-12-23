@@ -1,5 +1,6 @@
 import {
   beginExportTransition,
+  exportSubtitle,
   exportOutcomeTransition,
   exportProgressTransition,
   type ExportOutcome,
@@ -21,15 +22,18 @@ export function exportStageDefinition(
     transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
     work: async (job, handle) => {
       const folder = videoFolders.at(job.output);
-      const { videoFolder, videoFilePath: sourceVideoPath, chineseSubtitlePath, bilingualSubtitlePath } = job.output;
+      const { videoFolder, videoFilePath: sourceVideoPath } = job.output;
       if (!sourceVideoPath) throw Error('未找到源视频。');
       const renderAss = async (srt: string) =>
         renderChineseAss(srt, { fonts: await loadSubtitleFonts(), title: job.title, orientation: job.orientation });
-      const subtitle = !job.subtitleTrack
+      const subtitlePath = exportSubtitle(job);
+      if (job.subtitleTrack && !subtitlePath)
+        throw Error(job.subtitleTrack.isChinese ? '未找到中文字幕。' : '未找到双语字幕。');
+      const subtitle = !subtitlePath
         ? null
-        : job.subtitleTrack.isChinese
-          ? { kind: 'chinese' as const, path: chineseSubtitlePath, renderAss }
-          : { kind: 'bilingual' as const, path: bilingualSubtitlePath };
+        : job.subtitleTrack?.isChinese
+          ? { kind: 'chinese' as const, path: subtitlePath, renderAss }
+          : { kind: 'bilingual' as const, path: subtitlePath };
       const { signal } = handle;
       const customPath = (await settingsStore.getConfig()).binaries.ffmpegPath;
       const exportVideoPath = await folder.publishExport(

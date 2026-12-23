@@ -246,6 +246,8 @@ export const JOB_STATUSES = [
 
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
+export type JobExportProgress = Pick<JobDownloadProgress, 'percent' | 'speedText' | 'etaText'>;
+
 export interface JobDownloadProgress {
   percent: number | null;
   speedText: string | null;
@@ -292,7 +294,7 @@ export interface Job {
   subtitleTrack: SubtitleTrack | null;
   status: JobStatus;
   downloadProgress: JobDownloadProgress;
-  exportProgress: Pick<JobDownloadProgress, 'percent' | 'speedText' | 'etaText'> | null;
+  exportProgress: JobExportProgress | null;
   translationProgress: JobTranslationProgress | null;
   output: JobOutputFiles;
   errorMessage: string | null;

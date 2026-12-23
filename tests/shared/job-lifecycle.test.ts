@@ -70,6 +70,47 @@ function sibling(status: JobStatus) {
   return job;
 }
 describe('Job lifecycle', () => {
+  it.each([
+    ['completed', 'queued_export'],
+    ['downloading', 'queued_translation'],
+  ] as const)('preserves sibling exports from %s to %s', (from, to) => {
+    const job = makeJob(from);
+    const other = sibling('completed');
+    other.output.exportVideoPath = 'export.mp4';
+    const next = makeJob(to);
+    expect(coordinateVideoFolders([job, other], job, next, sameFolder)).toEqual({
+      ok: true,
+      job: next,
+      invalidatedJobs: [],
+      foldersWithStaleExports: [],
+    });
+    expect(other.output.exportVideoPath).toBe('export.mp4');
+  });
+  it('invalidates sibling exports when retrying translation', () => {
+    const job = makeJob('translation_failed');
+    const other = sibling('completed');
+    other.output.exportVideoPath = 'export.mp4';
+    const next = makeJob('queued_translation');
+    expect(coordinateVideoFolders([job, other], job, next, sameFolder)).toMatchObject({
+      ok: true,
+      invalidatedJobs: [{ id: 'other', output: { exportVideoPath: null } }],
+      foldersWithStaleExports: [next.output],
+    });
+  });
+  it('cleans only the new Video Folder when a queued download relocates', () => {
+    const job = makeJob('queued_download');
+    job.output.videoFolder = '/old';
+    const old = sibling('completed');
+    old.output.videoFolder = '/OLD';
+    old.output.exportVideoPath = '/old/export.mp4';
+    const next = makeJob('downloading');
+    expect(coordinateVideoFolders([job, old], job, next, sameFolder)).toEqual({
+      ok: true,
+      job: next,
+      invalidatedJobs: [],
+      foldersWithStaleExports: [next.output],
+    });
+  });
   it('protects a Video Folder during deletion only while a sibling Job is active', () => {
     const job = makeJob('completed');
     const remove = (other: Job) => deleteTransition(job, videoFolderDeletionFacts([job, other], job, sameFolder));

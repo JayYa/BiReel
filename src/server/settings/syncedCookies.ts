@@ -6,7 +6,7 @@ import { COMPANION_EXTENSION_ORIGIN } from '../companionExtension.js';
 import type { Clock } from '../clock.js';
 import { CodedError } from '../codedError.js';
 import { isoNow } from '../clock.js';
-import { ensurePrivateDir, type PrivateFileModes } from '../filePermissions.js';
+import { ensurePrivateDir, type PrivateFileModes } from './filePermissions.js';
 import { atomicWriteText } from '../atomicWrite.js';
 
 export interface PushedCookie {

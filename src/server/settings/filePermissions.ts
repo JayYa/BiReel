@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import type { HostPlatform } from './hostPlatform.js';
+import type { HostPlatform } from '../hostPlatform.js';
 
 export interface PrivateFileModes {
   file: number;

@@ -18,8 +18,12 @@ import {
 } from '../../shared/jobLifecycle.js';
 import type { DownloadSelection, Job } from '../../shared/types.js';
 
+import { enqueueExportTransition } from '../../shared/exportLifecycle.js';
+import { reject } from '../../shared/jobTransition.js';
+import { hasAssFilter, probeFfmpeg } from '../environmentCheck/index.js';
+import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured, type Settings } from '../settings/index.js';
-import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
+import { hasNonemptyFile, isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
 
 export type ConfigReader = Pick<Settings, 'getConfig'>;
 
@@ -28,6 +32,7 @@ export type GatheredTransition = (current: Job) => JobTransition;
 export type GatheredStageTransition = (current: Job) => StageTransition | JobChangedRejection;
 
 export interface JobPreconditionsOptions {
+  hostPlatform: HostPlatform;
   settingsStore: ConfigReader;
   videoFolders: VideoFolders;
   jobs: { list(): Promise<Job[]> };
@@ -38,6 +43,7 @@ export type GatheredDeletion =
   | { deleteFiles: true; transition: GatheredTransition; defaultDownloadDir: string };
 
 export interface JobPreconditions {
+  exportJob(job: Job, revision: unknown): Promise<GatheredTransition>;
   startDownload(job: Job, selection: DownloadSelection): Promise<GatheredTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
   beginDownload(job: Job): Promise<GatheredStageTransition>;
@@ -48,7 +54,7 @@ export interface JobPreconditions {
 }
 
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
-  const { settingsStore, videoFolders, jobs } = options;
+  const { settingsStore, videoFolders, jobs, hostPlatform } = options;
 
   const videoFolderInUseByOtherActiveJob = async (job: Job): Promise<boolean> => {
     const folder = job.output.videoFolder.trim();
@@ -83,6 +89,23 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   };
 
   return {
+    exportJob: async (job, revision) => {
+      const initial = enqueueExportTransition(job, revision);
+      if (!initial.ok) return () => initial;
+      const fail = (message: string) => unlessJobChanged(job, () => reject('EXPORT_NOT_APPLICABLE', message));
+      if (!(await hasNonemptyFile(job.output.videoFilePath))) return fail('未找到源视频，请重新下载。');
+      if (job.subtitleTrack) {
+        const chinese = job.subtitleTrack.isChinese;
+        if (!(await hasNonemptyFile(chinese ? job.output.chineseSubtitlePath : job.output.bilingualSubtitlePath)))
+          return fail(chinese ? '未找到中文字幕（.srt），请重新下载。' : '未找到双语字幕（.ass），请重新翻译。');
+      }
+      const config = await settingsStore.getConfig();
+      const ffmpeg = await probeFfmpeg(hostPlatform, config.binaries.ffmpegPath);
+      if (!ffmpeg.available) return fail('请安装 ffmpeg 或在设置中检查可执行文件路径。');
+      if (job.subtitleTrack && !(await hasAssFilter(hostPlatform, ffmpeg.resolvedPath)))
+        return fail('无法烧录字幕，请安装支持 ass 滤镜（libass）的 ffmpeg。');
+      return (current) => enqueueExportTransition(current, revision);
+    },
     startDownload: async (job, selection) => {
       const facts = await gatherDownloadFacts();
       return unlessJobChanged(job, (current) =>

@@ -176,12 +176,12 @@ export async function readSourceSubtitle(sourceSubtitlePath: string | null): Pro
   }
 }
 
-export async function hasSourceSubtitle(sourceSubtitlePath: string | null): Promise<boolean> {
-  if (!sourceSubtitlePath) {
+export async function hasNonemptyFile(filePath: string | null): Promise<boolean> {
+  if (!filePath) {
     return false;
   }
   try {
-    const stat = await fs.stat(sourceSubtitlePath);
+    const stat = await fs.stat(filePath);
     return stat.isFile() && stat.size > 0;
   } catch {
     return false;

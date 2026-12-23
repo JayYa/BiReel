@@ -33,6 +33,11 @@ export function EnvironmentCheckBadge({ environmentCheck, settings, onOpenSettin
           <ul>
             <BinaryItem name="yt-dlp" binary={environmentCheck.ytDlp} />
             <BinaryItem name="ffmpeg" binary={environmentCheck.ffmpeg} />
+            {environmentCheck.ffmpeg.available && !environmentCheck.ffmpeg.assFilter && (
+              <CheckItem name="libass" ok={false}>
+                仅影响字幕烧录
+              </CheckItem>
+            )}
             <CheckItem name="DeepSeek" ok={environmentCheck.deepseek.configured}>
               {environmentCheck.deepseek.configured ? environmentCheck.deepseek.model : '仅影响非中文字幕翻译'}
             </CheckItem>

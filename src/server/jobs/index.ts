@@ -10,7 +10,6 @@ import type {
 } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
 import {
-  enqueueExportTransition,
   beginExportTransition,
   exportOutcomeTransition,
   exportProgressTransition,
@@ -84,7 +83,12 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     hostPlatform: { clock },
   } = options;
   const jobLedger = new JobLedger(options.dataDir, clock);
-  const preconditions = createJobPreconditions({ settingsStore, videoFolders, jobs: jobLedger });
+  const preconditions = createJobPreconditions({
+    hostPlatform: options.hostPlatform,
+    settingsStore,
+    videoFolders,
+    jobs: jobLedger,
+  });
   const cancelling = new Map<string, number>();
   const inspectionStops = new Map<string, Promise<void>>();
   const heldHandOffs = new Set<string>();
@@ -275,11 +279,11 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       ),
     async exportJob(jobId, input) {
       const revision = isRecord(input) ? input.revision : undefined;
-      const job = appliedJob(
-        await jobLedger.transition(jobId, (current) => enqueueExportTransition(current, revision)),
+      return submit(
+        jobId,
+        (job) => preconditions.exportJob(job, revision),
+        (id) => exportStage.enqueue(id),
       );
-      exportStage.enqueue(jobId);
-      return job;
     },
     retryTranslationJob: (jobId) =>
       submit(

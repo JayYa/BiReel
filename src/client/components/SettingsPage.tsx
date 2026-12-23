@@ -25,6 +25,7 @@ function toolsConclusion(check: EnvironmentCheckResult | null): CheckConclusion 
   ];
   const missing = tools.filter(({ tool }) => !tool.available).map(({ name }) => name);
   if (missing.length > 0) return { state: 'failed', summary: `缺少 ${missing.join('、')}` };
+  if (!check.ffmpeg.assFilter) return { state: 'warn', summary: '缺少 libass，无法烧录字幕' };
   const outdated = tools.filter(({ tool }) => tool.outdated).map(({ name }) => name);
   if (outdated.length > 0) return { state: 'warn', summary: `${outdated.join('、')} 可更新` };
   return {

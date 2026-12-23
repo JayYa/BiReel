@@ -7,7 +7,7 @@ import { receiveDownload, type DownloadRun, type ReceivedDownload } from './down
 import {
   cleanupPartials,
   folderExists,
-  hasSourceSubtitle,
+  hasNonemptyFile,
   prepareDownloadRoot,
   readSourceSubtitle,
   readChineseSubtitle,
@@ -17,7 +17,7 @@ import {
 import { locateVideoFolder, pathsOf, type VideoIdentity } from './naming.js';
 
 export { isSameVideoFolderPath, type RemoveOptions } from './deletion.js';
-export { SourceSubtitleMissingError } from './files.js';
+export { hasNonemptyFile, SourceSubtitleMissingError } from './files.js';
 export type { DownloadRun, ReceivedDownload } from './download.js';
 export type { VideoIdentity } from './naming.js';
 
@@ -62,7 +62,7 @@ export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
         readSourceSubtitle: () => readSourceSubtitle(location.sourceSubtitlePath),
         readChineseSubtitle: (file, signal) => readChineseSubtitle(paths, file, signal),
         withTemporaryAss: (content, signal, burn) => withTemporaryAss(paths, content, signal, burn),
-        hasSourceSubtitle: () => hasSourceSubtitle(location.sourceSubtitlePath),
+        hasSourceSubtitle: () => hasNonemptyFile(location.sourceSubtitlePath),
         exists: () => folderExists(paths),
         remove: (removeOptions) => removeVideoFolder(paths, removeOptions, deletion),
       };

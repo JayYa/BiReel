@@ -159,6 +159,19 @@ describe('BiReel React UI integration (against real backend)', () => {
     expect(screen.getByText('Silent Nature Footage')).toBeVisible();
   });
 
+  it('warns about missing libass without blocking inspection', async () => {
+    const user = userEvent.setup();
+    const backend = await createTestApp({ binaries: { filters: async () => ' ... scale V->V' } });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    await screen.findByRole('button', { name: '翻译未配置' });
+    expect(screen.queryByText(/缺少必要依赖/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: '设置' }));
+    await screen.findByText('缺少 libass，无法烧录字幕');
+    await expandSettingsChecklist(user);
+    expect(await screen.findByText(/请安装支持 ass 滤镜（libass）的 ffmpeg/)).toBeVisible();
+  });
+
   it('switches between 工作台 and 设置, shows missing ffmpeg guidance, picks folder, tests DeepSeek, and persists settings across reload', async () => {
     const user = userEvent.setup();
     const stub = await createDeepSeekStubServer();

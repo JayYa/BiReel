@@ -159,7 +159,7 @@ export function makeEnvironmentCheck(ytDlpVersion = '2026.01.01'): EnvironmentCh
     status: 'ready',
     platform: 'linux',
     ytDlp: makeToolCheck(ytDlpVersion),
-    ffmpeg: makeToolCheck('7.0'),
+    ffmpeg: { ...makeToolCheck('7.0'), assFilter: true },
     deepseek: { configured: true, model: 'deepseek-flash' },
   };
 }

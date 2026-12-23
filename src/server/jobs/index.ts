@@ -218,6 +218,10 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       if (!precheck.ok) {
         throw new JobLifecycleError(precheck);
       }
+      if (current.status === 'queued_export' || current.status === 'exporting') {
+        await exportStage.cancel(jobId);
+        return { kind: 'cancelled', job: appliedJob(await jobLedger.transition(jobId, cancelTransition)) };
+      }
       cancelling.set(jobId, (cancelling.get(jobId) ?? 0) + 1);
       let written: JobLedgerWrite<JobCommandRejection> | null = null;
       try {

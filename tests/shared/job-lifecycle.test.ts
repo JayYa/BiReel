@@ -9,6 +9,7 @@ import {
   inspectionOutcomeTransition,
   cancelInspectionTransition,
   cancelTransition,
+  interruptedRecoveryTransition,
   deleteTransition,
   isActiveJob,
 } from '../../src/shared/jobLifecycle.js';
@@ -105,6 +106,31 @@ describe('Job lifecycle', () => {
       job: { status: 'inspection_failed', errorMessage: 'failed' },
     });
   });
+  it.each(['queued_export', 'exporting'] as const)(
+    'preserves completed work on cancellation or interruption of %s',
+    (status) => {
+      const job = makeJob(status);
+      job.completedAt = '2026-01-01T00:00:00Z';
+      job.output.videoFilePath = 'video.mp4';
+      job.output.exportVideoPath = '/downloads/old.export.mp4';
+      job.output.bilingualSubtitlePath = '/downloads/video.ass';
+      job.subtitleTrack = makeEnglishTrack();
+      const preserved = { completedAt: job.completedAt, output: job.output, exportProgress: null };
+      expect(cancelTransition(job)).toMatchObject({ ok: true, job: { ...preserved, status: 'completed' } });
+      const recovered = interruptedRecoveryTransition(job);
+      expect(recovered).toMatchObject({
+        ...preserved,
+        status: 'export_failed',
+      });
+      expect(recovered?.errorMessage).toContain('导出中断');
+      if (recovered)
+        expect(previewJobCommands(recovered, false)).toMatchObject({
+          export: { disabled: false },
+          openVideoFolder: { disabled: false },
+        });
+    },
+  );
+
   it('cancelling a downloading Job yields a cancelled Job with the error cleared', () => {
     expect(cancelTransition(makeJob('downloading'))).toEqual({
       ok: true,

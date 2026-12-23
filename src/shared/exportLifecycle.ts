@@ -16,13 +16,18 @@ export function exportProgressTransition(
 export type ExportOutcome = { exportVideoPath: string } | { errorMessage: string };
 export function exportOutcomeTransition(job: Job, outcome: ExportOutcome): StageTransition {
   if (job.status !== 'exporting') return rejectStage('JOB_NOT_EXPORTING', '任务已不在导出中。');
-  if ('errorMessage' in outcome) return ok({ ...job, status: 'export_failed', errorMessage: outcome.errorMessage });
+  if ('errorMessage' in outcome)
+    return ok({ ...job, status: 'export_failed', exportProgress: null, errorMessage: outcome.errorMessage });
   return ok({ ...job, status: 'completed', exportProgress: null, output: { ...job.output, ...outcome } });
 }
 
 export function enqueueExportTransition(job: Job, revision: unknown): JobTransition {
   if (job.revision !== revision) return reject('JOB_CHANGED', '任务已变化，请刷新后重试。');
-  if (job.status !== 'completed' || !job.output.videoFilePath || !job.output.bilingualSubtitlePath)
+  if (
+    (job.status !== 'completed' && job.status !== 'export_failed') ||
+    !job.output.videoFilePath ||
+    (job.subtitleTrack && !job.output.bilingualSubtitlePath && !job.output.chineseSubtitlePath)
+  )
     return reject('EXPORT_NOT_APPLICABLE', '请先完成视频与双语字幕下载。');
   return ok({ ...job, status: 'queued_export', errorMessage: null, exportProgress: null });
 }

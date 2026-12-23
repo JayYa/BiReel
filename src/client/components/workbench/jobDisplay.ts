@@ -343,6 +343,8 @@ export function projectJobItem(
       ]),
     };
   }
+  const retryExport = cmdFrom('export', offered.export);
+  const folder = cmdFrom('openVideoFolder', offered.openVideoFolder);
   const downloadFailed = job.status === 'download_failed';
   const translationFailed = job.status === 'translation_failed';
   const failedRetry = downloadFailed ? offered.retryDownload : translationFailed ? offered.retryTranslation : undefined;
@@ -375,7 +377,8 @@ export function projectJobItem(
       cmdFrom('cancel', offered.cancel),
       downloadFailed ? null : cmdFrom('retryDownload', offered.retryDownload, true),
       translationFailed ? null : cmdFrom('retryTranslation', offered.retryTranslation, true),
-      cmdFrom('openVideoFolder', offered.openVideoFolder),
+      retryExport && { ...retryExport, label: job.subtitleTrack ? '重试烧录' : '重试导出' },
+      folder && job.status === 'export_failed' ? { ...folder, label: '打开文件夹' } : folder,
       deleteCmd,
     ]),
   };

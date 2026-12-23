@@ -12,13 +12,6 @@ function completionsUrlOf(baseUrl: string): URL {
   return parsed;
 }
 
-export class DeepSeekCompletionError extends DeepSeekPortFailure {
-  constructor(message: string, retryable: boolean) {
-    super(message, retryable);
-    this.name = 'DeepSeekCompletionError';
-  }
-}
-
 function createAbortError(): Error {
   const err = new Error('请求已取消');
   err.name = 'AbortError';
@@ -129,16 +122,16 @@ function classifyHttpError(
 }
 
 function extractAssistantContent(body: unknown): string {
-  if (!isRecord(body)) throw new DeepSeekCompletionError('DeepSeek 返回了空的响应体，无法解析翻译结果', true);
+  if (!isRecord(body)) throw new DeepSeekPortFailure('DeepSeek 返回了空的响应体，无法解析翻译结果', true);
   const choices = body.choices;
   if (!Array.isArray(choices) || choices.length === 0) {
-    throw new DeepSeekCompletionError('DeepSeek 响应缺少 choices 字段，无法解析翻译结果', true);
+    throw new DeepSeekPortFailure('DeepSeek 响应缺少 choices 字段，无法解析翻译结果', true);
   }
   const first: unknown = choices[0];
   const message = isRecord(first) ? first.message : undefined;
   const content = isRecord(message) ? message.content : undefined;
   if (typeof content !== 'string' || !content.trim()) {
-    throw new DeepSeekCompletionError('DeepSeek 返回的翻译文本为空', true);
+    throw new DeepSeekPortFailure('DeepSeek 返回的翻译文本为空', true);
   }
   return content.trim();
 }
@@ -206,7 +199,7 @@ export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
         });
       } catch (err) {
         if (options.signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw createAbortError();
-        throw new DeepSeekCompletionError(
+        throw new DeepSeekPortFailure(
           isTimeoutError(err)
             ? 'DeepSeek 翻译请求超时（已自动重试），请检查网络连接后重试翻译'
             : `DeepSeek 网络请求失败：${err instanceof Error ? err.message : String(err)}`,
@@ -215,7 +208,7 @@ export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
       }
       if (response.status < 200 || response.status >= 300) {
         const classified = classifyHttpError(response.status, response.body, model, 'completion');
-        throw new DeepSeekCompletionError(classified.message, classified.retryable);
+        throw new DeepSeekPortFailure(classified.message, classified.retryable);
       }
       return extractAssistantContent(response.body);
     },

@@ -3,7 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { isRecord } from '../shared/guards.js';
-import { testDeepSeekConnection } from './deepseek.js';
+import { createDeepSeekAdapter, testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
 import {
   createEnvironmentCheck,
@@ -64,6 +64,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     openFolder: (folderPath) => desktopShell.openFolder(folderPath),
     ytDlp,
     videoFolders: createVideoFolders({ host: hostPlatform, dataDir: settings.dataDir }),
+    createDeepSeekPort: createDeepSeekAdapter,
     loadSubtitleFonts: createSubtitleFontLoader(),
     hostPlatform,
   });

@@ -1,15 +1,14 @@
-import type { JobTranslationProgress } from '../../../shared/types.js';
+import type { DeepSeekConfig, JobTranslationProgress } from '../../shared/types.js';
 import {
   SOURCE_SUBTITLE_MISSING_MESSAGE,
   translationOutcomeTransition,
   translationProgressTransition,
   type TranslationOutcome,
-} from '../../../shared/jobLifecycle.js';
-import type { ConfigReader, JobPreconditions } from '../jobPreconditions.js';
-import type { Clock } from '../../clock.js';
-import { SourceSubtitleMissingError, type VideoFolders } from '../../videoFolder/index.js';
-import { buildBilingualSubtitle, type SubtitleFontFiles } from '../../subtitles/index.js';
-import { createDeepSeekAdapter } from '../../deepseek.js';
+} from '../../shared/jobLifecycle.js';
+import type { Clock } from '../clock.js';
+import { buildBilingualSubtitle, type DeepSeekPort, type SubtitleFontFiles } from '../subtitles/index.js';
+import { SourceSubtitleMissingError, type VideoFolders } from '../videoFolder/index.js';
+import type { ConfigReader, JobPreconditions } from './jobPreconditions.js';
 import type { StageDefinition } from './stage.js';
 
 export interface TranslationStageDeps {
@@ -17,6 +16,7 @@ export interface TranslationStageDeps {
   preconditions: JobPreconditions;
   clock: Clock;
   videoFolders: VideoFolders;
+  createDeepSeekPort: (config: DeepSeekConfig) => DeepSeekPort;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
 }
 
@@ -33,7 +33,7 @@ function translationFailureMessage(err: unknown): string {
 export function translationStageDefinition(
   deps: TranslationStageDeps,
 ): StageDefinition<void, JobTranslationProgress, TranslationOutcome> {
-  const { settingsStore, preconditions, clock, videoFolders, loadSubtitleFonts } = deps;
+  const { settingsStore, preconditions, clock, videoFolders, createDeepSeekPort, loadSubtitleFonts } = deps;
 
   return {
     concurrency: 1,
@@ -58,7 +58,7 @@ export function translationStageDefinition(
         videoTitle: job.title,
         orientation: job.orientation,
         fonts,
-        deepSeek: createDeepSeekAdapter(config.deepseek),
+        deepSeek: createDeepSeekPort(config.deepseek),
         clock,
         signal: handle.signal,
         onProgress: (progress) => {

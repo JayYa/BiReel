@@ -140,7 +140,6 @@ const DEEP_MODULES = [
   { dir: 'src/server/ytDlp', label: 'yt-dlp' },
   { dir: 'src/server/videoFolder', label: 'Video Folder' },
   { dir: 'src/server/jobs', label: 'Jobs' },
-  { dir: 'src/server/jobs/stage', label: 'Stage' },
   { dir: 'src/server/environmentCheck', label: 'Environment Check' },
   { dir: 'src/server/settings', label: 'Settings' },
   { dir: 'src/server/subtitles', label: 'subtitles' },

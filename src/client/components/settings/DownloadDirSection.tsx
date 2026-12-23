@@ -2,14 +2,13 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { AlertCircle, FolderOpen } from 'lucide-react';
-import { useAppStoreSnapshot } from '../../appStore/index.js';
-import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
 export function DownloadDirSection() {
-  const draft = useSettingsDraft();
-  const { defaultDownloadDir, pickError } = useSettingsDraftSnapshot();
-  const { settings } = useAppStoreSnapshot();
+  const draft = useAppStore().settingsDraft;
+  const { settings, settingsDraft } = useAppStoreSnapshot();
+  const { defaultDownloadDir, pickError } = settingsDraft;
 
   return (
     <div className="check-content">

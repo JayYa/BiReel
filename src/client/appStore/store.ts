@@ -13,6 +13,7 @@ import type {
 import { type BiReelApiClient, errorNotice } from '../api.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
 import { initialJobListState, type JobListInput, type JobListState, reduceJobList, selectJobs } from './jobList.js';
+import { createSettingsDraftController, type SettingsDraft, type SettingsDraftSnapshot } from './settingsDraft.js';
 
 type RecheckOutcome = 'applied' | 'failed' | 'superseded';
 
@@ -26,24 +27,6 @@ export type InspectionSubmission =
 
 export type SubscribeToJobEvents = (eventsUrl: string, onEvent: (event: JobSseEvent) => void) => () => void;
 
-export type AppStoreApi = Pick<
-  BiReelApiClient,
-  | 'fetchEnvironmentCheck'
-  | 'fetchSettings'
-  | 'updateSettings'
-  | 'markCookieMigrationNoticeSeen'
-  | 'fetchJobs'
-  | 'createJob'
-  | 'startDownload'
-  | 'cancelJob'
-  | 'retryJobInspection'
-  | 'retryJobDownload'
-  | 'retryJobTranslation'
-  | 'deleteJob'
-  | 'openVideoFolder'
-  | 'getEventsUrl'
->;
-
 export type ExecutableJobCommand =
   | 'cancel'
   | 'deleteRecord'
@@ -53,7 +36,7 @@ export type ExecutableJobCommand =
   | 'openVideoFolder';
 
 interface ExecutableJobCommandSpec {
-  execute: (api: AppStoreApi, jobId: string) => Promise<JobListInput | null>;
+  execute: (api: BiReelApiClient, jobId: string) => Promise<JobListInput | null>;
   fallbackError: string;
 }
 
@@ -94,12 +77,13 @@ const EXECUTABLE_JOB_COMMANDS: Record<ExecutableJobCommand, ExecutableJobCommand
 };
 
 export interface AppStoreOptions {
-  api: AppStoreApi;
+  api: BiReelApiClient;
   subscribeToJobEvents?: SubscribeToJobEvents;
 }
 
 export interface AppStoreSnapshot {
   readonly settings: PublicSettings | null;
+  readonly settingsDraft: SettingsDraftSnapshot;
   readonly environmentCheck: EnvironmentCheckResult | null;
   readonly environmentCheckError: string | null;
   readonly jobs: readonly Job[];
@@ -117,8 +101,7 @@ export interface AppStore {
   loadInitialData: () => Promise<void>;
   retryEnvironmentCheck: () => Promise<void>;
   recheckEnvironmentCheckUncached: () => Promise<RecheckOutcome>;
-  saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
-  acknowledgeCookieMigrationNotice: () => Promise<void>;
+  readonly settingsDraft: SettingsDraft;
   submitInspection: (rawUrl: string, options?: { confirmRepeat?: boolean }) => InspectionSubmission;
   startDownload(jobId: string, request: StartDownloadRequest): Promise<void>;
   runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
@@ -146,16 +129,6 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   const commandErrorTokens = new Map<string, symbol>();
   const cancellations = new Map<string, Promise<JobListInput | null>>();
   const listeners = new Set<() => void>();
-  let snapshot: AppStoreSnapshot = {
-    settings: null,
-    environmentCheck: null,
-    environmentCheckError: null,
-    jobs: [],
-    jobsLoaded: false,
-    loadError: null,
-    jobCommandErrors: {},
-    translationConfigured: true,
-  };
   let jobList: JobListState = initialJobListState;
   let started = false;
   let disposed = false;
@@ -166,11 +139,60 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let checkRevision = 0;
   let retryCheckUncached = false;
 
+  const saveSettings = (patch: SettingsUpdateInput): Promise<PublicSettings> => {
+    const write = async () => {
+      if (disposed) throw new DOMException('AppStore disposed', 'AbortError');
+      const settings = await api.updateSettings(patch);
+      publish({ settings });
+      runEnvironmentCheck(false).catch(() => undefined);
+      return settings;
+    };
+    const result = pendingSave ? pendingSave.then(write, write) : write();
+    pendingSave = result;
+    return result.finally(() => {
+      if (pendingSave === result) pendingSave = undefined;
+    });
+  };
+
+  const acknowledgeCookieMigrationNotice = async () => {
+    const settingsAtStart = settingsRevision;
+    const settings = await api.markCookieMigrationNoticeSeen().catch(() => null);
+    if (settings && settingsAtStart === settingsRevision) publish({ settings });
+  };
+
+  const draftController = createSettingsDraftController({
+    api,
+    getSettings: () => snapshot.settings,
+    saveSettings,
+    acknowledgeCookieMigrationNotice,
+    isDisposed: () => disposed,
+    onChange: (settingsDraft) => publish({ settingsDraft }),
+  });
+
+  let snapshot: AppStoreSnapshot = {
+    settings: null,
+    settingsDraft: draftController.getSnapshot(),
+    environmentCheck: null,
+    environmentCheckError: null,
+    jobs: [],
+    jobsLoaded: false,
+    loadError: null,
+    jobCommandErrors: {},
+    translationConfigured: true,
+  };
+
   const publish = (next: Partial<AppStoreSnapshot>) => {
     if (disposed) return;
-    if (next.settings !== undefined) settingsRevision += 1;
-    const settings = next.settings === undefined ? snapshot.settings : next.settings;
+    const settingsChanged = next.settings !== undefined;
+    if (settingsChanged) settingsRevision += 1;
+    const settings = settingsChanged ? next.settings : snapshot.settings;
     snapshot = { ...snapshot, ...next, translationConfigured: settings?.translationConfigured ?? true };
+    if (settingsChanged && settings) {
+      const settingsDraft = draftController.syncFromSettings(settings);
+      if (settingsDraft !== snapshot.settingsDraft) {
+        snapshot = { ...snapshot, settingsDraft };
+      }
+    }
     for (const listener of listeners) listener();
   };
 
@@ -291,6 +313,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     dispose() {
       if (disposed) return;
       disposed = true;
+      draftController.dispose();
       unsubscribeJobEvents?.();
       unsubscribeJobEvents = null;
       listeners.clear();
@@ -303,25 +326,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       await runEnvironmentCheck(retryCheckUncached);
     },
 
-    saveSettings(patch) {
-      const write = async () => {
-        if (disposed) throw new DOMException('AppStore disposed', 'AbortError');
-        const settings = await api.updateSettings(patch);
-        publish({ settings });
-        runEnvironmentCheck(false).catch(() => undefined);
-        return settings;
-      };
-      const result = pendingSave ? pendingSave.then(write, write) : write();
-      pendingSave = result;
-      return result.finally(() => {
-        if (pendingSave === result) pendingSave = undefined;
-      });
-    },
-    async acknowledgeCookieMigrationNotice() {
-      const settingsAtStart = settingsRevision;
-      const settings = await api.markCookieMigrationNoticeSeen().catch(() => null);
-      if (settings && settingsAtStart === settingsRevision) publish({ settings });
-    },
+    settingsDraft: draftController.api,
 
     submitInspection(rawUrl, options) {
       if (!snapshot.jobsLoaded) return { kind: 'not_ready' };

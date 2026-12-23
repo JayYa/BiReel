@@ -7,7 +7,6 @@ import { type MouseEvent, useRef } from 'react';
 import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
-import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
 const BINARY_PATH_EXAMPLES: Record<EnvironmentCheckResult['platform'], { ytDlp: string; ffmpeg: string }> = {
@@ -120,10 +119,10 @@ function UpgradeGuidance({ data }: { data: ToolCheck }) {
 }
 
 export function EnvironmentCheckSection() {
-  const draft = useSettingsDraft();
-  const { ytDlpPath, ffmpegPath } = useSettingsDraftSnapshot();
   const store = useAppStore();
-  const { environmentCheck, environmentCheckError } = useAppStoreSnapshot();
+  const draft = store.settingsDraft;
+  const { environmentCheck, environmentCheckError, settingsDraft } = useAppStoreSnapshot();
+  const { ytDlpPath, ffmpegPath } = settingsDraft;
   const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
   const handleRecheck = async ({ currentTarget }: MouseEvent<HTMLElement>) => {
     const outcome = await store.recheckEnvironmentCheckUncached();

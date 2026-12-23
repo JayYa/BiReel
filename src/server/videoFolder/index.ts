@@ -9,6 +9,8 @@ import {
   hasSourceSubtitle,
   prepareDownloadRoot,
   readSourceSubtitle,
+  readChineseSubtitle,
+  withTemporaryAss,
   writeBilingual,
 } from './files.js';
 import { locateVideoFolder, pathsOf, type VideoIdentity } from './naming.js';
@@ -28,6 +30,8 @@ export interface VideoFolder {
   cleanupPartials(): Promise<number>;
   writeBilingual(ass: string): Promise<string>;
   readSourceSubtitle(): Promise<string>;
+  readChineseSubtitle(file: string, signal: AbortSignal): Promise<string>;
+  withTemporaryAss<T>(content: string, signal: AbortSignal, burn: (file: string) => Promise<T>): Promise<T>;
   hasSourceSubtitle(): Promise<boolean>;
   exists(): Promise<boolean>;
   remove(options: RemoveOptions): Promise<boolean>;
@@ -55,6 +59,8 @@ export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
         cleanupPartials: () => cleanupPartials(paths),
         writeBilingual: (ass) => writeBilingual(paths, ass),
         readSourceSubtitle: () => readSourceSubtitle(location.sourceSubtitlePath),
+        readChineseSubtitle: (file, signal) => readChineseSubtitle(paths, file, signal),
+        withTemporaryAss: (content, signal, burn) => withTemporaryAss(paths, content, signal, burn),
         hasSourceSubtitle: () => hasSourceSubtitle(location.sourceSubtitlePath),
         exists: () => folderExists(paths),
         remove: (removeOptions) => removeVideoFolder(paths, removeOptions, deletion),

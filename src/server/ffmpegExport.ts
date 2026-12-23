@@ -48,16 +48,17 @@ export async function burnBilingual(
   job: Job,
   signal: AbortSignal,
   report: (progress: Progress) => void,
+  assPath = job.output.bilingualSubtitlePath,
 ) {
-  const { videoFolder, baseFileName, videoFilePath, bilingualSubtitlePath } = job.output;
+  const { videoFolder, baseFileName, videoFilePath } = job.output;
   const target = path.join(videoFolder, baseFileName + '.export.mp4');
   if (
     !videoFilePath ||
-    !bilingualSubtitlePath ||
+    !assPath ||
     !path.isAbsolute(videoFolder) ||
     path.dirname(target) !== videoFolder ||
     path.dirname(videoFilePath) !== videoFolder ||
-    path.dirname(bilingualSubtitlePath) !== videoFolder ||
+    path.dirname(assPath) !== videoFolder ||
     target === videoFilePath
   )
     throw Error('视频或字幕路径无效。');
@@ -78,7 +79,7 @@ export async function burnBilingual(
     '-map',
     '0:a:0?',
     '-vf',
-    assFilter(path.basename(bilingualSubtitlePath)),
+    assFilter(path.basename(assPath)),
     '-c:v',
     'libx264',
     '-crf',

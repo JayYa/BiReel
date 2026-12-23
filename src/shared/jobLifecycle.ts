@@ -103,7 +103,7 @@ export function cancelInspectionTransition(job: Job): JobTransition {
 export function cancelTransition(job: Job): JobTransition {
   if (cancelInspectionTransition(job).ok) return reject('JOB_NOT_CANCELLABLE', '当前无法取消解析任务。');
   if (job.status === 'queued_export' || job.status === 'exporting')
-    return reject('JOB_NOT_CANCELLABLE', '当前无法取消导出。');
+    return ok({ ...job, status: 'completed', exportProgress: null, errorMessage: null });
   if (!isActiveJob(job)) return reject('JOB_NOT_CANCELLABLE', '当前任务已结束，无法取消。');
   return ok({ ...job, status: 'cancelled', errorMessage: null });
 }

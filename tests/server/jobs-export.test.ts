@@ -2,9 +2,47 @@ import { expect, it } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
-import { bilingualJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
+import { bilingualJob, chineseJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
 import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { readJson, required } from '../helpers/narrow.js';
+
+it.each(['success', 'failure', 'cancel'])('preserves SRT and removes temporary Chinese ASS on %s', async (outcome) => {
+  const { hostPlatform, calls } = fakeFfmpeg();
+  const app = await createTestApp({ hostPlatform, jobs: ({ defaultDownloadDir }) => [chineseJob(defaultDownloadDir)] });
+  try {
+    const current = async () =>
+      required((await readJson(await fetch(app.baseUrl + '/api/jobs'), isJobsListResponse)).jobs[0]);
+    const { output } = await current();
+    const srt = required(output.chineseSubtitlePath);
+    const original = await fs.readFile(srt);
+    const url = app.baseUrl + '/api/jobs/chinese/';
+    const res = await fetch(url + 'export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 0 }),
+    });
+    expect(await readJson(res, isJob)).toMatchObject({ status: 'queued_export' });
+    await expect.poll(() => calls.length).toBe(1);
+    const { args, child, temp } = required(calls[0]);
+    const filter = required(args[args.indexOf('-vf') + 1]);
+    expect(filter).toMatch(/^ass=filename=.*\.ass$/);
+    const ass = path.join(output.videoFolder, filter.slice('ass=filename='.length));
+    const content = await fs.readFile(ass, 'utf8');
+    expect(content).toContain('PlayResY: 1920');
+    expect(content).toContain('你好');
+    expect(content).not.toContain('SourceSub');
+    if (outcome === 'cancel') expect((await fetch(url + 'cancel', { method: 'POST' })).ok).toBe(true);
+    else child.finish(outcome === 'success' ? 0 : 1);
+    await expect.poll(async () => (await current()).status).toBe(outcome === 'failure' ? 'export_failed' : 'completed');
+    for (const file of [temp, ass]) await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await fs.readFile(srt)).toEqual(original);
+    const target = path.join(output.videoFolder, output.baseFileName + '.export.mp4');
+    if (outcome === 'success') expect(await fs.readFile(target, 'utf8')).toBe('encoded');
+    else await expect(fs.stat(target)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await app.cleanup();
+  }
+});
 
 it('guards revisions, serializes burns, reports SSE progress and publishes only finished MP4s', async () => {
   const { hostPlatform, calls } = fakeFfmpeg();

@@ -1,4 +1,4 @@
-import { bilingualJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
+import { bilingualJob, chineseJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
 import { required } from '../helpers/narrow.js';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -23,11 +23,14 @@ describe('BiReel React UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
   const stubs: DeepSeekStubServer[] = [];
 
-  it('burns bilingual subtitles and displays export progress only during export', async () => {
+  it.each([
+    ['bilingual', bilingualJob],
+    ['Chinese', chineseJob],
+  ] as const)('burns %s subtitles and displays progress only during export', async (_, seed) => {
     const { hostPlatform, calls } = fakeFfmpeg('opus');
     const backend = await createTestApp({
       hostPlatform,
-      jobs: ({ defaultDownloadDir }) => [bilingualJob(defaultDownloadDir)],
+      jobs: ({ defaultDownloadDir }) => [seed(defaultDownloadDir)],
     });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);

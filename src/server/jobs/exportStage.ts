@@ -1,5 +1,6 @@
 import {
   beginExportTransition,
+  exportSubtitle,
   exportOutcomeTransition,
   exportProgressTransition,
   type ExportOutcome,
@@ -21,37 +22,36 @@ export function exportStageDefinition(
     transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
     work: async (job, handle) => {
       const folder = videoFolders.at(job.output);
-      return {
-        exportVideoPath: await folder.publishExport(
-          job.videoId,
-          job.output.videoFilePath,
-          handle.signal,
-          async (temp) => {
-            const burn = async (assPath: string | null) =>
-              exportVideo({
-                temp,
-                host: options.hostPlatform,
-                customPath: (await settingsStore.getConfig()).binaries.ffmpegPath,
-                job,
-                signal: handle.signal,
-                report: (progress) => handle.progress(progress),
-                assPath,
-              });
-            const { chineseSubtitlePath, bilingualSubtitlePath } = job.output;
-            if (!job.subtitleTrack?.isChinese) return burn(job.subtitleTrack ? bilingualSubtitlePath : null);
-            if (!chineseSubtitlePath) throw Error('未找到中文字幕。');
-
-            const srt = await folder.readChineseSubtitle(chineseSubtitlePath, handle.signal);
-            const content = await renderChineseAss(srt, {
-              fonts: await loadSubtitleFonts(),
-              title: job.title,
-              orientation: job.orientation,
-            });
-            handle.signal.throwIfAborted();
-            return folder.withTemporaryAss(content, handle.signal, burn);
-          },
-        ),
-      };
+      const { videoFolder, videoFilePath: sourceVideoPath } = job.output;
+      if (!sourceVideoPath) throw Error('未找到源视频。');
+      const renderAss = async (srt: string) =>
+        renderChineseAss(srt, { fonts: await loadSubtitleFonts(), title: job.title, orientation: job.orientation });
+      const subtitlePath = exportSubtitle(job);
+      if (job.subtitleTrack && !subtitlePath)
+        throw Error(job.subtitleTrack.isChinese ? '未找到中文字幕。' : '未找到双语字幕。');
+      const subtitle = !subtitlePath
+        ? null
+        : job.subtitleTrack?.isChinese
+          ? { kind: 'chinese' as const, path: subtitlePath, renderAss }
+          : { kind: 'bilingual' as const, path: subtitlePath };
+      const { signal } = handle;
+      const customPath = (await settingsStore.getConfig()).binaries.ffmpegPath;
+      const exportVideoPath = await folder.publishExport(
+        { videoId: job.videoId, sourceVideoPath, signal, subtitle },
+        ({ tempVideoPath, assPath }) =>
+          exportVideo({
+            host: options.hostPlatform,
+            customPath,
+            videoFolder,
+            sourceVideoPath,
+            assPath,
+            outputPath: tempVideoPath,
+            durationSeconds: job.durationSeconds,
+            signal,
+            report: (progress) => handle.progress(progress),
+          }),
+      );
+      return { exportVideoPath };
     },
     failureOutcome: (err) => ({ errorMessage: '导出失败：' + (err instanceof Error ? err.message : String(err)) }),
     onCancelled: async () => {},

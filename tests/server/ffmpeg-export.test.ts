@@ -2,42 +2,89 @@ import { it, expect } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createVideoFolders } from '../../src/server/videoFolder/index.js';
 import { exportVideo } from '../../src/server/ffmpegExport.js';
-import { bilingualJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
+import { fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
 import { required } from '../helpers/narrow.js';
 
-it('escapes the relative ASS filter path and preserves an existing export until replacement', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-export-'));
-  try {
-    const job = bilingualJob(root);
-    const { hostPlatform, calls } = fakeFfmpeg();
-    const target = path.join(job.output.videoFolder, job.output.baseFileName + '.export.mp4');
-    await fs.writeFile(target, 'old');
-    const signal = new AbortController().signal;
-    const result = createVideoFolders({ host: hostPlatform, dataDir: root })
-      .at(job.output)
-      .publishExport(job.videoId, job.output.videoFilePath, signal, (temp) =>
-        exportVideo({
-          host: hostPlatform,
-          customPath: 'ffmpeg',
-          job,
-          signal,
-          assPath: job.output.bilingualSubtitlePath,
-          temp,
-          report: () => {},
-        }),
-      );
-    await expect.poll(() => calls.length).toBe(1);
-    const { args, child } = required(calls[0]);
-    expect(args[args.indexOf('-vf') + 1]).toBe("ass=filename=A\\, \\[B\\]\\\\\\'s export1.ass");
-    expect(args.slice(args.indexOf('-map'), args.indexOf('-vf'))).toEqual(['-map', '0:v:0', '-map', '0:a:0?']);
-    expect(args[args.indexOf('-c:a') + 1]).toBe('copy');
-    expect(await fs.readFile(target, 'utf8')).toBe('old');
-    child.finish(0);
-    expect(await result).toBe(target);
-    expect(await fs.readFile(target, 'utf8')).toBe('encoded');
-  } finally {
-    await fs.rm(root, { force: true, recursive: true });
-  }
+async function setup(onTestFinished: (fn: () => Promise<void>) => void, ffmpeg = fakeFfmpeg('aac', 'h264, yuv420p')) {
+  const videoFolder = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-export-'));
+  onTestFinished(() => fs.rm(videoFolder, { force: true, recursive: true }));
+  const { hostPlatform, calls } = ffmpeg;
+  return {
+    calls,
+    options: {
+      host: hostPlatform,
+      customPath: 'ffmpeg',
+      signal: new AbortController().signal,
+      report: () => {},
+      videoFolder,
+      sourceVideoPath: path.join(videoFolder, 'source.mp4'),
+      outputPath: path.join(videoFolder, 'temp.mp4'),
+      durationSeconds: 60,
+    },
+  };
+}
+
+it('escapes the relative ASS filter and re-encodes video when burning subtitles', async ({ onTestFinished }) => {
+  const { calls, options } = await setup(onTestFinished);
+  const result = exportVideo({ ...options, assPath: path.join(options.videoFolder, "A, [B]'s export1.ass") });
+  await expect.poll(() => calls.length).toBe(1);
+  const { args, child } = required(calls[0]);
+  expect(args[args.indexOf('-vf') + 1]).toBe("ass=filename=A\\, \\[B\\]\\\\\\'s export1.ass");
+  expect(args.slice(args.indexOf('-map'), args.indexOf('-vf'))).toEqual(['-map', '0:v:0', '-map', '0:a:0?']);
+  expect(args[args.indexOf('-c:a') + 1]).toBe('copy');
+
+  expect(args[args.indexOf('-c:v') + 1]).toBe('libx264');
+  child.finish(0);
+  await result;
+});
+it('copies compatible video and audio without subtitles', async ({ onTestFinished }) => {
+  const { calls, options } = await setup(onTestFinished);
+  const result = exportVideo({ ...options, assPath: null });
+  await expect.poll(() => calls.length).toBe(1);
+  const { args, child } = required(calls[0]);
+  expect(args).not.toContain('-vf');
+  expect(args[args.indexOf('-c:v') + 1]).toBe('copy');
+  expect(args[args.indexOf('-c:a') + 1]).toBe('copy');
+  child.finish(0);
+  await result;
+});
+it.for(['..', '.', '../outside.ass'])('rejects invalid ASS filename %s', async (name, { onTestFinished }) => {
+  const { calls, options } = await setup(onTestFinished);
+  await expect(exportVideo({ ...options, assPath: options.videoFolder + path.sep + name })).rejects.toThrow(/路径无效/);
+  expect(calls).toHaveLength(0);
+});
+
+it('transcodes incompatible video and audio without subtitles', async ({ onTestFinished }) => {
+  const { calls, options } = await setup(onTestFinished, fakeFfmpeg('opus', 'vp9, yuv420p10le'));
+  const result = exportVideo({ ...options, assPath: null });
+  await expect.poll(() => calls.length).toBe(1);
+  const { args, child } = required(calls[0]);
+  child.finish(0);
+  await result;
+  expect(args).not.toContain('-vf');
+  expect(args.slice(args.indexOf('-c:v'), args.indexOf('-c:v') + 10)).toEqual([
+    '-c:v',
+    'libx264',
+    '-crf',
+    '18',
+    '-preset',
+    'medium',
+    '-profile:v',
+    'high',
+    '-pix_fmt',
+    'yuv420p',
+  ]);
+  expect(args.slice(args.indexOf('-c:a'), args.indexOf('-movflags'))).toEqual([
+    '-c:a',
+    'aac',
+    '-profile:a',
+    'aac_low',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    '-b:a',
+    '320k',
+  ]);
 });

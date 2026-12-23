@@ -24,7 +24,7 @@ import type { DownloadSelection, Job } from '../../shared/types.js';
 import { hasAssFilter, probeFfmpeg } from '../environmentCheck/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured, type Settings } from '../settings/index.js';
-import { isSameVideoFolderPath, hasNonemptyFile, type VideoFolders } from '../videoFolder/index.js';
+import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
 
 export type ConfigReader = Pick<Settings, 'getConfig'>;
 
@@ -83,8 +83,9 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
         assFilter: false,
       };
       if (job.status === 'completed' || job.status === 'export_failed') {
-        facts.sourceOnDisk = await hasNonemptyFile(job.output.videoFilePath);
-        facts.subtitleOnDisk = await hasNonemptyFile(exportSubtitle(job));
+        ({ sourceOnDisk: facts.sourceOnDisk, subtitleOnDisk: facts.subtitleOnDisk } = await videoFolders
+          .at(job.output)
+          .checkExportInputs(job.output.videoFilePath, exportSubtitle(job)));
         if (facts.sourceOnDisk && (!job.subtitleTrack || facts.subtitleOnDisk)) {
           const config = await settingsStore.getConfig();
           const ffmpeg = await probeFfmpeg(hostPlatform, config.binaries.ffmpegPath);

@@ -270,7 +270,7 @@ export interface JobOutputFiles {
   videoFilePath: string | null;
   chineseSubtitlePath: string | null;
   sourceSubtitlePath: string | null;
-  exportVideoPath?: string | null;
+  exportVideoPath: string | null;
   bilingualSubtitlePath: string | null;
 }
 
@@ -292,7 +292,7 @@ export interface Job {
   subtitleTrack: SubtitleTrack | null;
   status: JobStatus;
   downloadProgress: JobDownloadProgress;
-  exportProgress?: Pick<JobDownloadProgress, 'percent' | 'speedText' | 'etaText'> | null;
+  exportProgress: Pick<JobDownloadProgress, 'percent' | 'speedText' | 'etaText'> | null;
   translationProgress: JobTranslationProgress | null;
   output: JobOutputFiles;
   errorMessage: string | null;

@@ -42,6 +42,7 @@ function makeJob(status: JobStatus): Job {
       etaText: null,
     },
     translationProgress: null,
+    exportProgress: null,
     output: {
       videoFolder: '/downloads/Lifecycle Video [lcVid000001]',
       baseFileName: 'Lifecycle Video [lcVid000001]',
@@ -49,6 +50,7 @@ function makeJob(status: JobStatus): Job {
       chineseSubtitlePath: null,
       sourceSubtitlePath: null,
       bilingualSubtitlePath: null,
+      exportVideoPath: null,
     },
     errorMessage: 'previous error',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -65,8 +67,9 @@ describe('Job lifecycle', () => {
     job.output.videoFilePath = 'video.mp4';
     job.output.bilingualSubtitlePath = 'video.ass';
     expect(previewJobCommands(job, false).export).toEqual({ disabled: false });
-    expect(enqueueExportTransition(job, 1)).toMatchObject({ ok: false, code: 'JOB_CHANGED' });
-    expect(enqueueExportTransition(job, 0)).toMatchObject({ ok: true, job: { status: 'queued_export' } });
+    const facts = { sourceOnDisk: true, subtitleOnDisk: true, ffmpegAvailable: true, assFilter: true };
+    expect(enqueueExportTransition(job, 1, facts)).toMatchObject({ ok: false, code: 'JOB_CHANGED' });
+    expect(enqueueExportTransition(job, 0, facts)).toMatchObject({ ok: true, job: { status: 'queued_export' } });
   });
   it.each(ACTIVE_JOB_STATUSES)('a %s Job is active', (status) => {
     expect(isActiveJob(makeJob(status))).toBe(true);

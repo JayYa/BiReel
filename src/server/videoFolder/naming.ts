@@ -63,6 +63,7 @@ export interface FolderPaths {
   sourceDir: string;
   chineseSubtitle: string;
   bilingualSubtitle: string;
+  exportVideo: string;
 }
 
 export function pathsOf(location: VideoFolderLocation): FolderPaths {
@@ -72,6 +73,7 @@ export function pathsOf(location: VideoFolderLocation): FolderPaths {
     baseFileName,
     sourceDir: path.join(videoFolder, 'source'),
     chineseSubtitle: path.join(videoFolder, `${baseFileName}.srt`),
+    exportVideo: path.join(videoFolder, baseFileName + '.export.mp4'),
     bilingualSubtitle: path.join(videoFolder, `${baseFileName}.ass`),
   };
 }

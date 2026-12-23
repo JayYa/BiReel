@@ -22,7 +22,7 @@ import {
   type StageTransition,
 } from './jobTransition.js';
 export type { JobCommandRejection, JobTransition, StageTransition } from './jobTransition.js';
-import { enqueueExportTransition } from './exportLifecycle.js';
+import { previewExport } from './exportLifecycle.js';
 export type JobCheck = { ok: true } | JobCommandRejection;
 export type DownloadDirCheck = { ok: true; path: string } | { ok: false; message: string };
 
@@ -87,6 +87,7 @@ export function emptyJobOutput(layout: VideoFolderLocation): JobOutputFiles {
     chineseSubtitlePath: null,
     sourceSubtitlePath: null,
     bilingualSubtitlePath: null,
+    exportVideoPath: null,
   };
 }
 
@@ -199,6 +200,7 @@ export function submitInspection(
         status: 'queued_inspection',
         downloadProgress: emptyDownloadProgress(),
         translationProgress: null,
+        exportProgress: null,
         output: emptyJobOutput({ videoFolder: '', baseFileName: '' }),
         errorMessage: null,
         createdAt: now,
@@ -284,6 +286,7 @@ export function startDownloadTransition(
     status: 'queued_download',
     downloadProgress: emptyDownloadProgress(),
     translationProgress: null,
+    exportProgress: null,
     output: emptyJobOutput(ready.layout),
     errorMessage: null,
     completedAt: null,
@@ -400,6 +403,7 @@ export function downloadOutcomeTransition(job: Job, outcome: DownloadOutcome, no
       chineseSubtitlePath: outcome.kind === 'chinese' ? outcome.chineseSubtitlePath : null,
       sourceSubtitlePath: queuesTranslation ? outcome.sourceSubtitlePath : null,
       bilingualSubtitlePath: null,
+      exportVideoPath: null,
     },
     errorMessage: null,
     ...(queuesTranslation ? {} : { completedAt: now }),
@@ -505,7 +509,7 @@ export function previewJobCommands(
     return offered;
   }
   if (cancelTransition(job).ok) offered.cancel = ENABLED;
-  if (enqueueExportTransition(job, job.revision).ok) offered.export = ENABLED;
+  if (previewExport(job)) offered.export = ENABLED;
   const retryDownload = retryAvailability(retryDownloadTransition(job, facts, resolveLayout));
   if (retryDownload) offered.retryDownload = retryDownload;
   const retryTranslation = retryAvailability(retryTranslationTransition(job, facts));

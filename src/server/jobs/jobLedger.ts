@@ -5,15 +5,17 @@ import { isRecord } from '../../shared/guards.js';
 import {
   interruptedRecoveryTransition,
   isActiveJob,
+  beginDownloadTransition,
   type InspectionDecision,
   type JobCommandRejection,
 } from '../../shared/jobLifecycle.js';
+import { invalidateExport } from '../../shared/exportLifecycle.js';
 import { isJob } from '../../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
 import { atomicWriteJson } from '../atomicWrite.js';
 import { isoNow, type Clock, type ClockTimer } from '../clock.js';
-import { isSameVideoFolderPath, removeExport } from '../videoFolder/index.js';
-import { JobLifecycleError } from './jobErrors.js';
+import { isSameVideoFolderPath, removeExportedVideo } from '../videoFolder/index.js';
+import { otherJobsInFolders } from './folderJobs.js';
 import { isErrnoCode } from '../errno.js';
 
 export type JobLedgerOutcome<Rejection extends { ok: false }> = { ok: true; job: Job } | Rejection;
@@ -32,6 +34,10 @@ function storedJob(item: unknown): Job | null {
     ...item,
     revision: revisionOrZero(item.revision),
     translationProgress: isRecord(tp) && tp.phase === undefined ? { ...tp, phase: 'translating' } : tp,
+    exportProgress: item.exportProgress ?? null,
+    output: isRecord(item.output)
+      ? { ...item.output, exportVideoPath: item.output.exportVideoPath ?? null }
+      : item.output,
     orientation: item.orientation ?? 'landscape',
   };
   return isJob(candidate) ? candidate : null;
@@ -145,50 +151,47 @@ export class JobLedger {
   async transition<Rejection extends { ok: false }>(
     id: string,
     transition: (current: Job) => JobLedgerOutcome<Rejection>,
-  ): Promise<JobLedgerWrite<Rejection>> {
+  ): Promise<JobLedgerWrite<Rejection | JobCommandRejection>> {
     await this.ensureLoaded();
     const index = this.jobs.findIndex((job) => job.id === id);
     const current = this.jobs[index];
     if (current === undefined) return { kind: 'not_found' };
     const outcome = transition(structuredClone(current));
     if (!outcome.ok) return { kind: 'rejected', rejection: outcome };
-    const invalidated = this.invalidateExports(current, outcome.job);
-    const saved = this.stamp(outcome.job);
-    this.jobs[index] = saved;
-    return this.commit(saved, invalidated);
-  }
-
-  private invalidateExports(current: Job, next: Job): Job[] {
-    if (
-      next.status === current.status ||
-      !['queued_download', 'queued_translation', 'queued_export'].includes(next.status)
-    )
-      return [];
-    const folders = [next.output];
-    if (current.output.videoFolder && !isSameVideoFolderPath(current.output.videoFolder, next.output.videoFolder))
-      folders.push(current.output);
-    const others = this.jobs.filter(
-      (job) =>
-        job.id !== next.id &&
-        job.output.videoFolder &&
-        folders.some((folder) => isSameVideoFolderPath(folder.videoFolder, job.output.videoFolder)),
-    );
-    if (others.some(isActiveJob))
-      throw new JobLifecycleError({
-        ok: false,
-        code: 'JOB_IS_ACTIVE',
-        message: '同一视频文件夹中有任务正在进行，请稍后重试。',
-      });
-    if (next.status === 'queued_export') return [];
-    for (const folder of folders) removeExport(folder, next.videoId);
-    const changed: Job[] = [];
-    for (const other of others) {
-      if (!other.output.exportVideoPath) continue;
-      const saved = this.stamp({ ...other, output: { ...other.output, exportVideoPath: null } });
-      this.jobs[this.jobs.indexOf(other)] = saved;
-      changed.push(saved);
+    let next = outcome.job;
+    const changedFolder =
+      !!current.output.videoFolder && !isSameVideoFolderPath(current.output.videoFolder, next.output.videoFolder);
+    const relocated = next.status === 'downloading' && changedFolder;
+    const startsWork =
+      next.status !== current.status &&
+      (next.status === 'queued_download' ||
+        next.status === 'queued_export' ||
+        (next.status === 'queued_translation' && current.status !== 'downloading'));
+    const invalidated: Job[] = [];
+    const stale: Job['output'][] = [];
+    if (startsWork || relocated) {
+      const folders = [next.output];
+      if (changedFolder && !relocated) folders.push(current.output);
+      const others = otherJobsInFolders(this.jobs, id, folders);
+      if (others.some(isActiveJob)) {
+        const message = '同一视频文件夹中有任务正在进行，请稍后重试。';
+        if (!relocated) return { kind: 'rejected', rejection: { ok: false, code: 'JOB_IS_ACTIVE', message } };
+        const failure = beginDownloadTransition(current, { unavailable: message }, () => current.output);
+        if (!failure.ok) return { kind: 'rejected', rejection: { ok: false, code: 'JOB_IS_ACTIVE', message } };
+        next = failure.job;
+      } else if (next.status !== 'queued_export') {
+        stale.push(...folders);
+        for (const other of others) {
+          if (!other.output.exportVideoPath) continue;
+          const saved = this.stamp(invalidateExport(other));
+          this.jobs[this.jobs.indexOf(other)] = saved;
+          invalidated.push(saved);
+        }
+      }
     }
-    return changed;
+    const saved = this.stamp(next);
+    this.jobs[index] = saved;
+    return this.commit(saved, invalidated, stale);
   }
 
   async remove<Rejection extends { ok: false }>(
@@ -239,10 +242,15 @@ export class JobLedger {
     return { ...structuredClone(job), updatedAt: isoNow(this.clock), revision: ++this.revision };
   }
 
-  private async commit(saved: Job, invalidated: Job[] = []): Promise<{ kind: 'applied'; job: Job }> {
+  private async commit(
+    saved: Job,
+    invalidated: Job[] = [],
+    stale: Job['output'][] = [],
+  ): Promise<{ kind: 'applied'; job: Job }> {
     const snapshot = structuredClone(saved);
-    await this.persist();
-    for (const job of invalidated) this.emit({ type: 'job_updated', job: structuredClone(job) });
+    const updates = structuredClone(invalidated);
+    await this.persist(stale, saved.videoId);
+    for (const job of updates) this.emit({ type: 'job_updated', job });
     this.emit({ type: 'job_updated', job: structuredClone(snapshot) });
     return { kind: 'applied', job: snapshot };
   }
@@ -258,13 +266,22 @@ export class JobLedger {
     }
   }
 
-  private async persist(): Promise<void> {
+  private async persist(stale: Job['output'][] = [], videoId = ''): Promise<void> {
     const snapshot = {
       version: 1,
       revision: this.revision,
       jobs: [...structuredClone(this.jobs), ...structuredClone(this.unreadableEntries)],
     };
-    const nextWrite = this.writeChain.then(() => atomicWriteJson(this.jobsFilePath, snapshot));
+    const nextWrite = this.writeChain.then(async () => {
+      await atomicWriteJson(this.jobsFilePath, snapshot);
+      for (const folder of stale) {
+        try {
+          await removeExportedVideo(folder, videoId);
+        } catch (error) {
+          console.warn('[BiReel] 清理已失效的导出视频失败：', error);
+        }
+      }
+    });
     this.writeChain = nextWrite.catch(() => {});
     await nextWrite;
   }

@@ -1,8 +1,8 @@
-export { removeExport } from './deletion.js';
+export { removeExportedVideo } from './deletion.js';
 import type { DownloadDirCheck, VideoFolderLocation } from '../../shared/jobLifecycle.js';
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import { removeVideoFolder, type RemoveOptions } from './deletion.js';
+import { publishExport, removeVideoFolder, type RemoveOptions } from './deletion.js';
 import { receiveDownload, type DownloadRun, type ReceivedDownload } from './download.js';
 import {
   cleanupPartials,
@@ -27,6 +27,12 @@ export interface VideoFoldersOptions {
 }
 
 export interface VideoFolder {
+  publishExport(
+    videoId: string,
+    source: string | null,
+    signal: AbortSignal,
+    encode: (temp: string) => Promise<void>,
+  ): Promise<string>;
   receiveDownload(track: SubtitleTrack | null, download: DownloadRun): Promise<ReceivedDownload>;
   cleanupPartials(): Promise<number>;
   writeBilingual(ass: string): Promise<string>;
@@ -56,6 +62,7 @@ export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
     at(location) {
       const paths = pathsOf(location);
       return {
+        publishExport: (videoId, source, signal, encode) => publishExport(paths, videoId, source, signal, encode),
         receiveDownload: (track, download) => receiveDownload(paths, track, download),
         cleanupPartials: () => cleanupPartials(paths),
         writeBilingual: (ass) => writeBilingual(paths, ass),

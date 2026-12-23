@@ -36,44 +36,43 @@ export type ExecutableJobCommand =
   | 'openVideoFolder';
 
 interface ExecutableJobCommandSpec {
-  execute: (api: BiReelApiClient, jobId: string, revision: number | undefined) => Promise<JobListInput | null>;
+  execute: (api: BiReelApiClient, job: Job) => Promise<JobListInput | null>;
   fallbackError: string;
 }
 
 const EXECUTABLE_JOB_COMMANDS: Record<ExecutableJobCommand, ExecutableJobCommandSpec> = {
   cancel: {
-    execute: async (api, jobId) => {
+    execute: async (api, { id: jobId }) => {
       const job = await api.cancelJob(jobId);
       return job ? { type: 'job', job } : { type: 'deleted', jobId };
     },
     fallbackError: '取消任务失败',
   },
   deleteRecord: {
-    execute: async (api, jobId) => {
+    execute: async (api, { id: jobId }) => {
       await api.deleteJob(jobId, { deleteFiles: false });
       return { type: 'deleted', jobId };
     },
     fallbackError: '删除任务失败',
   },
   retryInspection: {
-    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobInspection(jobId) }),
+    execute: async (api, { id: jobId }) => ({ type: 'job', job: await api.retryJobInspection(jobId) }),
     fallbackError: '重试解析失败',
   },
   retryDownload: {
-    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobDownload(jobId) }),
+    execute: async (api, { id: jobId }) => ({ type: 'job', job: await api.retryJobDownload(jobId) }),
     fallbackError: '重试下载失败',
   },
   export: {
-    execute: async (api, id, revision) =>
-      revision === undefined ? null : { type: 'job', job: await api.exportJob(id, revision) },
+    execute: async (api, { id, revision }) => ({ type: 'job', job: await api.exportJob(id, revision) }),
     fallbackError: '导出失败',
   },
   retryTranslation: {
-    execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobTranslation(jobId) }),
+    execute: async (api, { id: jobId }) => ({ type: 'job', job: await api.retryJobTranslation(jobId) }),
     fallbackError: '重试翻译失败',
   },
   openVideoFolder: {
-    execute: async (api, jobId) => {
+    execute: async (api, { id: jobId }) => {
       await api.openVideoFolder(jobId);
       return null;
     },
@@ -364,7 +363,9 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       const { execute, fallbackError } = EXECUTABLE_JOB_COMMANDS[command];
       try {
         await executeCommand(jobId, fallbackError, () => {
-          const operation = execute(api, jobId, snapshot.jobs.find((job) => job.id === jobId)?.revision);
+          const current = snapshot.jobs.find((job) => job.id === jobId);
+          if (!current) throw Error('未找到对应的任务记录。');
+          const operation = execute(api, current);
           if (command === 'cancel') cancellations.set(jobId, operation);
           return operation;
         });

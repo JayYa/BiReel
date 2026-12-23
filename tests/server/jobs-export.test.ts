@@ -60,6 +60,15 @@ it('guards revisions, serializes burns, reports SSE progress and publishes only 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision }),
       });
+    expect(
+      (
+        await fetch(app.baseUrl + '/api/jobs/export1/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{"revision":"0"}',
+        })
+      ).status,
+    ).toBe(400);
     const stale = await post('export1', 1);
     expect(stale.status).toBe(409);
     expect(await readJson(stale, isApiErrorResponse)).toMatchObject({ code: 'JOB_CHANGED' });
@@ -84,12 +93,14 @@ it('guards revisions, serializes burns, reports SSE progress and publishes only 
         'yuv420p',
         'bt709',
         'cfr',
+        '-fps_mode',
         '60',
         '+faststart',
         'copy',
       ]),
     );
     expect(args[args.indexOf('-vf') + 1]).toContain('ass=');
+    expect(args).toContain('colorprim=bt709:transfer=bt709:colormatrix=bt709');
     await expect(fs.stat(base + '.export.mp4')).rejects.toMatchObject({ code: 'ENOENT' });
     child.finish(0);
     await expect.poll(() => calls.length).toBe(2);
@@ -160,7 +171,7 @@ it('cancels queued and running exports without replacing the previous video', as
 });
 
 it.each(['retry-download', 'retry-translation', 'start-download'])(
-  'invalidates all records sharing the overwritten export on %s',
+  'invalidates all Jobs sharing the overwritten export on %s',
   async (command) => {
     let target = '',
       source = '';
@@ -199,19 +210,23 @@ it.each(['retry-download', 'retry-translation', 'start-download'])(
         body: JSON.stringify({ qualityHeight: 1080, subtitleTrackId: null }),
       });
       const queued = await readJson(response, isJob);
-      expect(queued.output.exportVideoPath).toBeFalsy();
+      expect(queued.output.exportVideoPath).toBeNull();
       await expect(fs.stat(target)).rejects.toMatchObject({ code: 'ENOENT' });
       const { jobs } = await readJson(await fetch(app.baseUrl + '/api/jobs'), isJobsListResponse);
-      expect(required(jobs.find((j) => j.id === 'older')).output.exportVideoPath).toBeFalsy();
+      expect(required(jobs.find((j) => j.id === 'older')).output.exportVideoPath).toBeNull();
     } finally {
       await app.cleanup();
     }
   },
 );
 
-it.each([bilingualJob, chineseJob, videoOnlyJob])(
+it.each([
+  ['bilingual', bilingualJob],
+  ['Chinese', chineseJob],
+  ['video-only', videoOnlyJob],
+] as const)(
   'recovers interrupted exports and clears only temporary export artifacts on retry for %s',
-  async (makeJob) => {
+  async (_, makeJob) => {
     const { hostPlatform, calls } = fakeFfmpeg();
     const app = await createTestApp({
       hostPlatform,
@@ -249,7 +264,7 @@ it.each([
   ['h264 (High 10), yuv420p10le', 'aac', 'libx264', 'copy'],
   ['h264, yuv420p', 'opus', 'copy', 'aac'],
 ])('exports %s and %s without subtitles', async (video, audio, vCodec, aCodec) => {
-  const { hostPlatform, calls } = fakeFfmpeg(audio, video, ' ... scale V->V');
+  const { hostPlatform, calls } = fakeFfmpeg(audio, video, ' ... scale V->V', '5.0.3');
   const app = await createTestApp({
     hostPlatform,
     jobs: ({ defaultDownloadDir }) => [videoOnlyJob(defaultDownloadDir)],
@@ -269,7 +284,8 @@ it.each([
     expect(args[args.indexOf('-c:a') + 1]).toBe(aCodec);
     expect(args.slice(-3, -1)).toEqual(['-movflags', '+faststart']);
     if (vCodec === 'copy') expect(args).not.toContain('-crf');
-    else expect(args).toEqual(expect.arrayContaining(['18', 'medium', 'high', 'yuv420p', 'cfr', '60', 'bt709']));
+    else
+      expect(args).toEqual(expect.arrayContaining(['18', 'medium', 'high', 'yuv420p', 'cfr', '-vsync', '60', 'bt709']));
     if (aCodec === 'aac') expect(args).toEqual(expect.arrayContaining(['aac_low', '48000', '-ac', '2', '320k']));
     const target = path.join(path.dirname(temp), 'Seeded plain.export.mp4');
     await expect.poll(() => fs.readFile(target, 'utf8')).toBe('encoded');
@@ -301,6 +317,33 @@ it('allows only one simultaneous export command for jobs sharing a Video Folder'
     const blocked = required(responses.find((r) => r.status === 409));
     expect(await readJson(blocked, isApiErrorResponse)).toMatchObject({ code: 'JOB_IS_ACTIVE' });
     await expect.poll(() => calls.length).toBe(1);
+  } finally {
+    await app.cleanup();
+  }
+});
+
+it('starts a download even when the stale Exported Video cannot be removed', async () => {
+  const app = await createTestApp({
+    jobs: ({ defaultDownloadDir }) => {
+      const job = videoOnlyJob(defaultDownloadDir);
+      job.status = 'download_failed';
+      job.output.exportVideoPath = path.join(job.output.videoFolder, job.output.baseFileName + '.export.mp4');
+      return [job];
+    },
+  });
+  try {
+    const current = async () =>
+      required((await readJson(await fetch(app.baseUrl + '/api/jobs'), isJobsListResponse)).jobs[0]);
+    const target = required((await current()).output.exportVideoPath);
+    await fs.mkdir(target);
+    await fs.writeFile(path.join(target, 'keep.txt'), 'keep');
+    const response = await fetch(app.baseUrl + '/api/jobs/plain/retry-download', { method: 'POST' });
+    expect(await readJson(response, isJob)).toMatchObject({
+      status: 'queued_download',
+      output: { exportVideoPath: null },
+    });
+    await expect.poll(async () => (await current()).status).not.toBe('queued_download');
+    expect(await fs.readFile(path.join(target, 'keep.txt'), 'utf8')).toBe('keep');
   } finally {
     await app.cleanup();
   }

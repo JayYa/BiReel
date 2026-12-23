@@ -27,7 +27,7 @@ export async function withTemporaryAss<T>(
     }
     return await burn(temp);
   } finally {
-    await fs.rm(temp, { force: true });
+    await rmRetryingLocks(temp, false);
   }
 }
 
@@ -74,7 +74,7 @@ export async function folderExists(paths: FolderPaths): Promise<boolean> {
 
 const MAX_REMOVE_ATTEMPTS = 5;
 
-async function rmRetryingLocks(targetPath: string, recursive: boolean): Promise<void> {
+export async function rmRetryingLocks(targetPath: string, recursive: boolean): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       await fs.rm(targetPath, { force: true, recursive });

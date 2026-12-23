@@ -214,14 +214,12 @@ export const isJob = objectOf<Job>({
     downloadedText: nullable(isString),
     etaText: nullable(isString),
   }),
-  exportProgress: optional(
-    nullable(
-      objectOf<NonNullable<Job['exportProgress']>>({
-        percent: nullable(isNumber),
-        speedText: nullable(isString),
-        etaText: nullable(isString),
-      }),
-    ),
+  exportProgress: nullable(
+    objectOf<NonNullable<Job['exportProgress']>>({
+      percent: nullable(isNumber),
+      speedText: nullable(isString),
+      etaText: nullable(isString),
+    }),
   ),
   translationProgress: nullable(
     objectOf<JobTranslationProgress>({
@@ -236,7 +234,7 @@ export const isJob = objectOf<Job>({
     videoFilePath: nullable(isString),
     chineseSubtitlePath: nullable(isString),
     sourceSubtitlePath: nullable(isString),
-    exportVideoPath: optional(nullable(isString)),
+    exportVideoPath: nullable(isString),
     bilingualSubtitlePath: nullable(isString),
   }),
   errorMessage: nullable(isString),

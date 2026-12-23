@@ -1,3 +1,4 @@
+export { JobValidationError } from './jobErrors.js';
 import crypto from 'node:crypto';
 import type { Response } from 'express';
 import type {
@@ -9,12 +10,6 @@ import type {
   SourceVideo,
 } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
-import {
-  beginExportTransition,
-  exportOutcomeTransition,
-  exportProgressTransition,
-  type ExportOutcome,
-} from '../../shared/exportLifecycle.js';
 import {
   beginInspectionTransition,
   cancelInspectionTransition,
@@ -30,14 +25,14 @@ import { isoNow } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
-import { renderChineseAss, type DeepSeekPort, type SubtitleFontFiles } from '../subtitles/index.js';
+import { type DeepSeekPort, type SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp } from '../ytDlp/index.js';
 import { downloadStageDefinition } from './downloadStage.js';
 import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
 import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
-import { exportVideo } from '../ffmpegExport.js';
+import { exportStageDefinition } from './exportStage.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
 
@@ -63,7 +58,7 @@ export interface Jobs {
   startDownload(jobId: string, input: unknown): Promise<Job>;
   retryInspectionJob(jobId: string): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;
-  exportJob(jobId: string, input: unknown): Promise<Job>;
+  exportJob(jobId: string, revision: number): Promise<Job>;
   retryTranslationJob(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<string>;
@@ -111,41 +106,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     },
     { jobLedger, clock, onSettled: () => {} },
   );
-  const exportStage = createStage<void, NonNullable<Job['exportProgress']>, ExportOutcome>(
-    {
-      name: '导出',
-      concurrency: 1,
-      runningStatus: 'exporting',
-      begin: async () => beginExportTransition,
-      transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
-      work: async (job, handle) => {
-        const burn = async (assPath: string | null) => ({
-          exportVideoPath: await exportVideo(
-            options.hostPlatform,
-            (await settingsStore.getConfig()).binaries.ffmpegPath,
-            job,
-            handle.signal,
-            (progress) => handle.progress(progress),
-            assPath,
-          ),
-        });
-        const { chineseSubtitlePath, bilingualSubtitlePath } = job.output;
-        if (!chineseSubtitlePath) return burn(bilingualSubtitlePath);
-        const folder = videoFolders.at(job.output);
-        const srt = await folder.readChineseSubtitle(chineseSubtitlePath, handle.signal);
-        const content = await renderChineseAss(srt, {
-          fonts: await loadSubtitleFonts(),
-          title: job.title,
-          orientation: job.orientation,
-        });
-        handle.signal.throwIfAborted();
-        return folder.withTemporaryAss(content, handle.signal, burn);
-      },
-      failureOutcome: (err) => ({ errorMessage: '导出失败：' + (err instanceof Error ? err.message : String(err)) }),
-      onCancelled: async () => {},
-    },
-    { jobLedger, clock, onSettled: () => {} },
-  );
+  const exportStage = createStage(exportStageDefinition(options), { jobLedger, clock, onSettled: () => {} });
   const translationStage = createStage(
     translationStageDefinition({
       settingsStore,
@@ -277,8 +238,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         (job) => preconditions.retryDownload(job),
         (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: false }),
       ),
-    async exportJob(jobId, input) {
-      const revision = isRecord(input) ? input.revision : undefined;
+    async exportJob(jobId, revision) {
       return submit(
         jobId,
         (job) => preconditions.exportJob(job, revision),

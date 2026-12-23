@@ -44,16 +44,18 @@ export function videoOnlyJob(defaultDownloadDir: string) {
   return job;
 }
 
-export function fakeFfmpeg(audio = 'aac', video = 'vp9, yuv420p', filters = ' ... ass V->V') {
+export function fakeFfmpeg(audio = 'aac', video = 'vp9, yuv420p', filters = ' ... ass V->V', version = '7.1') {
   const calls: { args: readonly string[]; child: FakeChildProcess; temp: string }[] = [];
   const commands: CommandRunner = {
     async execFile(command, args) {
-      if (args.includes('-version')) return { stdout: 'ffmpeg version 7.1', stderr: '' };
+      if (args.includes('-version')) return { stdout: 'ffmpeg version ' + version, stderr: '' };
       if (args.includes('-filters')) return { stdout: filters, stderr: '' };
       if (args.includes('-i'))
         throw Object.assign(new Error('At least one output file must be specified'), {
           stderr:
-            'Duration: 00:01:00.00, start: 0\n Stream #0:0: Video: ' +
+            'ffmpeg version ' +
+            version +
+            '\nDuration: 00:01:00.00, start: 0\n Stream #0:0: Video: ' +
             video +
             ', 1920x1080, 29.97 fps, 30 tbr\n Stream #0:1: Audio: ' +
             audio +
@@ -67,7 +69,7 @@ export function fakeFfmpeg(audio = 'aac', video = 'vp9, yuv420p', filters = ' ..
       const temp = args.at(-1) ?? '';
       fs.writeFileSync(temp, 'encoded');
       calls.push({ args, child, temp });
-      queueMicrotask(() => child.writeStdout('out_time_us=30000000\nspeed=2.5x\nprogress=continue\n'));
+      queueMicrotask(() => child.writeStdout('out_time_us=30000000\nout_time_us=N/A\nspeed=2.5x\nprogress=continue\n'));
       return child;
     },
   };

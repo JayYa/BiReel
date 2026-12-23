@@ -181,6 +181,7 @@ export function makeJob(id: string, status: JobStatus, revision: number, created
     status,
     downloadProgress: { percent: 0, speedText: null, totalSizeText: null, downloadedText: null, etaText: null },
     translationProgress: null,
+    exportProgress: null,
     output: {
       videoFolder: '',
       baseFileName: '',
@@ -188,6 +189,7 @@ export function makeJob(id: string, status: JobStatus, revision: number, created
       chineseSubtitlePath: null,
       sourceSubtitlePath: null,
       bilingualSubtitlePath: null,
+      exportVideoPath: null,
     },
     errorMessage: null,
     createdAt,

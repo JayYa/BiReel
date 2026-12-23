@@ -1,4 +1,5 @@
 import { type ErrorNotice, errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
+import { isExportStatus } from '../../../shared/exportLifecycle.js';
 import { isInspectionStatus, previewJobCommands, type JobCommandAvailability } from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
@@ -357,7 +358,7 @@ export function projectJobItem(
   const notice = commandError ?? (failedRetry?.disabled ? failedRetry.notice : null);
   return {
     layout: 'detailed',
-    layoutKey: job.status.includes('export')
+    layoutKey: isExportStatus(job.status)
       ? job.status + suffix
       : (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
     ...base,

@@ -37,6 +37,7 @@ export function makeSeedJob(
       etaText: null,
     },
     translationProgress: null,
+    exportProgress: null,
     output: {
       videoFolder,
       baseFileName,
@@ -44,6 +45,7 @@ export function makeSeedJob(
       chineseSubtitlePath: null,
       sourceSubtitlePath: null,
       bilingualSubtitlePath: null,
+      exportVideoPath: null,
     },
     errorMessage: null,
     createdAt: SEEDED_AT,

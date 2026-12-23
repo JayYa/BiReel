@@ -3,7 +3,7 @@ import { required } from '../helpers/narrow.js';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { expandSettingsChecklist } from '../helpers/uiActions.js';
+import { clickWhenEnabled, expandSettingsChecklist } from '../helpers/uiActions.js';
 import { App } from '../../src/client/App.js';
 import {
   createDeepSeekStubServer,
@@ -36,7 +36,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     render(<App apiBaseUrl={backend.baseUrl} />);
     const burn = await screen.findByRole('button', { name: '烧录硬字幕' });
     expect(screen.queryByText('导出')).toBeNull();
-    await userEvent.setup().click(burn);
+    await clickWhenEnabled(userEvent.setup(), burn);
     await screen.findByText('2.5x · 剩余 00:12');
     expect(screen.getByRole('progressbar', { name: '导出进度' })).toHaveAttribute('aria-valuenow', '50');
     const { args, child } = required(calls[0]);
@@ -68,13 +68,13 @@ describe('BiReel React UI integration (against real backend)', () => {
     expect(retry).toBeEnabled();
     if (subtitled) {
       const user = userEvent.setup();
-      await user.click(retry);
+      await clickWhenEnabled(user, retry);
       await screen.findByText('2.5x · 剩余 00:12');
       required(calls[0]).child.finish(1);
       expect(await screen.findByText(/ffmpeg 退出码 1/)).toBeVisible();
-      await user.click(screen.getByRole('button', { name: '重试烧录' }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: '重试烧录' }));
       await screen.findByText('2.5x · 剩余 00:12');
-      await user.click(screen.getByRole('button', { name: '取消' }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: '取消' }));
       expect(await screen.findByRole('button', { name: '烧录硬字幕' })).toBeVisible();
     }
   });
@@ -90,10 +90,10 @@ describe('BiReel React UI integration (against real backend)', () => {
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: '导出视频' }));
+    await clickWhenEnabled(user, await screen.findByRole('button', { name: '导出视频' }));
     await screen.findByText('2.5x · 剩余 00:12');
     required(calls[0]).child.finish(1);
-    await user.click(await screen.findByRole('button', { name: '重试导出' }));
+    await clickWhenEnabled(user, await screen.findByRole('button', { name: '重试导出' }));
     await screen.findByText('2.5x · 剩余 00:12');
     const { args, child } = required(calls[1]);
     expect(args[args.indexOf('-c:v') + 1]).toBe(codec);
@@ -164,7 +164,7 @@ describe('BiReel React UI integration (against real backend)', () => {
     const backend = await createTestApp({ binaries: { filters: async () => ' ... scale V->V' } });
     harnesses.push(backend);
     render(<App apiBaseUrl={backend.baseUrl} />);
-    await screen.findByRole('button', { name: '翻译未配置' });
+    await screen.findByRole('button', { name: '翻译未配置 · 缺少 libass' });
     expect(screen.queryByText(/缺少必要依赖/)).toBeNull();
     await user.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByText('缺少 libass，无法烧录字幕');

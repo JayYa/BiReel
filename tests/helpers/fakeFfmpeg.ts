@@ -21,7 +21,14 @@ export function bilingualJob(defaultDownloadDir: string, id = 'export1') {
   return job;
 }
 
-export function fakeFfmpeg(audio = 'aac') {
+export function videoOnlyJob(defaultDownloadDir: string) {
+  const job = makeSeedJob({ defaultDownloadDir, id: 'plain', videoId: 'plain' });
+  fs.mkdirSync(job.output.videoFolder, { recursive: true });
+  fs.writeFileSync(path.join(job.output.videoFolder, job.output.baseFileName + '.mp4'), 'original');
+  return job;
+}
+
+export function fakeFfmpeg(audio = 'aac', video = 'vp9, yuv420p') {
   const calls: { args: readonly string[]; child: FakeChildProcess; temp: string }[] = [];
   const commands: CommandRunner = {
     async execFile(command, args) {
@@ -30,7 +37,9 @@ export function fakeFfmpeg(audio = 'aac') {
       if (args.includes('-i'))
         throw Object.assign(new Error('At least one output file must be specified'), {
           stderr:
-            'Duration: 00:01:00.00, start: 0\n Stream #0:0: Video: vp9, yuv420p, 1920x1080, 29.97 fps, 30 tbr\n Stream #0:1: Audio: ' +
+            'Duration: 00:01:00.00, start: 0\n Stream #0:0: Video: ' +
+            video +
+            ', 1920x1080, 29.97 fps, 30 tbr\n Stream #0:1: Audio: ' +
             audio +
             ', 48000 Hz',
         });

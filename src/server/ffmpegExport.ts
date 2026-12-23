@@ -25,6 +25,7 @@ async function probe(host: HostPlatform, binary: string, input: string, signal: 
   const time = info.match(/Duration: (\d+):(\d+):([\d.]+)/);
   return {
     fps: fps > 0 ? fps : 30,
+    compatibleVideo: /^h264\b[^,]*,\s*yuv420p\b/.test(video),
     aac: /^aac\b/.test(info.match(/Stream #0:[^\n]*?Audio: (\w+)/)?.[1] ?? ''),
     duration: time ? Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]) : null,
   };
@@ -42,7 +43,7 @@ function assFilter(filename: string) {
   return 'ass=filename=' + value.replace(/[\\'[\],;]/g, '\\$&');
 }
 
-export async function burnBilingual(
+export async function exportVideo(
   host: HostPlatform,
   customPath: string,
   job: Job,
@@ -50,14 +51,15 @@ export async function burnBilingual(
   report: (progress: Progress) => void,
 ) {
   const { videoFolder, baseFileName, videoFilePath, bilingualSubtitlePath } = job.output;
+  const subtitle = job.subtitleTrack ? bilingualSubtitlePath : null;
   const target = path.join(videoFolder, baseFileName + '.export.mp4');
   if (
     !videoFilePath ||
-    !bilingualSubtitlePath ||
+    (job.subtitleTrack && !subtitle) ||
     !path.isAbsolute(videoFolder) ||
     path.dirname(target) !== videoFolder ||
     path.dirname(videoFilePath) !== videoFolder ||
-    path.dirname(bilingualSubtitlePath) !== videoFolder ||
+    (subtitle && path.dirname(subtitle) !== videoFolder) ||
     target === videoFilePath
   )
     throw Error('视频或字幕路径无效。');
@@ -77,28 +79,31 @@ export async function burnBilingual(
     '0:v:0',
     '-map',
     '0:a:0?',
-    '-vf',
-    assFilter(path.basename(bilingualSubtitlePath)),
-    '-c:v',
-    'libx264',
-    '-crf',
-    '18',
-    '-preset',
-    'medium',
-    '-profile:v',
-    'high',
-    '-pix_fmt',
-    'yuv420p',
-    '-fps_mode',
-    'cfr',
-    '-g',
-    String(Math.max(1, Math.round(media.fps * 2))),
-    '-colorspace',
-    'bt709',
-    '-color_primaries',
-    'bt709',
-    '-color_trc',
-    'bt709',
+    ...(subtitle ? ['-vf', assFilter(path.basename(subtitle))] : []),
+    ...(!subtitle && media.compatibleVideo
+      ? ['-c:v', 'copy']
+      : [
+          '-c:v',
+          'libx264',
+          '-crf',
+          '18',
+          '-preset',
+          'medium',
+          '-profile:v',
+          'high',
+          '-pix_fmt',
+          'yuv420p',
+          '-fps_mode',
+          'cfr',
+          '-g',
+          String(Math.max(1, Math.round(media.fps * 2))),
+          '-colorspace',
+          'bt709',
+          '-color_primaries',
+          'bt709',
+          '-color_trc',
+          'bt709',
+        ]),
     ...(media.aac
       ? ['-c:a', 'copy']
       : ['-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '2', '-b:a', '320k']),

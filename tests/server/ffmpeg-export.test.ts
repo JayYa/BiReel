@@ -2,7 +2,7 @@ import { it, expect } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { burnBilingual } from '../../src/server/ffmpegExport.js';
+import { exportVideo } from '../../src/server/ffmpegExport.js';
 import { bilingualJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
 import { required } from '../helpers/narrow.js';
 
@@ -13,7 +13,7 @@ it('escapes the relative ASS filter path and preserves an existing export until 
     const { hostPlatform, calls } = fakeFfmpeg();
     const target = path.join(job.output.videoFolder, job.output.baseFileName + '.export.mp4');
     await fs.writeFile(target, 'old');
-    const result = burnBilingual(hostPlatform, 'ffmpeg', job, new AbortController().signal, () => {});
+    const result = exportVideo(hostPlatform, 'ffmpeg', job, new AbortController().signal, () => {});
     await expect.poll(() => calls.length).toBe(1);
     const { args, child } = required(calls[0]);
     expect(args[args.indexOf('-vf') + 1]).toBe("ass=filename=A\\, \\[B\\]\\\\\\'s export1.ass");

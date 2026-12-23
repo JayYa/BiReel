@@ -3,7 +3,7 @@ import { makeSourceVideo } from '../helpers/translationJobs.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { connectSse, createTestApp } from '../helpers/testEnv.js';
-import { bilingualJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
+import { bilingualJob, fakeFfmpeg, videoOnlyJob } from '../helpers/fakeFfmpeg.js';
 import { isApiErrorResponse, isJob, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { readJson, required } from '../helpers/narrow.js';
 
@@ -198,6 +198,68 @@ it('recovers interrupted exports and clears only temporary export artifacts on r
     await expect.poll(() => calls.length).toBe(1);
     for (const ext of ['mp4', 'ass']) await expect(fs.stat(temp + ext)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await fs.readFile(path.join(root, 'mine.tmp.mp4'), 'utf8')).toBe('mine');
+  } finally {
+    await app.cleanup();
+  }
+});
+it.each([
+  ['h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive)', 'aac', 'copy', 'copy'],
+  ['vp9, yuv420p', 'opus', 'libx264', 'aac'],
+  ['h264 (High 10), yuv420p10le', 'aac', 'libx264', 'copy'],
+  ['h264, yuv420p', 'opus', 'copy', 'aac'],
+])('exports %s and %s without subtitles', async (video, audio, vCodec, aCodec) => {
+  const { hostPlatform, calls } = fakeFfmpeg(audio, video);
+  const app = await createTestApp({
+    hostPlatform,
+    jobs: ({ defaultDownloadDir }) => [videoOnlyJob(defaultDownloadDir)],
+  });
+  try {
+    const response = await fetch(app.baseUrl + '/api/jobs/plain/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 0 }),
+    });
+    expect(await readJson(response, isJob)).toMatchObject({ status: 'queued_export' });
+    await expect.poll(() => calls.length).toBe(1);
+    const { args, child, temp } = required(calls[0]);
+    child.finish(0);
+    expect(args).not.toContain('-vf');
+    expect(args.slice(args.indexOf('-c:v'), args.indexOf('-c:v') + 2)).toEqual(['-c:v', vCodec]);
+    expect(args[args.indexOf('-c:a') + 1]).toBe(aCodec);
+    expect(args.slice(-3, -1)).toEqual(['-movflags', '+faststart']);
+    if (vCodec === 'copy') expect(args).not.toContain('-crf');
+    else expect(args).toEqual(expect.arrayContaining(['18', 'medium', 'high', 'yuv420p', 'cfr', '60', 'bt709']));
+    if (aCodec === 'aac') expect(args).toEqual(expect.arrayContaining(['aac_low', '48000', '-ac', '2', '320k']));
+    const target = path.join(path.dirname(temp), 'Seeded plain.export.mp4');
+    await expect.poll(() => fs.readFile(target, 'utf8')).toBe('encoded');
+  } finally {
+    await app.cleanup();
+  }
+});
+
+it('allows only one simultaneous export command for jobs sharing a Video Folder', async () => {
+  const { hostPlatform, calls } = fakeFfmpeg();
+  const app = await createTestApp({
+    hostPlatform,
+    jobs: ({ defaultDownloadDir }) => {
+      const first = bilingualJob(defaultDownloadDir);
+      return [first, { ...first, id: 'duplicate' }];
+    },
+  });
+  try {
+    const responses = await Promise.all(
+      ['export1', 'duplicate'].map((id) =>
+        fetch(app.baseUrl + '/api/jobs/' + id + '/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ revision: 0 }),
+        }),
+      ),
+    );
+    expect(responses.filter((r) => r.ok)).toHaveLength(1);
+    const blocked = required(responses.find((r) => r.status === 409));
+    expect(await readJson(blocked, isApiErrorResponse)).toMatchObject({ code: 'JOB_IS_ACTIVE' });
+    await expect.poll(() => calls.length).toBe(1);
   } finally {
     await app.cleanup();
   }

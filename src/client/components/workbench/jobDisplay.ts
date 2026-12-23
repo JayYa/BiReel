@@ -325,9 +325,16 @@ export function projectJobItem(
     tone: JOB_TONE[job.status],
     statusLabel: JOB_STATUS_LABEL[job.status],
   };
+  const exportCommand = cmdFrom('export', offered.export);
   if (job.status === 'completed') {
     const exported = Boolean(job.output.exportVideoPath);
-    const burn = cmdFrom('export', offered.export);
+    const label = job.subtitleTrack
+      ? exported
+        ? '重新烧录'
+        : COMMAND_LABEL.export
+      : exported
+        ? '重新导出'
+        : '导出视频';
     return {
       layout: 'completed',
       exported,
@@ -336,14 +343,13 @@ export function projectJobItem(
       metaItems: buildMetaItems(job, true),
       notice: commandError ?? null,
       commands: collect([
-        burn && exported ? { ...burn, label: '重新烧录' } : burn,
+        exportCommand && { ...exportCommand, label },
         cmdFrom('openVideoFolder', offered.openVideoFolder),
         cmdFrom('retryTranslation', offered.retryTranslation, true),
         deleteCmd,
       ]),
     };
   }
-  const retryExport = cmdFrom('export', offered.export);
   const folder = cmdFrom('openVideoFolder', offered.openVideoFolder);
   const downloadFailed = job.status === 'download_failed';
   const translationFailed = job.status === 'translation_failed';
@@ -375,9 +381,9 @@ export function projectJobItem(
     notice: !downloadFailed && !translationFailed ? notice : null,
     commands: collect([
       cmdFrom('cancel', offered.cancel),
+      exportCommand && { ...exportCommand, label: job.subtitleTrack ? '重试烧录' : '重试导出' },
       downloadFailed ? null : cmdFrom('retryDownload', offered.retryDownload, true),
       translationFailed ? null : cmdFrom('retryTranslation', offered.retryTranslation, true),
-      retryExport && { ...retryExport, label: job.subtitleTrack ? '重试烧录' : '重试导出' },
       folder && job.status === 'export_failed' ? { ...folder, label: '打开文件夹' } : folder,
       deleteCmd,
     ]),

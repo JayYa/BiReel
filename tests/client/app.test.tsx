@@ -1,4 +1,4 @@
-import { bilingualJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
+import { bilingualJob, fakeFfmpeg, videoOnlyJob } from '../helpers/fakeFfmpeg.js';
 import { required } from '../helpers/narrow.js';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -74,6 +74,29 @@ describe('BiReel React UI integration (against real backend)', () => {
       await user.click(screen.getByRole('button', { name: '取消' }));
       expect(await screen.findByRole('button', { name: '烧录硬字幕' })).toBeVisible();
     }
+  });
+  it.each([
+    ['h264, yuv420p', 'copy'],
+    ['vp9, yuv420p', 'libx264'],
+  ])('retries %s export without subtitles', async (video, codec) => {
+    const { hostPlatform, calls } = fakeFfmpeg('aac', video);
+    const backend = await createTestApp({
+      hostPlatform,
+      jobs: ({ defaultDownloadDir }) => [videoOnlyJob(defaultDownloadDir)],
+    });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '导出视频' }));
+    await screen.findByText('2.5x · 剩余 00:12');
+    required(calls[0]).child.finish(1);
+    await user.click(await screen.findByRole('button', { name: '重试导出' }));
+    await screen.findByText('2.5x · 剩余 00:12');
+    const { args, child } = required(calls[1]);
+    expect(args[args.indexOf('-c:v') + 1]).toBe(codec);
+    child.finish(0);
+    expect(await screen.findByRole('button', { name: '重新导出' })).toBeVisible();
+    expect(screen.getByText('已导出')).toBeVisible();
   });
   afterEach(async () => {
     cleanup();

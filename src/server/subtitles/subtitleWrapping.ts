@@ -131,7 +131,7 @@ function breakPenalty(units: readonly LineUnit[], end: number, chinese: boolean)
   const prevText = prev?.text ?? '';
   const breakChar = effectiveBreakChar(prevText);
 
-  if (/[/_?&=#-]$|\\\u2060$/.test(prevText)) return CLAUSE_BREAK_PENALTY;
+  if (/[/_?&=#\\-]$/.test(prevText)) return CLAUSE_BREAK_PENALTY;
   if (SENTENCE_END_PUNCTUATION.has(breakChar)) {
     return SENTENCE_BREAK_PENALTY;
   }
@@ -160,15 +160,13 @@ function splitOversize(unit: LineUnit, limit: number, measure: Measure): LineUni
   function append(text: string) {
     pieces.push({ text, width: measure(text), spaceBefore: !pieces.length && unit.spaceBefore });
   }
-  for (const part of unit.text.split(/(?<=[/._?&=#:;,-]|\\\u2060)/u)) {
+  for (const part of unit.text.split(/(?<=[/._?&=#:;,\\-])/u)) {
     if (measure(part) <= limit) {
       append(part);
       continue;
     }
     for (const { segment } of graphemes.segment(part)) {
-      const last = pieces.at(-1);
-      if (segment === '\u2060' && last?.text === '\\') last.text += segment;
-      else append(segment);
+      append(segment);
     }
   }
   return pieces;

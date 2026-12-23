@@ -1,47 +1,19 @@
-import { positionBackplates } from './backplateLayout.js';
+import { Blob, Face, Font } from 'harfbuzzjs';
+import subsetFont from 'subset-font';
 import type { VideoOrientation } from '../../shared/types.js';
-import { createSubtitleTextMeasurer } from './subtitleMetrics.js';
-import type { SubtitleFontFiles } from './fontEmbedding.js';
-import { wrapSubtitle } from './subtitleWrapping.js';
-import { formatAssFontsSection, type AssEmbeddedFont } from './fontEmbedding.js';
 import type { BilingualCue } from './pipeline.js';
+import { wrapSubtitle } from './subtitleWrapping.js';
 
-export interface PrepareBilingualAssOptions {
+export interface SubtitleFontFiles {
+  chinese: Buffer;
+  source: Buffer;
+}
+
+export interface RenderBilingualAssOptions {
   fonts: SubtitleFontFiles;
   title: string;
   orientation: VideoOrientation;
 }
-
-export interface PreparedBilingualAss {
-  headerLines: readonly string[];
-  dialogueLines: readonly string[];
-  chineseRenderedText: string;
-  sourceRenderedText: string;
-}
-
-function formatAssTimestamp(totalCentis: number): string {
-  const centis = totalCentis % 100;
-  const totalSeconds = Math.floor(totalCentis / 100);
-  const seconds = totalSeconds % 60;
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  const minutes = totalMinutes % 60;
-  const hours = Math.floor(totalMinutes / 60);
-
-  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
-}
-
-function escapeAssText(text: string): string {
-  return text.replace(/\{/g, '\uff5b').replace(/\}/g, '\uff5d').replace(/\\/g, '\\\u2060');
-}
-
-function sanitizeAssHeaderValue(value: string): string {
-  return value.replace(/[\r\n]+/g, ' ').trim() || 'BiReel Bilingual Subtitle';
-}
-
-const SUBTITLE_FONT_FAMILIES = {
-  chinese: 'Source Han Sans CN',
-  source: 'Source Sans 3 Medium',
-} as const;
 
 interface AssStyleSpec {
   fontName: string;
@@ -62,12 +34,48 @@ interface AssLayoutProfile {
   sourceSub: AssStyleSpec;
 }
 
+interface PlateLayout {
+  width: number;
+  height: number;
+  zhLines: readonly string[];
+  sourceLines: readonly string[];
+}
+
+interface TimedPlate {
+  startCentis: number;
+  endCentis: number;
+  layout: (scale: number) => PlateLayout;
+}
+
+interface PlacedPlate {
+  plate: PlateLayout & { startCentis: number; endCentis: number };
+  offset: number;
+  scale: number;
+  drawingScale: number;
+}
+
+interface AssEmbeddedFont {
+  fileName: string;
+  data: Uint8Array;
+}
+
+const SUBTITLE_FONTS = {
+  chinese: {
+    family: 'Source Han Sans CN',
+    embeddedFileName: 'SourceHanSansCN-Bold_0.otf',
+  },
+  source: {
+    family: 'Source Sans 3 Medium',
+    embeddedFileName: 'SourceSans3-Medium_0.otf',
+  },
+} as const;
+
 const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   landscape: {
     playResX: 1920,
     playResY: 1080,
     zhMain: {
-      fontName: SUBTITLE_FONT_FAMILIES.chinese,
+      fontName: SUBTITLE_FONTS.chinese.family,
       bold: true,
       fontSize: 66,
       primaryColour: '&H00FFFFFF',
@@ -78,7 +86,7 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
       marginV: 56,
     },
     sourceSub: {
-      fontName: SUBTITLE_FONT_FAMILIES.source,
+      fontName: SUBTITLE_FONTS.source.family,
       bold: false,
       fontSize: 46,
       primaryColour: '&H00F0F0F0',
@@ -93,7 +101,7 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
     playResX: 1080,
     playResY: 1920,
     zhMain: {
-      fontName: SUBTITLE_FONT_FAMILIES.chinese,
+      fontName: SUBTITLE_FONTS.chinese.family,
       bold: true,
       fontSize: 72,
       primaryColour: '&H00FFFFFF',
@@ -104,7 +112,7 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
       marginV: 300,
     },
     sourceSub: {
-      fontName: SUBTITLE_FONT_FAMILIES.source,
+      fontName: SUBTITLE_FONTS.source.family,
       bold: false,
       fontSize: 48,
       primaryColour: '&H00F0F0F0',
@@ -117,9 +125,187 @@ const ASS_LAYOUT_PROFILES: Record<VideoOrientation, AssLayoutProfile> = {
   },
 };
 
+const WIN_ASCENT_OFFSET = 74;
+const WIN_DESCENT_OFFSET = 76;
+const FALLBACK_ADVANCE = 1.1;
 const PADDING_X = 12;
 const PADDING_Y = 4;
-function formatBackplateDrawing(width: number, height: number) {
+const STACK_GAP = 8;
+const UUENCODE_LINE_LENGTH = 80;
+
+const SUBSET_FONT_OPTIONS = {
+  targetFormat: 'sfnt',
+  keepFeatures: [],
+  noHinting: true,
+  noLayoutClosure: true,
+  dropTables: ['GSUB', 'GPOS', 'GDEF', 'BASE', 'VORG', 'vmtx', 'vhea'],
+} as const;
+
+const cachedMeasurers = new WeakMap<Buffer, (text: string) => number>();
+
+function createSubtitleTextMeasurer(data: Buffer): (text: string) => number {
+  const existing = cachedMeasurers.get(data);
+  if (existing) return existing;
+  const face = new Face(new Blob(data));
+  const font = new Font(face);
+  const table = face.referenceTable('OS/2');
+  if (!table || table.byteLength < WIN_DESCENT_OFFSET + 2) {
+    throw new Error('字幕字体度量数据无效：OS/2 表缺失或不完整');
+  }
+  const metrics = new DataView(table.buffer, table.byteOffset, table.byteLength);
+  const winAscent = metrics.getUint16(WIN_ASCENT_OFFSET);
+  const winDescent = metrics.getUint16(WIN_DESCENT_OFFSET);
+  const height = winAscent + winDescent;
+  if (height === 0) throw new Error('字幕字体度量数据无效：字体高度为零');
+  const measure = (text: string) => {
+    let width = 0;
+    for (const char of text) {
+      const glyph = font.nominalGlyph(char.codePointAt(0) ?? 0);
+      width += glyph ? font.glyphHAdvance(glyph) / height : FALLBACK_ADVANCE;
+    }
+    return width;
+  };
+  cachedMeasurers.set(data, measure);
+  return measure;
+}
+
+function fitStack(layouts: readonly ((scale: number) => PlateLayout)[], availableHeight: number) {
+  function layoutAt(scale: number) {
+    const plates = layouts.map((layout) => layout(scale));
+    const height = plates.reduce((sum, item) => sum + item.height + STACK_GAP, -STACK_GAP);
+    return { plates, height, scale };
+  }
+  const full = layoutAt(1);
+  if (full.height <= availableHeight) return full;
+  let high = 1;
+  let low = 0;
+  let best = full;
+  for (let pass = 0; pass < 14; pass++) {
+    const candidate = layoutAt((low + high) / 2);
+    if (candidate.height > availableHeight) high = candidate.scale;
+    else {
+      best = candidate;
+      low = candidate.scale;
+    }
+  }
+  return low > 0 ? best : layoutAt(0.001);
+}
+
+function positionBackplates(plates: readonly TimedPlate[], availableHeight: number): PlacedPlate[] {
+  const transitions = plates
+    .flatMap((plate) => [
+      { time: plate.startCentis, plate, enter: true },
+      { time: plate.endCentis, plate, enter: false },
+    ])
+    .sort((a, b) => a.time - b.time);
+  const active = new Set<TimedPlate>();
+  const placed: PlacedPlate[] = [];
+  const latest = new Map<TimedPlate, PlacedPlate>();
+  let start = 0;
+  for (const { time, plate, enter } of transitions) {
+    if (time > start && active.size) {
+      const stack = fitStack(
+        Array.from(active, (cue) => cue.layout),
+        availableHeight,
+      );
+      const drawingScale = Math.min(1, availableHeight / stack.height);
+      const scale = stack.scale * drawingScale;
+      let offset = 0;
+      let index = 0;
+      for (const cue of active) {
+        const layout = stack.plates[index++];
+        if (!layout) continue;
+        const last = latest.get(cue);
+        if (last && last.offset === offset && last.scale === scale && last.drawingScale === drawingScale) {
+          last.plate.endCentis = time;
+        } else {
+          const item: PlacedPlate = {
+            plate: { ...layout, startCentis: start, endCentis: time },
+            offset,
+            scale,
+            drawingScale,
+          };
+          placed.push(item);
+          latest.set(cue, item);
+        }
+        offset += layout.height + STACK_GAP;
+      }
+    }
+    start = time;
+    if (enter && plate.endCentis > time) active.add(plate);
+    else {
+      active.delete(plate);
+      latest.delete(plate);
+    }
+  }
+  return placed;
+}
+
+async function subsetSubtitleFonts(
+  fonts: SubtitleFontFiles,
+  rendered: { chinese: string; source: string },
+): Promise<AssEmbeddedFont[]> {
+  const tasks = (['chinese', 'source'] as const)
+    .filter((slot) => rendered[slot].length > 0)
+    .map((slot) =>
+      subsetFont(fonts[slot], rendered[slot], SUBSET_FONT_OPTIONS).then((data) => ({
+        fileName: SUBTITLE_FONTS[slot].embeddedFileName,
+        data,
+      })),
+    );
+  return Promise.all(tasks);
+}
+
+function uuencodeAssFont(data: Uint8Array): string[] {
+  let encoded = '';
+  for (let offset = 0; offset < data.length; offset += 3) {
+    const chunk = data.subarray(offset, offset + 3);
+    const b0 = chunk[0] ?? 0;
+    const b1 = chunk[1] ?? 0;
+    const b2 = chunk[2] ?? 0;
+    const sextets = [b0 >> 2, ((b0 & 3) << 4) | (b1 >> 4), ((b1 & 15) << 2) | (b2 >> 6), b2 & 63];
+    for (const sextet of sextets.slice(0, chunk.length + 1)) {
+      encoded += String.fromCharCode(sextet + 33);
+    }
+  }
+  const lines: string[] = [];
+  for (let offset = 0; offset < encoded.length; offset += UUENCODE_LINE_LENGTH) {
+    lines.push(encoded.slice(offset, offset + UUENCODE_LINE_LENGTH));
+  }
+  return lines;
+}
+
+function formatAssFontsSection(fonts: readonly AssEmbeddedFont[]): string[] {
+  if (fonts.length === 0) {
+    return [];
+  }
+  return ['[Fonts]', ...fonts.flatMap((font) => [`fontname: ${font.fileName}`, ...uuencodeAssFont(font.data)]), ''];
+}
+
+function formatAssTimestamp(totalCentis: number): string {
+  const centis = totalCentis % 100;
+  const totalSeconds = Math.floor(totalCentis / 100);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+
+  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+}
+
+function replaceAssBraces(text: string): string {
+  return text.replace(/\{/g, '\uff5b').replace(/\}/g, '\uff5d');
+}
+
+function escapeAssBackslashes(text: string): string {
+  return text.replace(/\\/g, '\\\u2060');
+}
+
+function sanitizeAssHeaderValue(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim() || 'BiReel Bilingual Subtitle';
+}
+
+function formatBackplateDrawing(width: number, height: number): string {
   const radius = 16;
   const control = Math.round(radius * 0.552285);
   const inset = radius - control;
@@ -133,11 +319,11 @@ function formatBackplateDrawing(width: number, height: number) {
   ].join(' ');
 }
 
-function maxLineWidth(lines: readonly string[], measure: (text: string) => number, size: number) {
+function maxLineWidth(lines: readonly string[], measure: (text: string) => number, size: number): number {
   return lines.reduce((max, line) => Math.max(max, measure(line)), 0) * size;
 }
 
-function assNumber(value: number) {
+function assNumber(value: number): number {
   return Number(value.toFixed(3));
 }
 
@@ -164,10 +350,10 @@ function formatAssStyle(name: string, spec: AssStyleSpec): string {
   ].join(',');
 }
 
-export function prepareBilingualAss(
+export async function renderBilingualAss(
   cues: readonly BilingualCue[],
-  options: PrepareBilingualAssOptions,
-): PreparedBilingualAss {
+  options: RenderBilingualAssOptions,
+): Promise<string> {
   const title = sanitizeAssHeaderValue(options.title);
   const profile = ASS_LAYOUT_PROFILES[options.orientation];
   const zhMeasure = createSubtitleTextMeasurer(options.fonts.chinese);
@@ -202,10 +388,10 @@ export function prepareBilingualAss(
   const chineseChunks: string[] = [];
   const sourceChunks: string[] = [];
 
-  const plates = cues.map((cue) => {
-    const chinese = escapeAssText(cue.translation);
-    const source = escapeAssText(cue.text);
-    function layoutAt(scale: number) {
+  const plates: TimedPlate[] = cues.map((cue) => {
+    const chinese = replaceAssBraces(cue.translation);
+    const source = replaceAssBraces(cue.text);
+    function layoutAt(scale: number): PlateLayout {
       const zhSize = assNumber(profile.zhMain.fontSize * scale);
       const sourceSize = assNumber(profile.sourceSub.fontSize * scale);
       const zhLines = wrapSubtitle(chinese, maxTextWidth / zhSize, zhMeasure, 'chinese');
@@ -225,6 +411,7 @@ export function prepareBilingualAss(
       layout: (scale: number) => (scale === 1 ? full : layoutAt(scale)),
     };
   });
+
   const bottom = profile.playResY - profile.zhMain.marginV;
   const x = profile.playResX / 2;
   for (const { plate, offset, scale, drawingScale: frameScale } of positionBackplates(plates, bottom)) {
@@ -239,20 +426,18 @@ export function prepareBilingualAss(
     const separator = `\\N{\\rSourceSub${resize(profile.sourceSub.fontSize)}}`;
     const plateTags = `\\an7\\pos(${assNumber(x - (width * frameScale) / 2)},${assNumber(y)})${drawingScale}\\bord0\\shad0\\1c&H000000&\\1a&H40&\\p1`;
     const textTags = `\\an8\\pos(${x},${assNumber(y + PADDING_Y * frameScale)})${resize(profile.zhMain.fontSize)}`;
+    const escapedZh = zhLines.map(escapeAssBackslashes).join('\\N');
+    const escapedSource = sourceLines.map(escapeAssBackslashes).join('\\N');
     dialogueLines.push(
       `Dialogue: 0,${timing}{${plateTags}}${formatBackplateDrawing(width, height)}`,
-      `Dialogue: 1,${timing}{${textTags}}${zhLines.join('\\N')}${separator}${sourceLines.join('\\N')}`,
+      `Dialogue: 1,${timing}{${textTags}}${escapedZh}${separator}${escapedSource}`,
     );
   }
 
-  return {
-    headerLines,
-    dialogueLines,
-    chineseRenderedText: chineseChunks.join(''),
-    sourceRenderedText: sourceChunks.join(''),
-  };
-}
+  const embeddedFonts = await subsetSubtitleFonts(options.fonts, {
+    chinese: chineseChunks.join(''),
+    source: sourceChunks.join(''),
+  });
 
-export function renderBilingualAss(prepared: PreparedBilingualAss, embeddedFonts: readonly AssEmbeddedFont[]): string {
-  return `${[...prepared.headerLines, ...formatAssFontsSection(embeddedFonts), ...prepared.dialogueLines].join('\n')}\n`;
+  return `${[...headerLines, ...formatAssFontsSection(embeddedFonts), ...dialogueLines].join('\n')}\n`;
 }

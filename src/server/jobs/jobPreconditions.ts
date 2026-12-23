@@ -18,10 +18,10 @@ import {
 } from '../../shared/jobLifecycle.js';
 import type { DownloadSelection, Job } from '../../shared/types.js';
 
-import { isTranslationConfigured, type SettingsStore } from '../settings/index.js';
+import { isTranslationConfigured, type Settings } from '../settings/index.js';
 import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
 
-export type ConfigReader = Pick<SettingsStore, 'getConfig'>;
+export type ConfigReader = Pick<Settings, 'getConfig'>;
 
 export type GatheredTransition = (current: Job) => JobTransition;
 

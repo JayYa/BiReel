@@ -50,7 +50,7 @@ describe('设置页表单', () => {
   it('hides the DeepSeek API Key until toggled and keeps the clear-key hint', async () => {
     const user = userEvent.setup();
     const backend = await renderSettings();
-    await backend.app.settingsStore.update({ deepseek: { apiKey: 'sk-saved-secret-1234' } });
+    await backend.app.settings.update({ deepseek: { apiKey: 'sk-saved-secret-1234' } });
     cleanup();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
     await expandSettingsChecklist(userEvent.setup());
@@ -75,7 +75,7 @@ describe('设置页表单', () => {
     harnesses.push(backend);
     const stub = await createDeepSeekStubServer();
     onTestFinished(() => stub.close());
-    await backend.app.settingsStore.update({ deepseek: { apiKey: 'sk-saved-secret-1234', baseUrl: stub.baseUrl } });
+    await backend.app.settings.update({ deepseek: { apiKey: 'sk-saved-secret-1234', baseUrl: stub.baseUrl } });
 
     const sent: Array<{ route: string; body: unknown }> = [];
     const proxyUrl = await startGatedProxy(rawServers, backend.baseUrl, (req, res) => {

@@ -60,7 +60,7 @@ describe('requests from outside BiReel cannot reach the API', () => {
   async function appWithSavedKey(): Promise<TestAppHarness> {
     const app = await createTestApp();
     harnesses.push(app);
-    await app.app.settingsStore.update({ deepseek: { apiKey: 'sk-saved-secret-key' } });
+    await app.app.settings.update({ deepseek: { apiKey: 'sk-saved-secret-key' } });
     return app;
   }
 
@@ -105,7 +105,7 @@ describe('requests from outside BiReel cannot reach the API', () => {
     });
 
     expect(res.status).toBe(403);
-    const settings = await app.app.settingsStore.getPublicSettings();
+    const settings = await app.app.settings.getPublicSettings();
     expect(settings.deepseek.baseUrl).not.toBe('https://attacker.example');
   });
 

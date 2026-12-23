@@ -1,7 +1,7 @@
-﻿import { expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { unlinkSync } from 'node:fs';
 import { createTestApp } from '../helpers/testEnv.js';
-import { bilingualJob, videoOnlyJob } from '../helpers/fakeFfmpeg.js';
+import { bilingualJob, chineseJob, videoOnlyJob } from '../helpers/fakeFfmpeg.js';
 import { binaryNotFound } from '../helpers/fakeManagedBinaries.js';
 import { isApiErrorResponse, isJobsListResponse } from '../../src/shared/payloadGuards.js';
 import { readJson, required } from '../helpers/narrow.js';
@@ -11,6 +11,7 @@ it.each([
   ['ass', /双语字幕.*重新翻译/],
   ['srt', /中文字幕.*重新下载/],
   ['retry', /libass/],
+  ['chinese filter', /libass/],
   ['binary', /安装.*ffmpeg/],
 ] as const)('rejects export before enqueue for missing %s', async (missing, message) => {
   const app = await createTestApp({
@@ -19,20 +20,15 @@ it.each([
       ...(missing === 'binary' ? { ffmpeg: binaryNotFound } : {}),
     },
     jobs: ({ defaultDownloadDir: dir }) => {
-      const job = missing === 'binary' || missing === 'video' ? videoOnlyJob(dir) : bilingualJob(dir);
+      const job =
+        missing === 'binary' || missing === 'video'
+          ? videoOnlyJob(dir)
+          : missing === 'srt' || missing === 'chinese filter'
+            ? chineseJob(dir)
+            : bilingualJob(dir);
       if (missing === 'video') unlinkSync(required(job.output.videoFilePath));
       if (missing === 'ass') unlinkSync(required(job.output.bilingualSubtitlePath));
-      if (missing === 'srt') {
-        job.subtitleTrack = {
-          ...required(job.subtitleTrack),
-          id: 'manual:zh',
-          languageCode: 'zh',
-          languageName: '中文',
-          isChinese: true,
-        };
-        job.output.chineseSubtitlePath = required(job.output.videoFilePath).replace(/\.mp4$/, '.srt');
-        job.output.bilingualSubtitlePath = null;
-      }
+      if (missing === 'srt') unlinkSync(required(job.output.chineseSubtitlePath));
       if (missing === 'retry') job.status = 'export_failed';
       return [job];
     },

@@ -30,7 +30,7 @@ import { isoNow } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
-import type { DeepSeekPort, SubtitleFontFiles } from '../subtitles/index.js';
+import { renderChineseAss, type DeepSeekPort, type SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp } from '../ytDlp/index.js';
 import { downloadStageDefinition } from './downloadStage.js';
@@ -118,15 +118,29 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       runningStatus: 'exporting',
       begin: async () => beginExportTransition,
       transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
-      work: async (job, handle) => ({
-        exportVideoPath: await exportVideo(
-          options.hostPlatform,
-          (await settingsStore.getConfig()).binaries.ffmpegPath,
-          job,
-          handle.signal,
-          (progress) => handle.progress(progress),
-        ),
-      }),
+      work: async (job, handle) => {
+        const burn = async (assPath: string | null) => ({
+          exportVideoPath: await exportVideo(
+            options.hostPlatform,
+            (await settingsStore.getConfig()).binaries.ffmpegPath,
+            job,
+            handle.signal,
+            (progress) => handle.progress(progress),
+            assPath,
+          ),
+        });
+        const { chineseSubtitlePath, bilingualSubtitlePath } = job.output;
+        if (!chineseSubtitlePath) return burn(bilingualSubtitlePath);
+        const folder = videoFolders.at(job.output);
+        const srt = await folder.readChineseSubtitle(chineseSubtitlePath, handle.signal);
+        const content = await renderChineseAss(srt, {
+          fonts: await loadSubtitleFonts(),
+          title: job.title,
+          orientation: job.orientation,
+        });
+        handle.signal.throwIfAborted();
+        return folder.withTemporaryAss(content, handle.signal, burn);
+      },
       failureOutcome: (err) => ({ errorMessage: '导出失败：' + (err instanceof Error ? err.message : String(err)) }),
       onCancelled: async () => {},
     },
@@ -225,7 +239,8 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       cancelling.set(jobId, (cancelling.get(jobId) ?? 0) + 1);
       let written: JobLedgerWrite<JobCommandRejection> | null = null;
       try {
-        await Promise.all([downloadStage.cancel(jobId), translationStage.cancel(jobId)]);
+        if (current.status === 'queued_export' || current.status === 'exporting') await exportStage.cancel(jobId);
+        else await Promise.all([downloadStage.cancel(jobId), translationStage.cancel(jobId)]);
         written = await jobLedger.transition(jobId, cancelTransition);
         return { kind: 'cancelled', job: appliedJob(written) };
       } finally {

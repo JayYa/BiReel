@@ -1,7 +1,7 @@
 import { Blob, Face, Font } from 'harfbuzzjs';
 import subsetFont from 'subset-font';
 import type { VideoOrientation } from '../../shared/types.js';
-import type { BilingualCue } from './pipeline.js';
+import { parseSubtitleCues, type BilingualCue } from './pipeline.js';
 import { wrapSubtitle } from './subtitleWrapping.js';
 
 export interface SubtitleFontFiles {
@@ -9,7 +9,7 @@ export interface SubtitleFontFiles {
   source: Buffer;
 }
 
-export interface RenderBilingualAssOptions {
+interface RenderAssOptions {
   fonts: SubtitleFontFiles;
   title: string;
   orientation: VideoOrientation;
@@ -350,9 +350,23 @@ function formatAssStyle(name: string, spec: AssStyleSpec): string {
   ].join(',');
 }
 
-export async function renderBilingualAss(
+export function renderChineseAss(srt: string, options: RenderAssOptions): Promise<string> {
+  const cues = parseSubtitleCues(srt, '中文字幕为空或格式无法解析。');
+  return renderAss(
+    cues.map((cue) => ({ ...cue, translation: cue.text, text: '' })),
+    options,
+    false,
+  );
+}
+
+export function renderBilingualAss(cues: readonly BilingualCue[], options: RenderAssOptions): Promise<string> {
+  return renderAss(cues, options, true);
+}
+
+async function renderAss(
   cues: readonly BilingualCue[],
-  options: RenderBilingualAssOptions,
+  options: RenderAssOptions,
+  bilingual: boolean,
 ): Promise<string> {
   const title = sanitizeAssHeaderValue(options.title);
   const profile = ASS_LAYOUT_PROFILES[options.orientation];
@@ -377,7 +391,7 @@ export async function renderBilingualAss(
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     formatAssStyle('ZhMain', profile.zhMain),
-    formatAssStyle('SourceSub', profile.sourceSub),
+    ...(bilingual ? [formatAssStyle('SourceSub', profile.sourceSub)] : []),
     '',
   ];
 
@@ -395,7 +409,7 @@ export async function renderBilingualAss(
       const zhSize = assNumber(profile.zhMain.fontSize * scale);
       const sourceSize = assNumber(profile.sourceSub.fontSize * scale);
       const zhLines = wrapSubtitle(chinese, maxTextWidth / zhSize, zhMeasure, 'chinese');
-      const sourceLines = wrapSubtitle(source, maxTextWidth / sourceSize, sourceMeasure, 'source');
+      const sourceLines = bilingual ? wrapSubtitle(source, maxTextWidth / sourceSize, sourceMeasure, 'source') : [];
       const textWidth = Math.max(
         maxLineWidth(zhLines, zhMeasure, zhSize),
         maxLineWidth(sourceLines, sourceMeasure, sourceSize),
@@ -430,7 +444,7 @@ export async function renderBilingualAss(
     const escapedSource = sourceLines.map(escapeAssBackslashes).join('\\N');
     dialogueLines.push(
       `Dialogue: 0,${timing}{${plateTags}}${formatBackplateDrawing(width, height)}`,
-      `Dialogue: 1,${timing}{${textTags}}${escapedZh}${separator}${escapedSource}`,
+      `Dialogue: 1,${timing}{${textTags}}${escapedZh}${bilingual ? separator + escapedSource : ''}`,
     );
   }
 

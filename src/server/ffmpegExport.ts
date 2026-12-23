@@ -49,9 +49,10 @@ export async function exportVideo(
   job: Job,
   signal: AbortSignal,
   report: (progress: Progress) => void,
+  assPath = job.output.bilingualSubtitlePath,
 ) {
-  const { videoFolder, baseFileName, videoFilePath, bilingualSubtitlePath } = job.output;
-  const subtitle = job.subtitleTrack ? bilingualSubtitlePath : null;
+  const { videoFolder, baseFileName, videoFilePath } = job.output;
+  const subtitle = job.subtitleTrack ? assPath : null;
   const target = path.join(videoFolder, baseFileName + '.export.mp4');
   if (
     !videoFilePath ||

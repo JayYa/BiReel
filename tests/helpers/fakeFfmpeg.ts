@@ -21,6 +21,22 @@ export function bilingualJob(defaultDownloadDir: string, id = 'export1') {
   return job;
 }
 
+export function chineseJob(defaultDownloadDir: string) {
+  const job = makeSeedJob({
+    defaultDownloadDir,
+    id: 'chinese',
+    videoId: 'chinese',
+    orientation: 'portrait',
+    subtitleTrack: { id: 'manual:zh', languageCode: 'zh', languageName: '中文', origin: 'manual', isChinese: true },
+  });
+  const { videoFolder, baseFileName } = job.output;
+  fs.mkdirSync(videoFolder, { recursive: true });
+  job.output.chineseSubtitlePath = path.join(videoFolder, baseFileName + '.srt');
+  fs.writeFileSync(job.output.chineseSubtitlePath, '1\r\n00:00:01,000 --> 00:00:02,000\r\n你好\r\n');
+  fs.writeFileSync(path.join(videoFolder, baseFileName + '.mp4'), 'original');
+  return job;
+}
+
 export function videoOnlyJob(defaultDownloadDir: string) {
   const job = makeSeedJob({ defaultDownloadDir, id: 'plain', videoId: 'plain' });
   fs.mkdirSync(job.output.videoFolder, { recursive: true });

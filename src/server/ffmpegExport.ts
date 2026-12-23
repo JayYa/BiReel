@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import type { Job } from '../shared/types.js';
+import type { JobDownloadProgress } from '../shared/types.js';
 import { isRecord } from '../shared/guards.js';
 import { resolveManagedBinary } from './environmentCheck/index.js';
 import { terminateTree, type HostPlatform } from './hostPlatform.js';
 
-type Progress = NonNullable<Job['exportProgress']>;
+type Progress = Pick<JobDownloadProgress, 'percent' | 'speedText' | 'etaText'>;
 
 async function probe(host: HostPlatform, binary: string, input: string, signal: AbortSignal) {
   let info: string;
@@ -43,24 +43,29 @@ function assFilter(filename: string) {
 interface ExportOptions {
   host: HostPlatform;
   customPath: string;
-  job: Job;
+  videoFolder: string;
+  sourceVideoPath: string;
+  durationSeconds: number | null;
   signal: AbortSignal;
   report: (progress: Progress) => void;
   assPath: string | null;
-  temp: string;
+  outputPath: string;
 }
-export async function exportVideo({ host, customPath, job, signal, report, assPath: subtitle, temp }: ExportOptions) {
-  const { videoFolder, videoFilePath } = job.output;
-  if (
-    !videoFilePath ||
-    path.dirname(videoFilePath) !== videoFolder ||
-    (job.subtitleTrack && !subtitle) ||
-    (subtitle && path.dirname(subtitle) !== videoFolder)
-  )
-    throw Error('视频或字幕路径无效。');
+export async function exportVideo({
+  host,
+  customPath,
+  videoFolder,
+  sourceVideoPath,
+  durationSeconds,
+  signal,
+  report,
+  assPath: subtitle,
+  outputPath,
+}: ExportOptions) {
+  if (subtitle !== null && (!subtitle || path.dirname(subtitle) !== videoFolder)) throw Error('视频或字幕路径无效。');
   const binary = await resolveManagedBinary(host, 'ffmpeg', customPath);
-  const streamInfo = await probe(host, binary, videoFilePath, signal);
-  const duration = streamInfo.duration || job.durationSeconds;
+  const streamInfo = await probe(host, binary, sourceVideoPath, signal);
+  const duration = streamInfo.duration || durationSeconds;
   const args = [
     '-hide_banner',
     '-nostdin',
@@ -68,7 +73,7 @@ export async function exportVideo({ host, customPath, job, signal, report, assPa
     '-progress',
     'pipe:1',
     '-i',
-    videoFilePath,
+    sourceVideoPath,
     '-map',
     '0:v:0',
     '-map',
@@ -105,7 +110,7 @@ export async function exportVideo({ host, customPath, job, signal, report, assPa
       : ['-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '2', '-b:a', '320k']),
     '-movflags',
     '+faststart',
-    temp,
+    outputPath,
   ];
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {

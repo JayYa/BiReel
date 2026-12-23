@@ -1,35 +1,9 @@
 import fs from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { DownloadDirCheck } from '../../shared/jobLifecycle.js';
 import { sleep, systemClock } from '../clock.js';
 import { describeFsError, isErrnoCode, isWindowsLockError } from '../errno.js';
 import type { FolderPaths } from './naming.js';
-
-export async function readChineseSubtitle(paths: FolderPaths, file: string, signal: AbortSignal) {
-  if (!path.isAbsolute(paths.videoFolder) || file !== paths.chineseSubtitle) throw Error('中文字幕路径无效。');
-  return fs.readFile(file, { encoding: 'utf8', signal });
-}
-
-export async function withTemporaryAss<T>(
-  paths: FolderPaths,
-  content: string,
-  signal: AbortSignal,
-  burn: (file: string) => Promise<T>,
-) {
-  const temp = path.join(paths.videoFolder, '.' + randomUUID() + '.tmp.ass');
-  const handle = await fs.open(temp, 'wx');
-  try {
-    try {
-      await handle.writeFile(content, { signal });
-    } finally {
-      await handle.close();
-    }
-    return await burn(temp);
-  } finally {
-    await rmRetryingLocks(temp, false);
-  }
-}
 
 function invalidRoot(message: string): DownloadDirCheck {
   return { ok: false, message };

@@ -1,3 +1,4 @@
+import { lstatSync, unlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CodedError } from '../codedError.js';
@@ -67,6 +68,26 @@ function deleteFailed(err: unknown): VideoFolderError {
     'DELETE_FILES_FAILED',
     `删除本地文件夹失败：${err instanceof Error ? err.message : String(err)}`,
   );
+}
+
+export function removeExport(
+  { videoFolder, baseFileName }: Pick<FolderPaths, 'videoFolder' | 'baseFileName'>,
+  videoId: string,
+) {
+  if (!videoFolder || !baseFileName) return;
+  const target = path.join(videoFolder, baseFileName + '.export.mp4');
+  if (
+    !path.isAbsolute(videoFolder) ||
+    path.dirname(target) !== videoFolder ||
+    path.basename(videoFolder) !== baseFileName + ' [' + safeVideoIdOf(videoId) + ']'
+  )
+    throw unsafe('导出文件路径无效，已阻止删除。');
+  try {
+    if (lstatSync(videoFolder).isSymbolicLink()) throw unsafe('视频文件夹为符号链接，已阻止删除。');
+    unlinkSync(target);
+  } catch (error) {
+    if (!isErrnoCode(error, 'ENOENT')) throw deleteFailed(error);
+  }
 }
 
 export async function removeVideoFolder(

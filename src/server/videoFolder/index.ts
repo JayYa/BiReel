@@ -1,3 +1,4 @@
+export { removeExport } from './deletion.js';
 import type { DownloadDirCheck, VideoFolderLocation } from '../../shared/jobLifecycle.js';
 import type { SubtitleTrack } from '../../shared/types.js';
 import type { HostPlatform } from '../hostPlatform.js';

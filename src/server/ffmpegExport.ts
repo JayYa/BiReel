@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+﻿import { randomUUID } from 'node:crypto';
+import { renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -64,6 +65,11 @@ export async function exportVideo(
     target === videoFilePath
   )
     throw Error('视频或字幕路径无效。');
+  const temporary = /^\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp\.(mp4|ass)$/;
+  for (const name of await fs.readdir(videoFolder)) {
+    const file = path.join(videoFolder, name);
+    if (file !== subtitle && temporary.test(name)) await fs.rm(file, { force: true });
+  }
   const binary = await resolveManagedBinary(host, 'ffmpeg', customPath);
   const media = await probe(host, binary, videoFilePath, signal);
   const duration = media.duration || job.durationSeconds;
@@ -150,9 +156,10 @@ export async function exportVideo(
       });
     });
     signal.throwIfAborted();
-    await fs.rename(temp, target);
+    renameSync(temp, target);
     return target;
-  } finally {
+  } catch (error) {
     await fs.rm(temp, { force: true });
+    throw error;
   }
 }

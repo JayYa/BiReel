@@ -46,6 +46,38 @@ describe('BiReel React UI integration (against real backend)', () => {
     expect(screen.getByText('已导出')).toBeVisible();
     expect(screen.queryByText('导出')).toBeNull();
   });
+  it.each([true, false])('offers retry and folder access after interrupted export (subtitle %s)', async (subtitled) => {
+    const { hostPlatform, calls } = fakeFfmpeg();
+    const backend = await createTestApp({
+      hostPlatform,
+      jobs: ({ defaultDownloadDir }) => {
+        const job = bilingualJob(defaultDownloadDir);
+        job.status = 'exporting';
+        if (!subtitled) {
+          job.subtitleTrack = null;
+          job.output.bilingualSubtitlePath = null;
+        }
+        return [job];
+      },
+    });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    expect(await screen.findByText(/导出中断/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '打开文件夹' })).toBeEnabled();
+    const retry = screen.getByRole('button', { name: subtitled ? '重试烧录' : '重试导出' });
+    expect(retry).toBeEnabled();
+    if (subtitled) {
+      const user = userEvent.setup();
+      await user.click(retry);
+      await screen.findByText('2.5x · 剩余 00:12');
+      required(calls[0]).child.finish(1);
+      expect(await screen.findByText(/ffmpeg 退出码 1/)).toBeVisible();
+      await user.click(screen.getByRole('button', { name: '重试烧录' }));
+      await screen.findByText('2.5x · 剩余 00:12');
+      await user.click(screen.getByRole('button', { name: '取消' }));
+      expect(await screen.findByRole('button', { name: '烧录硬字幕' })).toBeVisible();
+    }
+  });
   it.each([
     ['h264, yuv420p', 'copy'],
     ['vp9, yuv420p', 'libx264'],

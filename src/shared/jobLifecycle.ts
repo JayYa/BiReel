@@ -110,6 +110,13 @@ export function cancelTransition(job: Job): JobTransition {
 
 export function interruptedRecoveryTransition(job: Job): Job | null {
   if (!isActiveJob(job)) return null;
+  if (job.status === 'queued_export' || job.status === 'exporting')
+    return {
+      ...job,
+      status: 'export_failed',
+      exportProgress: null,
+      errorMessage: '服务重启导致导出中断，可重试导出。',
+    };
   if (job.status === 'queued_inspection' || job.status === 'inspecting') {
     return { ...job, status: 'inspection_failed', errorMessage: '服务重启导致解析中断，可重试解析' };
   }
@@ -296,6 +303,7 @@ export function retryDownloadTransition(
   return ok({
     ...job,
     status: 'queued_download',
+    exportProgress: null,
     errorMessage: null,
     completedAt: null,
     downloadProgress: emptyDownloadProgress(),
@@ -319,7 +327,15 @@ export function retryTranslationTransition(job: Job, facts: RetryTranslationFact
   if (isActiveJob(job)) return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   const ready = translationPreconditions(job, facts, '无法重试翻译');
   if (!ready.ok) return ready;
-  return ok({ ...job, status: 'queued_translation', errorMessage: null, completedAt: null, translationProgress: null });
+  return ok({
+    ...job,
+    status: 'queued_translation',
+    errorMessage: null,
+    completedAt: null,
+    translationProgress: null,
+    exportProgress: null,
+    output: { ...job.output, exportVideoPath: null },
+  });
 }
 
 export function beginDownloadTransition(

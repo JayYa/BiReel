@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { isRecord } from '../../shared/guards.js';
 import {
   interruptedRecoveryTransition,
+  isActiveJob,
   type InspectionDecision,
   type JobCommandRejection,
 } from '../../shared/jobLifecycle.js';
@@ -11,6 +12,8 @@ import { isJob } from '../../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
 import { atomicWriteJson } from '../atomicWrite.js';
 import { isoNow, type Clock, type ClockTimer } from '../clock.js';
+import { isSameVideoFolderPath, removeExport } from '../videoFolder/index.js';
+import { JobLifecycleError } from './jobErrors.js';
 import { isErrnoCode } from '../errno.js';
 
 export type JobLedgerOutcome<Rejection extends { ok: false }> = { ok: true; job: Job } | Rejection;
@@ -149,9 +152,43 @@ export class JobLedger {
     if (current === undefined) return { kind: 'not_found' };
     const outcome = transition(structuredClone(current));
     if (!outcome.ok) return { kind: 'rejected', rejection: outcome };
+    const invalidated = this.invalidateExports(current, outcome.job);
     const saved = this.stamp(outcome.job);
     this.jobs[index] = saved;
-    return this.commit(saved);
+    return this.commit(saved, invalidated);
+  }
+
+  private invalidateExports(current: Job, next: Job): Job[] {
+    if (
+      next.status === current.status ||
+      !['queued_download', 'queued_translation', 'queued_export'].includes(next.status)
+    )
+      return [];
+    const folders = [next.output];
+    if (current.output.videoFolder && !isSameVideoFolderPath(current.output.videoFolder, next.output.videoFolder))
+      folders.push(current.output);
+    const others = this.jobs.filter(
+      (job) =>
+        job.id !== next.id &&
+        job.output.videoFolder &&
+        folders.some((folder) => isSameVideoFolderPath(folder.videoFolder, job.output.videoFolder)),
+    );
+    if (others.some(isActiveJob))
+      throw new JobLifecycleError({
+        ok: false,
+        code: 'JOB_IS_ACTIVE',
+        message: '同一视频文件夹中有任务正在进行，请稍后重试。',
+      });
+    if (next.status === 'queued_export') return [];
+    for (const folder of folders) removeExport(folder, next.videoId);
+    const changed: Job[] = [];
+    for (const other of others) {
+      if (!other.output.exportVideoPath) continue;
+      const saved = this.stamp({ ...other, output: { ...other.output, exportVideoPath: null } });
+      this.jobs[this.jobs.indexOf(other)] = saved;
+      changed.push(saved);
+    }
+    return changed;
   }
 
   async remove<Rejection extends { ok: false }>(
@@ -202,9 +239,10 @@ export class JobLedger {
     return { ...structuredClone(job), updatedAt: isoNow(this.clock), revision: ++this.revision };
   }
 
-  private async commit(saved: Job): Promise<{ kind: 'applied'; job: Job }> {
+  private async commit(saved: Job, invalidated: Job[] = []): Promise<{ kind: 'applied'; job: Job }> {
     const snapshot = structuredClone(saved);
     await this.persist();
+    for (const job of invalidated) this.emit({ type: 'job_updated', job: structuredClone(job) });
     this.emit({ type: 'job_updated', job: structuredClone(snapshot) });
     return { kind: 'applied', job: snapshot };
   }

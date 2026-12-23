@@ -1,5 +1,8 @@
+import { makeEnglishTrack, makeSourceVideo } from '../helpers/lifecycleJobs.js';
 import { describe, expect, it } from 'vitest';
 import {
+  previewJobCommands,
+  previewStartDownload,
   retryInspectionTransition,
   beginInspectionTransition,
   inspectionOutcomeTransition,
@@ -132,5 +135,53 @@ describe('Job lifecycle', () => {
       code: 'JOB_IS_ACTIVE',
       message: '进行中的任务无法直接删除，请先点击「取消」中止任务后再删除。',
     });
+  });
+});
+
+describe('Job Command preview', () => {
+  function makeTranslationJob(status: 'translation_failed' | 'download_failed'): Job {
+    const job = makeJob(status);
+    job.subtitleTrack = makeEnglishTrack();
+    job.output.sourceSubtitlePath = `${job.output.videoFolder}/source/${job.output.baseFileName}.en.srt`;
+    return job;
+  }
+  it('offers translation retry and folder access before server disk checks', () => {
+    expect(previewJobCommands(makeTranslationJob('translation_failed'), true)).toEqual({
+      retryTranslation: { disabled: false },
+      openVideoFolder: { disabled: false },
+      delete: { disabled: false },
+    });
+  });
+
+  it('offers cancellation while inspecting and retry or deletion after inspection fails', () => {
+    expect(previewJobCommands(makeJob('inspecting'), false)).toEqual({ cancel: { disabled: false } });
+    expect(previewJobCommands(makeJob('inspection_failed'), false)).toEqual({
+      retryInspection: { disabled: false },
+      delete: { disabled: false },
+    });
+  });
+
+  it('allows a download retry with a configured key', () => {
+    expect(previewJobCommands(makeTranslationJob('download_failed'), true).retryDownload).toEqual({ disabled: false });
+  });
+
+  it('shows disabled retries with a settings notice when translation needs a key', () => {
+    const blocked = { disabled: true, notice: { needsSettingsFix: true } };
+    expect(previewJobCommands(makeTranslationJob('download_failed'), false).retryDownload).toMatchObject(blocked);
+    expect(previewJobCommands(makeTranslationJob('translation_failed'), false).retryTranslation).toMatchObject(blocked);
+  });
+
+  it('checks the pending Subtitle Track independently of the saved selection', () => {
+    const english = makeEnglishTrack();
+    const chinese = { ...english, id: 'manual:zh', languageCode: 'zh', languageName: '中文', isChinese: true };
+    const job = {
+      ...makeJob('inspected'),
+      subtitleTrack: null,
+      sourceVideo: makeSourceVideo({ subtitleTracks: [english, chinese] }),
+    };
+    expect(previewStartDownload(job, english.id, false)).toMatchObject({ needsSettingsFix: true });
+    expect(previewStartDownload(job, english.id, true)).toBeNull();
+    expect(previewStartDownload(job, chinese.id, false)).toBeNull();
+    expect(previewStartDownload(job, null, false)).toBeNull();
   });
 });

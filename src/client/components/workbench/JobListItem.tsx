@@ -16,39 +16,38 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, useState } from 'react';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
-import type { ExecutableJobCommand } from '../../appStore/index.js';
+import { useAppStore, type ExecutableJobCommand } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
-import {
-  type CompletedJobItemView,
-  type DetailedJobItemView,
-  type ExecutableJobCommandView,
-  type JobCommandView,
-  type JobStageView,
-  type JobItemView,
-  type StageFailureView,
-} from './jobDisplay.js';
+import type { JobItemView } from './jobDisplay.js';
 import { useStateTransitionMotion } from './motion.js';
 
 export interface JobListItemProps {
   jobId: string;
   view: JobItemView;
-  onRun: (command: ExecutableJobCommand) => Promise<void>;
   onDelete: () => void;
   onNavigateSettings: () => void;
 }
 
-type JobCommandHandlers = Pick<JobListItemProps, 'onRun' | 'onDelete'>;
+type CompletedJobItemView = Extract<JobItemView, { layout: 'completed' }>;
+type DetailedJobItemView = Extract<JobItemView, { layout: 'detailed' }>;
+type JobCommandView = DetailedJobItemView['commands'][number];
+type ExecutableJobCommandView = Exclude<JobCommandView, { kind: 'delete' }>;
+type JobStageView = DetailedJobItemView['stages'][number];
+type StageFailureView = NonNullable<Extract<JobStageView, { mode: 'static' }>['failure']>;
+type JobCommandHandlers = Pick<JobListItemProps, 'onDelete'> & {
+  onRun: (command: ExecutableJobCommand) => Promise<void>;
+};
 
-export function JobListItem({ jobId, view, onRun, onDelete, onNavigateSettings }: JobListItemProps) {
+export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobListItemProps) {
+  const store = useAppStore();
+  const onRun = (command: ExecutableJobCommand) => store.runJobCommand(jobId, command);
   if (view.layout === 'preview')
     return (
       <VideoPreviewCard
         jobId={jobId}
         video={view.video}
+        deleteLabel={view.deleteLabel}
         commandError={view.notice}
-        commands={view.commands.map((command) => (
-          <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
-        ))}
         onNavigateSettings={onNavigateSettings}
       />
     );
@@ -148,7 +147,7 @@ function ExecutableJobCommandButton({
   onRun,
 }: {
   command: ExecutableJobCommandView;
-  onRun: JobListItemProps['onRun'];
+  onRun: JobCommandHandlers['onRun'];
 }) {
   return (
     <Button disabled={command.disabled} onClick={() => onRun(command.kind)}>
@@ -195,7 +194,7 @@ function FailureBlock({
   onNavigateSettings,
 }: {
   failure: StageFailureView;
-  onRun: JobListItemProps['onRun'];
+  onRun: JobCommandHandlers['onRun'];
   onNavigateSettings: () => void;
 }) {
   return (
@@ -227,7 +226,7 @@ function StageItem({
   onNavigateSettings,
 }: {
   stage: JobStageView;
-  onRun: JobListItemProps['onRun'];
+  onRun: JobCommandHandlers['onRun'];
   onNavigateSettings: () => void;
 }) {
   const stageState = stage.mode === 'active' ? 'active' : stage.state;

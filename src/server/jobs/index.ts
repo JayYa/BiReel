@@ -1,17 +1,38 @@
+import crypto from 'node:crypto';
 import type { Response } from 'express';
-import type { DeleteJobResponse, DownloadSelection, Job, JobsListResponse, SourceVideo } from '../../shared/types.js';
+import type {
+  DeepSeekConfig,
+  DeleteJobResponse,
+  DownloadSelection,
+  Job,
+  JobsListResponse,
+  SourceVideo,
+} from '../../shared/types.js';
+import { isRecord } from '../../shared/guards.js';
+import {
+  beginInspectionTransition,
+  cancelInspectionTransition,
+  cancelTransition,
+  inspectedVideo,
+  inspectionOutcomeTransition,
+  retryInspectionTransition,
+  submitInspection,
+  type InspectionOutcome,
+  type JobCommandRejection,
+} from '../../shared/jobLifecycle.js';
+import { isoNow } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import type { SubtitleFontFiles } from '../subtitles/index.js';
-import type { VideoFolders } from '../videoFolder/index.js';
-import type { YtDlp } from '../ytDlp/index.js';
-import { isRecord } from '../../shared/guards.js';
-import { inspectedVideo, retryInspectionTransition, type JobCommandRejection } from '../../shared/jobLifecycle.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
+import type { DeepSeekPort, SubtitleFontFiles } from '../subtitles/index.js';
+import type { VideoFolders } from '../videoFolder/index.js';
+import { YtDlpError, type YtDlp } from '../ytDlp/index.js';
+import { downloadStageDefinition } from './downloadStage.js';
+import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
 import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
-import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
-import { createJobPipeline } from './stage/index.js';
+import { createStage } from './stage.js';
+import { translationStageDefinition } from './translationStage.js';
 
 export interface CreateJobsOptions {
   dataDir: string;
@@ -20,6 +41,7 @@ export interface CreateJobsOptions {
   ytDlp: YtDlp;
   videoFolders: VideoFolders;
   openFolder: DesktopShell['openFolder'];
+  createDeepSeekPort: (config: DeepSeekConfig) => DeepSeekPort;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
 }
 
@@ -45,20 +67,61 @@ export interface Jobs {
 export function createJobs(options: CreateJobsOptions): Jobs {
   const {
     settingsStore,
+    ytDlp,
     videoFolders,
     openFolder,
+    createDeepSeekPort,
+    loadSubtitleFonts,
     hostPlatform: { clock },
   } = options;
   const jobLedger = new JobLedger(options.dataDir, clock);
   const preconditions = createJobPreconditions({ settingsStore, videoFolders, jobs: jobLedger });
-  const jobPipeline = createJobPipeline({
+  const cancelling = new Map<string, number>();
+  const inspectionStops = new Map<string, Promise<void>>();
+  const heldHandOffs = new Set<string>();
+
+  const inspectionStage = createStage<void, never, InspectionOutcome>(
+    {
+      name: '解析',
+      concurrency: 3,
+      runningStatus: 'inspecting',
+      begin: async () => beginInspectionTransition,
+      transitions: { progress: null, settle: inspectionOutcomeTransition },
+      work: async (job, { signal }) => ({
+        video: await ytDlp.inspect(job.originalUrl ?? job.canonicalUrl, { signal }),
+      }),
+      failureOutcome: (err) => ({
+        errorMessage: err instanceof Error ? err.message : String(err),
+        failure: err instanceof YtDlpError ? err.failure : undefined,
+      }),
+      onCancelled: async () => {},
+    },
+    { jobLedger, clock, onSettled: () => {} },
+  );
+  const translationStage = createStage(
+    translationStageDefinition({
+      settingsStore,
+      preconditions,
+      clock,
+      videoFolders,
+      createDeepSeekPort,
+      loadSubtitleFonts,
+    }),
+    { jobLedger, clock, onSettled: () => {} },
+  );
+  const downloadStage = createStage(downloadStageDefinition({ preconditions, ytDlp, videoFolders, clock }), {
     jobLedger,
-    settingsStore,
-    preconditions,
-    videoFolders,
     clock,
-    ytDlp: options.ytDlp,
-    loadSubtitleFonts: options.loadSubtitleFonts,
+    onSettled: (settled) => {
+      if (settled.status !== 'queued_translation') {
+        return;
+      }
+      if (cancelling.has(settled.id)) {
+        heldHandOffs.add(settled.id);
+        return;
+      }
+      translationStage.enqueue(settled.id);
+    },
   });
 
   async function requireJob(jobId: string): Promise<Job> {
@@ -95,12 +158,53 @@ export function createJobs(options: CreateJobsOptions): Jobs {
 
     async createJob(rawInput) {
       const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
-      const result = await jobPipeline.submitInspection(url);
-      return result.kind === 'existing' ? result.job : appliedJob(result);
+      const result = await jobLedger.create((jobs) =>
+        submitInspection(
+          jobs.filter((job) => !inspectionStops.has(job.id)),
+          crypto.randomUUID(),
+          isoNow(clock),
+          url,
+        ),
+      );
+      if (result.kind === 'existing') return result.job;
+      const job = appliedJob(result);
+      inspectionStage.enqueue(job.id);
+      return job;
     },
     async cancelJob(jobId) {
-      const result = await jobPipeline.cancel(jobId);
-      return result.kind === 'removed' ? result : { kind: 'cancelled', job: appliedJob(result) };
+      const current = await requireJob(jobId);
+      if (cancelInspectionTransition(current).ok) {
+        const stop = inspectionStops.get(jobId) ?? inspectionStage.cancel(jobId);
+        inspectionStops.set(jobId, stop);
+        try {
+          await stop;
+          appliedJob(await jobLedger.remove(jobId, cancelInspectionTransition));
+          return { kind: 'removed' };
+        } finally {
+          inspectionStops.delete(jobId);
+        }
+      }
+      const precheck = cancelTransition(current);
+      if (!precheck.ok) {
+        throw new JobLifecycleError(precheck);
+      }
+      cancelling.set(jobId, (cancelling.get(jobId) ?? 0) + 1);
+      let written: JobLedgerWrite<JobCommandRejection> | null = null;
+      try {
+        await Promise.all([downloadStage.cancel(jobId), translationStage.cancel(jobId)]);
+        written = await jobLedger.transition(jobId, cancelTransition);
+        return { kind: 'cancelled', job: appliedJob(written) };
+      } finally {
+        const remaining = (cancelling.get(jobId) ?? 1) - 1;
+        if (remaining > 0) {
+          cancelling.set(jobId, remaining);
+        } else {
+          cancelling.delete(jobId);
+          if (heldHandOffs.delete(jobId) && written?.kind !== 'applied') {
+            translationStage.enqueue(jobId);
+          }
+        }
+      }
     },
     startDownload(jobId, input) {
       return submit(
@@ -110,25 +214,25 @@ export function createJobs(options: CreateJobsOptions): Jobs {
           if (!inspected.ok) throw new JobLifecycleError(inspected);
           return preconditions.startDownload(job, validateStartDownload(inspected.video, input));
         },
-        (id) => jobPipeline.enqueueDownload(id, { mayUseInspectionSnapshot: true }),
+        (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: true }),
       );
     },
     async retryInspectionJob(jobId) {
       const job = appliedJob(await jobLedger.transition(jobId, retryInspectionTransition));
-      jobPipeline.enqueueInspection(job.id);
+      inspectionStage.enqueue(job.id);
       return job;
     },
     retryDownloadJob: (jobId) =>
       submit(
         jobId,
         (job) => preconditions.retryDownload(job),
-        (id) => jobPipeline.enqueueDownload(id, { mayUseInspectionSnapshot: false }),
+        (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: false }),
       ),
     retryTranslationJob: (jobId) =>
       submit(
         jobId,
         (job) => preconditions.retryTranslation(job),
-        (id) => jobPipeline.enqueueTranslation(id),
+        (id) => translationStage.enqueue(id),
       ),
 
     async deleteJob(jobId, deleteOptions) {
@@ -151,7 +255,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       return folderPath;
     },
     async shutdown() {
-      await jobPipeline.shutdown();
+      await Promise.all([inspectionStage.shutdown(), downloadStage.shutdown(), translationStage.shutdown()]);
       await jobLedger.close();
     },
   };

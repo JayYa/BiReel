@@ -42,6 +42,10 @@ _Avoid_: Raw subtitle, original caption
 The primary external playback subtitle file inside a **Video Folder**, pairing each cue of a non-Chinese **Source Subtitle** with its Simplified Chinese translation without re-encoding the video.
 _Avoid_: Dual subtitle, burned-in subtitle, embedded subtitle
 
+**Exported Video**:
+An upload-ready MP4 video file inside a **Video Folder**, with the **Job**'s **Bilingual Subtitle** or **Chinese Subtitle** permanently rendered onto the frames when present.
+_Avoid_: Hardsub video, burned video, rendered video
+
 **Subtitle Backplate**:
 The shared background behind a **Bilingual Subtitle** cue's Chinese translation and source text, separating both from the picture.
 _Avoid_: Subtitle bar, per-line highlight
@@ -57,15 +61,15 @@ _Avoid_: Brief, abstract, translation context
 ### Jobs & Output
 
 **Job**:
-A persisted unit of work for one **Source Video** spanning inspection, download, and optional translation **Stages**, with the **Video Quality** and optional **Subtitle Track** chosen after inspection.
+A persisted unit of work for one **Source Video** spanning inspection, download, optional translation, and optional export **Stages**, with the **Video Quality** and optional **Subtitle Track** chosen after inspection.
 _Avoid_: Task, process, request
 
 **Stage**:
-Inspection, download, or translation within a **Job**. Each can be retried independently.
+Inspection, download, translation, or export within a **Job**. Each can be retried independently.
 _Avoid_: Step, phase, pass
 
 **Job Command**:
-An action the user takes on an existing **Job**: cancel, retry inspection, start download, retry download, retry translation only, open its **Video Folder**, or delete.
+An action the user takes on an existing **Job**: cancel, retry inspection, start download, retry download, retry translation only, export video, open its **Video Folder**, or delete.
 _Avoid_: Job action, operation, button
 
 **Download Root**:
@@ -73,7 +77,7 @@ The user-configured parent directory under which every **Video Folder** is creat
 _Avoid_: Output root, base directory
 
 **Video Folder**:
-The per-video subdirectory inside the **Download Root** that stores a **Source Video**'s downloaded video, **Source Subtitle**, and **Bilingual Subtitle**; re-running a **Job** for the same **Source Video** overwrites files in place.
+The per-video subdirectory inside the **Download Root** that stores a **Source Video**'s downloaded video, **Source Subtitle**, **Bilingual Subtitle**, and optional **Exported Video**; re-running a **Job** for the same **Source Video** overwrites files in place.
 _Avoid_: Output path, download dir, task folder
 
 ### Authentication

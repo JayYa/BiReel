@@ -69,6 +69,7 @@ interface DetailedJobItemView extends BaseJobItemView {
 export type JobItemView =
   | {
       readonly layout: 'preview';
+      readonly deleteLabel: string | null;
       readonly layoutKey: string;
       readonly video: NonNullable<Job['sourceVideo']>;
       readonly notice: ErrorNotice | null;
@@ -245,16 +246,17 @@ export function projectJobItem(
   commandError: ErrorNotice | undefined,
 ): JobItemView {
   const inspection = isInspectionStatus(job.status);
+  const offered = previewJobCommands(job, translationConfigured);
   const suffix = commandError ? ':error' : '';
   if (job.status === 'inspected' && job.sourceVideo) {
     return {
       layout: 'preview',
+      deleteLabel: offered.delete && !offered.delete.disabled ? COMMAND_LABEL.delete : null,
       layoutKey: 'preview' + suffix,
       video: job.sourceVideo,
       notice: commandError ?? null,
     };
   }
-  const offered = previewJobCommands(job, translationConfigured);
   const deleteCmd: JobCommandView | null = offered.delete
     ? { kind: 'delete', confirm: !inspection, label: COMMAND_LABEL.delete, disabled: offered.delete.disabled }
     : null;

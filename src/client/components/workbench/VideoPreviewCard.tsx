@@ -62,11 +62,18 @@ function subtitleItems(manualTracks: SubtitleTrack[], autoTracks: SubtitleTrack[
 export interface VideoPreviewCardProps {
   jobId: string;
   video: SourceVideo;
+  deleteLabel: string | null;
   commandError: ErrorNotice | null;
   onNavigateSettings: () => void;
 }
 
-export function VideoPreviewCard({ jobId, video, commandError, onNavigateSettings }: VideoPreviewCardProps) {
+export function VideoPreviewCard({
+  jobId,
+  video,
+  deleteLabel,
+  commandError,
+  onNavigateSettings,
+}: VideoPreviewCardProps) {
   const store = useAppStore();
   const { settings, translationConfigured } = useAppStoreSnapshot();
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
@@ -220,10 +227,12 @@ export function VideoPreviewCard({ jobId, video, commandError, onNavigateSetting
         )}
 
         <div className="choice-submit">
-          <Button onClick={() => store.runJobCommand(jobId, 'deleteRecord')}>
-            <ButtonIcon icon={Trash2} />
-            删除
-          </Button>
+          {deleteLabel && (
+            <Button onClick={() => store.runJobCommand(jobId, 'deleteRecord')}>
+              <ButtonIcon icon={Trash2} />
+              {deleteLabel}
+            </Button>
+          )}
           <Button data-variant="solid" onClick={submit} disabled={!selectedQualityHeight} pendingAnnouncement="提交中">
             <ButtonIcon icon={Download} />
             开始下载

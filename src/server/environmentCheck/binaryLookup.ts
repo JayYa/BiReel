@@ -209,6 +209,18 @@ export function probeYtDlp(host: HostPlatform, customPath?: string): Promise<Bin
   return probeManagedBinary(host, 'yt-dlp', customPath, ['--version'], parseYtDlpVersion);
 }
 
+export async function hasAssFilter(host: HostPlatform, binary: string): Promise<boolean> {
+  try {
+    const { stdout } = await host.commands.execFile(binary, ['-hide_banner', '-filters'], {
+      timeout: 10000,
+      windowsHide: true,
+    });
+    return /^\s*[.TSC]+\s+ass\s+V->V\b/m.test(stdout);
+  } catch {
+    return false;
+  }
+}
+
 export function probeFfmpeg(host: HostPlatform, customPath?: string): Promise<BinaryVersionResult> {
   return probeManagedBinary(host, 'ffmpeg', customPath, ['-version'], parseFfmpegVersion);
 }

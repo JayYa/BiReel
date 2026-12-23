@@ -21,12 +21,24 @@ describe('Environment Check', () => {
       ffmpeg: {
         available: true,
         version: '7.1.1',
+        assFilter: true,
         outdated: false,
         customPath: '',
       },
       deepseek: { configured: true, model: 'deepseek-flash' },
     });
   });
+
+  it.each([async () => ' ... subtitles V->V Render subtitles using libass', binaryNotFound])(
+    'keeps tools ready without the ass filter',
+    async (filters) => {
+      const { environmentCheck } = environmentCheckWith({ binaries: { filters } });
+      expect(await environmentCheck.run(cached)).toMatchObject({
+        status: 'ready',
+        ffmpeg: { available: true, assFilter: false },
+      });
+    },
+  );
 
   describe('status priority', () => {
     it('is translation_unconfigured when the tools are usable but no DeepSeek API Key is saved', async () => {

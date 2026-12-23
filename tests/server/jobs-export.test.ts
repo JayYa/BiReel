@@ -83,7 +83,7 @@ it.each([
   ['h264 (High 10), yuv420p10le', 'aac', 'libx264', 'copy'],
   ['h264, yuv420p', 'opus', 'copy', 'aac'],
 ])('exports %s and %s without subtitles', async (video, audio, vCodec, aCodec) => {
-  const { hostPlatform, calls } = fakeFfmpeg(audio, video);
+  const { hostPlatform, calls } = fakeFfmpeg(audio, video, ' ... scale V->V');
   const app = await createTestApp({
     hostPlatform,
     jobs: ({ defaultDownloadDir }) => [videoOnlyJob(defaultDownloadDir)],

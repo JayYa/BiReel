@@ -130,7 +130,7 @@ export interface EnvironmentCheckResult {
   status: EnvironmentCheckStatus;
   platform: HostPlatformName;
   ytDlp: ToolCheck;
-  ffmpeg: ToolCheck;
+  ffmpeg: ToolCheck & { assFilter: boolean };
   deepseek: TranslationCheck;
 }
 

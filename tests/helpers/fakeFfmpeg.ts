@@ -28,12 +28,12 @@ export function videoOnlyJob(defaultDownloadDir: string) {
   return job;
 }
 
-export function fakeFfmpeg(audio = 'aac', video = 'vp9, yuv420p') {
+export function fakeFfmpeg(audio = 'aac', video = 'vp9, yuv420p', filters = ' ... ass V->V') {
   const calls: { args: readonly string[]; child: FakeChildProcess; temp: string }[] = [];
   const commands: CommandRunner = {
     async execFile(command, args) {
       if (args.includes('-version')) return { stdout: 'ffmpeg version 7.1', stderr: '' };
-      if (args.includes('-filters')) return { stdout: ' ... ass V->V', stderr: '' };
+      if (args.includes('-filters')) return { stdout: filters, stderr: '' };
       if (args.includes('-i'))
         throw Object.assign(new Error('At least one output file must be specified'), {
           stderr:

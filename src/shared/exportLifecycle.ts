@@ -25,7 +25,8 @@ export function enqueueExportTransition(job: Job, revision: unknown): JobTransit
   if (
     (job.status !== 'completed' && job.status !== 'export_failed') ||
     !job.output.videoFilePath ||
-    (job.subtitleTrack && !job.output.bilingualSubtitlePath)
+    (job.subtitleTrack &&
+      !(job.subtitleTrack.isChinese ? job.output.chineseSubtitlePath : job.output.bilingualSubtitlePath))
   )
     return reject('EXPORT_NOT_APPLICABLE', '请先完成视频与所选字幕下载。');
   return ok({ ...job, status: 'queued_export', errorMessage: null, exportProgress: null });

@@ -104,7 +104,8 @@ export const isEnvironmentCheckResult = objectOf<EnvironmentCheckResult>({
   status: literal(...ENVIRONMENT_CHECK_STATUSES),
   platform: literal(...HOST_PLATFORM_NAMES),
   ytDlp: isToolCheck,
-  ffmpeg: isToolCheck,
+  ffmpeg: (value): value is EnvironmentCheckResult['ffmpeg'] =>
+    isToolCheck(value) && 'assFilter' in value && isBoolean(value.assFilter),
   deepseek: objectOf<TranslationCheck>({ configured: isBoolean, model: isString }),
 });
 

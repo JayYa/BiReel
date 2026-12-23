@@ -1,0 +1,50 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createFakeHostPlatform, createFakeChildProcess, type FakeChildProcess } from './fakeHostPlatform.js';
+import { makeSeedJob } from './jobFixtures.js';
+import { makeEnglishTrack } from './lifecycleJobs.js';
+import type { CommandRunner } from '../../src/server/hostPlatform.js';
+
+export function bilingualJob(defaultDownloadDir: string, id = 'export1') {
+  const job = makeSeedJob({
+    defaultDownloadDir,
+    id,
+    videoId: id,
+    title: "A, [B]'s " + id,
+    subtitleTrack: makeEnglishTrack(),
+  });
+  const { videoFolder, baseFileName } = job.output;
+  fs.mkdirSync(videoFolder, { recursive: true });
+  job.output.bilingualSubtitlePath = path.join(videoFolder, baseFileName + '.ass');
+  fs.writeFileSync(job.output.bilingualSubtitlePath, 'ass');
+  fs.writeFileSync(path.join(videoFolder, baseFileName + '.mp4'), 'original');
+  return job;
+}
+
+export function fakeFfmpeg(audio = 'aac') {
+  const calls: { args: readonly string[]; child: FakeChildProcess; temp: string }[] = [];
+  const commands: CommandRunner = {
+    async execFile(command, args) {
+      if (args.includes('-version')) return { stdout: 'ffmpeg version 7.1', stderr: '' };
+      if (args.includes('-filters')) return { stdout: ' ... ass V->V', stderr: '' };
+      if (args.includes('-i'))
+        throw Object.assign(new Error('At least one output file must be specified'), {
+          stderr:
+            'Duration: 00:01:00.00, start: 0\n Stream #0:0: Video: vp9, yuv420p, 1920x1080, 29.97 fps, 30 tbr\n Stream #0:1: Audio: ' +
+            audio +
+            ', 48000 Hz',
+        });
+      throw Object.assign(new Error(command), { code: 'ENOENT' });
+    },
+    spawn(command, args) {
+      if (!command.includes('ffmpeg') || !args.includes('pipe:1')) throw Error('unexpected command ' + command);
+      const child = createFakeChildProcess(4242, { onKill: () => child.finish(1) });
+      const temp = args.at(-1) ?? '';
+      fs.writeFileSync(temp, 'encoded');
+      calls.push({ args, child, temp });
+      queueMicrotask(() => child.writeStdout('out_time_us=30000000\nspeed=2.5x\nprogress=continue\n'));
+      return child;
+    },
+  };
+  return { calls, hostPlatform: { ...createFakeHostPlatform('linux'), commands } };
+}

@@ -10,6 +10,13 @@ import type {
 } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
 import {
+  enqueueExportTransition,
+  beginExportTransition,
+  exportOutcomeTransition,
+  exportProgressTransition,
+  type ExportOutcome,
+} from '../../shared/exportLifecycle.js';
+import {
   beginInspectionTransition,
   cancelInspectionTransition,
   cancelTransition,
@@ -31,6 +38,7 @@ import { downloadStageDefinition } from './downloadStage.js';
 import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
 import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
+import { burnBilingual } from '../ffmpegExport.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
 
@@ -56,6 +64,7 @@ export interface Jobs {
   startDownload(jobId: string, input: unknown): Promise<Job>;
   retryInspectionJob(jobId: string): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;
+  exportJob(jobId: string, input: unknown): Promise<Job>;
   retryTranslationJob(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<string>;
@@ -94,6 +103,27 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         errorMessage: err instanceof Error ? err.message : String(err),
         failure: err instanceof YtDlpError ? err.failure : undefined,
       }),
+      onCancelled: async () => {},
+    },
+    { jobLedger, clock, onSettled: () => {} },
+  );
+  const exportStage = createStage<void, NonNullable<Job['exportProgress']>, ExportOutcome>(
+    {
+      name: '导出',
+      concurrency: 1,
+      runningStatus: 'exporting',
+      begin: async () => beginExportTransition,
+      transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
+      work: async (job, handle) => ({
+        exportVideoPath: await burnBilingual(
+          options.hostPlatform,
+          (await settingsStore.getConfig()).binaries.ffmpegPath,
+          job,
+          handle.signal,
+          (progress) => handle.progress(progress),
+        ),
+      }),
+      failureOutcome: (err) => ({ errorMessage: '导出失败：' + (err instanceof Error ? err.message : String(err)) }),
       onCancelled: async () => {},
     },
     { jobLedger, clock, onSettled: () => {} },
@@ -228,6 +258,14 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         (job) => preconditions.retryDownload(job),
         (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: false }),
       ),
+    async exportJob(jobId, input) {
+      const revision = isRecord(input) ? input.revision : undefined;
+      const job = appliedJob(
+        await jobLedger.transition(jobId, (current) => enqueueExportTransition(current, revision)),
+      );
+      exportStage.enqueue(jobId);
+      return job;
+    },
     retryTranslationJob: (jobId) =>
       submit(
         jobId,
@@ -255,7 +293,12 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       return folderPath;
     },
     async shutdown() {
-      await Promise.all([inspectionStage.shutdown(), downloadStage.shutdown(), translationStage.shutdown()]);
+      await Promise.all([
+        inspectionStage.shutdown(),
+        downloadStage.shutdown(),
+        translationStage.shutdown(),
+        exportStage.shutdown(),
+      ]);
       await jobLedger.close();
     },
   };

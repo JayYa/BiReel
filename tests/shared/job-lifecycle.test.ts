@@ -1,5 +1,6 @@
 import { makeEnglishTrack, makeSourceVideo } from '../helpers/lifecycleJobs.js';
 import { describe, expect, it } from 'vitest';
+import { enqueueExportTransition } from '../../src/shared/exportLifecycle.js';
 import {
   previewJobCommands,
   previewStartDownload,
@@ -57,6 +58,15 @@ function makeJob(status: JobStatus): Job {
 }
 
 describe('Job lifecycle', () => {
+  it('only queues a completed bilingual job at its current revision', () => {
+    const job = makeJob('completed');
+    expect(previewJobCommands(job, false).export).toBeUndefined();
+    job.output.videoFilePath = 'video.mp4';
+    job.output.bilingualSubtitlePath = 'video.ass';
+    expect(previewJobCommands(job, false).export).toEqual({ disabled: false });
+    expect(enqueueExportTransition(job, 1)).toMatchObject({ ok: false, code: 'JOB_CHANGED' });
+    expect(enqueueExportTransition(job, 0)).toMatchObject({ ok: true, job: { status: 'queued_export' } });
+  });
   it.each(ACTIVE_JOB_STATUSES)('a %s Job is active', (status) => {
     expect(isActiveJob(makeJob(status))).toBe(true);
   });

@@ -58,11 +58,12 @@ interface BaseJobItemView {
 
 interface CompletedJobItemView extends BaseJobItemView {
   readonly layout: 'completed';
+  readonly exported: boolean;
 }
 
 interface DetailedJobItemView extends BaseJobItemView {
   readonly layout: 'detailed';
-  readonly stages: readonly [JobStageView, JobStageView];
+  readonly stages: readonly JobStageView[];
   readonly errorMessage: string | null;
 }
 
@@ -97,6 +98,9 @@ const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   downloading: '下载中',
   queued_translation: '等待翻译',
   translating: '翻译中',
+  queued_export: '等待导出',
+  exporting: '导出中',
+  export_failed: '导出失败',
   completed: '已完成',
   download_failed: '下载失败',
   translation_failed: '翻译失败',
@@ -115,10 +119,14 @@ const JOB_TONE: Record<JobStatus, JobTone> = {
   queued_download: 'waiting',
   queued_translation: 'waiting',
   cancelled: 'cancelled',
+  queued_export: 'waiting',
+  exporting: 'active',
+  export_failed: 'failed',
   completed: 'done',
 };
 
 const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
+  export: '烧录硬字幕',
   cancel: '取消',
   retryInspection: '重试解析',
   retryDownload: '重试下载',
@@ -240,6 +248,38 @@ function buildTranslationStage(job: Job, failure: StageFailureView | null): JobS
   return { mode: 'static', name: '翻译', state, label, detail, failure };
 }
 
+function exportStages(job: Job): JobStageView[] {
+  if (job.status === 'queued_export' || job.status === 'export_failed') {
+    const failed = job.status === 'export_failed';
+    return [
+      {
+        mode: 'static',
+        name: '导出',
+        state: failed ? 'failed' : 'waiting',
+        label: failed ? '失败' : '排队中',
+        detail: null,
+        failure: null,
+      },
+    ];
+  }
+  if (job.status !== 'exporting') return [];
+  const p = job.exportProgress;
+  const value = p?.percent ?? null;
+  return [
+    {
+      mode: 'active',
+      name: '导出',
+      ariaLabel: '导出进度',
+      value,
+      max: 100,
+      format: { style: 'percent', maximumFractionDigits: 1 },
+      fallbackValueText: '准备中…',
+      fillFraction: clampFraction(value === null ? null : value / 100),
+      detail: [p?.speedText, p?.etaText && '剩余 ' + p.etaText].filter(Boolean).join(' · ') || null,
+    },
+  ];
+}
+
 export function projectJobItem(
   job: Job,
   translationConfigured: boolean,
@@ -286,13 +326,17 @@ export function projectJobItem(
     statusLabel: JOB_STATUS_LABEL[job.status],
   };
   if (job.status === 'completed') {
+    const exported = Boolean(job.output.exportVideoPath);
+    const burn = cmdFrom('export', offered.export);
     return {
       layout: 'completed',
+      exported,
       layoutKey: 'completed' + suffix,
       ...base,
       metaItems: buildMetaItems(job, true),
       notice: commandError ?? null,
       commands: collect([
+        burn && exported ? { ...burn, label: '重新烧录' } : burn,
         cmdFrom('openVideoFolder', offered.openVideoFolder),
         cmdFrom('retryTranslation', offered.retryTranslation, true),
         deleteCmd,
@@ -305,7 +349,9 @@ export function projectJobItem(
   const notice = commandError ?? (failedRetry?.disabled ? failedRetry.notice : null);
   return {
     layout: 'detailed',
-    layoutKey: (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
+    layoutKey: job.status.includes('export')
+      ? job.status + suffix
+      : (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
     ...base,
     metaItems: buildMetaItems(job, false),
     stages: [
@@ -321,6 +367,7 @@ export function projectJobItem(
           ? buildStageFailure('翻译', job.errorMessage, notice, cmdFrom('retryTranslation', offered.retryTranslation))
           : null,
       ),
+      ...exportStages(job),
     ],
     errorMessage: !downloadFailed && !translationFailed ? job.errorMessage : null,
     notice: !downloadFailed && !translationFailed ? notice : null,

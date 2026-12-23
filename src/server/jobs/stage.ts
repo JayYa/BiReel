@@ -24,7 +24,7 @@ export interface StageTransitions<Progress, Outcome> {
 export interface StageDefinition<EnqueueOptions, Progress, Outcome> {
   name: string;
   concurrency: number;
-  runningStatus: Extract<JobStatus, 'inspecting' | 'downloading' | 'translating'>;
+  runningStatus: Extract<JobStatus, 'exporting' | 'inspecting' | 'downloading' | 'translating'>;
   transitions: StageTransitions<Progress, Outcome>;
   begin(job: Job): Promise<GatheredStageTransition>;
   work(job: Job, handle: StageWorkHandle<Progress>, options: EnqueueOptions): Promise<Outcome | 'stopped'>;

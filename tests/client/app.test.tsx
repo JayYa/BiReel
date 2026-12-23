@@ -1,3 +1,5 @@
+import { bilingualJob, fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
+import { required } from '../helpers/narrow.js';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,6 +23,26 @@ describe('BiReel React UI integration (against real backend)', () => {
   const harnesses: TestAppHarness[] = [];
   const stubs: DeepSeekStubServer[] = [];
 
+  it('burns bilingual subtitles and displays export progress only during export', async () => {
+    const { hostPlatform, calls } = fakeFfmpeg('opus');
+    const backend = await createTestApp({
+      hostPlatform,
+      jobs: ({ defaultDownloadDir }) => [bilingualJob(defaultDownloadDir)],
+    });
+    harnesses.push(backend);
+    render(<App apiBaseUrl={backend.baseUrl} />);
+    const burn = await screen.findByRole('button', { name: '烧录硬字幕' });
+    expect(screen.queryByText('导出')).toBeNull();
+    await userEvent.setup().click(burn);
+    await screen.findByText('2.5x · 剩余 00:12');
+    expect(screen.getByRole('progressbar', { name: '导出进度' })).toHaveAttribute('aria-valuenow', '50');
+    const { args, child } = required(calls[0]);
+    expect(args).toEqual(expect.arrayContaining(['aac', 'aac_low', '48000', '320k', '-ac', '2']));
+    child.finish(0);
+    expect(await screen.findByRole('button', { name: '重新烧录' })).toBeVisible();
+    expect(screen.getByText('已导出')).toBeVisible();
+    expect(screen.queryByText('导出')).toBeNull();
+  });
   afterEach(async () => {
     cleanup();
     while (harnesses.length > 0) {

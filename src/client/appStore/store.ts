@@ -31,11 +31,12 @@ export type ExecutableJobCommand =
   | 'deleteRecord'
   | 'retryInspection'
   | 'retryDownload'
+  | 'export'
   | 'retryTranslation'
   | 'openVideoFolder';
 
 interface ExecutableJobCommandSpec {
-  execute: (api: BiReelApiClient, jobId: string) => Promise<JobListInput | null>;
+  execute: (api: BiReelApiClient, jobId: string, revision: number | undefined) => Promise<JobListInput | null>;
   fallbackError: string;
 }
 
@@ -61,6 +62,11 @@ const EXECUTABLE_JOB_COMMANDS: Record<ExecutableJobCommand, ExecutableJobCommand
   retryDownload: {
     execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobDownload(jobId) }),
     fallbackError: '重试下载失败',
+  },
+  export: {
+    execute: async (api, id, revision) =>
+      revision === undefined ? null : { type: 'job', job: await api.exportJob(id, revision) },
+    fallbackError: '导出失败',
   },
   retryTranslation: {
     execute: async (api, jobId) => ({ type: 'job', job: await api.retryJobTranslation(jobId) }),
@@ -358,7 +364,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       const { execute, fallbackError } = EXECUTABLE_JOB_COMMANDS[command];
       try {
         await executeCommand(jobId, fallbackError, () => {
-          const operation = execute(api, jobId);
+          const operation = execute(api, jobId, snapshot.jobs.find((job) => job.id === jobId)?.revision);
           if (command === 'cancel') cancellations.set(jobId, operation);
           return operation;
         });

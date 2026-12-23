@@ -135,6 +135,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/jobs/:id/retry-download', async (req, res) => {
     res.json(await jobs.retryDownloadJob(jobIdOf(req)));
   });
+  expressApp.post('/api/jobs/:id/export', async (req, res) => {
+    res.json(await jobs.exportJob(jobIdOf(req), req.body));
+  });
   expressApp.post('/api/jobs/:id/retry-translation', async (req, res) => {
     res.json(await jobs.retryTranslationJob(jobIdOf(req)));
   });

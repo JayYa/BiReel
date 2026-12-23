@@ -72,6 +72,7 @@ export interface BiReelApiClient {
   cancelJob(jobId: string): Promise<Job | null>;
   retryJobInspection(jobId: string): Promise<Job>;
   retryJobDownload(jobId: string): Promise<Job>;
+  exportJob(jobId: string, revision: number): Promise<Job>;
   retryJobTranslation(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<OpenVideoFolderResponse>;
@@ -126,6 +127,7 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
     },
     retryJobInspection: (jobId) => json(jobPath(jobId, '/retry-inspection'), isJob, 'POST'),
     retryJobDownload: (jobId) => json(jobPath(jobId, '/retry-download'), isJob, 'POST'),
+    exportJob: (jobId, revision) => json(jobPath(jobId, '/export'), isJob, 'POST', { revision }),
     retryJobTranslation: (jobId) => json(jobPath(jobId, '/retry-translation'), isJob, 'POST'),
     deleteJob: (jobId, options) =>
       json(`${jobPath(jobId)}?deleteFiles=${Boolean(options?.deleteFiles)}`, isDeleteJobResponse, 'DELETE'),

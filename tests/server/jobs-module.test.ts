@@ -2,44 +2,43 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AppConfig, DeepSeekConfig, SourceVideo } from '../../src/shared/types.js';
+import type { AppConfig, DeepSeekConfig } from '../../src/shared/types.js';
+import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import { createJobs, type Jobs } from '../../src/server/jobs/index.js';
 import { createSubtitleFontLoader } from '../../src/server/subtitleFontFiles.js';
 import { createVideoFolders } from '../../src/server/videoFolder/index.js';
-import type { YtDlp } from '../../src/server/ytDlp/index.js';
+import { createYtDlp } from '../../src/server/ytDlp/index.js';
 import { srt } from '../helpers/bilingualInput.js';
-import { createFakeDeepSeek } from '../helpers/fakeDeepSeek.js';
+import { createFakeDeepSeek, translationsReply } from '../helpers/fakeDeepSeek.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
-import { createDeferred, makeEnglishTrack, waitForCondition } from '../helpers/lifecycleJobs.js';
+import { createFakeYtDlp, type FakeYtDlpHandlers } from '../helpers/fakeYtDlp.js';
+import { createDeferred, waitForCondition } from '../helpers/lifecycleJobs.js';
 import { required } from '../helpers/narrow.js';
 
 const subtitleFonts = await createSubtitleFontLoader()();
 
-function makeVideo(videoId = 'dQw4w9WgXcQ'): SourceVideo {
-  const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+function ytDlpVideoJson(videoId = 'dQw4w9WgXcQ', title = 'Seam Test Video') {
   return {
-    videoId,
-    canonicalUrl,
-    originalUrl: canonicalUrl,
-    strippedPlaylist: false,
-    title: 'Seam Test Video',
+    id: videoId,
+    title,
     channel: 'Test Channel',
-    thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
-    durationSeconds: 120,
-    durationText: '02:00',
-    qualities: [
+    duration: 120,
+    thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    formats: [
       {
+        format_id: '137',
+        ext: 'mp4',
+        vcodec: 'avc1',
+        acodec: 'none',
+        width: 1920,
         height: 1080,
-        label: '1080p',
-        orientation: 'landscape',
-        estimatedSizeBytes: 1024 * 1024,
-        estimatedSizeText: '1.0 MB',
         fps: 30,
+        filesize: 1024 * 1024,
       },
+      { format_id: '140', ext: 'm4a', vcodec: 'none', acodec: 'mp4a', filesize: 128 * 1024 },
     ],
-    defaultQualityHeight: 1080,
-    subtitleTracks: [makeEnglishTrack()],
-    defaultSubtitleTrackId: makeEnglishTrack().id,
+    subtitles: { en: [{ ext: 'vtt', name: 'English' }] },
+    automatic_captions: {},
   };
 }
 
@@ -58,7 +57,7 @@ function makeConfig(defaultDownloadDir: string): AppConfig {
   };
 }
 
-describe('Jobs module interface', () => {
+describe('Jobs module', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
@@ -69,8 +68,7 @@ describe('Jobs module interface', () => {
 
   async function setup(
     options: {
-      inspect?: YtDlp['inspect'];
-      download?: YtDlp['download'];
+      ytDlpHandlers?: FakeYtDlpHandlers;
       deepSeek?: ReturnType<typeof createFakeDeepSeek>;
     } = {},
   ) {
@@ -80,30 +78,37 @@ describe('Jobs module interface', () => {
     await fs.mkdir(dataDir, { recursive: true });
     await fs.mkdir(downloadRoot, { recursive: true });
 
-    const hostPlatform = createFakeHostPlatform('win32');
+    const fakeYtDlp = createFakeYtDlp({
+      inspect: (call) => {
+        const match = call.url?.match(/v=([A-Za-z0-9_-]{11})/);
+        const videoId = match?.[1] ?? 'dQw4w9WgXcQ';
+        return { json: ytDlpVideoJson(videoId, `Video ${videoId}`) };
+      },
+      download: (_call, ctx) => ({
+        files: {
+          [ctx.outputPath('mp4')]: 'fake-video',
+          [ctx.outputPath('en.srt')]: srt(['00:00:01,000', '00:00:03,000', 'Hello from seam test']),
+        },
+      }),
+      ...options.ytDlpHandlers,
+    });
+
+    const baseHost = createFakeHostPlatform('linux');
+    const hostPlatform: HostPlatform = { ...baseHost, commands: fakeYtDlp.wrap(baseHost.commands) };
     const config = makeConfig(downloadRoot);
     const seenDeepSeekConfigs: DeepSeekConfig[] = [];
     const deepSeek = options.deepSeek ?? createFakeDeepSeek();
 
-    const ytDlp: YtDlp = {
-      inspect: options.inspect ?? (async () => makeVideo()),
-      download:
-        options.download ??
-        (async (req) => {
-          await fs.writeFile(path.join(req.outputDir, `${req.baseFileName}.mp4`), 'fake-video');
-          await fs.writeFile(
-            path.join(req.outputDir, `${req.baseFileName}.en.srt`),
-            srt(['00:00:01,000', '00:00:03,000', 'Hello from seam test']),
-          );
-        }),
-      testCookies: async () => ({
-        ok: true,
-        mode: 'none',
-        message: 'ok',
-        latencyMs: 1,
+    const ytDlp = createYtDlp({
+      dataDir,
+      hostPlatform,
+      readSettings: async () => ({
+        cookieSource: config.cookieSource,
+        syncedCookiesFile: null,
+        ytDlpPath: '',
+        ffmpegPath: '',
       }),
-      pruneExpiredInspectionSnapshots: async () => {},
-    };
+    });
 
     const jobs: Jobs = createJobs({
       dataDir,
@@ -122,21 +127,24 @@ describe('Jobs module interface', () => {
 
     cleanups.push(async () => {
       await jobs.shutdown();
-      await fs.rm(tempRoot, { recursive: true, force: true });
+      await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     });
 
-    return { jobs, deepSeek, seenDeepSeekConfigs, downloadRoot };
+    return { jobs, deepSeek, seenDeepSeekConfigs };
   }
 
-  it('runs inspect, download and translation end-to-end through the injected DeepSeekPort seam', async () => {
+  it('completes inspection, download and bilingual subtitle translation for a job', async () => {
     const { jobs, deepSeek, seenDeepSeekConfigs } = await setup();
 
     const created = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
     await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'inspected');
 
+    const inspected = required(await jobs.getJob(created.id), 'inspected job');
+    const englishTrack = required(inspected.sourceVideo?.subtitleTracks[0], 'english track');
+
     await jobs.startDownload(created.id, {
       qualityHeight: 1080,
-      subtitleTrackId: makeEnglishTrack().id,
+      subtitleTrackId: englishTrack.id,
     });
 
     await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'completed');
@@ -163,24 +171,18 @@ describe('Jobs module interface', () => {
     let inspectCalls = 0;
 
     const { jobs } = await setup({
-      inspect: async (_url, opts) => {
-        inspectCalls += 1;
-        if (inspectCalls === 1) {
-          firstStarted.resolve();
-          await new Promise<void>((resolve) => {
-            opts?.signal?.addEventListener(
-              'abort',
-              () => {
-                firstAborted.resolve();
-                resolve();
-              },
-              { once: true },
-            );
-          });
-          await releaseFirst.promise;
-          throw new Error('aborted');
-        }
-        return makeVideo();
+      ytDlpHandlers: {
+        inspect: async (_call, ctx) => {
+          inspectCalls += 1;
+          if (inspectCalls === 1) {
+            firstStarted.resolve();
+            await ctx.waitForAbort();
+            firstAborted.resolve();
+            await releaseFirst.promise;
+            return { exitCode: 1, stderr: 'aborted' };
+          }
+          return { json: ytDlpVideoJson() };
+        },
       },
     });
 
@@ -203,42 +205,61 @@ describe('Jobs module interface', () => {
     }
   });
 
-  it('prevents translation from starting when a job is cancelled during download settlement', async () => {
-    const downloadStarted = createDeferred<void>();
-    const releaseDownload = createDeferred<void>();
-    const deepSeek = createFakeDeepSeek();
+  it('cancels a job queued for translation without running translation for it', async () => {
+    const firstTranslationStarted = createDeferred<void>();
+    const releaseFirstTranslation = createDeferred<void>();
+    const deepSeek = createFakeDeepSeek(async (call) => {
+      if (deepSeek.calls.length === 1) {
+        firstTranslationStarted.resolve();
+        await releaseFirstTranslation.promise;
+      }
+      return translationsReply(call.targetCues);
+    });
 
     const { jobs } = await setup({
       deepSeek,
-      download: async (req) => {
-        downloadStarted.resolve();
-        await releaseDownload.promise;
-        await fs.writeFile(path.join(req.outputDir, `${req.baseFileName}.mp4`), 'fake-video');
-        await fs.writeFile(
-          path.join(req.outputDir, `${req.baseFileName}.en.srt`),
-          srt(['00:00:01,000', '00:00:03,000', 'Should not translate']),
-        );
+      ytDlpHandlers: {
+        download: (call, ctx) => ({
+          files: {
+            [ctx.outputPath('mp4')]: 'fake-video',
+            [ctx.outputPath('en.srt')]: srt(['00:00:01,000', '00:00:03,000', `Cue for ${call.url ?? 'unknown'}`]),
+          },
+        }),
       },
     });
 
-    const created = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
-    await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'inspected');
+    try {
+      const first = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' });
+      const second = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb' });
+      await waitForCondition(
+        async () =>
+          (await jobs.getJob(first.id))?.status === 'inspected' &&
+          (await jobs.getJob(second.id))?.status === 'inspected',
+      );
 
-    await jobs.startDownload(created.id, {
-      qualityHeight: 1080,
-      subtitleTrackId: makeEnglishTrack().id,
-    });
-    await downloadStarted.promise;
+      const firstTrack = required((await jobs.getJob(first.id))?.sourceVideo?.subtitleTracks[0], 'first track');
+      const secondTrack = required((await jobs.getJob(second.id))?.sourceVideo?.subtitleTracks[0], 'second track');
 
-    const cancelling = jobs.cancelJob(created.id);
-    releaseDownload.resolve();
-    const cancelResult = await cancelling;
+      await jobs.startDownload(first.id, { qualityHeight: 1080, subtitleTrackId: firstTrack.id });
+      await firstTranslationStarted.promise;
 
-    expect(cancelResult.kind).toBe('cancelled');
-    if (cancelResult.kind === 'cancelled') {
-      expect(cancelResult.job.status).toBe('cancelled');
+      await jobs.startDownload(second.id, { qualityHeight: 1080, subtitleTrackId: secondTrack.id });
+      await waitForCondition(async () => (await jobs.getJob(second.id))?.status === 'queued_translation');
+
+      const cancelResult = await jobs.cancelJob(second.id);
+      expect(cancelResult.kind).toBe('cancelled');
+      if (cancelResult.kind === 'cancelled') {
+        expect(cancelResult.job.status).toBe('cancelled');
+      }
+
+      releaseFirstTranslation.resolve();
+      await waitForCondition(async () => (await jobs.getJob(first.id))?.status === 'completed');
+      await jobs.flush();
+
+      expect(deepSeek.calls).toHaveLength(1);
+      expect((await jobs.getJob(second.id))?.status).toBe('cancelled');
+    } finally {
+      releaseFirstTranslation.resolve();
     }
-    expect(deepSeek.calls).toHaveLength(0);
-    expect(deepSeek.preAnalysisCalls).toHaveLength(0);
   });
 });

@@ -14,7 +14,7 @@ import type { CookieTestTarget, YtDlpSettings } from '../ytDlp/index.js';
 import { atomicWriteText } from '../atomicWrite.js';
 import { CodedError } from '../codedError.js';
 import { isErrnoCode } from '../errno.js';
-import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from '../filePermissions.js';
+import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from './filePermissions.js';
 import { type HostPlatform } from '../hostPlatform.js';
 import {
   isRetiredCookieSource,

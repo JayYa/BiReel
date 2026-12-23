@@ -1,6 +1,12 @@
 import type { SourceVideo, SubtitleOrigin, SubtitleTrack, VideoOrientation, VideoQuality } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
-import { isChineseSubtitleLanguage, type NormalizedYouTubeUrl } from '../sourceVideo.js';
+import type { NormalizedYouTubeUrl } from '../../shared/youtubeUrl.js';
+
+const CHINESE_LANGUAGE_RE = /^(?:zh|cmn|yue)(?:[-_].*)?$/i;
+
+function isChineseSubtitleLanguage(languageCode: string): boolean {
+  return CHINESE_LANGUAGE_RE.test(languageCode.trim());
+}
 
 const LANGUAGE_LABELS: Record<string, string> = {
   'zh-hans': '简体中文',

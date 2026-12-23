@@ -1,10 +1,12 @@
-import { otherJobsInFolders } from './folderJobs.js';
 import {
   beginDownloadTransition,
   beginTranslationTransition,
   deleteTransition,
+  enqueueExportTransition,
+  exportSubtitle,
+  type ExportFacts,
   isInspectionStatus,
-  isActiveJob,
+  videoFolderDeletionFacts,
   openVideoFolderTransition,
   startDownloadTransition,
   retryDownloadTransition,
@@ -19,12 +21,10 @@ import {
 } from '../../shared/jobLifecycle.js';
 import type { DownloadSelection, Job } from '../../shared/types.js';
 
-import { enqueueExportTransition, exportSubtitle, type ExportFacts } from '../../shared/exportLifecycle.js';
-
 import { hasAssFilter, probeFfmpeg } from '../environmentCheck/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured, type Settings } from '../settings/index.js';
-import { hasNonemptyFile, type VideoFolders } from '../videoFolder/index.js';
+import { isSameVideoFolderPath, hasNonemptyFile, type VideoFolders } from '../videoFolder/index.js';
 
 export type ConfigReader = Pick<Settings, 'getConfig'>;
 
@@ -75,13 +75,14 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
 
   return {
     exportJob: async (job, revision) => {
+      if (job.revision !== revision) return () => JOB_CHANGED;
       const facts: ExportFacts = {
         sourceOnDisk: false,
         subtitleOnDisk: false,
         ffmpegAvailable: false,
         assFilter: false,
       };
-      if (job.revision === revision && (job.status === 'completed' || job.status === 'export_failed')) {
+      if (job.status === 'completed' || job.status === 'export_failed') {
         facts.sourceOnDisk = await hasNonemptyFile(job.output.videoFilePath);
         facts.subtitleOnDisk = await hasNonemptyFile(exportSubtitle(job));
         if (facts.sourceOnDisk && (!job.subtitleTrack || facts.subtitleOnDisk)) {
@@ -92,7 +93,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
             ffmpeg.available && !!job.subtitleTrack && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath));
         }
       }
-      return unlessJobChanged(job, (current) => enqueueExportTransition(current, revision, facts));
+      return unlessJobChanged(job, (current) => enqueueExportTransition(current, facts));
     },
     startDownload: async (job, selection) => {
       const facts = await gatherDownloadFacts();
@@ -131,11 +132,11 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
           transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),
         };
       }
-      const videoFolderInUse = otherJobsInFolders(await jobs.list(), job.id, [job.output]).some(isActiveJob);
+      const facts = videoFolderDeletionFacts(await jobs.list(), job, isSameVideoFolderPath);
       const { defaultDownloadDir } = await settingsStore.getConfig();
       return {
         deleteFiles: true,
-        transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse })),
+        transition: unlessJobChanged(job, (current) => deleteTransition(current, facts)),
         defaultDownloadDir,
       };
     },

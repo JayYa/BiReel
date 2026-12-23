@@ -10,9 +10,9 @@ import type {
 } from '../../shared/types.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured } from '../settings/index.js';
-import { probeFfmpeg, probeYtDlp, type BinaryVersionResult } from './binaryLookup.js';
+import { hasAssFilter, probeFfmpeg, probeYtDlp, type BinaryVersionResult } from './binaryLookup.js';
 
-export { resolveManagedBinary, resolveFfmpegLocation } from './binaryLookup.js';
+export { hasAssFilter, probeFfmpeg, resolveManagedBinary, resolveFfmpegLocation } from './binaryLookup.js';
 
 export type FetchLatestYtDlpRelease = () => Promise<string | null>;
 
@@ -182,7 +182,7 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
         status,
         platform: hostPlatform.platform,
         ytDlp,
-        ffmpeg,
+        ffmpeg: { ...ffmpeg, assFilter: ffmpeg.available && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath)) },
         deepseek: { configured: translationConfigured, model: config.deepseek.model },
       };
     },

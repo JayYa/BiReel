@@ -141,6 +141,9 @@ export function EnvironmentCheckSection() {
         <>
           <BinaryStatusRow name="yt-dlp" data={environmentCheck?.ytDlp} />
           <BinaryStatusRow name="ffmpeg" data={environmentCheck?.ffmpeg} />
+          {environmentCheck?.ffmpeg.available && !environmentCheck.ffmpeg.assFilter && (
+            <p>如需烧录字幕，请安装支持 ass 滤镜（libass）的 ffmpeg。下载、翻译和无字幕导出不受影响。</p>
+          )}
         </>
       )}
 

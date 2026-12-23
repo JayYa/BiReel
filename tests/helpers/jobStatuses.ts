@@ -5,6 +5,8 @@ export const ACTIVE_JOB_STATUSES: JobStatus[] = [
   'inspecting',
   'queued_download',
   'downloading',
+  'queued_export',
+  'exporting',
   'queued_translation',
   'translating',
 ];

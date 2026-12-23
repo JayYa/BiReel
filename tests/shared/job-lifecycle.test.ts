@@ -1,5 +1,6 @@
 import { makeEnglishTrack, makeSourceVideo } from '../helpers/lifecycleJobs.js';
 import { describe, expect, it } from 'vitest';
+import { enqueueExportTransition } from '../../src/shared/exportLifecycle.js';
 import {
   previewJobCommands,
   previewStartDownload,
@@ -8,6 +9,7 @@ import {
   inspectionOutcomeTransition,
   cancelInspectionTransition,
   cancelTransition,
+  interruptedRecoveryTransition,
   deleteTransition,
   isActiveJob,
 } from '../../src/shared/jobLifecycle.js';
@@ -40,6 +42,7 @@ function makeJob(status: JobStatus): Job {
       etaText: null,
     },
     translationProgress: null,
+    exportProgress: null,
     output: {
       videoFolder: '/downloads/Lifecycle Video [lcVid000001]',
       baseFileName: 'Lifecycle Video [lcVid000001]',
@@ -47,6 +50,7 @@ function makeJob(status: JobStatus): Job {
       chineseSubtitlePath: null,
       sourceSubtitlePath: null,
       bilingualSubtitlePath: null,
+      exportVideoPath: null,
     },
     errorMessage: 'previous error',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -57,6 +61,16 @@ function makeJob(status: JobStatus): Job {
 }
 
 describe('Job lifecycle', () => {
+  it('only queues a completed bilingual job at its current revision', () => {
+    const job = makeJob('completed');
+    expect(previewJobCommands(job, false).export).toBeUndefined();
+    job.output.videoFilePath = 'video.mp4';
+    job.output.bilingualSubtitlePath = 'video.ass';
+    expect(previewJobCommands(job, false).export).toEqual({ disabled: false });
+    const facts = { sourceOnDisk: true, subtitleOnDisk: true, ffmpegAvailable: true, assFilter: true };
+    expect(enqueueExportTransition(job, 1, facts)).toMatchObject({ ok: false, code: 'JOB_CHANGED' });
+    expect(enqueueExportTransition(job, 0, facts)).toMatchObject({ ok: true, job: { status: 'queued_export' } });
+  });
   it.each(ACTIVE_JOB_STATUSES)('a %s Job is active', (status) => {
     expect(isActiveJob(makeJob(status))).toBe(true);
   });
@@ -95,6 +109,31 @@ describe('Job lifecycle', () => {
       job: { status: 'inspection_failed', errorMessage: 'failed' },
     });
   });
+  it.each(['queued_export', 'exporting'] as const)(
+    'preserves completed work on cancellation or interruption of %s',
+    (status) => {
+      const job = makeJob(status);
+      job.completedAt = '2026-01-01T00:00:00Z';
+      job.output.videoFilePath = 'video.mp4';
+      job.output.exportVideoPath = '/downloads/old.export.mp4';
+      job.output.bilingualSubtitlePath = '/downloads/video.ass';
+      job.subtitleTrack = makeEnglishTrack();
+      const preserved = { completedAt: job.completedAt, output: job.output, exportProgress: null };
+      expect(cancelTransition(job)).toMatchObject({ ok: true, job: { ...preserved, status: 'completed' } });
+      const recovered = interruptedRecoveryTransition(job);
+      expect(recovered).toMatchObject({
+        ...preserved,
+        status: 'export_failed',
+      });
+      expect(recovered?.errorMessage).toContain('导出中断');
+      if (recovered)
+        expect(previewJobCommands(recovered, false)).toMatchObject({
+          export: { disabled: false },
+          openVideoFolder: { disabled: false },
+        });
+    },
+  );
+
   it('cancelling a downloading Job yields a cancelled Job with the error cleared', () => {
     expect(cancelTransition(makeJob('downloading'))).toEqual({
       ok: true,

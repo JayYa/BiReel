@@ -135,6 +135,7 @@ function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; on
 }
 
 const COMMAND_ICON = {
+  export: Film,
   cancel: Ban,
   retryInspection: RotateCcw,
   retryDownload: RotateCcw,
@@ -325,6 +326,7 @@ function CompletedJobRow({
             {view.title}
           </h3>
           <StatusLabel tone={view.tone} label={view.statusLabel} />
+          {view.exported && <StatusLabel tone="done" label="已导出" />}
         </div>
         <JobMeta items={view.metaItems} />
         {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}

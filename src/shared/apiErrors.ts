@@ -1,6 +1,7 @@
 import type { YtDlpFailure, YtDlpFailureKind } from './types.js';
 
 const JOB_COMMAND_ERROR_CODES = [
+  'EXPORT_NOT_APPLICABLE',
   'JOB_CHANGED',
   'JOB_NOT_CANCELLABLE',
   'JOB_IS_ACTIVE',

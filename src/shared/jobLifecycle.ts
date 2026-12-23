@@ -1,4 +1,4 @@
-import { type JobCommandErrorCode, type ErrorNotice, errorNoticeForCode } from './apiErrors.js';
+import { type ErrorNotice, errorNoticeForCode } from './apiErrors.js';
 import type {
   DownloadSelection,
   Job,
@@ -13,33 +13,16 @@ import type {
 
 export type { JobCommandErrorCode } from './apiErrors.js';
 
-export interface JobCommandRejection {
-  ok: false;
-  code: JobCommandErrorCode;
-  message: string;
-}
-
-type StageRejectionCode =
-  | 'JOB_NOT_QUEUED_FOR_INSPECTION'
-  | 'JOB_NOT_INSPECTING'
-  | 'JOB_NOT_QUEUED_FOR_DOWNLOAD'
-  | 'JOB_NOT_DOWNLOADING'
-  | 'JOB_NOT_QUEUED_FOR_TRANSLATION'
-  | 'JOB_NOT_TRANSLATING';
-
-export interface StageRejection {
-  ok: false;
-  code: StageRejectionCode;
-  message: string;
-}
-
-interface JobApplied {
-  ok: true;
-  job: Job;
-}
-
-export type JobTransition = JobApplied | JobCommandRejection;
-export type StageTransition = JobApplied | StageRejection;
+import {
+  ok,
+  reject,
+  rejectStage,
+  type JobCommandRejection,
+  type JobTransition,
+  type StageTransition,
+} from './jobTransition.js';
+export type { JobCommandRejection, JobTransition, StageTransition } from './jobTransition.js';
+import { previewExport } from './exportLifecycle.js';
 export type JobCheck = { ok: true } | JobCommandRejection;
 export type DownloadDirCheck = { ok: true; path: string } | { ok: false; message: string };
 
@@ -73,6 +56,8 @@ export const ACTIVE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'inspecting',
   'queued_download',
   'downloading',
+  'queued_export',
+  'exporting',
   'queued_translation',
   'translating',
 ]);
@@ -88,9 +73,6 @@ export function isActiveJob(job: Job): boolean {
   return ACTIVE_JOB_STATUSES.has(job.status);
 }
 
-const ok = (job: Job): JobApplied => ({ ok: true, job });
-const reject = (code: JobCommandErrorCode, message: string): JobCommandRejection => ({ ok: false, code, message });
-const rejectStage = (code: StageRejectionCode, message: string): StageRejection => ({ ok: false, code, message });
 const missingDeepSeekKey = (action: string) =>
   reject(
     'MISSING_DEEPSEEK_API_KEY',
@@ -105,6 +87,7 @@ export function emptyJobOutput(layout: VideoFolderLocation): JobOutputFiles {
     chineseSubtitlePath: null,
     sourceSubtitlePath: null,
     bilingualSubtitlePath: null,
+    exportVideoPath: null,
   };
 }
 
@@ -120,12 +103,21 @@ export function cancelInspectionTransition(job: Job): JobTransition {
 
 export function cancelTransition(job: Job): JobTransition {
   if (cancelInspectionTransition(job).ok) return reject('JOB_NOT_CANCELLABLE', '当前无法取消解析任务。');
+  if (job.status === 'queued_export' || job.status === 'exporting')
+    return ok({ ...job, status: 'completed', exportProgress: null, errorMessage: null });
   if (!isActiveJob(job)) return reject('JOB_NOT_CANCELLABLE', '当前任务已结束，无法取消。');
   return ok({ ...job, status: 'cancelled', errorMessage: null });
 }
 
 export function interruptedRecoveryTransition(job: Job): Job | null {
   if (!isActiveJob(job)) return null;
+  if (job.status === 'queued_export' || job.status === 'exporting')
+    return {
+      ...job,
+      status: 'export_failed',
+      exportProgress: null,
+      errorMessage: '服务重启导致导出中断，可重试导出。',
+    };
   if (job.status === 'queued_inspection' || job.status === 'inspecting') {
     return { ...job, status: 'inspection_failed', errorMessage: '服务重启导致解析中断，可重试解析' };
   }
@@ -208,6 +200,7 @@ export function submitInspection(
         status: 'queued_inspection',
         downloadProgress: emptyDownloadProgress(),
         translationProgress: null,
+        exportProgress: null,
         output: emptyJobOutput({ videoFolder: '', baseFileName: '' }),
         errorMessage: null,
         createdAt: now,
@@ -293,6 +286,7 @@ export function startDownloadTransition(
     status: 'queued_download',
     downloadProgress: emptyDownloadProgress(),
     translationProgress: null,
+    exportProgress: null,
     output: emptyJobOutput(ready.layout),
     errorMessage: null,
     completedAt: null,
@@ -312,6 +306,7 @@ export function retryDownloadTransition(
   return ok({
     ...job,
     status: 'queued_download',
+    exportProgress: null,
     errorMessage: null,
     completedAt: null,
     downloadProgress: emptyDownloadProgress(),
@@ -335,7 +330,15 @@ export function retryTranslationTransition(job: Job, facts: RetryTranslationFact
   if (isActiveJob(job)) return reject('JOB_IS_ACTIVE', '任务正在进行中，无法重试翻译。');
   const ready = translationPreconditions(job, facts, '无法重试翻译');
   if (!ready.ok) return ready;
-  return ok({ ...job, status: 'queued_translation', errorMessage: null, completedAt: null, translationProgress: null });
+  return ok({
+    ...job,
+    status: 'queued_translation',
+    errorMessage: null,
+    completedAt: null,
+    translationProgress: null,
+    exportProgress: null,
+    output: { ...job.output, exportVideoPath: null },
+  });
 }
 
 export function beginDownloadTransition(
@@ -400,6 +403,7 @@ export function downloadOutcomeTransition(job: Job, outcome: DownloadOutcome, no
       chineseSubtitlePath: outcome.kind === 'chinese' ? outcome.chineseSubtitlePath : null,
       sourceSubtitlePath: queuesTranslation ? outcome.sourceSubtitlePath : null,
       bilingualSubtitlePath: null,
+      exportVideoPath: null,
     },
     errorMessage: null,
     ...(queuesTranslation ? {} : { completedAt: now }),
@@ -453,7 +457,14 @@ export function translationOutcomeTransition(job: Job, outcome: TranslationOutco
   });
 }
 
-type JobCommand = 'cancel' | 'retryInspection' | 'retryDownload' | 'retryTranslation' | 'openVideoFolder' | 'delete';
+type JobCommand =
+  | 'export'
+  | 'cancel'
+  | 'retryInspection'
+  | 'retryDownload'
+  | 'retryTranslation'
+  | 'openVideoFolder'
+  | 'delete';
 export type JobCommandAvailability = { disabled: false } | { disabled: true; notice: ErrorNotice };
 
 const ENABLED: JobCommandAvailability = { disabled: false };
@@ -498,6 +509,7 @@ export function previewJobCommands(
     return offered;
   }
   if (cancelTransition(job).ok) offered.cancel = ENABLED;
+  if (previewExport(job)) offered.export = ENABLED;
   const retryDownload = retryAvailability(retryDownloadTransition(job, facts, resolveLayout));
   if (retryDownload) offered.retryDownload = retryDownload;
   const retryTranslation = retryAvailability(retryTranslationTransition(job, facts));

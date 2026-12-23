@@ -1,3 +1,4 @@
+import { otherJobsInFolders } from './folderJobs.js';
 import {
   beginDownloadTransition,
   beginTranslationTransition,
@@ -18,8 +19,12 @@ import {
 } from '../../shared/jobLifecycle.js';
 import type { DownloadSelection, Job } from '../../shared/types.js';
 
+import { enqueueExportTransition, exportSubtitle, type ExportFacts } from '../../shared/exportLifecycle.js';
+
+import { hasAssFilter, probeFfmpeg } from '../environmentCheck/index.js';
+import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured, type Settings } from '../settings/index.js';
-import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
+import { hasNonemptyFile, type VideoFolders } from '../videoFolder/index.js';
 
 export type ConfigReader = Pick<Settings, 'getConfig'>;
 
@@ -28,6 +33,7 @@ export type GatheredTransition = (current: Job) => JobTransition;
 export type GatheredStageTransition = (current: Job) => StageTransition | JobChangedRejection;
 
 export interface JobPreconditionsOptions {
+  hostPlatform: HostPlatform;
   settingsStore: ConfigReader;
   videoFolders: VideoFolders;
   jobs: { list(): Promise<Job[]> };
@@ -38,6 +44,7 @@ export type GatheredDeletion =
   | { deleteFiles: true; transition: GatheredTransition; defaultDownloadDir: string };
 
 export interface JobPreconditions {
+  exportJob(job: Job, revision: number): Promise<GatheredTransition>;
   startDownload(job: Job, selection: DownloadSelection): Promise<GatheredTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
   beginDownload(job: Job): Promise<GatheredStageTransition>;
@@ -48,23 +55,7 @@ export interface JobPreconditions {
 }
 
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
-  const { settingsStore, videoFolders, jobs } = options;
-
-  const videoFolderInUseByOtherActiveJob = async (job: Job): Promise<boolean> => {
-    const folder = job.output.videoFolder.trim();
-    if (!folder) {
-      return false;
-    }
-    return (await jobs.list()).some((other) => {
-      const otherFolder = other.output.videoFolder.trim();
-      return (
-        other.id !== job.id &&
-        isActiveJob(other) &&
-        otherFolder.length > 0 &&
-        isSameVideoFolderPath(otherFolder, folder)
-      );
-    });
-  };
+  const { settingsStore, videoFolders, jobs, hostPlatform } = options;
 
   const gatherDownloadFacts = async (): Promise<DownloadFacts> => {
     const config = await settingsStore.getConfig();
@@ -83,6 +74,26 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
   };
 
   return {
+    exportJob: async (job, revision) => {
+      const facts: ExportFacts = {
+        sourceOnDisk: false,
+        subtitleOnDisk: false,
+        ffmpegAvailable: false,
+        assFilter: false,
+      };
+      if (job.revision === revision && (job.status === 'completed' || job.status === 'export_failed')) {
+        facts.sourceOnDisk = await hasNonemptyFile(job.output.videoFilePath);
+        facts.subtitleOnDisk = await hasNonemptyFile(exportSubtitle(job));
+        if (facts.sourceOnDisk && (!job.subtitleTrack || facts.subtitleOnDisk)) {
+          const config = await settingsStore.getConfig();
+          const ffmpeg = await probeFfmpeg(hostPlatform, config.binaries.ffmpegPath);
+          facts.ffmpegAvailable = ffmpeg.available;
+          facts.assFilter =
+            ffmpeg.available && !!job.subtitleTrack && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath));
+        }
+      }
+      return unlessJobChanged(job, (current) => enqueueExportTransition(current, revision, facts));
+    },
     startDownload: async (job, selection) => {
       const facts = await gatherDownloadFacts();
       return unlessJobChanged(job, (current) =>
@@ -120,7 +131,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
           transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),
         };
       }
-      const videoFolderInUse = await videoFolderInUseByOtherActiveJob(job);
+      const videoFolderInUse = otherJobsInFolders(await jobs.list(), job.id, [job.output]).some(isActiveJob);
       const { defaultDownloadDir } = await settingsStore.getConfig();
       return {
         deleteFiles: true,

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { JobValidationError } from './jobs/index.js';
 import { isRecord } from '../shared/guards.js';
 import { createDeepSeekAdapter, testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
@@ -134,6 +135,12 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   });
   expressApp.post('/api/jobs/:id/retry-download', async (req, res) => {
     res.json(await jobs.retryDownloadJob(jobIdOf(req)));
+  });
+  expressApp.post('/api/jobs/:id/export', async (req, res) => {
+    const revision = isRecord(req.body) ? req.body.revision : undefined;
+    if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)
+      throw new JobValidationError('请提供有效的任务版本。', 'JOB_VALIDATION_ERROR');
+    res.json(await jobs.exportJob(jobIdOf(req), revision));
   });
   expressApp.post('/api/jobs/:id/retry-translation', async (req, res) => {
     res.json(await jobs.retryTranslationJob(jobIdOf(req)));

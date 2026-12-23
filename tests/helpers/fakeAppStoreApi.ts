@@ -63,6 +63,7 @@ export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
     cancelJob: gated(),
     retryJobInspection: gated(),
     retryJobDownload: gated(),
+    exportJob: gated(),
     retryJobTranslation: gated(),
     deleteJob: gated(),
     openVideoFolder: gated(),
@@ -83,6 +84,7 @@ export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
     cancelJob: gates.cancelJob.fn,
     retryJobInspection: gates.retryJobInspection.fn,
     retryJobDownload: gates.retryJobDownload.fn,
+    exportJob: gates.exportJob.fn,
     retryJobTranslation: gates.retryJobTranslation.fn,
     deleteJob: gates.deleteJob.fn,
     openVideoFolder: gates.openVideoFolder.fn,
@@ -157,7 +159,7 @@ export function makeEnvironmentCheck(ytDlpVersion = '2026.01.01'): EnvironmentCh
     status: 'ready',
     platform: 'linux',
     ytDlp: makeToolCheck(ytDlpVersion),
-    ffmpeg: makeToolCheck('7.0'),
+    ffmpeg: { ...makeToolCheck('7.0'), assFilter: true },
     deepseek: { configured: true, model: 'deepseek-flash' },
   };
 }
@@ -179,6 +181,7 @@ export function makeJob(id: string, status: JobStatus, revision: number, created
     status,
     downloadProgress: { percent: 0, speedText: null, totalSizeText: null, downloadedText: null, etaText: null },
     translationProgress: null,
+    exportProgress: null,
     output: {
       videoFolder: '',
       baseFileName: '',
@@ -186,6 +189,7 @@ export function makeJob(id: string, status: JobStatus, revision: number, created
       chineseSubtitlePath: null,
       sourceSubtitlePath: null,
       bilingualSubtitlePath: null,
+      exportVideoPath: null,
     },
     errorMessage: null,
     createdAt,

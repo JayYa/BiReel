@@ -20,7 +20,14 @@ export interface EnvironmentCheckBadgeProps {
 }
 
 export function EnvironmentCheckBadge({ environmentCheck, settings, onOpenSettings }: EnvironmentCheckBadgeProps) {
-  const { label, Icon } = BADGE_BY_STATUS[environmentCheck.status];
+  const badge = BADGE_BY_STATUS[environmentCheck.status];
+  const missingAss = environmentCheck.ffmpeg.available && !environmentCheck.ffmpeg.assFilter;
+  const Icon = missingAss ? AlertTriangle : badge.Icon;
+  const label = missingAss
+    ? environmentCheck.status === 'ready'
+      ? '缺少 libass'
+      : badge.label + ' · 缺少 libass'
+    : badge.label;
   return (
     <HoverCard>
       <HoverCardTrigger render={<Button data-environment-check={environmentCheck.status} onClick={onOpenSettings} />}>
@@ -33,6 +40,11 @@ export function EnvironmentCheckBadge({ environmentCheck, settings, onOpenSettin
           <ul>
             <BinaryItem name="yt-dlp" binary={environmentCheck.ytDlp} />
             <BinaryItem name="ffmpeg" binary={environmentCheck.ffmpeg} />
+            {missingAss && (
+              <CheckItem name="libass" ok={false}>
+                仅影响字幕烧录
+              </CheckItem>
+            )}
             <CheckItem name="DeepSeek" ok={environmentCheck.deepseek.configured}>
               {environmentCheck.deepseek.configured ? environmentCheck.deepseek.model : '仅影响非中文字幕翻译'}
             </CheckItem>

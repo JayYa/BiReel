@@ -25,8 +25,12 @@ function toolsConclusion(check: EnvironmentCheckResult | null): CheckConclusion 
   ];
   const missing = tools.filter(({ tool }) => !tool.available).map(({ name }) => name);
   if (missing.length > 0) return { state: 'failed', summary: `缺少 ${missing.join('、')}` };
+
   const outdated = tools.filter(({ tool }) => tool.outdated).map(({ name }) => name);
-  if (outdated.length > 0) return { state: 'warn', summary: `${outdated.join('、')} 可更新` };
+  const warnings = [];
+  if (!check.ffmpeg.assFilter) warnings.push('缺少 libass，无法烧录字幕');
+  if (outdated.length) warnings.push(outdated.join('、') + ' 可更新');
+  if (warnings.length) return { state: 'warn', summary: warnings.join(' · ') };
   return {
     state: 'ok',
     summary: tools.map(({ name, tool }) => `${name} ${tool.version ?? '版本未知'}`).join(' · '),

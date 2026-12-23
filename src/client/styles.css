@@ -523,6 +523,9 @@ body {
   }
 }
 
+.pipeline > .stage:nth-child(3) {
+  grid-column: 1/-1;
+}
 .stage {
   display: flex;
   flex-direction: column;

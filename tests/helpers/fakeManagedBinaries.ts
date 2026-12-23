@@ -6,6 +6,7 @@ export type FakeBinaryProbe = (command: string) => Promise<string>;
 export interface FakeManagedBinaries {
   ytDlp?: FakeBinaryProbe;
   ffmpeg?: FakeBinaryProbe;
+  filters?: FakeBinaryProbe;
 }
 
 export interface ManagedBinaryProbes {
@@ -56,6 +57,12 @@ function fakeManagedBinaryCommands(binaries: FakeManagedBinaries, fallback: Comm
       if (rest.length === 0 && first === '-version') {
         probes.ffmpegPaths.push(command);
         return { stdout: await ffmpeg(command), stderr: '' };
+      }
+      if (first === '-hide_banner' && rest.join(' ') === '-filters') {
+        return {
+          stdout: binaries.filters ? await binaries.filters(command) : ' .. ass V->V Render ASS subtitles',
+          stderr: '',
+        };
       }
       return fallback.execFile(command, args, options);
     },

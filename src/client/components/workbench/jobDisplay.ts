@@ -1,4 +1,5 @@
 import { type ErrorNotice, errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
+import { isExportStatus } from '../../../shared/exportLifecycle.js';
 import { isInspectionStatus, previewJobCommands, type JobCommandAvailability } from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
@@ -58,11 +59,12 @@ interface BaseJobItemView {
 
 interface CompletedJobItemView extends BaseJobItemView {
   readonly layout: 'completed';
+  readonly exported: boolean;
 }
 
 interface DetailedJobItemView extends BaseJobItemView {
   readonly layout: 'detailed';
-  readonly stages: readonly [JobStageView, JobStageView];
+  readonly stages: readonly JobStageView[];
   readonly errorMessage: string | null;
 }
 
@@ -97,6 +99,9 @@ const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   downloading: '下载中',
   queued_translation: '等待翻译',
   translating: '翻译中',
+  queued_export: '等待导出',
+  exporting: '导出中',
+  export_failed: '导出失败',
   completed: '已完成',
   download_failed: '下载失败',
   translation_failed: '翻译失败',
@@ -115,10 +120,14 @@ const JOB_TONE: Record<JobStatus, JobTone> = {
   queued_download: 'waiting',
   queued_translation: 'waiting',
   cancelled: 'cancelled',
+  queued_export: 'waiting',
+  exporting: 'active',
+  export_failed: 'failed',
   completed: 'done',
 };
 
 const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
+  export: '烧录硬字幕',
   cancel: '取消',
   retryInspection: '重试解析',
   retryDownload: '重试下载',
@@ -240,6 +249,38 @@ function buildTranslationStage(job: Job, failure: StageFailureView | null): JobS
   return { mode: 'static', name: '翻译', state, label, detail, failure };
 }
 
+function exportStages(job: Job): JobStageView[] {
+  if (job.status === 'queued_export' || job.status === 'export_failed') {
+    const failed = job.status === 'export_failed';
+    return [
+      {
+        mode: 'static',
+        name: '导出',
+        state: failed ? 'failed' : 'waiting',
+        label: failed ? '失败' : '排队中',
+        detail: null,
+        failure: null,
+      },
+    ];
+  }
+  if (job.status !== 'exporting') return [];
+  const p = job.exportProgress;
+  const value = p?.percent ?? null;
+  return [
+    {
+      mode: 'active',
+      name: '导出',
+      ariaLabel: '导出进度',
+      value,
+      max: 100,
+      format: { style: 'percent', maximumFractionDigits: 1 },
+      fallbackValueText: '准备中…',
+      fillFraction: clampFraction(value === null ? null : value / 100),
+      detail: [p?.speedText, p?.etaText && '剩余 ' + p.etaText].filter(Boolean).join(' · ') || null,
+    },
+  ];
+}
+
 export function projectJobItem(
   job: Job,
   translationConfigured: boolean,
@@ -285,27 +326,41 @@ export function projectJobItem(
     tone: JOB_TONE[job.status],
     statusLabel: JOB_STATUS_LABEL[job.status],
   };
+  const exportCommand = cmdFrom('export', offered.export);
   if (job.status === 'completed') {
+    const exported = Boolean(job.output.exportVideoPath);
+    const label = job.subtitleTrack
+      ? exported
+        ? '重新烧录'
+        : COMMAND_LABEL.export
+      : exported
+        ? '重新导出'
+        : '导出视频';
     return {
       layout: 'completed',
+      exported,
       layoutKey: 'completed' + suffix,
       ...base,
       metaItems: buildMetaItems(job, true),
       notice: commandError ?? null,
       commands: collect([
+        exportCommand && { ...exportCommand, label },
         cmdFrom('openVideoFolder', offered.openVideoFolder),
         cmdFrom('retryTranslation', offered.retryTranslation, true),
         deleteCmd,
       ]),
     };
   }
+  const folder = cmdFrom('openVideoFolder', offered.openVideoFolder);
   const downloadFailed = job.status === 'download_failed';
   const translationFailed = job.status === 'translation_failed';
   const failedRetry = downloadFailed ? offered.retryDownload : translationFailed ? offered.retryTranslation : undefined;
   const notice = commandError ?? (failedRetry?.disabled ? failedRetry.notice : null);
   return {
     layout: 'detailed',
-    layoutKey: (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
+    layoutKey: isExportStatus(job.status)
+      ? job.status + suffix
+      : (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
     ...base,
     metaItems: buildMetaItems(job, false),
     stages: [
@@ -321,14 +376,16 @@ export function projectJobItem(
           ? buildStageFailure('翻译', job.errorMessage, notice, cmdFrom('retryTranslation', offered.retryTranslation))
           : null,
       ),
+      ...exportStages(job),
     ],
     errorMessage: !downloadFailed && !translationFailed ? job.errorMessage : null,
     notice: !downloadFailed && !translationFailed ? notice : null,
     commands: collect([
       cmdFrom('cancel', offered.cancel),
+      exportCommand && { ...exportCommand, label: job.subtitleTrack ? '重试烧录' : '重试导出' },
       downloadFailed ? null : cmdFrom('retryDownload', offered.retryDownload, true),
       translationFailed ? null : cmdFrom('retryTranslation', offered.retryTranslation, true),
-      cmdFrom('openVideoFolder', offered.openVideoFolder),
+      folder && job.status === 'export_failed' ? { ...folder, label: '打开文件夹' } : folder,
       deleteCmd,
     ]),
   };

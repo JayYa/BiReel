@@ -1,3 +1,4 @@
+export { JobValidationError } from './jobErrors.js';
 import crypto from 'node:crypto';
 import type { Response } from 'express';
 import type {
@@ -24,13 +25,14 @@ import { isoNow } from '../clock.js';
 import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
-import type { DeepSeekPort, SubtitleFontFiles } from '../subtitles/index.js';
+import { type DeepSeekPort, type SubtitleFontFiles } from '../subtitles/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp } from '../ytDlp/index.js';
 import { downloadStageDefinition } from './downloadStage.js';
 import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
 import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
+import { exportStageDefinition } from './exportStage.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
 
@@ -56,6 +58,7 @@ export interface Jobs {
   startDownload(jobId: string, input: unknown): Promise<Job>;
   retryInspectionJob(jobId: string): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;
+  exportJob(jobId: string, revision: number): Promise<Job>;
   retryTranslationJob(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<string>;
@@ -75,7 +78,12 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     hostPlatform: { clock },
   } = options;
   const jobLedger = new JobLedger(options.dataDir, clock);
-  const preconditions = createJobPreconditions({ settingsStore, videoFolders, jobs: jobLedger });
+  const preconditions = createJobPreconditions({
+    hostPlatform: options.hostPlatform,
+    settingsStore,
+    videoFolders,
+    jobs: jobLedger,
+  });
   const cancelling = new Map<string, number>();
   const inspectionStops = new Map<string, Promise<void>>();
   const heldHandOffs = new Set<string>();
@@ -98,6 +106,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     },
     { jobLedger, clock, onSettled: () => {} },
   );
+  const exportStage = createStage(exportStageDefinition(options), { jobLedger, clock, onSettled: () => {} });
   const translationStage = createStage(
     translationStageDefinition({
       settingsStore,
@@ -191,7 +200,8 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       cancelling.set(jobId, (cancelling.get(jobId) ?? 0) + 1);
       let written: JobLedgerWrite<JobCommandRejection> | null = null;
       try {
-        await Promise.all([downloadStage.cancel(jobId), translationStage.cancel(jobId)]);
+        if (current.status === 'queued_export' || current.status === 'exporting') await exportStage.cancel(jobId);
+        else await Promise.all([downloadStage.cancel(jobId), translationStage.cancel(jobId)]);
         written = await jobLedger.transition(jobId, cancelTransition);
         return { kind: 'cancelled', job: appliedJob(written) };
       } finally {
@@ -228,6 +238,13 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         (job) => preconditions.retryDownload(job),
         (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: false }),
       ),
+    async exportJob(jobId, revision) {
+      return submit(
+        jobId,
+        (job) => preconditions.exportJob(job, revision),
+        (id) => exportStage.enqueue(id),
+      );
+    },
     retryTranslationJob: (jobId) =>
       submit(
         jobId,
@@ -255,7 +272,12 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       return folderPath;
     },
     async shutdown() {
-      await Promise.all([inspectionStage.shutdown(), downloadStage.shutdown(), translationStage.shutdown()]);
+      await Promise.all([
+        inspectionStage.shutdown(),
+        downloadStage.shutdown(),
+        translationStage.shutdown(),
+        exportStage.shutdown(),
+      ]);
       await jobLedger.close();
     },
   };

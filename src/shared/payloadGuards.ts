@@ -104,7 +104,8 @@ export const isEnvironmentCheckResult = objectOf<EnvironmentCheckResult>({
   status: literal(...ENVIRONMENT_CHECK_STATUSES),
   platform: literal(...HOST_PLATFORM_NAMES),
   ytDlp: isToolCheck,
-  ffmpeg: isToolCheck,
+  ffmpeg: (value): value is EnvironmentCheckResult['ffmpeg'] =>
+    isToolCheck(value) && 'assFilter' in value && isBoolean(value.assFilter),
   deepseek: objectOf<TranslationCheck>({ configured: isBoolean, model: isString }),
 });
 
@@ -213,6 +214,13 @@ export const isJob = objectOf<Job>({
     downloadedText: nullable(isString),
     etaText: nullable(isString),
   }),
+  exportProgress: nullable(
+    objectOf<NonNullable<Job['exportProgress']>>({
+      percent: nullable(isNumber),
+      speedText: nullable(isString),
+      etaText: nullable(isString),
+    }),
+  ),
   translationProgress: nullable(
     objectOf<JobTranslationProgress>({
       phase: literal(...TRANSLATION_PHASES),
@@ -226,6 +234,7 @@ export const isJob = objectOf<Job>({
     videoFilePath: nullable(isString),
     chineseSubtitlePath: nullable(isString),
     sourceSubtitlePath: nullable(isString),
+    exportVideoPath: nullable(isString),
     bilingualSubtitlePath: nullable(isString),
   }),
   errorMessage: nullable(isString),

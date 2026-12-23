@@ -1,10 +1,12 @@
-import { otherJobsInFolders } from './folderJobs.js';
 import {
   beginDownloadTransition,
   beginTranslationTransition,
   deleteTransition,
+  enqueueExportTransition,
+  exportSubtitle,
+  type ExportFacts,
   isInspectionStatus,
-  isActiveJob,
+  deleteFacts,
   openVideoFolderTransition,
   startDownloadTransition,
   retryDownloadTransition,
@@ -19,12 +21,10 @@ import {
 } from '../../shared/jobLifecycle.js';
 import type { DownloadSelection, Job } from '../../shared/types.js';
 
-import { enqueueExportTransition, exportSubtitle, type ExportFacts } from '../../shared/exportLifecycle.js';
-
 import { hasAssFilter, probeFfmpeg } from '../environmentCheck/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured, type Settings } from '../settings/index.js';
-import { hasNonemptyFile, type VideoFolders } from '../videoFolder/index.js';
+import { isSameVideoFolderPath, hasNonemptyFile, type VideoFolders } from '../videoFolder/index.js';
 
 export type ConfigReader = Pick<Settings, 'getConfig'>;
 
@@ -92,7 +92,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
             ffmpeg.available && !!job.subtitleTrack && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath));
         }
       }
-      return unlessJobChanged(job, (current) => enqueueExportTransition(current, revision, facts));
+      return unlessJobChanged(job, (current) => enqueueExportTransition(current, facts), revision);
     },
     startDownload: async (job, selection) => {
       const facts = await gatherDownloadFacts();
@@ -131,11 +131,11 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
           transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),
         };
       }
-      const videoFolderInUse = otherJobsInFolders(await jobs.list(), job.id, [job.output]).some(isActiveJob);
+      const facts = deleteFacts(await jobs.list(), job, isSameVideoFolderPath);
       const { defaultDownloadDir } = await settingsStore.getConfig();
       return {
         deleteFiles: true,
-        transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse })),
+        transition: unlessJobChanged(job, (current) => deleteTransition(current, facts)),
         defaultDownloadDir,
       };
     },
@@ -153,8 +153,12 @@ type JobChangedRejection = typeof JOB_CHANGED;
 function unlessJobChanged<Result extends JobTransition | StageTransition>(
   gatheredFrom: Job,
   transition: (current: Job) => Result,
+  requestedRevision = gatheredFrom.revision,
 ): (current: Job) => Result | JobChangedRejection {
-  return (current) => (current.revision === gatheredFrom.revision ? transition(current) : JOB_CHANGED);
+  return (current) =>
+    requestedRevision === gatheredFrom.revision && current.revision === gatheredFrom.revision
+      ? transition(current)
+      : JOB_CHANGED;
 }
 
 function factsUnavailable(err: unknown): FactsUnavailable {

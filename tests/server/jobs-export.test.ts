@@ -71,7 +71,10 @@ it('guards revisions, serializes burns, reports SSE progress and publishes only 
     ).toBe(400);
     const stale = await post('export1', 1);
     expect(stale.status).toBe(409);
-    expect(await readJson(stale, isApiErrorResponse)).toMatchObject({ code: 'JOB_CHANGED' });
+    expect(await readJson(stale, isApiErrorResponse)).toMatchObject({
+      code: 'JOB_CHANGED',
+      error: '任务状态已变化，请刷新后重试',
+    });
     for (const id of ['export1', 'export2'])
       expect(await readJson(await post(id, 0), isJob)).toMatchObject({ status: 'queued_export' });
     await expect

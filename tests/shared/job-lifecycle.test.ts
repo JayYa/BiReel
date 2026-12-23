@@ -1,7 +1,9 @@
 import { makeEnglishTrack, makeSourceVideo } from '../helpers/lifecycleJobs.js';
 import { describe, expect, it } from 'vitest';
-import { enqueueExportTransition } from '../../src/shared/exportLifecycle.js';
 import {
+  deleteFacts,
+  coordinateVideoFolders,
+  enqueueExportTransition,
   previewJobCommands,
   previewStartDownload,
   retryInspectionTransition,
@@ -60,16 +62,71 @@ function makeJob(status: JobStatus): Job {
   };
 }
 
+const sameFolder = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+function sibling(status: JobStatus) {
+  const job = makeJob(status);
+  job.id = 'other';
+  job.output.videoFolder = job.output.videoFolder.toUpperCase();
+  return job;
+}
 describe('Job lifecycle', () => {
-  it('only queues a completed bilingual job at its current revision', () => {
+  it('protects a Video Folder during deletion only while a sibling Job is active', () => {
     const job = makeJob('completed');
+    const remove = (other: Job) => deleteTransition(job, deleteFacts([job, other], job, sameFolder));
+    expect(remove(sibling('exporting'))).toMatchObject({ ok: false, code: 'VIDEO_FOLDER_IN_USE' });
+    expect(remove(sibling('completed'))).toMatchObject({ ok: true });
+  });
+  it('invalidates sibling exports in both Video Folders on download retry without mutating Jobs', () => {
+    const job = makeJob('download_failed');
+    job.output.videoFolder = '/old';
+    const old = sibling('completed');
+    old.output.videoFolder = '/OLD';
+    old.output.exportVideoPath = '/old/export.mp4';
+    const other = sibling('completed');
+    other.id = 'new';
+    other.output.exportVideoPath = 'export.mp4';
+    const next = makeJob('queued_download');
+    expect(coordinateVideoFolders([job, old, other], job, next, sameFolder)).toMatchObject({
+      ok: true,
+      invalidated: [
+        { id: 'other', output: { exportVideoPath: null } },
+        { id: 'new', output: { exportVideoPath: null } },
+      ],
+      stale: [next.output, job.output],
+    });
+    expect(other.output.exportVideoPath).toBe('export.mp4');
+  });
+  it('fails a download in its original Video Folder when the new folder is busy', () => {
+    const job = makeJob('queued_download');
+    job.output.videoFolder = '/old';
+    expect(
+      coordinateVideoFolders([job, sibling('downloading')], job, makeJob('downloading'), sameFolder),
+    ).toMatchObject({
+      ok: true,
+      job: { status: 'download_failed', output: { videoFolder: '/old' } },
+      invalidated: [],
+      stale: [],
+    });
+  });
+  it.each(['queued_download', 'queued_translation', 'queued_export'] as const)(
+    'blocks %s while another active Job uses the Video Folder',
+    (status) => {
+      const job = makeJob('completed');
+      expect(coordinateVideoFolders([job, sibling('exporting')], job, makeJob(status), sameFolder)).toMatchObject({
+        ok: false,
+        code: 'JOB_IS_ACTIVE',
+      });
+    },
+  );
+  it('offers export for a completed Job with a Bilingual Subtitle', () => {
+    const job = makeJob('completed');
+    job.subtitleTrack = makeEnglishTrack();
     expect(previewJobCommands(job, false).export).toBeUndefined();
     job.output.videoFilePath = 'video.mp4';
     job.output.bilingualSubtitlePath = 'video.ass';
     expect(previewJobCommands(job, false).export).toEqual({ disabled: false });
     const facts = { sourceOnDisk: true, subtitleOnDisk: true, ffmpegAvailable: true, assFilter: true };
-    expect(enqueueExportTransition(job, 1, facts)).toMatchObject({ ok: false, code: 'JOB_CHANGED' });
-    expect(enqueueExportTransition(job, 0, facts)).toMatchObject({ ok: true, job: { status: 'queued_export' } });
+    expect(enqueueExportTransition(job, facts)).toMatchObject({ ok: true, job: { status: 'queued_export' } });
   });
   it.each(ACTIVE_JOB_STATUSES)('a %s Job is active', (status) => {
     expect(isActiveJob(makeJob(status))).toBe(true);

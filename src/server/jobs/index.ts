@@ -11,6 +11,7 @@ import type {
 } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
 import {
+  coordinateVideoFolders,
   beginInspectionTransition,
   cancelInspectionTransition,
   cancelTransition,
@@ -26,7 +27,7 @@ import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import { type DeepSeekPort, type SubtitleFontFiles } from '../subtitles/index.js';
-import type { VideoFolders } from '../videoFolder/index.js';
+import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp } from '../ytDlp/index.js';
 import { downloadStageDefinition } from './downloadStage.js';
 import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
@@ -77,7 +78,20 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     loadSubtitleFonts,
     hostPlatform: { clock },
   } = options;
-  const jobLedger = new JobLedger(options.dataDir, clock);
+  const jobLedger = new JobLedger(
+    options.dataDir,
+    clock,
+    (jobs, current, next) => coordinateVideoFolders(jobs, current, next, isSameVideoFolderPath),
+    async (folders, videoId) => {
+      for (const folder of folders) {
+        try {
+          await videoFolders.at(folder).removeExportedVideo(videoId);
+        } catch (error) {
+          console.warn('[BiReel] 清理已失效的导出视频失败：', error);
+        }
+      }
+    },
+  );
   const preconditions = createJobPreconditions({
     hostPlatform: options.hostPlatform,
     settingsStore,

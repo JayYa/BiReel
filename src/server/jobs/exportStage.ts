@@ -3,7 +3,7 @@ import {
   exportOutcomeTransition,
   exportProgressTransition,
   type ExportOutcome,
-} from '../../shared/exportLifecycle.js';
+} from '../../shared/jobLifecycle.js';
 import type { Job } from '../../shared/types.js';
 import { renderChineseAss } from '../subtitles/index.js';
 import { exportVideo } from '../ffmpegExport.js';

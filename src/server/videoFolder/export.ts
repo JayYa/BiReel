@@ -112,6 +112,7 @@ export async function publishExport(
       signal.throwIfAborted();
       await withTemporaryAss(paths, content, signal, burn);
     } else await burn(subtitle?.path ?? null);
+    signal.throwIfAborted();
     if (!(await validInput(paths, temp))) throw unsafe('导出视频文件无效，已阻止替换。');
     for (let attempt = 1; ; attempt++) {
       signal.throwIfAborted();

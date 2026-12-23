@@ -62,7 +62,8 @@ export async function exportVideo({
   assPath: subtitle,
   outputPath,
 }: ExportOptions) {
-  if (subtitle !== null && (!subtitle || path.dirname(subtitle) !== videoFolder)) throw Error('视频或字幕路径无效。');
+  if (subtitle !== null && (!subtitle || path.resolve(subtitle) !== subtitle || path.dirname(subtitle) !== videoFolder))
+    throw Error('视频或字幕路径无效。');
   const binary = await resolveManagedBinary(host, 'ffmpeg', customPath);
   const streamInfo = await probe(host, binary, sourceVideoPath, signal);
   const duration = streamInfo.duration || durationSeconds;

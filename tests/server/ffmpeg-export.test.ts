@@ -6,10 +6,10 @@ import { exportVideo } from '../../src/server/ffmpegExport.js';
 import { fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
 import { required } from '../helpers/narrow.js';
 
-async function setup(onTestFinished: (fn: () => Promise<void>) => void) {
+async function setup(onTestFinished: (fn: () => Promise<void>) => void, ffmpeg = fakeFfmpeg('aac', 'h264, yuv420p')) {
   const videoFolder = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-export-'));
   onTestFinished(() => fs.rm(videoFolder, { force: true, recursive: true }));
-  const { hostPlatform, calls } = fakeFfmpeg('aac', 'h264, yuv420p');
+  const { hostPlatform, calls } = ffmpeg;
   return {
     calls,
     options: {
@@ -49,10 +49,42 @@ it('copies compatible video and audio without subtitles', async ({ onTestFinishe
   child.finish(0);
   await result;
 });
-it('rejects an ASS path outside the working directory', async ({ onTestFinished }) => {
+it.for(['..', '.', '../outside.ass'])('rejects invalid ASS filename %s', async (name, { onTestFinished }) => {
   const { calls, options } = await setup(onTestFinished);
-  await expect(
-    exportVideo({ ...options, assPath: path.join(options.videoFolder, '..', 'outside.ass') }),
-  ).rejects.toThrow(/路径无效/);
+  await expect(exportVideo({ ...options, assPath: options.videoFolder + path.sep + name })).rejects.toThrow(/路径无效/);
   expect(calls).toHaveLength(0);
+});
+
+it('transcodes incompatible video and audio without subtitles', async ({ onTestFinished }) => {
+  const { calls, options } = await setup(onTestFinished, fakeFfmpeg('opus', 'vp9, yuv420p10le'));
+  const result = exportVideo({ ...options, assPath: null });
+  await expect.poll(() => calls.length).toBe(1);
+  const { args, child } = required(calls[0]);
+  child.finish(0);
+  await result;
+  expect(args).not.toContain('-vf');
+  expect(args.slice(args.indexOf('-c:v'), args.indexOf('-c:v') + 10)).toEqual([
+    '-c:v',
+    'libx264',
+    '-crf',
+    '18',
+    '-preset',
+    'medium',
+    '-profile:v',
+    'high',
+    '-pix_fmt',
+    'yuv420p',
+  ]);
+  expect(args.slice(args.indexOf('-c:a'), args.indexOf('-movflags'))).toEqual([
+    '-c:a',
+    'aac',
+    '-profile:a',
+    'aac_low',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    '-b:a',
+    '320k',
+  ]);
 });

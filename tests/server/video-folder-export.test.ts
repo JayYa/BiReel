@@ -89,8 +89,11 @@ it('rejects outside inputs, the export target and a replaced Video Folder before
   await expect(
     folder.publishExport({ ...request, subtitle: { kind: 'bilingual', path: outside } }, unexpected),
   ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+  await expect(folder.removeExportedVideo('wrong')).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   await fs.rename(dir, dir + '-moved');
+
   await fs.symlink(dir + '-moved', dir, 'junction');
+  await expect(folder.removeExportedVideo('id')).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   expect(await folder.checkExportInputs(source, null)).toMatchObject({ sourceOnDisk: false });
   await expect(folder.publishExport(request, unexpected)).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   expect(await fs.readFile(target, 'utf8')).toBe('old');
@@ -103,4 +106,55 @@ it('retains the previous Exported Video when encoding produces an empty file', a
     folder.publishExport(request, async ({ tempVideoPath }) => fs.writeFile(tempVideoPath, '')),
   ).rejects.toThrow();
   expect(await fs.readFile(target, 'utf8')).toBe('old');
+});
+
+it('reports cancellation even when the encoder returns without creating a file', async ({ onTestFinished }) => {
+  const { folder, request } = await setup(onTestFinished);
+  const controller = new AbortController();
+  await expect(
+    folder.publishExport({ ...request, signal: controller.signal }, async () => controller.abort()),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('passes through the Bilingual Subtitle and removes only the Exported Video on repeated cleanup', async ({
+  onTestFinished,
+}) => {
+  const { folder, dir, source, target, request } = await setup(onTestFinished);
+  const ass = path.join(dir, 'Movie.ass');
+  await fs.writeFile(ass, 'ASS');
+  await folder.publishExport(
+    { ...request, subtitle: { kind: 'bilingual', path: ass } },
+    async ({ tempVideoPath, assPath }) => {
+      expect(assPath).toBe(ass);
+      await fs.writeFile(tempVideoPath, 'new');
+    },
+  );
+  expect(await fs.readFile(target, 'utf8')).toBe('new');
+  await folder.removeExportedVideo(request.videoId);
+  await folder.removeExportedVideo(request.videoId);
+  await expect(fs.stat(target)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await fs.readFile(source, 'utf8')).toBe('source');
+  expect(await fs.readFile(ass, 'utf8')).toBe('ASS');
+});
+
+it('rejects SRT as a Bilingual Subtitle and cleans temporary ASS after successful Chinese Subtitle export', async ({
+  onTestFinished,
+}) => {
+  const { folder, srt, request } = await setup(onTestFinished);
+  await fs.writeFile(srt, 'Chinese');
+  await expect(
+    folder.publishExport({ ...request, subtitle: { kind: 'bilingual', path: srt } }, async () => {}),
+  ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+  let temporary = '';
+  await folder.publishExport(
+    { ...request, subtitle: { kind: 'chinese', path: srt, renderAss: async (text) => 'ASS ' + text } },
+    async ({ tempVideoPath, assPath }) => {
+      temporary = required(assPath);
+      expect(await fs.readFile(temporary, 'utf8')).toBe('ASS Chinese');
+      await fs.writeFile(tempVideoPath, 'new');
+    },
+  );
+  expect(temporary).toMatch(/\.tmp\.ass$/);
+  await expect(fs.stat(temporary)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await fs.readFile(srt, 'utf8')).toBe('Chinese');
 });

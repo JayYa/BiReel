@@ -1,22 +1,9 @@
 import path from 'node:path';
 import { outdatedVersionsText } from '../shared/toolVersionBaseline.js';
 import type { EnvironmentCheckResult, ManagedBinaryName, ToolCheck } from '../shared/types.js';
-import { createApp, type BiReelApp, type CreateAppOptions } from './app.js';
+import { createApp, type BiReelApp } from './app.js';
+import { isErrnoCode } from './errno.js';
 import { currentHostPlatform } from './hostPlatform.js';
-
-interface StartBiReelServerOptions extends CreateAppOptions {
-  port?: number;
-  host?: string;
-  openBrowser?: boolean;
-  allowPortFallback?: boolean;
-}
-
-interface StartedBiReelServer {
-  app: BiReelApp;
-  url: string;
-  port: number;
-  environmentCheck: EnvironmentCheckResult;
-}
 
 function startupToolLine(name: ManagedBinaryName, binary: ToolCheck): string {
   if (!binary.available) return `  ${name}：未检测到（可${binary.installInstruction}，或在设置页配置自定义路径）`;
@@ -36,7 +23,7 @@ function resolveDefaultStaticDir(): string {
 const COMPANION_PROBE_SPAN = 20;
 
 function isPortUnavailable(err: unknown): boolean {
-  return err instanceof Error && 'code' in err && (err.code === 'EADDRINUSE' || err.code === 'EACCES');
+  return err instanceof Error && isErrnoCode(err, 'EADDRINUSE', 'EACCES');
 }
 
 async function startWithPortFallback(
@@ -60,25 +47,23 @@ async function startWithPortFallback(
   return app.start(0, host);
 }
 
-async function startBiReelServer(options: StartBiReelServerOptions = {}): Promise<StartedBiReelServer> {
-  const host = options.host ?? '127.0.0.1';
-  const requestedPort = options.port ?? 3179;
-  const staticDir = options.staticDir ?? resolveDefaultStaticDir();
+function parsePort(raw: string | undefined): number {
+  if (!raw) return 3179;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : 3179;
+}
 
-  const app = createApp({
-    dataDir: options.dataDir,
-    defaultDownloadDir: options.defaultDownloadDir,
-    desktopShell: options.desktopShell,
-    hostPlatform: options.hostPlatform,
-    fetchLatestYtDlpRelease: options.fetchLatestYtDlpRelease,
-    staticDir,
-  });
+async function startBiReelServer() {
+  const hostPlatform = currentHostPlatform();
+  const { env } = hostPlatform;
+  const cliArgs = new Set(process.argv.slice(2));
+  const noOpen = cliArgs.has('--no-open') || env.BIREEL_NO_OPEN === '1' || env.BIREEL_NO_OPEN === 'true';
 
-  const bound = await startWithPortFallback(app, requestedPort, host, options.allowPortFallback ?? false);
-
+  const app = createApp({ hostPlatform, staticDir: resolveDefaultStaticDir() });
+  const bound = await startWithPortFallback(app, parsePort(env.PORT), '127.0.0.1', !env.PORT);
   const environmentCheck = await app.environmentCheck.run({ refreshLatestRelease: false });
 
-  if (options.openBrowser) {
+  if (!noOpen) {
     try {
       await app.desktopShell.openBrowser(bound.url);
     } catch (err) {
@@ -87,35 +72,11 @@ async function startBiReelServer(options: StartBiReelServerOptions = {}): Promis
     }
   }
 
-  return {
-    app,
-    url: bound.url,
-    port: bound.port,
-    environmentCheck,
-  };
-}
-
-function parsePort(raw: string | undefined): number {
-  if (!raw) return 3179;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : 3179;
+  return { app, url: bound.url, environmentCheck };
 }
 
 async function main(): Promise<void> {
-  const hostPlatform = currentHostPlatform();
-  const { env } = hostPlatform;
-  const cliArgs = new Set(process.argv.slice(2));
-  const noOpen = cliArgs.has('--no-open') || env.BIREEL_NO_OPEN === '1' || env.BIREEL_NO_OPEN === 'true';
-
-  const port = parsePort(env.PORT);
-  const started = await startBiReelServer({
-    hostPlatform,
-    port,
-    host: '127.0.0.1',
-    openBrowser: !noOpen,
-    allowPortFallback: !env.PORT,
-  });
-
+  const started = await startBiReelServer();
   console.log('');
   console.log('========================================');
   console.log(`  BiReel 本地服务已启动：${started.url}`);

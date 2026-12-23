@@ -11,8 +11,7 @@ import {
   type SyncedCookiesStatus,
   type YtDlpFailureKind,
 } from '../../../shared/types.js';
-import { useAppStoreSnapshot } from '../../appStore/index.js';
-import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
 const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string; description: string }[] = [
@@ -22,10 +21,10 @@ const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string
 ];
 
 export function CookieSourceSection() {
-  const draft = useSettingsDraft();
+  const draft = useAppStore().settingsDraft;
+  const { settings, settingsDraft } = useAppStoreSnapshot();
   const { cookieMode, cookieBrowser, cookieTestResult, extensionFolderError, showCookieMigrationNotice } =
-    useSettingsDraftSnapshot();
-  const { settings } = useAppStoreSnapshot();
+    settingsDraft;
 
   return (
     <div className="check-content">

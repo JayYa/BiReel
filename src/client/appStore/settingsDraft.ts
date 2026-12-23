@@ -7,7 +7,6 @@ import type {
   SupportedBrowser,
 } from '../../shared/types.js';
 import type { BiReelApiClient } from '../api.js';
-import type { AppStore } from '../appStore/index.js';
 
 interface SettingsDraftFields {
   readonly defaultDownloadDir: string;
@@ -32,13 +31,13 @@ export interface SettingsDraftSnapshot extends SettingsDraftFields {
   readonly showCookieMigrationNotice: boolean;
 }
 
-type SettingsDraftSaveOutcome = { readonly saved: true } | { readonly saved: false; readonly detachedError?: string };
+export type SettingsDraftSaveOutcome =
+  | { readonly saved: true }
+  | { readonly saved: false; readonly detachedError?: string };
 
 export interface SettingsDraft {
-  getSnapshot: () => SettingsDraftSnapshot;
-  subscribe: (listener: () => void) => () => void;
-  start: () => void;
-  dispose: () => void;
+  open: () => void;
+  close: () => void;
   setDefaultDownloadDir: (value: string) => void;
   setApiKeyInput: (value: string) => void;
   markSavedApiKeyForRemoval: () => void;
@@ -55,19 +54,23 @@ export interface SettingsDraft {
   testCookies: () => Promise<void>;
 }
 
-export type SettingsDraftStore = Pick<
-  AppStore,
-  'getSnapshot' | 'subscribe' | 'saveSettings' | 'acknowledgeCookieMigrationNotice'
->;
+export interface SettingsDraftController {
+  readonly api: SettingsDraft;
+  getSnapshot: () => SettingsDraftSnapshot;
+  syncFromSettings: (settings: PublicSettings) => SettingsDraftSnapshot;
+  dispose: () => void;
+}
 
-export type SettingsDraftApi = Pick<
-  BiReelApiClient,
-  'pickFolder' | 'warmupFolderPicker' | 'testDeepSeek' | 'testCookies' | 'openCompanionExtensionFolder'
->;
-
-export interface SettingsDraftOptions {
-  appStore: SettingsDraftStore;
-  api: SettingsDraftApi;
+export interface SettingsDraftControllerOptions {
+  api: Pick<
+    BiReelApiClient,
+    'pickFolder' | 'warmupFolderPicker' | 'testDeepSeek' | 'testCookies' | 'openCompanionExtensionFolder'
+  >;
+  getSettings: () => PublicSettings | null;
+  saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
+  acknowledgeCookieMigrationNotice: () => Promise<void>;
+  isDisposed: () => boolean;
+  onChange: (snapshot: SettingsDraftSnapshot) => void;
 }
 
 const EMPTY_FIELDS: SettingsDraftFields = {
@@ -81,6 +84,15 @@ const EMPTY_FIELDS: SettingsDraftFields = {
   cookieMode: 'none',
   cookieBrowser: 'firefox',
 };
+
+const EMPTY_TRANSIENT = {
+  saveError: null,
+  pickError: null,
+  extensionFolderError: null,
+  deepSeekTestResult: null,
+  cookieTestResult: null,
+  showCookieMigrationNotice: false,
+} as const;
 
 const FIELD_NAMES: readonly FieldName[] = [
   'defaultDownloadDir',
@@ -146,64 +158,67 @@ function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): SettingsDraft {
-  const listeners = new Set<() => void>();
+export function createSettingsDraftController({
+  api,
+  getSettings,
+  saveSettings,
+  acknowledgeCookieMigrationNotice,
+  isDisposed,
+  onChange,
+}: SettingsDraftControllerOptions): SettingsDraftController {
   let snapshot: SettingsDraftSnapshot = {
     ...EMPTY_FIELDS,
-    saveError: null,
-    pickError: null,
-    extensionFolderError: null,
-    deepSeekTestResult: null,
-    cookieTestResult: null,
-    showCookieMigrationNotice: false,
+    ...EMPTY_TRANSIENT,
   };
   const dirty = new Map<FieldName, number>();
-  let started = false;
-  let disposed = false;
+  let open = false;
+  let sessionRevision = 0;
   let editRevision = 0;
   let saveRevision = 0;
   let pickRevision = 0;
   let extensionFolderRevision = 0;
   let deepSeekRevision = 0;
   let cookieRevision = 0;
-  let stopNoticeWatch: (() => void) | null = null;
   let noticeSeen = false;
 
-  const publish = (next: Partial<SettingsDraftSnapshot>) => {
-    if (disposed) return;
+  const isSessionStale = (sessionAtStart: number) => isDisposed() || !open || sessionRevision !== sessionAtStart;
+
+  const triggerMigrationNotice = (settings: PublicSettings | null): boolean => {
+    if (!open || noticeSeen || !settings?.cookieMigrationNotice) return false;
+    noticeSeen = true;
+    acknowledgeCookieMigrationNotice().catch(() => undefined);
+    return true;
+  };
+
+  const commit = (next: Partial<SettingsDraftSnapshot>, emit: boolean): SettingsDraftSnapshot => {
+    if (isDisposed()) return snapshot;
     const modeChanged = next.cookieMode !== undefined && next.cookieMode !== snapshot.cookieMode;
     if (modeChanged) extensionFolderRevision += 1;
     snapshot = { ...snapshot, ...next, ...(modeChanged ? { extensionFolderError: null } : {}) };
-    for (const listener of listeners) listener();
+    if (emit) onChange(snapshot);
+    return snapshot;
   };
 
   const edit = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
-    if (disposed) return;
+    if (isDisposed() || !open) return;
     editRevision += 1;
     for (const field of FIELD_NAMES) if (field in changes) dirty.set(fieldGroup(field), editRevision);
-    publish({ ...extra, ...changes, saveError: null });
+    commit({ ...extra, ...changes, saveError: null }, true);
   };
 
   const editDeepSeek = (changes: Partial<SettingsDraftFields>) => {
+    if (isDisposed() || !open) return;
     deepSeekRevision += 1;
     edit(changes, { deepSeekTestResult: null });
   };
 
   const editCookieSource = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
+    if (isDisposed() || !open) return;
     cookieRevision += 1;
     edit(changes, { ...extra, cookieTestResult: null });
   };
 
-  const watchMigrationNotice = () => {
-    if (noticeSeen || !appStore.getSnapshot().settings?.cookieMigrationNotice) return;
-    noticeSeen = true;
-    stopNoticeWatch?.();
-    stopNoticeWatch = null;
-    publish({ showCookieMigrationNotice: true });
-    appStore.acknowledgeCookieMigrationNotice().catch(() => undefined);
-  };
-
-  const hydrateUntouched = (settings: PublicSettings) => {
+  const hydrateUntouched = (settings: PublicSettings, emit: boolean): SettingsDraftSnapshot => {
     const persisted = fieldsFrom(settings, snapshot);
     const keep = <K extends FieldName>(field: K): SettingsDraftFields[K] =>
       dirty.has(fieldGroup(field)) ? snapshot[field] : persisted[field];
@@ -229,52 +244,52 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
       next.ytDlpPath !== snapshot.ytDlpPath;
     if (deepSeekChanged) deepSeekRevision += 1;
     if (cookieChanged) cookieRevision += 1;
-    publish({
-      ...next,
-      ...(deepSeekChanged ? { deepSeekTestResult: null } : {}),
-      ...(cookieChanged ? { cookieTestResult: null } : {}),
-    });
+    const showNotice = triggerMigrationNotice(settings);
+    return commit(
+      {
+        ...next,
+        ...(deepSeekChanged ? { deepSeekTestResult: null } : {}),
+        ...(cookieChanged ? { cookieTestResult: null } : {}),
+        ...(showNotice ? { showCookieMigrationNotice: true } : {}),
+      },
+      emit,
+    );
   };
 
-  let lastSettings: PublicSettings | null = null;
-  const syncSettings = () => {
-    const { settings } = appStore.getSnapshot();
-    if (!settings || settings === lastSettings) return;
-    lastSettings = settings;
-    hydrateUntouched(settings);
+  const resetSession = () => {
+    dirty.clear();
+    noticeSeen = false;
+    const settings = getSettings();
+    const fields = settings ? fieldsFrom(settings, EMPTY_FIELDS) : EMPTY_FIELDS;
+    const showNotice = triggerMigrationNotice(settings);
+    commit(
+      {
+        ...fields,
+        ...EMPTY_TRANSIENT,
+        showCookieMigrationNotice: showNotice,
+      },
+      true,
+    );
   };
 
-  const unsubscribe = appStore.subscribe(syncSettings);
-  syncSettings();
-  watchMigrationNotice();
-  if (!noticeSeen) stopNoticeWatch = appStore.subscribe(watchMigrationNotice);
-
-  return {
-    getSnapshot: () => snapshot,
-
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-
-    start() {
-      if (started || disposed) return;
-      started = true;
+  const draftApi: SettingsDraft = {
+    open() {
+      if (isDisposed()) return;
+      open = true;
+      sessionRevision += 1;
+      resetSession();
       void api.warmupFolderPicker().catch(() => {});
     },
 
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      unsubscribe();
-      stopNoticeWatch?.();
-      stopNoticeWatch = null;
-      listeners.clear();
+    close() {
+      if (!open || isDisposed()) return;
+      open = false;
+      sessionRevision += 1;
+      resetSession();
     },
 
     setDefaultDownloadDir(value) {
+      if (isDisposed() || !open) return;
       pickRevision += 1;
       edit({ defaultDownloadDir: value }, { pickError: null });
     },
@@ -289,81 +304,95 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
     setCookieBrowser: (browser) => editCookieSource({ cookieBrowser: browser }),
 
     async save() {
-      if (disposed) return { saved: false };
+      if (isDisposed() || !open) return { saved: false };
       saveRevision += 1;
       const revision = saveRevision;
+      const sessionAtStart = sessionRevision;
       const editRevisionAtStart = editRevision;
       const patch = settingsPatch(snapshot, dirty);
-      publish({ saveError: null });
-      const isCurrent = () => !disposed && saveRevision === revision && editRevision === editRevisionAtStart;
+      commit({ saveError: null }, true);
+      const isCurrent = () =>
+        !isSessionStale(sessionAtStart) && saveRevision === revision && editRevision === editRevisionAtStart;
       try {
-        const settings = await appStore.saveSettings(patch);
-        if (disposed) return { saved: false };
+        const settings = await saveSettings(patch);
+        if (isSessionStale(sessionAtStart)) return { saved: false };
         for (const [field, editedAt] of dirty) {
           if (editedAt <= editRevisionAtStart) dirty.delete(field);
         }
-        hydrateUntouched(appStore.getSnapshot().settings ?? settings);
+        hydrateUntouched(getSettings() ?? settings, true);
         return { saved: isCurrent() };
       } catch (err) {
-        if (revision !== saveRevision || (err instanceof DOMException && err.name === 'AbortError'))
+        if (isDisposed() || (err instanceof DOMException && err.name === 'AbortError')) {
           return { saved: false };
+        }
+        const detached = !open || sessionRevision !== sessionAtStart;
+        if (!detached && revision !== saveRevision) {
+          return { saved: false };
+        }
         const message = messageOf(err, '保存设置失败') || '保存设置失败';
-        if (disposed) return { saved: false, detachedError: message };
-        publish({ saveError: message });
+        if (detached) {
+          return { saved: false, detachedError: message };
+        }
+        commit({ saveError: message }, true);
         return { saved: false };
       }
     },
 
     async openCompanionExtensionFolder() {
-      if (disposed) return;
+      if (isDisposed() || !open) return;
       extensionFolderRevision += 1;
       const revision = extensionFolderRevision;
-      publish({ extensionFolderError: null });
+      const sessionAtStart = sessionRevision;
+      commit({ extensionFolderError: null }, true);
       try {
         await api.openCompanionExtensionFolder();
       } catch (err) {
-        if (disposed || revision !== extensionFolderRevision) return;
-        publish({ extensionFolderError: messageOf(err, '打开扩展文件夹失败') });
+        if (isSessionStale(sessionAtStart) || revision !== extensionFolderRevision) return;
+        commit({ extensionFolderError: messageOf(err, '打开扩展文件夹失败') }, true);
       }
     },
+
     async pickFolder() {
-      if (disposed) return;
+      if (isDisposed() || !open) return;
       pickRevision += 1;
       const revision = pickRevision;
-      publish({ pickError: null });
+      const sessionAtStart = sessionRevision;
+      commit({ pickError: null }, true);
       try {
         const result = await api.pickFolder(snapshot.defaultDownloadDir || undefined);
-        if (disposed || pickRevision !== revision) return;
+        if (isSessionStale(sessionAtStart) || pickRevision !== revision) return;
         if (!result.cancelled && result.path) edit({ defaultDownloadDir: result.path });
       } catch (err) {
-        if (disposed || pickRevision !== revision) return;
-        publish({ pickError: messageOf(err, '打开原生文件夹选择器失败') });
+        if (isSessionStale(sessionAtStart) || pickRevision !== revision) return;
+        commit({ pickError: messageOf(err, '打开原生文件夹选择器失败') }, true);
       }
     },
 
     async testDeepSeek() {
-      if (disposed) return;
+      if (isDisposed() || !open) return;
       deepSeekRevision += 1;
       const revision = deepSeekRevision;
+      const sessionAtStart = sessionRevision;
       const { apiKeyInput, baseUrl, model, clearSavedApiKey } = snapshot;
-      publish({ deepSeekTestResult: null });
+      commit({ deepSeekTestResult: null }, true);
       let result: DeepSeekTestResponse;
       try {
         result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
       } catch (err) {
         result = { ok: false, message: messageOf(err, '连通性测试失败'), model, baseUrl, latencyMs: 0 };
       }
-      if (disposed || deepSeekRevision !== revision) return;
-      publish({ deepSeekTestResult: result });
+      if (isSessionStale(sessionAtStart) || deepSeekRevision !== revision) return;
+      commit({ deepSeekTestResult: result }, true);
     },
 
     async testCookies() {
-      if (disposed) return;
+      if (isDisposed() || !open) return;
       cookieRevision += 1;
       const revision = cookieRevision;
+      const sessionAtStart = sessionRevision;
       const fields = snapshot;
       const ytDlpPath = fields.ytDlpPath.trim();
-      publish({ cookieTestResult: null });
+      commit({ cookieTestResult: null }, true);
       let result: CookiesTestResponse;
       try {
         result = await api.testCookies({
@@ -378,8 +407,18 @@ export function createSettingsDraft({ appStore, api }: SettingsDraftOptions): Se
           latencyMs: 0,
         };
       }
-      if (disposed || cookieRevision !== revision) return;
-      publish({ cookieTestResult: result });
+      if (isSessionStale(sessionAtStart) || cookieRevision !== revision) return;
+      commit({ cookieTestResult: result }, true);
+    },
+  };
+
+  return {
+    api: draftApi,
+    getSnapshot: () => snapshot,
+    syncFromSettings: (settings) => hydrateUntouched(settings, false),
+    dispose() {
+      open = false;
+      sessionRevision += 1;
     },
   };
 }

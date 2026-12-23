@@ -5,14 +5,13 @@ import { Input } from '@ui-sdk/react/input';
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/react/password-input';
 import { AlertCircle, CheckCircle2, ChevronDown, Eye, EyeOff, Sparkles, Trash2 } from 'lucide-react';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../../shared/types.js';
-import { useAppStoreSnapshot } from '../../appStore/index.js';
-import { useSettingsDraft, useSettingsDraftSnapshot } from '../../settingsDraft/index.js';
+import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
 export function DeepSeekSection() {
-  const draft = useSettingsDraft();
-  const { apiKeyInput, clearSavedApiKey, baseUrl, model, deepSeekTestResult: testResult } = useSettingsDraftSnapshot();
-  const { settings } = useAppStoreSnapshot();
+  const draft = useAppStore().settingsDraft;
+  const { settings, settingsDraft } = useAppStoreSnapshot();
+  const { apiKeyInput, clearSavedApiKey, baseUrl, model, deepSeekTestResult: testResult } = settingsDraft;
   const hasSavedKey = Boolean(settings?.deepseek.hasApiKey) && !clearSavedApiKey;
 
   return (

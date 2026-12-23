@@ -1,15 +1,9 @@
 import { Button } from '@ui-sdk/react/button';
 import { toast } from '@ui-sdk/react/toast';
 import { AlertCircle, Save } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { type MouseEvent, useEffect } from 'react';
 import type { EnvironmentCheckResult, PublicSettings } from '../../shared/types.js';
-import { useAppStoreSnapshot } from '../appStore/index.js';
-import {
-  SettingsDraftProvider,
-  useSettingsDraft,
-  useSettingsDraftSnapshot,
-  type SettingsDraftApi,
-} from '../settingsDraft/index.js';
+import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
 import { describeCookieSource } from './cookieSourceDescription.js';
 import { CookieSourceSection } from './settings/CookieSourceSection.js';
 import { type CheckState, ChecklistItem } from './settings/ChecklistItem.js';
@@ -60,18 +54,16 @@ function cookieConclusion(settings: PublicSettings | null): CheckConclusion {
     : { state: 'ok', summary: describeCookieSource(settings.cookieSource) };
 }
 
-export function SettingsPage({ api }: { api: SettingsDraftApi }) {
-  return (
-    <SettingsDraftProvider api={api}>
-      <SettingsForm />
-    </SettingsDraftProvider>
-  );
-}
+export function SettingsPage() {
+  const store = useAppStore();
+  const { settings, settingsDraft, environmentCheck, environmentCheckError } = useAppStoreSnapshot();
+  const draft = store.settingsDraft;
+  const { saveError } = settingsDraft;
 
-function SettingsForm() {
-  const { settings, environmentCheck, environmentCheckError } = useAppStoreSnapshot();
-  const draft = useSettingsDraft();
-  const { saveError } = useSettingsDraftSnapshot();
+  useEffect(() => {
+    draft.open();
+    return () => draft.close();
+  }, [draft]);
   const unavailable: CheckConclusion | null =
     !environmentCheck && environmentCheckError !== null ? { state: 'failed', summary: '体检失败' } : null;
   const tools = unavailable ?? toolsConclusion(environmentCheck);

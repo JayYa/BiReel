@@ -7,16 +7,17 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Trash2,
   Film,
   FolderOpen,
   Info,
   Languages,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import type { SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
-import { previewStartDownload } from '../../../shared/jobCommandPreview.js';
+import { previewStartDownload } from '../../../shared/jobLifecycle.js';
 import { DEFAULT_DEEPSEEK_MODEL } from '../../../shared/types.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
@@ -62,11 +63,10 @@ export interface VideoPreviewCardProps {
   jobId: string;
   video: SourceVideo;
   commandError: ErrorNotice | null;
-  commands: ReactNode;
   onNavigateSettings: () => void;
 }
 
-export function VideoPreviewCard({ jobId, video, commandError, commands, onNavigateSettings }: VideoPreviewCardProps) {
+export function VideoPreviewCard({ jobId, video, commandError, onNavigateSettings }: VideoPreviewCardProps) {
   const store = useAppStore();
   const { settings, translationConfigured } = useAppStoreSnapshot();
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
@@ -220,7 +220,10 @@ export function VideoPreviewCard({ jobId, video, commandError, commands, onNavig
         )}
 
         <div className="choice-submit">
-          {commands}
+          <Button onClick={() => store.runJobCommand(jobId, 'deleteRecord')}>
+            <ButtonIcon icon={Trash2} />
+            删除
+          </Button>
           <Button data-variant="solid" onClick={submit} disabled={!selectedQualityHeight} pendingAnnouncement="提交中">
             <ButtonIcon icon={Download} />
             开始下载

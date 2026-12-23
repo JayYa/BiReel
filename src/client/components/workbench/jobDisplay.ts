@@ -1,6 +1,5 @@
 import { type ErrorNotice, errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
-import { previewJobCommands, type JobCommandAvailability } from '../../../shared/jobCommandPreview.js';
-import { isInspectionStatus } from '../../../shared/jobLifecycle.js';
+import { isInspectionStatus, previewJobCommands, type JobCommandAvailability } from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
 
@@ -8,24 +7,24 @@ type NonDeleteJobCommand = Exclude<ExecutableJobCommand, 'deleteRecord'>;
 type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
 type StaticStageState = 'waiting' | 'done' | 'failed' | 'skipped' | 'cancelled';
 
-export interface ExecutableJobCommandView {
+interface ExecutableJobCommandView {
   readonly kind: NonDeleteJobCommand;
   readonly label: string;
   readonly disabled: boolean;
 }
 
-export type JobCommandView =
+type JobCommandView =
   | ExecutableJobCommandView
   | { readonly kind: 'delete'; readonly confirm: boolean; readonly label: string; readonly disabled: boolean };
 
-export interface StageFailureView {
+interface StageFailureView {
   readonly prefix: string | null;
   readonly message: string | null;
   readonly notice: ErrorNotice | null;
   readonly retryCommand: ExecutableJobCommandView | null;
 }
 
-export type JobStageView =
+type JobStageView =
   | {
       readonly mode: 'active';
       readonly name: string;
@@ -57,11 +56,11 @@ interface BaseJobItemView {
   readonly commands: readonly JobCommandView[];
 }
 
-export interface CompletedJobItemView extends BaseJobItemView {
+interface CompletedJobItemView extends BaseJobItemView {
   readonly layout: 'completed';
 }
 
-export interface DetailedJobItemView extends BaseJobItemView {
+interface DetailedJobItemView extends BaseJobItemView {
   readonly layout: 'detailed';
   readonly stages: readonly [JobStageView, JobStageView];
   readonly errorMessage: string | null;
@@ -73,7 +72,6 @@ export type JobItemView =
       readonly layoutKey: string;
       readonly video: NonNullable<Job['sourceVideo']>;
       readonly notice: ErrorNotice | null;
-      readonly commands: readonly JobCommandView[];
     }
   | CompletedJobItemView
   | DetailedJobItemView
@@ -247,26 +245,25 @@ export function projectJobItem(
   commandError: ErrorNotice | undefined,
 ): JobItemView {
   const inspection = isInspectionStatus(job.status);
+  const suffix = commandError ? ':error' : '';
+  if (job.status === 'inspected' && job.sourceVideo) {
+    return {
+      layout: 'preview',
+      layoutKey: 'preview' + suffix,
+      video: job.sourceVideo,
+      notice: commandError ?? null,
+    };
+  }
   const offered = previewJobCommands(job, translationConfigured);
   const deleteCmd: JobCommandView | null = offered.delete
     ? { kind: 'delete', confirm: !inspection, label: COMMAND_LABEL.delete, disabled: offered.delete.disabled }
     : null;
-  const suffix = commandError ? ':error' : '';
   if (inspection) {
     const commands = collect([
       cmdFrom('cancel', offered.cancel),
       cmdFrom('retryInspection', offered.retryInspection),
       deleteCmd,
     ]);
-    if (job.status === 'inspected' && job.sourceVideo) {
-      return {
-        layout: 'preview',
-        layoutKey: 'preview' + suffix,
-        video: job.sourceVideo,
-        commands,
-        notice: commandError ?? null,
-      };
-    }
     return {
       layout: 'inspection',
       layoutKey: (job.status === 'inspection_failed' ? 'inspecting:failed' : 'inspecting') + suffix,

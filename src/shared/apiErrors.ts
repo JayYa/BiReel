@@ -1,5 +1,20 @@
-import { JOB_COMMAND_ERROR_CODES } from './jobLifecycle.js';
 import type { YtDlpFailure, YtDlpFailureKind } from './types.js';
+
+const JOB_COMMAND_ERROR_CODES = [
+  'JOB_CHANGED',
+  'JOB_NOT_CANCELLABLE',
+  'JOB_IS_ACTIVE',
+  'VIDEO_FOLDER_NOT_FOUND',
+  'TRANSLATION_NOT_APPLICABLE',
+  'MISSING_DEEPSEEK_API_KEY',
+  'JOB_RETRY_INSPECTION_NOT_ALLOWED',
+  'JOB_RETRY_DOWNLOAD_NOT_ALLOWED',
+  'SOURCE_SUBTITLE_MISSING',
+  'INVALID_DOWNLOAD_DIR',
+  'VIDEO_FOLDER_IN_USE',
+] as const;
+
+export type JobCommandErrorCode = (typeof JOB_COMMAND_ERROR_CODES)[number];
 
 const API_ERROR_CODES = [
   ...JOB_COMMAND_ERROR_CODES,

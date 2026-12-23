@@ -1,5 +1,4 @@
-import { previewStartDownload } from '../../shared/jobCommandPreview.js';
-import { inspectionForVideo } from '../../shared/jobLifecycle.js';
+import { inspectionForVideo, previewStartDownload } from '../../shared/jobLifecycle.js';
 import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {

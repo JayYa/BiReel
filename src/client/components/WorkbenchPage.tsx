@@ -11,11 +11,9 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/f
 import { Input } from '@ui-sdk/react/input';
 import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
 import { useState, useRef } from 'react';
-import type { Job } from '../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../appStore/index.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import { ButtonIcon } from './ButtonIcon.js';
-import { DeleteJobDialog } from './workbench/DeleteJobDialog.js';
 import { JobList } from './workbench/JobList.js';
 
 export interface WorkbenchPageProps {
@@ -49,18 +47,10 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
       })
       .catch((err: unknown) => reportError(err));
   }
-  const [deleteTargetJob, setDeleteTargetJob] = useState<Job | null>(null);
 
   const missingTools: string[] = [];
   if (environmentCheck && !environmentCheck.ytDlp.available) missingTools.push('yt-dlp');
   if (environmentCheck && !environmentCheck.ffmpeg.available) missingTools.push('ffmpeg');
-
-  const handleConfirmDelete = async (options: { deleteFiles: boolean }) => {
-    if (!deleteTargetJob) {
-      return;
-    }
-    await store.deleteJob(deleteTargetJob.id, options);
-  };
 
   return (
     <div className="workbench">
@@ -121,11 +111,7 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
         </div>
       )}
 
-      <JobList
-        setupNeeded={missingTools.length > 0}
-        onRequestDelete={setDeleteTargetJob}
-        onNavigateSettings={onNavigateSettings}
-      />
+      <JobList setupNeeded={missingTools.length > 0} onNavigateSettings={onNavigateSettings} />
 
       <AlertDialog open={repeatDownloadDialogOpen} onOpenChange={setRepeatDownloadDialogOpen}>
         <AlertDialogBackdrop />
@@ -142,7 +128,6 @@ export function WorkbenchPage({ onNavigateSettings }: WorkbenchPageProps) {
           </div>
         </AlertDialogContent>
       </AlertDialog>
-      <DeleteJobDialog job={deleteTargetJob} onClose={() => setDeleteTargetJob(null)} onConfirm={handleConfirmDelete} />
     </div>
   );
 }

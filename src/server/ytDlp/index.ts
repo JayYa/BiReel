@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type {
   CookieSource,
   CookiesTestResponse,
@@ -7,9 +8,8 @@ import type {
   YtDlpFailure,
 } from '../../shared/types.js';
 import { resolveFfmpegLocation, resolveManagedBinary } from '../environmentCheck/index.js';
-import type { HostPlatform } from '../hostPlatform.js';
+import { terminateTree, type HostPlatform } from '../hostPlatform.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
-import { cookieTestArgv, downloadArgv, inspectArgv, versionArgv, type DownloadSource } from './argv.js';
 import { cookieSourceProfile } from './cookieSource.js';
 import { createInspectionSnapshots } from './inspectionSnapshots.js';
 import {
@@ -19,8 +19,6 @@ import {
   type YtDlpScenario,
 } from './failures.js';
 import { parseSourceVideo } from './metadata.js';
-import { runStreamed, type StreamedRun } from './process.js';
-import { parseProgressLine, type YtDlpProgress } from './progress.js';
 
 export class YtDlpError extends Error {
   readonly failure: YtDlpFailure;
@@ -57,9 +55,12 @@ export interface YtDlpDownloadRequest {
   inspectionSnapshotVideoId: string | null;
 }
 
-export type YtDlpContainer = 'mp4' | 'mkv';
-
-export type { YtDlpProgress } from './progress.js';
+export interface YtDlpProgress {
+  percent: number;
+  totalSizeText?: string;
+  speedText?: string;
+  etaText?: string;
+}
 
 export interface YtDlpDownloadOptions {
   signal: AbortSignal;
@@ -69,11 +70,21 @@ export interface YtDlpDownloadOptions {
 export interface YtDlp {
   inspect(rawUrl: string, options?: { signal?: AbortSignal }): Promise<SourceVideo>;
   testCookies(target?: CookieTestTarget): Promise<CookiesTestResponse>;
-  download(request: YtDlpDownloadRequest, options: YtDlpDownloadOptions): Promise<{ container: YtDlpContainer }>;
+  download(request: YtDlpDownloadRequest, options: YtDlpDownloadOptions): Promise<void>;
   pruneExpiredInspectionSnapshots(): Promise<void>;
 }
 
-const MERGED_CONTAINER_RE = /^\[Merger\] Merging formats into ".*\.(mp4|mkv)"$/i;
+type DownloadSource = { kind: 'url'; url: string } | { kind: 'snapshot'; snapshotPath: string };
+
+interface StreamedRun {
+  exitCode: number;
+  output: string;
+}
+
+const YOUTUBE_COOKIE_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+const MAX_CAPTURED_LOG_CHARS = 256 * 1024;
+const YT_DLP_PROGRESS_RE =
+  /^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+(~?\s*\S+)(?:\s+in\s+\S+)?(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?/i;
 
 const MP4_INCOMPATIBLE_PATTERNS: readonly RegExp[] = [
   /could not write header/i,
@@ -82,6 +93,157 @@ const MP4_INCOMPATIBLE_PATTERNS: readonly RegExp[] = [
   /tag .* incompatible with output codec/i,
   /muxer does not support/i,
 ];
+
+function jsRuntimeArgs(nodeExecutable: string): string[] {
+  return ['--js-runtimes', `node:${nodeExecutable}`];
+}
+
+function inspectArgv(options: { url: string; nodeExecutable: string; cookieArgs: readonly string[] }): string[] {
+  return [
+    ...jsRuntimeArgs(options.nodeExecutable),
+    '--no-playlist',
+    '--dump-single-json',
+    '--no-warnings',
+    ...options.cookieArgs,
+    '--',
+    options.url,
+  ];
+}
+
+function cookieTestArgv(options: { nodeExecutable: string; cookieArgs: readonly string[] }): string[] {
+  return [
+    ...jsRuntimeArgs(options.nodeExecutable),
+    '--no-playlist',
+    '--skip-download',
+    '--no-warnings',
+    '--print',
+    'id',
+    ...options.cookieArgs,
+    '--',
+    YOUTUBE_COOKIE_TEST_URL,
+  ];
+}
+
+function downloadArgv(options: {
+  source: DownloadSource;
+  qualityHeight: number;
+  subtitleTrack: SubtitleTrack | null;
+  outputTemplate: string;
+  mergeOutputFormat: string;
+  nodeExecutable: string;
+  ffmpegLocation: string | undefined;
+  cookieArgs: readonly string[];
+}): string[] {
+  const { qualityHeight: height, subtitleTrack } = options;
+  return [
+    ...jsRuntimeArgs(options.nodeExecutable),
+    ...(options.ffmpegLocation ? ['--ffmpeg-location', options.ffmpegLocation] : []),
+    ...options.cookieArgs,
+    '--no-playlist',
+    '--newline',
+    '--force-overwrites',
+    '-f',
+    `bv*[height<=${height}]+ba/b[height<=${height}]/bv*+ba/b`,
+    '--merge-output-format',
+    options.mergeOutputFormat,
+    '-o',
+    options.outputTemplate,
+    ...(subtitleTrack
+      ? [
+          subtitleTrack.origin === 'manual' ? '--write-subs' : '--write-auto-subs',
+          '--sub-langs',
+          subtitleTrack.languageCode,
+          '--sub-format',
+          'srt/vtt/best',
+        ]
+      : []),
+    ...(options.source.kind === 'snapshot'
+      ? ['--load-info-json', options.source.snapshotPath]
+      : ['--', options.source.url]),
+  ];
+}
+
+function parseProgressLine(rawLine: string): YtDlpProgress | null {
+  const trimmed = rawLine.trim();
+  const match = trimmed.match(YT_DLP_PROGRESS_RE);
+  if (!match?.[1]) {
+    return null;
+  }
+
+  const percent = Number.parseFloat(match[1]);
+  if (!Number.isFinite(percent)) {
+    return null;
+  }
+
+  const sizeText = match[2]?.replace(/\s+/g, '');
+  const totalSizeText = sizeText && sizeText !== 'N/A' ? sizeText : undefined;
+  const speedText = match[3] && match[3] !== 'Unknown' && match[3] !== 'N/A' ? match[3] : undefined;
+  const etaText = match[4] && match[4] !== 'Unknown' && match[4] !== 'N/A' ? match[4] : undefined;
+
+  return {
+    percent: Math.min(100, Math.max(0, percent)),
+    ...(totalSizeText ? { totalSizeText } : {}),
+    ...(speedText ? { speedText } : {}),
+    ...(etaText ? { etaText } : {}),
+  };
+}
+
+function appendBounded(current: string, addition: string): string {
+  const combined = current + addition;
+  return combined.length <= MAX_CAPTURED_LOG_CHARS
+    ? combined
+    : combined.slice(combined.length - MAX_CAPTURED_LOG_CHARS);
+}
+
+function runStreamed(
+  host: HostPlatform,
+  command: string,
+  argv: readonly string[],
+  options: { cwd: string; signal: AbortSignal; onLine: (line: string) => void },
+): Promise<StreamedRun> {
+  const { signal, onLine } = options;
+  return new Promise<StreamedRun>((resolve, reject) => {
+    const child = host.commands.spawn(command, argv, { cwd: options.cwd, windowsHide: true });
+    let output = '';
+    const streams = {
+      stdout: { decoder: new StringDecoder('utf8'), remainder: '' },
+      stderr: { decoder: new StringDecoder('utf8'), remainder: '' },
+    };
+
+    const emit = (line: string) => {
+      if (line.trim()) onLine(line);
+    };
+    const handleText = (stream: keyof typeof streams, text: string) => {
+      output = appendBounded(output, text);
+      const state = streams[stream];
+      const lines = (state.remainder + text).split(/\r\n|\n|\r/);
+      state.remainder = lines.pop() ?? '';
+      lines.forEach(emit);
+    };
+
+    const onAbort = () => terminateTree(host, child);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+
+    child.stdout?.on('data', (chunk: Buffer) => handleText('stdout', streams.stdout.decoder.write(chunk)));
+    child.stderr?.on('data', (chunk: Buffer) => handleText('stderr', streams.stderr.decoder.write(chunk)));
+
+    child.on('error', (err) => {
+      signal.removeEventListener('abort', onAbort);
+      reject(err);
+    });
+
+    child.on('close', (code: number | null) => {
+      signal.removeEventListener('abort', onAbort);
+      for (const state of Object.values(streams)) {
+        const flushed = state.decoder.end();
+        if (flushed) output = appendBounded(output, flushed);
+        emit(state.remainder + flushed);
+      }
+      resolve({ exitCode: code ?? 1, output });
+    });
+  });
+}
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
@@ -105,7 +267,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       return cookieSourceProfile(cookieSource).args(syncedCookiesFile);
     }
     try {
-      await host.commands.execFile(binary, versionArgv(), { signal, timeout: 10_000, windowsHide: true });
+      await host.commands.execFile(binary, ['--version'], { signal, timeout: 10_000, windowsHide: true });
     } catch (error) {
       throwIfAborted(signal);
       const failure = classifyFailure(scenario, cookieSource, { error });
@@ -162,32 +324,22 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         ffmpegLocation: await resolveFfmpegLocation(host, ffmpegPath),
         cookieArgs: await cookieArgsOrFail('download', cookieSource, syncedCookiesFile, binary, signal),
       };
-      let merged: YtDlpContainer | undefined;
       const onLine = (line: string) => {
         const progress = parseProgressLine(line);
-        if (progress) {
-          onProgress(progress);
-          return;
-        }
-        const container = MERGED_CONTAINER_RE.exec(line.trim())?.[1]?.toLowerCase();
-        if (container === 'mp4' || container === 'mkv') merged = container;
+        if (progress) onProgress(progress);
       };
-      const attempt = (source: DownloadSource, mergeOutputFormat: string) => {
-        merged = undefined;
-        return runStreamed(host, binary, downloadArgv({ ...baseArgs, source, mergeOutputFormat }), {
+      const attempt = (source: DownloadSource, mergeOutputFormat: string) =>
+        runStreamed(host, binary, downloadArgv({ ...baseArgs, source, mergeOutputFormat }), {
           cwd: request.outputDir,
           signal,
           onLine,
         });
-      };
       const downloadFrom = async (source: DownloadSource) => {
-        let requested: YtDlpContainer = 'mp4';
         let run = await attempt(source, 'mp4/mkv');
         if (run.exitCode !== 0 && !signal.aborted && MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(run.output))) {
-          requested = 'mkv';
           run = await attempt(source, 'mkv');
         }
-        return { run, requested };
+        return run;
       };
 
       const snapshotPath =
@@ -197,15 +349,14 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       if (snapshotPath) {
         const fromSnapshot = await downloadFrom({ kind: 'snapshot', snapshotPath }).catch(() => null);
         throwIfAborted(signal);
-        if (fromSnapshot?.run.exitCode === 0) {
-          return { container: merged ?? fromSnapshot.requested };
+        if (fromSnapshot?.exitCode === 0) {
+          return;
         }
       }
 
-      let requested: YtDlpContainer;
       let run: StreamedRun;
       try {
-        ({ run, requested } = await downloadFrom({ kind: 'url', url: request.url }));
+        run = await downloadFrom({ kind: 'url', url: request.url });
       } catch (error) {
         throwIfAborted(signal);
         throw new YtDlpError(classifyFailure('download', cookieSource, { error }));
@@ -214,7 +365,6 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       if (run.exitCode !== 0) {
         throw new YtDlpError(classifyFailure('download', cookieSource, { exitOutput: run.output }));
       }
-      return { container: merged ?? requested };
     },
 
     async testCookies(target) {

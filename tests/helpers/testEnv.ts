@@ -101,7 +101,7 @@ export async function createTestApp(options?: CreateTestAppOptions): Promise<Tes
     fetchLatestYtDlpRelease,
   });
   if (!options?.freshInstall) {
-    await instance.settingsStore.update({ cookieSource: { mode: 'none' } });
+    await instance.settings.update({ cookieSource: { mode: 'none' } });
   }
   let started = await startAppOnFetchSafePort(instance);
 

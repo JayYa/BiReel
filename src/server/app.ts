@@ -3,7 +3,6 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { isRecord } from '../shared/guards.js';
-import { resolveCompanionExtensionDir } from './companionExtension.js';
 import { testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
 import {
@@ -15,7 +14,7 @@ import { ApiRouteNotFoundError, errorResponseOf } from './errorResponse.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { createJobs, type Jobs } from './jobs/index.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { SettingsStore } from './settings/index.js';
+import { createSettings, type Settings } from './settings/index.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp } from './ytDlp/index.js';
@@ -33,7 +32,7 @@ export interface BiReelApp {
   expressApp: Express;
   server: http.Server;
   dataDir: string;
-  settingsStore: SettingsStore;
+  settings: Settings;
   jobs: Jobs;
   desktopShell: DesktopShell;
   environmentCheck: EnvironmentCheck;
@@ -45,28 +44,31 @@ const jobIdOf = (req: Request) => (typeof req.params.id === 'string' ? req.param
 
 export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const hostPlatform = options.hostPlatform ?? currentHostPlatform();
-  const settingsStore = new SettingsStore({
+  const desktopShell = options.desktopShell ?? createSystemDesktopShell(hostPlatform);
+  const settings = createSettings({
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
     hostPlatform,
+    desktopShell,
+    testCookies: (target) => ytDlp.testCookies(target),
+    testDeepSeek: (config) => testDeepSeekConnection(config, { clock: hostPlatform.clock }),
   });
-  const desktopShell = options.desktopShell ?? createSystemDesktopShell(hostPlatform);
   const ytDlp = createYtDlp({
-    dataDir: settingsStore.dataDir,
+    dataDir: settings.dataDir,
     hostPlatform,
-    readSettings: () => settingsStore.resolveYtDlpSettings(),
+    readSettings: () => settings.readYtDlpSettings(),
   });
   const jobs = createJobs({
-    dataDir: settingsStore.dataDir,
-    settingsStore,
+    dataDir: settings.dataDir,
+    settingsStore: settings,
     openFolder: (folderPath) => desktopShell.openFolder(folderPath),
     ytDlp,
-    videoFolders: createVideoFolders({ host: hostPlatform, dataDir: settingsStore.dataDir }),
+    videoFolders: createVideoFolders({ host: hostPlatform, dataDir: settings.dataDir }),
     loadSubtitleFonts: createSubtitleFontLoader(),
     hostPlatform,
   });
   const environmentCheck = createEnvironmentCheck({
-    readConfig: () => settingsStore.getConfig(),
+    readConfig: () => settings.getConfig(),
     hostPlatform,
     fetchLatestYtDlpRelease: options.fetchLatestYtDlpRelease,
   });
@@ -79,47 +81,35 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await environmentCheck.run({ refreshLatestRelease: req.query.refresh === '1' }));
   });
   expressApp.get('/api/settings', async (_req, res) => {
-    res.json(await settingsStore.getPublicSettings());
+    res.json(await settings.getPublicSettings());
   });
   expressApp.put('/api/settings', async (req, res) => {
-    res.json(await settingsStore.update(req.body));
+    res.json(await settings.update(req.body));
   });
   expressApp.post('/api/settings/pick-folder/warmup', (_req, res) => {
-    desktopShell.warmupFolderPicker();
+    settings.warmupFolderPicker();
     res.status(204).end();
   });
   expressApp.post('/api/settings/pick-folder', async (req, res) => {
-    const requestedDir =
-      isRecord(req.body) && typeof req.body.initialDir === 'string' ? req.body.initialDir.trim() : '';
-    const selected = await desktopShell.pickFolder(
-      requestedDir || (await settingsStore.getConfig()).defaultDownloadDir,
-    );
-    res.json({ cancelled: selected === null, path: selected });
+    res.json(await settings.pickFolder(req.body));
   });
   expressApp.post('/api/settings/cookie-migration-notice/seen', async (_req, res) => {
-    res.json(await settingsStore.markCookieMigrationNoticeSeen());
+    res.json(await settings.markCookieMigrationNoticeSeen());
   });
   expressApp.post('/api/settings/cookies/test', async (req, res) => {
-    res.json(await ytDlp.testCookies(await settingsStore.resolveYtDlpSettings(req.body)));
+    res.json(await settings.testCookies(req.body));
   });
   expressApp.post('/api/settings/deepseek/test', async (req, res) => {
-    const draft = await settingsStore.resolveDeepSeekTestDraft(req.body);
-    res.json(
-      draft.ok ? await testDeepSeekConnection(draft.config, { clock: hostPlatform.clock }) : { ...draft, latencyMs: 0 },
-    );
+    res.json(await settings.testDeepSeek(req.body));
   });
   expressApp.post('/api/extension/open-folder', async (_req, res) => {
-    const folderPath = resolveCompanionExtensionDir();
-    await desktopShell.openFolder(folderPath).catch((err: unknown) => {
-      throw new Error(`打开扩展文件夹失败：${err instanceof Error ? err.message : String(err)}`, { cause: err });
-    });
-    res.json({ ok: true, folderPath });
+    res.json(await settings.openCompanionExtensionFolder());
   });
   expressApp.get('/api/extension/identity', (_req, res) => {
     res.json({ app: 'BiReel', protocol: 1 });
   });
   expressApp.post('/api/extension/cookies', async (req, res) => {
-    res.json(await settingsStore.receiveSyncedCookiesPush(req.get('origin'), req.body));
+    res.json(await settings.receiveSyncedCookiesPush(req.get('origin'), req.body));
   });
   expressApp.get('/api/jobs', async (_req, res) => {
     res.json(await jobs.listJobs());
@@ -182,8 +172,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   const server = http.createServer(expressApp);
 
   const start = async (port = 3179, host = '127.0.0.1'): Promise<{ url: string; port: number }> => {
-    await settingsStore.ensureDataDir();
-    await settingsStore.ensureLoaded();
+    await settings.ensureDataDir();
+    await settings.ensureLoaded();
     await jobs.ensureLoaded();
     await ytDlp.pruneExpiredInspectionSnapshots();
     await new Promise<void>((resolve, reject) => {
@@ -221,8 +211,8 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   return {
     expressApp,
     server,
-    dataDir: settingsStore.dataDir,
-    settingsStore,
+    dataDir: settings.dataDir,
+    settings,
     jobs,
     desktopShell,
     environmentCheck,

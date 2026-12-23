@@ -10,11 +10,12 @@ import {
   type SettingsUpdateInput,
   type SyncedCookiesStatus,
 } from '../../shared/types.js';
+import type { CookieTestTarget, YtDlpSettings } from '../ytDlp/index.js';
 import { atomicWriteText } from '../atomicWrite.js';
 import { CodedError } from '../codedError.js';
 import { isErrnoCode } from '../errno.js';
 import { ensurePrivateDir, privateFileModes, type PrivateFileModes } from '../filePermissions.js';
-import { currentHostPlatform, type HostPlatform } from '../hostPlatform.js';
+import { type HostPlatform } from '../hostPlatform.js';
 import {
   isRetiredCookieSource,
   RETIRED_UPLOADED_COOKIES_FILE,
@@ -68,10 +69,6 @@ function settingsUpdateInputOf(body: unknown): SettingsUpdateInput {
   };
 }
 
-type DeepSeekTestDraft =
-  | { ok: true; config: DeepSeekConfig }
-  | { ok: false; message: string; model: string; baseUrl: string };
-
 export class SettingsStore {
   readonly dataDir: string;
   readonly settingsFilePath: string;
@@ -83,11 +80,11 @@ export class SettingsStore {
   private loadPromise: Promise<AppConfig> | null = null;
   private mutationChain: Promise<void> = Promise.resolve();
 
-  constructor(options?: { dataDir?: string; defaultDownloadDir?: string; hostPlatform?: HostPlatform }) {
-    const host = options?.hostPlatform ?? currentHostPlatform();
-    this.dataDir = options?.dataDir ? path.resolve(options.dataDir) : resolveDefaultDataDir(host);
+  constructor(options: { dataDir?: string; defaultDownloadDir?: string; hostPlatform: HostPlatform }) {
+    const host = options.hostPlatform;
+    this.dataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDefaultDataDir(host);
     this.settingsFilePath = path.join(this.dataDir, 'settings.json');
-    this.fallbackDownloadDir = options?.defaultDownloadDir
+    this.fallbackDownloadDir = options.defaultDownloadDir
       ? path.resolve(options.defaultDownloadDir)
       : resolveDefaultDownloadDir(host);
     this.privateModes = privateFileModes(host);
@@ -192,24 +189,25 @@ export class SettingsStore {
     return this.syncedCookies.receivePush(origin, body);
   }
 
-  async resolveDeepSeekTestDraft(input: unknown): Promise<DeepSeekTestDraft> {
-    const config = resolveDeepSeekDraft((await this.ensureLoaded()).deepseek, deepSeekDraftOf(input));
-    const message = config.apiKey
-      ? deepSeekBaseUrlProblem(config.baseUrl)
-      : '请先填写或保存 DeepSeek API Key 后再进行连通性测试';
-    return message ? { ok: false, message, model: config.model, baseUrl: config.baseUrl } : { ok: true, config };
+  async readYtDlpSettings(): Promise<YtDlpSettings> {
+    const [saved, syncedCookiesFile] = await Promise.all([this.ensureLoaded(), this.syncedCookies.fileIfSynced()]);
+    return {
+      cookieSource: structuredClone(saved.cookieSource),
+      syncedCookiesFile,
+      ytDlpPath: saved.binaries.ytDlpPath,
+      ffmpegPath: saved.binaries.ffmpegPath,
+    };
   }
 
-  async resolveYtDlpSettings(input?: unknown) {
+  async resolveCookieTestTarget(input: unknown): Promise<CookieTestTarget> {
     const raw = recordOf(input);
     const draftSource = raw.cookieSource !== undefined ? validateCookieSourceInput(raw.cookieSource) : undefined;
     const draftPath = typeof raw.ytDlpPath === 'string' ? raw.ytDlpPath.trim() : '';
-    const [saved, syncedCookiesFile] = await Promise.all([this.ensureLoaded(), this.syncedCookies.fileIfSynced()]);
+    const saved = await this.readYtDlpSettings();
     return {
-      cookieSource: draftSource ?? structuredClone(saved.cookieSource),
-      syncedCookiesFile,
-      ytDlpPath: draftPath || saved.binaries.ytDlpPath,
-      ffmpegPath: saved.binaries.ffmpegPath,
+      cookieSource: draftSource ?? saved.cookieSource,
+      syncedCookiesFile: saved.syncedCookiesFile,
+      ytDlpPath: draftPath || saved.ytDlpPath,
     };
   }
 

@@ -1,7 +1,7 @@
 import { makeEnglishTrack, makeSourceVideo } from '../helpers/lifecycleJobs.js';
 import { describe, expect, it } from 'vitest';
 import {
-  deleteFacts,
+  videoFolderDeletionFacts,
   coordinateVideoFolders,
   enqueueExportTransition,
   previewJobCommands,
@@ -72,7 +72,7 @@ function sibling(status: JobStatus) {
 describe('Job lifecycle', () => {
   it('protects a Video Folder during deletion only while a sibling Job is active', () => {
     const job = makeJob('completed');
-    const remove = (other: Job) => deleteTransition(job, deleteFacts([job, other], job, sameFolder));
+    const remove = (other: Job) => deleteTransition(job, videoFolderDeletionFacts([job, other], job, sameFolder));
     expect(remove(sibling('exporting'))).toMatchObject({ ok: false, code: 'VIDEO_FOLDER_IN_USE' });
     expect(remove(sibling('completed'))).toMatchObject({ ok: true });
   });
@@ -88,11 +88,11 @@ describe('Job lifecycle', () => {
     const next = makeJob('queued_download');
     expect(coordinateVideoFolders([job, old, other], job, next, sameFolder)).toMatchObject({
       ok: true,
-      invalidated: [
+      invalidatedJobs: [
         { id: 'other', output: { exportVideoPath: null } },
         { id: 'new', output: { exportVideoPath: null } },
       ],
-      stale: [next.output, job.output],
+      foldersWithStaleExports: [next.output, job.output],
     });
     expect(other.output.exportVideoPath).toBe('export.mp4');
   });
@@ -104,8 +104,8 @@ describe('Job lifecycle', () => {
     ).toMatchObject({
       ok: true,
       job: { status: 'download_failed', output: { videoFolder: '/old' } },
-      invalidated: [],
-      stale: [],
+      invalidatedJobs: [],
+      foldersWithStaleExports: [],
     });
   });
   it.each(['queued_download', 'queued_translation', 'queued_export'] as const)(

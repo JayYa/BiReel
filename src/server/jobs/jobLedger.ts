@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { isRecord } from '../../shared/guards.js';
 import {
   interruptedRecoveryTransition,
-  type FolderDecision,
+  type VideoFolderDecision,
   type InspectionDecision,
   type JobCommandRejection,
 } from '../../shared/jobLifecycle.js';
@@ -54,8 +54,8 @@ export class JobLedger {
   constructor(
     dataDir: string,
     private readonly clock: Clock,
-    private readonly coordinate: (jobs: readonly Job[], current: Job, next: Job) => FolderDecision,
-    private readonly cleanup: (folders: readonly Job['output'][], videoId: string) => Promise<void>,
+    private readonly coordinateVideoFolders: (jobs: readonly Job[], current: Job, next: Job) => VideoFolderDecision,
+    private readonly removeStaleExports: (folders: readonly Job['output'][], videoId: string) => Promise<void>,
   ) {
     this.dataDir = path.resolve(dataDir);
     this.jobsFilePath = path.join(this.dataDir, 'jobs.json');
@@ -156,16 +156,16 @@ export class JobLedger {
     if (current === undefined) return { kind: 'not_found' };
     const outcome = transition(structuredClone(current));
     if (!outcome.ok) return { kind: 'rejected', rejection: outcome };
-    const decision = this.coordinate(this.jobs, current, outcome.job);
+    const decision = this.coordinateVideoFolders(this.jobs, current, outcome.job);
     if (!decision.ok) return { kind: 'rejected', rejection: decision };
-    const invalidated = decision.invalidated.map((job) => this.stamp(job));
-    if (invalidated.length) {
-      const updates = new Map(invalidated.map((job) => [job.id, job]));
+    const invalidatedJobs = decision.invalidatedJobs.map((job) => this.stamp(job));
+    if (invalidatedJobs.length) {
+      const updates = new Map(invalidatedJobs.map((job) => [job.id, job]));
       this.jobs = this.jobs.map((job) => updates.get(job.id) ?? job);
     }
     const saved = this.stamp(decision.job);
     this.jobs[index] = saved;
-    return this.commit(saved, invalidated, decision.stale);
+    return this.commit(saved, invalidatedJobs, decision.foldersWithStaleExports);
   }
 
   async remove<Rejection extends { ok: false }>(
@@ -218,12 +218,12 @@ export class JobLedger {
 
   private async commit(
     saved: Job,
-    invalidated: Job[] = [],
-    stale: Job['output'][] = [],
+    invalidatedJobs: Job[] = [],
+    foldersWithStaleExports: Job['output'][] = [],
   ): Promise<{ kind: 'applied'; job: Job }> {
     const snapshot = structuredClone(saved);
-    const updates = structuredClone(invalidated);
-    await this.persist(() => this.cleanup(stale, saved.videoId));
+    const updates = structuredClone(invalidatedJobs);
+    await this.persist(() => this.removeStaleExports(foldersWithStaleExports, saved.videoId));
     for (const job of updates) this.emit({ type: 'job_updated', job });
     this.emit({ type: 'job_updated', job: structuredClone(snapshot) });
     return { kind: 'applied', job: snapshot };

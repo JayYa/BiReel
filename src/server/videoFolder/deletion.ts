@@ -7,7 +7,7 @@ import { CodedError } from '../codedError.js';
 import { isWindowsLockError, isErrnoCode } from '../errno.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { rmRetryingLocks, removeTreeWithRetry } from './files.js';
-import { pathsOf, safeVideoIdOf, type FolderPaths } from './naming.js';
+import { safeVideoIdOf, type FolderPaths } from './naming.js';
 
 export interface RemoveOptions {
   defaultDownloadDir: string;
@@ -86,13 +86,10 @@ async function safeExportTarget(paths: FolderPaths, videoId: string) {
   return exportVideo;
 }
 
-export async function removeExportedVideo(
-  location: Pick<FolderPaths, 'videoFolder' | 'baseFileName'>,
-  videoId: string,
-) {
-  if (!location.videoFolder) return;
+export async function removeExportedVideo(paths: FolderPaths, videoId: string) {
+  if (!paths.videoFolder) return;
   try {
-    await rmRetryingLocks(await safeExportTarget(pathsOf(location), videoId), false);
+    await rmRetryingLocks(await safeExportTarget(paths, videoId), false);
   } catch (error) {
     if (error instanceof VideoFolderError) throw error;
     if (!isErrnoCode(error, 'ENOENT')) throw deleteFailed(error);

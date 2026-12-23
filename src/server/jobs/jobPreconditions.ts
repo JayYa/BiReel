@@ -6,7 +6,7 @@ import {
   exportSubtitle,
   type ExportFacts,
   isInspectionStatus,
-  deleteFacts,
+  videoFolderDeletionFacts,
   openVideoFolderTransition,
   startDownloadTransition,
   retryDownloadTransition,
@@ -75,13 +75,14 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
 
   return {
     exportJob: async (job, revision) => {
+      if (job.revision !== revision) return () => JOB_CHANGED;
       const facts: ExportFacts = {
         sourceOnDisk: false,
         subtitleOnDisk: false,
         ffmpegAvailable: false,
         assFilter: false,
       };
-      if (job.revision === revision && (job.status === 'completed' || job.status === 'export_failed')) {
+      if (job.status === 'completed' || job.status === 'export_failed') {
         facts.sourceOnDisk = await hasNonemptyFile(job.output.videoFilePath);
         facts.subtitleOnDisk = await hasNonemptyFile(exportSubtitle(job));
         if (facts.sourceOnDisk && (!job.subtitleTrack || facts.subtitleOnDisk)) {
@@ -92,7 +93,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
             ffmpeg.available && !!job.subtitleTrack && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath));
         }
       }
-      return unlessJobChanged(job, (current) => enqueueExportTransition(current, facts), revision);
+      return unlessJobChanged(job, (current) => enqueueExportTransition(current, facts));
     },
     startDownload: async (job, selection) => {
       const facts = await gatherDownloadFacts();
@@ -131,7 +132,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
           transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),
         };
       }
-      const facts = deleteFacts(await jobs.list(), job, isSameVideoFolderPath);
+      const facts = videoFolderDeletionFacts(await jobs.list(), job, isSameVideoFolderPath);
       const { defaultDownloadDir } = await settingsStore.getConfig();
       return {
         deleteFiles: true,
@@ -153,12 +154,8 @@ type JobChangedRejection = typeof JOB_CHANGED;
 function unlessJobChanged<Result extends JobTransition | StageTransition>(
   gatheredFrom: Job,
   transition: (current: Job) => Result,
-  requestedRevision = gatheredFrom.revision,
 ): (current: Job) => Result | JobChangedRejection {
-  return (current) =>
-    requestedRevision === gatheredFrom.revision && current.revision === gatheredFrom.revision
-      ? transition(current)
-      : JOB_CHANGED;
+  return (current) => (current.revision === gatheredFrom.revision ? transition(current) : JOB_CHANGED);
 }
 
 function factsUnavailable(err: unknown): FactsUnavailable {

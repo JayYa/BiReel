@@ -104,13 +104,15 @@ function otherJobsInFolders(
   );
 }
 
-export type FolderDecision = JobCommandRejection | { ok: true; job: Job; invalidated: Job[]; stale: JobOutputFiles[] };
+export type VideoFolderDecision =
+  | JobCommandRejection
+  | { ok: true; job: Job; invalidatedJobs: Job[]; foldersWithStaleExports: JobOutputFiles[] };
 export function coordinateVideoFolders(
   jobs: readonly Job[],
   current: Job,
   next: Job,
   sameFolder: SameFolder,
-): FolderDecision {
+): VideoFolderDecision {
   const changedFolder =
     !!current.output.videoFolder && !sameFolder(current.output.videoFolder, next.output.videoFolder);
   const relocated = next.status === 'downloading' && changedFolder;
@@ -119,8 +121,8 @@ export function coordinateVideoFolders(
     (next.status === 'queued_download' ||
       next.status === 'queued_export' ||
       (next.status === 'queued_translation' && current.status !== 'downloading'));
-  const invalidated: Job[] = [];
-  const stale: Job['output'][] = [];
+  const invalidatedJobs: Job[] = [];
+  const foldersWithStaleExports: JobOutputFiles[] = [];
   if (startsWork || relocated) {
     const folders = [next.output];
     if (changedFolder && !relocated) folders.push(current.output);
@@ -130,19 +132,19 @@ export function coordinateVideoFolders(
 
       if (relocated) {
         const failure = beginDownloadTransition(current, { unavailable: message }, () => current.output);
-        if (failure.ok) return { ...failure, invalidated, stale };
+        if (failure.ok) return { ...failure, invalidatedJobs, foldersWithStaleExports };
       }
       return { ok: false, code: 'JOB_IS_ACTIVE', message };
     }
     if (next.status !== 'queued_export') {
-      stale.push(...folders);
-      for (const other of others) if (other.output.exportVideoPath) invalidated.push(invalidateExport(other));
+      foldersWithStaleExports.push(...folders);
+      for (const other of others) if (other.output.exportVideoPath) invalidatedJobs.push(invalidateExport(other));
     }
   }
-  return { ok: true, job: next, invalidated, stale };
+  return { ok: true, job: next, invalidatedJobs, foldersWithStaleExports };
 }
 
-export function deleteFacts(jobs: readonly Job[], job: Job, sameFolder: SameFolder): DeleteFacts {
+export function videoFolderDeletionFacts(jobs: readonly Job[], job: Job, sameFolder: SameFolder): DeleteFacts {
   return { videoFolderInUse: otherJobsInFolders(jobs, job.id, [job.output], sameFolder).some(isActiveJob) };
 }
 

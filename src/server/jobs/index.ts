@@ -38,7 +38,7 @@ import { downloadStageDefinition } from './downloadStage.js';
 import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
 import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
 import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
-import { burnBilingual } from '../ffmpegExport.js';
+import { exportVideo } from '../ffmpegExport.js';
 import { createStage } from './stage.js';
 import { translationStageDefinition } from './translationStage.js';
 
@@ -116,7 +116,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
       work: async (job, handle) => {
         const burn = async (assPath: string | null) => ({
-          exportVideoPath: await burnBilingual(
+          exportVideoPath: await exportVideo(
             options.hostPlatform,
             (await settingsStore.getConfig()).binaries.ffmpegPath,
             job,

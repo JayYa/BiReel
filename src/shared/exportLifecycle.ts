@@ -23,10 +23,11 @@ export function exportOutcomeTransition(job: Job, outcome: ExportOutcome): Stage
 export function enqueueExportTransition(job: Job, revision: unknown): JobTransition {
   if (job.revision !== revision) return reject('JOB_CHANGED', '任务已变化，请刷新后重试。');
   if (
-    job.status !== 'completed' ||
+    (job.status !== 'completed' && job.status !== 'export_failed') ||
     !job.output.videoFilePath ||
-    !(job.output.bilingualSubtitlePath || job.output.chineseSubtitlePath)
+    (job.subtitleTrack &&
+      !(job.subtitleTrack.isChinese ? job.output.chineseSubtitlePath : job.output.bilingualSubtitlePath))
   )
-    return reject('EXPORT_NOT_APPLICABLE', '请先完成视频与字幕下载。');
+    return reject('EXPORT_NOT_APPLICABLE', '请先完成视频与所选字幕下载。');
   return ok({ ...job, status: 'queued_export', errorMessage: null, exportProgress: null });
 }

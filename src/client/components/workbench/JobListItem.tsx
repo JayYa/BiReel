@@ -28,7 +28,6 @@ export interface JobListItemProps {
   onNavigateSettings: () => void;
 }
 
-type CompletedJobItemView = Extract<JobItemView, { layout: 'completed' }>;
 type DetailedJobItemView = Extract<JobItemView, { layout: 'detailed' }>;
 type JobCommandView = DetailedJobItemView['commands'][number];
 type ExecutableJobCommandView = Exclude<JobCommandView, { kind: 'delete' }>;
@@ -77,10 +76,46 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
     );
   }
 
-  return view.layout === 'completed' ? (
-    <CompletedJobRow view={view} onRun={onRun} onDelete={onDelete} onNavigateSettings={onNavigateSettings} />
-  ) : (
-    <DetailedJobItem view={view} onRun={onRun} onDelete={onDelete} onNavigateSettings={onNavigateSettings} />
+  const completed = view.layout === 'completed';
+  return (
+    <article
+      aria-label={`任务 ${view.title}`}
+      className="job"
+      data-tone={view.tone}
+      data-compact={completed ? '' : undefined}
+    >
+      <JobThumbnail src={view.thumbnailUrl} />
+      <div className="job-body">
+        <h3 dir="auto" title={view.title}>
+          {view.title}
+        </h3>
+        <div className="job-summary">
+          <StatusLabel tone={view.tone} label={completed && view.exported ? '已导出' : view.statusLabel} />
+          <JobMeta items={view.metaItems} />
+        </div>
+      </div>
+      <div className="job-actions">
+        {view.commands.map((command) => (
+          <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
+        ))}
+      </div>
+      {!completed && (
+        <ol className="pipeline" aria-label="任务阶段">
+          {view.stages.map((stage) => (
+            <StageItem key={stage.name} stage={stage} onRun={onRun} onNavigateSettings={onNavigateSettings} />
+          ))}
+        </ol>
+      )}
+      {!completed && view.errorMessage && (
+        <div role="alert" className="job-alert" data-tone="failed">
+          <p>
+            <AlertTriangle aria-hidden="true" />
+            <span>{view.errorMessage}</span>
+          </p>
+        </div>
+      )}
+      {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
+    </article>
   );
 }
 
@@ -150,10 +185,17 @@ function ExecutableJobCommandButton({
   command: ExecutableJobCommandView;
   onRun: JobCommandHandlers['onRun'];
 }) {
+  const folder = command.kind === 'openVideoFolder';
   return (
-    <Button disabled={command.disabled} onClick={() => onRun(command.kind)}>
+    <Button
+      data-variant={folder ? 'ghost' : undefined}
+      aria-label={folder ? command.label : undefined}
+      title={folder ? command.label : undefined}
+      disabled={command.disabled}
+      onClick={() => onRun(command.kind)}
+    >
       <ButtonIcon icon={COMMAND_ICON[command.kind]} />
-      {command.label}
+      {!folder && command.label}
     </Button>
   );
 }
@@ -162,25 +204,16 @@ function JobCommandButton({ command, onRun, onDelete }: { command: JobCommandVie
   if (command.kind === 'delete') {
     return (
       <Button
-        data-variant={command.confirm ? 'ghost' : undefined}
+        data-variant="ghost"
+        aria-label={command.label}
+        title={command.label}
         onClick={command.confirm ? onDelete : () => onRun('deleteRecord')}
       >
         <ButtonIcon icon={Trash2} />
-        {command.label}
       </Button>
     );
   }
   return <ExecutableJobCommandButton command={command} onRun={onRun} />;
-}
-
-function StageDetail({ children }: { children: string | null }) {
-  return children ? (
-    <p className="stage-detail">{children}</p>
-  ) : (
-    <p className="stage-detail" aria-hidden="true">
-      {'\u00a0'}
-    </p>
-  );
 }
 
 function fillStyle(fraction: number | null): CSSProperties | undefined {
@@ -243,7 +276,7 @@ function StageItem({
             <ProgressIndicator />
           </ProgressTrack>
         </Progress>
-        <StageDetail>{stage.detail}</StageDetail>
+        {stage.detail && <p className="stage-detail">{stage.detail}</p>}
       </li>
     );
   }
@@ -256,86 +289,8 @@ function StageItem({
       <span className="stage-bar" data-stage-state={stage.state} aria-hidden="true">
         <span />
       </span>
-      {(stage.detail || !stage.failure) && <StageDetail>{stage.detail}</StageDetail>}
+      {stage.detail && <p className="stage-detail">{stage.detail}</p>}
       {stage.failure && <FailureBlock failure={stage.failure} onRun={onRun} onNavigateSettings={onNavigateSettings} />}
     </li>
-  );
-}
-
-function DetailedJobItem({
-  view,
-  onRun,
-  onDelete,
-  onNavigateSettings,
-}: {
-  view: DetailedJobItemView;
-  onNavigateSettings: () => void;
-} & JobCommandHandlers) {
-  return (
-    <article aria-label={`任务 ${view.title}`} className="job" data-tone={view.tone}>
-      <JobThumbnail src={view.thumbnailUrl} />
-      <div className="job-body">
-        <div className="job-head">
-          <h3 dir="auto">{view.title}</h3>
-          <StatusLabel tone={view.tone} label={view.statusLabel} />
-        </div>
-        <JobMeta items={view.metaItems} />
-
-        <ol className="pipeline" aria-label="任务阶段">
-          {view.stages.map((stage) => (
-            <StageItem key={stage.name} stage={stage} onRun={onRun} onNavigateSettings={onNavigateSettings} />
-          ))}
-        </ol>
-
-        {view.errorMessage && (
-          <div role="alert" className="job-alert" data-tone="failed">
-            <p>
-              <AlertTriangle aria-hidden="true" />
-              <span>{view.errorMessage}</span>
-            </p>
-          </div>
-        )}
-
-        {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
-
-        <div className="job-actions">
-          {view.commands.map((command) => (
-            <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
-          ))}
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function CompletedJobRow({
-  view,
-  onRun,
-  onDelete,
-  onNavigateSettings,
-}: {
-  view: CompletedJobItemView;
-  onNavigateSettings: () => void;
-} & JobCommandHandlers) {
-  return (
-    <article aria-label={`任务 ${view.title}`} className="job" data-tone="done" data-compact="">
-      <JobThumbnail src={view.thumbnailUrl} />
-      <div className="job-body">
-        <div className="job-head">
-          <h3 dir="auto" title={view.title}>
-            {view.title}
-          </h3>
-          <StatusLabel tone={view.tone} label={view.statusLabel} />
-          {view.exported && <StatusLabel tone="done" label="已导出" />}
-        </div>
-        <JobMeta items={view.metaItems} />
-        {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
-      </div>
-      <div className="job-actions">
-        {view.commands.map((command) => (
-          <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
-        ))}
-      </div>
-    </article>
   );
 }

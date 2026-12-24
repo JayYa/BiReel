@@ -12,7 +12,7 @@ export function isErrnoCode(err: unknown, ...codes: string[]): boolean {
 }
 
 export function describeFsError(err: unknown): string {
-  return errnoCodeOf(err) ?? (err instanceof Error ? err.message : String(err));
+  return errnoCodeOf(err) ?? (Error.isError(err) ? err.message : String(err));
 }
 
 const WINDOWS_LOCK_ERROR_CODES = ['EPERM', 'EBUSY', 'EACCES'];

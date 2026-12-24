@@ -23,7 +23,7 @@ function resolveDefaultStaticDir(): string {
 const COMPANION_PROBE_SPAN = 20;
 
 function isPortUnavailable(err: unknown): boolean {
-  return err instanceof Error && isErrnoCode(err, 'EADDRINUSE', 'EACCES');
+  return Error.isError(err) && isErrnoCode(err, 'EADDRINUSE', 'EACCES');
 }
 
 async function startWithPortFallback(
@@ -67,7 +67,7 @@ async function startBiReelServer() {
     try {
       await app.desktopShell.openBrowser(bound.url);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = Error.isError(err) ? err.message : String(err);
       console.warn(`[BiReel] 自动打开浏览器失败，请手动访问 ${bound.url}：${message}`);
     }
   }

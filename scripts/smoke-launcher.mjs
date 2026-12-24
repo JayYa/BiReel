@@ -68,7 +68,7 @@ child.stdout.on('data', (chunk) => {
   child.stdout.removeAllListeners('data');
   child.stdout.resume();
   checkEnvironmentCheck(match[0]).catch((err) =>
-    finish(1, `Environment Check crashed: ${err instanceof Error ? err.message : String(err)}`),
+    finish(1, `Environment Check crashed: ${Error.isError(err) ? err.message : String(err)}`),
   );
 });
 
@@ -80,6 +80,6 @@ async function checkEnvironmentCheck(url) {
     if (!res.ok) return finish(1, `GET /api/environment-check returned ${res.status}`);
     finish(0, `launcher started and /api/environment-check responded ${res.status}`);
   } catch (err) {
-    finish(1, `GET /api/environment-check failed: ${err instanceof Error ? err.message : String(err)}`);
+    finish(1, `GET /api/environment-check failed: ${Error.isError(err) ? err.message : String(err)}`);
   }
 }

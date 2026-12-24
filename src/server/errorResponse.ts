@@ -56,7 +56,7 @@ function codedErrorOf(err: unknown): { code: CodedApiErrorCode; message: string 
   if (isCodedError(err)) {
     return { code: err.code, message: err.message };
   }
-  return { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : '服务器内部错误' };
+  return { code: 'INTERNAL_ERROR', message: Error.isError(err) ? err.message : '服务器内部错误' };
 }
 
 interface ErrorResponse {

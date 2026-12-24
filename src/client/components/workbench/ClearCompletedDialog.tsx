@@ -25,7 +25,7 @@ export function ClearCompletedDialog({ open, count, onClose, onConfirm }: ClearC
     try {
       await onConfirm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '清除已完成任务失败');
+      setError(Error.isError(err) ? err.message : '清除已完成任务失败');
       throw err;
     }
   };

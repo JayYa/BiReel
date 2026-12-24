@@ -42,6 +42,9 @@ function storedJob(item: unknown): Job | null {
 export class JobLedger {
   readonly dataDir: string;
   readonly jobsFilePath: string;
+  private readonly clock: Clock;
+  private readonly coordinateVideoFolders: (jobs: readonly Job[], current: Job, next: Job) => VideoFolderDecision;
+  private readonly removeStaleExports: (folders: readonly Job['output'][], videoId: string) => Promise<void>;
   private readonly sseClients = new Set<Response>();
   private readonly heartbeatTimer: ClockTimer;
   private jobs: Job[] = [];
@@ -53,12 +56,15 @@ export class JobLedger {
 
   constructor(
     dataDir: string,
-    private readonly clock: Clock,
-    private readonly coordinateVideoFolders: (jobs: readonly Job[], current: Job, next: Job) => VideoFolderDecision,
-    private readonly removeStaleExports: (folders: readonly Job['output'][], videoId: string) => Promise<void>,
+    clock: Clock,
+    coordinateVideoFolders: (jobs: readonly Job[], current: Job, next: Job) => VideoFolderDecision,
+    removeStaleExports: (folders: readonly Job['output'][], videoId: string) => Promise<void>,
   ) {
     this.dataDir = path.resolve(dataDir);
     this.jobsFilePath = path.join(this.dataDir, 'jobs.json');
+    this.clock = clock;
+    this.coordinateVideoFolders = coordinateVideoFolders;
+    this.removeStaleExports = removeStaleExports;
     this.heartbeatTimer = clock.setInterval(() => {
       for (const client of this.sseClients) {
         if (!client.writableEnded) client.write(': keepalive\n\n');

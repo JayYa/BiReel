@@ -87,7 +87,7 @@ export function createSettings(options: CreateSettingsOptions): Settings {
     async openCompanionExtensionFolder() {
       const folderPath = resolveCompanionExtensionDir();
       await desktopShell.openFolder(folderPath).catch((err: unknown) => {
-        throw new Error(`打开扩展文件夹失败：${err instanceof Error ? err.message : String(err)}`, { cause: err });
+        throw new Error(`打开扩展文件夹失败：${Error.isError(err) ? err.message : String(err)}`, { cause: err });
       });
       return { ok: true, folderPath };
     },

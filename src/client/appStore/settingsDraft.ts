@@ -155,7 +155,7 @@ function settingsPatch(fields: SettingsDraftFields, dirty: ReadonlyMap<FieldName
 }
 
 function messageOf(err: unknown, fallback: string): string {
-  return err instanceof Error ? err.message : fallback;
+  return Error.isError(err) ? err.message : fallback;
 }
 
 export function createSettingsDraftController({

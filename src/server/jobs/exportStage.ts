@@ -53,7 +53,7 @@ export function exportStageDefinition(
       );
       return { exportVideoPath };
     },
-    failureOutcome: (err) => ({ errorMessage: '导出失败：' + (err instanceof Error ? err.message : String(err)) }),
+    failureOutcome: (err) => ({ errorMessage: '导出失败：' + (Error.isError(err) ? err.message : String(err)) }),
     onCancelled: async () => {},
   };
 }

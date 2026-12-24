@@ -57,7 +57,7 @@ function DeleteJobDialogBody({ job, pending, onConfirm }: { job: Job; pending: b
     try {
       await onConfirm({ deleteFiles });
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : '删除任务记录失败');
+      setDeleteError(Error.isError(err) ? err.message : '删除任务记录失败');
       throw err;
     }
   };

@@ -13,13 +13,13 @@ const WORD_BREAK_PENALTY = 160;
 const TRAILING_FUNCTION_WORD_EXTRA_PENALTY = 60;
 const LEADING_PARTICLE_EXTRA_PENALTY = 80;
 
-const CLOSING_PUNCTUATION = new Set(Array.from('，。、；：？！）》」』〉】”’…—,.;:?!)]%'));
-const OPENING_PUNCTUATION = new Set(Array.from('（《「『〈【“‘(['));
-const TRAILING_CLOSERS = new Set(Array.from('”’」』）】"\')'));
-const SENTENCE_END_PUNCTUATION = new Set(Array.from('。！？…!?.'));
-const CLAUSE_BREAK_PUNCTUATION = new Set(Array.from('，、；：—,;:'));
-const LEADING_PARTICLES = new Set(Array.from('的地得了着过吗呢吧啊呀嘛哦喔么们'));
-const TRAILING_FUNCTION_WORDS = new Set(Array.from('不没很最更太都就也还只再又把被给让对向从在这那每某一第'));
+const CLOSING_PUNCTUATION = new Set('，。、；：？！）》」』〉】”’…—,.;:?!)]%');
+const OPENING_PUNCTUATION = new Set('（《「『〈【“‘([');
+const TRAILING_CLOSERS = new Set('”’」』）】"\')');
+const SENTENCE_END_PUNCTUATION = new Set('。！？…!?.');
+const CLAUSE_BREAK_PUNCTUATION = new Set('，、；：—,;:');
+const LEADING_PARTICLES = new Set('的地得了着过吗呢吧啊呀嘛哦喔么们');
+const TRAILING_FUNCTION_WORDS = new Set('不没很最更太都就也还只再又把被给让对向从在这那每某一第');
 
 const SOURCE_WORD_SEGMENTER = new Intl.Segmenter('und', { granularity: 'word' });
 const ZH_WORD_SEGMENTER = new Intl.Segmenter('zh-CN', { granularity: 'word' });

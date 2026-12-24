@@ -126,7 +126,7 @@ function jobListInputOf(event: JobSseEvent): JobListInput {
 }
 
 function messageOf(err: unknown, fallback: string): string {
-  return err instanceof Error ? err.message : fallback;
+  return Error.isError(err) ? err.message : fallback;
 }
 
 export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSource }: AppStoreOptions): AppStore {
@@ -209,7 +209,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     } catch (err) {
       if (disposed || request !== checkRevision) return 'superseded';
       retryCheckUncached = refresh;
-      publish({ environmentCheckError: err instanceof Error && err.message.trim() ? err.message : '环境体检请求失败' });
+      publish({ environmentCheckError: Error.isError(err) && err.message.trim() ? err.message : '环境体检请求失败' });
       return 'failed';
     }
     if (disposed || request !== checkRevision) return 'superseded';

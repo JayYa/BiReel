@@ -146,9 +146,8 @@ export const formatCount = (value: number): string => COUNT_FORMAT.format(value)
 const clampFraction = (v: number | null) => (v === null || !Number.isFinite(v) ? null : Math.min(1, Math.max(0, v)));
 
 function formatSubtitleSummary(track: SubtitleTrack | null): string {
-  if (!track) return '不下载字幕';
-  const originTag = track.origin === 'manual' ? '人工' : '自动';
-  return `${track.isChinese ? '中文字幕' : '双语翻译'}（${originTag} · ${track.languageCode}）`;
+  if (!track) return '无字幕';
+  return track.isChinese ? '中文字幕' : '双语字幕';
 }
 
 const cmdFrom = (
@@ -163,14 +162,9 @@ const cmdFrom = (
 const collect = (candidates: readonly (JobCommandView | null)[]): JobCommandView[] =>
   candidates.filter((c): c is JobCommandView => c !== null);
 
-function buildMetaItems(job: Job, includeCompletedCues: boolean): string[] {
+function buildMetaItems(job: Job): string[] {
   const items = [job.qualityLabel, formatSubtitleSummary(job.subtitleTrack)];
   if (job.durationText) items.push(job.durationText);
-  if (includeCompletedCues && job.translationProgress) {
-    items.push(
-      `双语字幕 ${formatCount(job.translationProgress.completedCues)} / ${formatCount(job.translationProgress.totalCues)} 条`,
-    );
-  }
   return items;
 }
 
@@ -345,12 +339,12 @@ export function projectJobItem(
       exported,
       layoutKey: 'completed' + suffix,
       ...base,
-      metaItems: buildMetaItems(job, true),
+      metaItems: buildMetaItems(job),
       notice: commandError ?? null,
       commands: collect([
         exportCommand && { ...exportCommand, label },
-        cmdFrom('openVideoFolder', offered.openVideoFolder),
         cmdFrom('retryTranslation', offered.retryTranslation, true),
+        cmdFrom('openVideoFolder', offered.openVideoFolder),
         deleteCmd,
       ]),
     };
@@ -366,7 +360,7 @@ export function projectJobItem(
       ? job.status + suffix
       : (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
     ...base,
-    metaItems: buildMetaItems(job, false),
+    metaItems: buildMetaItems(job),
     stages: [
       buildDownloadStage(
         job,

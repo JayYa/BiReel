@@ -144,29 +144,27 @@ const SUBSET_FONT_OPTIONS = {
 const cachedMeasurers = new WeakMap<Buffer, (text: string) => number>();
 
 function createSubtitleTextMeasurer(data: Buffer): (text: string) => number {
-  const existing = cachedMeasurers.get(data);
-  if (existing) return existing;
-  const face = new Face(new Blob(data));
-  const font = new Font(face);
-  const table = face.referenceTable('OS/2');
-  if (!table || table.byteLength < WIN_DESCENT_OFFSET + 2) {
-    throw new Error('字幕字体度量数据无效：OS/2 表缺失或不完整');
-  }
-  const metrics = new DataView(table.buffer, table.byteOffset, table.byteLength);
-  const winAscent = metrics.getUint16(WIN_ASCENT_OFFSET);
-  const winDescent = metrics.getUint16(WIN_DESCENT_OFFSET);
-  const height = winAscent + winDescent;
-  if (height === 0) throw new Error('字幕字体度量数据无效：字体高度为零');
-  const measure = (text: string) => {
-    let width = 0;
-    for (const char of text) {
-      const glyph = font.nominalGlyph(char.codePointAt(0) ?? 0);
-      width += glyph ? font.glyphHAdvance(glyph) / height : FALLBACK_ADVANCE;
+  return cachedMeasurers.getOrInsertComputed(data, () => {
+    const face = new Face(new Blob(data));
+    const font = new Font(face);
+    const table = face.referenceTable('OS/2');
+    if (!table || table.byteLength < WIN_DESCENT_OFFSET + 2) {
+      throw new Error('字幕字体度量数据无效：OS/2 表缺失或不完整');
     }
-    return width;
-  };
-  cachedMeasurers.set(data, measure);
-  return measure;
+    const metrics = new DataView(table.buffer, table.byteOffset, table.byteLength);
+    const winAscent = metrics.getUint16(WIN_ASCENT_OFFSET);
+    const winDescent = metrics.getUint16(WIN_DESCENT_OFFSET);
+    const height = winAscent + winDescent;
+    if (height === 0) throw new Error('字幕字体度量数据无效：字体高度为零');
+    return (text: string) => {
+      let width = 0;
+      for (const char of text) {
+        const glyph = font.nominalGlyph(char.codePointAt(0) ?? 0);
+        width += glyph ? font.glyphHAdvance(glyph) / height : FALLBACK_ADVANCE;
+      }
+      return width;
+    };
+  });
 }
 
 function fitStack(layouts: readonly ((scale: number) => PlateLayout)[], availableHeight: number) {

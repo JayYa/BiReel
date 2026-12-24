@@ -46,8 +46,8 @@ async function postJson(options: {
 
 function isTimeoutError(err: unknown): boolean {
   return (
-    (err instanceof Error && err.name === 'TimeoutError') ||
-    (err instanceof Error ? err.message : String(err)).toLowerCase().includes('timeout')
+    (Error.isError(err) && err.name === 'TimeoutError') ||
+    (Error.isError(err) ? err.message : String(err)).toLowerCase().includes('timeout')
   );
 }
 
@@ -171,7 +171,7 @@ export async function testDeepSeekConnection(
     const latencyMs = deps.clock.now() - startedAt;
     const message = isTimeoutError(err)
       ? '连接 DeepSeek 超时，请检查网络连接或 Base URL 设置'
-      : `无法连接 DeepSeek 服务：${err instanceof Error ? err.message : String(err)}`;
+      : `无法连接 DeepSeek 服务：${Error.isError(err) ? err.message : String(err)}`;
     return { ok: false, message, model, baseUrl, latencyMs };
   }
 }
@@ -198,11 +198,11 @@ export function createDeepSeekAdapter(config: DeepSeekConfig): DeepSeekPort {
           },
         });
       } catch (err) {
-        if (options.signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw createAbortError();
+        if (options.signal.aborted || (Error.isError(err) && err.name === 'AbortError')) throw createAbortError();
         throw new DeepSeekPortFailure(
           isTimeoutError(err)
             ? 'DeepSeek 翻译请求超时（已自动重试），请检查网络连接后重试翻译'
-            : `DeepSeek 网络请求失败：${err instanceof Error ? err.message : String(err)}`,
+            : `DeepSeek 网络请求失败：${Error.isError(err) ? err.message : String(err)}`,
           true,
         );
       }

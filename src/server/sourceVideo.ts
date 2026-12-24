@@ -11,6 +11,6 @@ export function normalizeYouTubeUrl(input: string): NormalizedYouTubeUrl {
   try {
     return parseUrl(input);
   } catch (error) {
-    throw new SourceVideoUrlError(error instanceof Error ? error.message : '视频链接无效');
+    throw new SourceVideoUrlError(Error.isError(error) ? error.message : '视频链接无效');
   }
 }

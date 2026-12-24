@@ -105,7 +105,7 @@ export async function preAnalyzeSubtitle(params: PreAnalyzeParams): Promise<stri
     if (params.signal.aborted || isAbortError(err)) {
       throw createAbortError();
     }
-    const detail = err instanceof Error ? err.message : String(err);
+    const detail = Error.isError(err) ? err.message : String(err);
     throw new PreAnalysisFailedError(detail, { cause: err });
   }
 }

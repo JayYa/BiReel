@@ -1,15 +1,16 @@
 {
   "compilerOptions": {
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "lib": ["ES2026", "DOM", "DOM.Iterable"],
     "module": "NodeNext",
-    "moduleResolution": "NodeNext",
     "types": ["node", "vite/client"],
     "jsx": "react-jsx",
     "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
     "isolatedModules": true
   },
   "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]

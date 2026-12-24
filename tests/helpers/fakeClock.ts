@@ -59,7 +59,7 @@ export function createFakeClock(startMs = FAKE_CLOCK_START_MS): FakeClock {
       await settleCallbacks();
     },
     waitForTimer(delayMs) {
-      if ([...timers.values()].some((timer) => timer.delayMs === delayMs)) {
+      if (timers.values().some((timer) => timer.delayMs === delayMs)) {
         return Promise.resolve();
       }
       return new Promise((resolve) => waiters.push({ delayMs, resolve }));

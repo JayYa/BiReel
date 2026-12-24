@@ -46,7 +46,7 @@ export function createAbortError(message = '翻译任务已取消'): Error {
 }
 
 export function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === 'AbortError';
+  return Error.isError(err) && err.name === 'AbortError';
 }
 
 function sleepWithAbort(clock: Clock, ms: number, signal: AbortSignal): Promise<void> {
@@ -101,5 +101,5 @@ export async function completeWithRetry<T>(params: {
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error('DeepSeek 请求失败');
+  throw Error.isError(lastError) ? lastError : new Error('DeepSeek 请求失败');
 }

@@ -54,7 +54,7 @@ export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice 
   if (err instanceof ApiRequestError) {
     return err.failure ? errorNoticeForYtDlpFailure(err.failure) : errorNoticeForCode(err.code, err.message);
   }
-  return errorNoticeForCode(undefined, err instanceof Error ? err.message : fallbackMessage);
+  return errorNoticeForCode(undefined, Error.isError(err) ? err.message : fallbackMessage);
 }
 
 export interface BiReelApiClient {

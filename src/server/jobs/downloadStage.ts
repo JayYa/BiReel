@@ -23,7 +23,7 @@ export interface DownloadStageDeps {
 }
 
 function failureMessage(err: unknown): string {
-  return downloadFailedMessage(err instanceof Error ? err.message : String(err));
+  return downloadFailedMessage(Error.isError(err) ? err.message : String(err));
 }
 
 export function downloadStageDefinition(

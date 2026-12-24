@@ -24,7 +24,7 @@ function translationFailureMessage(err: unknown): string {
   if (err instanceof SourceSubtitleMissingError) {
     return SOURCE_SUBTITLE_MISSING_MESSAGE;
   }
-  if (err instanceof Error && err.message.trim()) {
+  if (Error.isError(err) && err.message.trim()) {
     return err.message.trim();
   }
   return '字幕翻译失败，请检查 DeepSeek 配置或网络连接后重试翻译。';

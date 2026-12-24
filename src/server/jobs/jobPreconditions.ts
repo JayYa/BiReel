@@ -160,5 +160,5 @@ function unlessJobChanged<Result extends JobTransition | StageTransition>(
 }
 
 function factsUnavailable(err: unknown): FactsUnavailable {
-  return { unavailable: err instanceof Error ? err.message : String(err) };
+  return { unavailable: Error.isError(err) ? err.message : String(err) };
 }

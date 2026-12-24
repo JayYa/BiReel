@@ -163,11 +163,11 @@ export function createWindowsFolderPicker(host: HostPlatform, labels: FolderPick
       nextSession.stderrTail = `${nextSession.stderrTail}${text}`.slice(-1024);
     });
     child.stdin?.on('error', (err) => {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = Error.isError(err) ? err.message : String(err);
       failPendingFromWorker(child, new WorkerCrashError(message));
     });
     child.on('error', (err) => {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = Error.isError(err) ? err.message : String(err);
       failPendingFromWorker(child, new WorkerCrashError(message));
     });
     child.on('close', (code) => {

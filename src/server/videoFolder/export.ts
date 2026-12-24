@@ -65,7 +65,7 @@ export async function removeExportedVideo(paths: FolderPaths, videoId: string) {
     if (!isErrnoCode(error, 'ENOENT'))
       throw new VideoFolderError(
         'DELETE_FILES_FAILED',
-        '删除导出视频失败：' + (error instanceof Error ? error.message : String(error)),
+        '删除导出视频失败：' + (Error.isError(error) ? error.message : String(error)),
       );
   }
 }

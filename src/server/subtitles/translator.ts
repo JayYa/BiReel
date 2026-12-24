@@ -216,7 +216,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
           });
         } catch (err) {
           if (!failure.error) {
-            failure.error = err instanceof Error ? err : new Error(String(err), { cause: err });
+            failure.error = Error.isError(err) ? err : new Error(String(err), { cause: err });
             internal.abort();
           }
           return;

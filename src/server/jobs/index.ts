@@ -113,7 +113,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         video: await ytDlp.inspect(job.originalUrl ?? job.canonicalUrl, { signal }),
       }),
       failureOutcome: (err) => ({
-        errorMessage: err instanceof Error ? err.message : String(err),
+        errorMessage: Error.isError(err) ? err.message : String(err),
         failure: err instanceof YtDlpError ? err.failure : undefined,
       }),
       onCancelled: async () => {},
@@ -197,8 +197,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     async cancelJob(jobId) {
       const current = await requireJob(jobId);
       if (cancelInspectionTransition(current).ok) {
-        const stop = inspectionStops.get(jobId) ?? inspectionStage.cancel(jobId);
-        inspectionStops.set(jobId, stop);
+        const stop = inspectionStops.getOrInsertComputed(jobId, () => inspectionStage.cancel(jobId));
         try {
           await stop;
           appliedJob(await jobLedger.remove(jobId, cancelInspectionTransition));

@@ -10,9 +10,9 @@ On `工作台` the user pastes a YouTube link and chooses `解析`. That immedia
 - `jobs-inspect-error` shows `article "<videoId>"` with `解析失败`, an `alert` explaining the failure, `重试解析`, and `删除`.
 - `jobs-repeat-download` reuses an existing inspection job (or retries `inspection_failed`) when the same video URL is submitted again; if a non-cancelled download/completed job already exists for that video id, `解析` opens `alertdialog "已有下载任务，是否再次下载"` with `取消` and `再次下载`.
 - `jobs-subtitle-mode` explains the plan in `status "字幕处理模式提示"`: translate a non-Chinese track to bilingual `.ass`, keep a Chinese track as `.srt` and skip translation, or download video only. Without a DeepSeek key it adds a `前往设置` button.
-- `jobs-download` runs a job through `下载中` to `已完成`. It writes `<title>.mp4` and, for a non-Chinese track, `source/<title>.<lang>.srt`.
+- `jobs-download` runs a job through `下载中` to `已完成` (or `已导出` after running on-demand export; see [export](./export.md)). It writes `<title>.mp4` and, for a non-Chinese track, `source/<title>.<lang>.srt`.
 - `jobs-progress` shows `progressbar "下载进度"` while downloading.
-- `jobs-cancel` uses `取消` on a running job. Both stages show `已停止`, and the job shows `已取消` with `重试下载`.
+- `jobs-cancel` uses `取消` on a running download/translation job. Both stages show `已停止`, and the job shows `已取消` with `重试下载`. (Cancelling an active export instead returns the job to `已完成`; see [export](./export.md).)
 - `jobs-download-failed` shows the stage `失败` with an `alert` (`下载失败：…`) and `重试下载`.
 - `jobs-delete` removes an `inspected` preview or `inspection_failed` job immediately when `删除` is clicked; for download/completed/cancelled/failed jobs, `删除` opens `alertdialog "删除任务记录"` with `checkbox "同时删除本地文件夹"` and `确认删除`.
 - `jobs-clear-completed` shows `清除已完成（N）` under the list once 2 or more jobs are completed. It asks for confirmation in `alertdialog "清除已完成任务"`, then removes their records and keeps the files.
@@ -46,7 +46,7 @@ Preconditions:
 
 ## Gotchas
 
-- Never click `打开所在文件夹`. It opens Explorer on the user's desktop.
+- Never click `打开所在文件夹` or `打开文件夹`. They open Explorer on the user's desktop.
 - The fake ignores the requested quality, so the placeholder file says nothing about quality. The job's `1080p` label is the evidence for the chosen quality.
 - `删除` without the checkbox keeps the folder. Use the checkbox when you need a clean download dir for the next step.
 - `解析` stays disabled until the initial job list has loaded.

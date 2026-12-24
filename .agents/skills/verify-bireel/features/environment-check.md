@@ -4,7 +4,7 @@ The `环境体检` section on the settings page shows whether yt-dlp and ffmpeg 
 
 ## Sub-features
 
-- `env-status` shows `region "yt-dlp"` and `region "ffmpeg"`, each with `已就绪` plus version and `路径：…`, `可更新` plus upgrade guidance, or `未检测到` plus an install hint. When Environment Check fails with no prior result, both tool regions are omitted, the `环境体检` toggle reads `待处理 环境体检 体检失败` (expanded), and the top-level alert offers `重试体检`.
+- `env-status` shows `region "yt-dlp"` and `region "ffmpeg"`, each with `已就绪` plus version and `路径：…`, `可更新` plus upgrade guidance, or `未检测到` plus an install hint. When `ffmpeg` is available without the `ass` (`libass`) filter, `环境体检` starts expanded as `需要留意 环境体检 缺少 libass，无法烧录字幕` (joined with `·` if tools are also outdated) and renders `如需烧录字幕，请安装支持 ass 滤镜（libass）的 ffmpeg。下载、翻译和无字幕导出不受影响。`. When Environment Check fails with no prior result, both tool regions are omitted, the `环境体检` toggle reads `待处理 环境体检 体检失败` (expanded), and the top-level alert offers `重试体检`.
 - `env-custom-path` uses a saved custom path instead of `PATH`. A bad custom path makes that tool `未检测到`.
 - `env-recheck` refreshes the status with `重新检测`, which sends `GET /api/environment-check?refresh=1` so the server asks GitHub again instead of reusing its cached latest yt-dlp release, and shows the `已重新检测` toast when the check result updates while still on settings (navigating away suppresses the toast; failure sets the top-level `环境体检失败` alert). Loading the app and saving settings send plain `GET /api/environment-check`.
 - `env-outdated` shows `可更新` with versions, the upgrade command and the note when a tool is outdated. Only reachable when the machine's own yt-dlp or ffmpeg is outdated.
@@ -13,7 +13,7 @@ The `环境体检` section on the settings page shows whether yt-dlp and ffmpeg 
 
 ## How to get to it (user POV)
 
-- Choose `设置`. The `环境体检` section is the first section. It is collapsed when both tools are fine and expanded when one is outdated or missing.
+- Choose `设置`. The `环境体检` section is the first section. It is collapsed when both tools are fine (including `libass`) and expanded when one is outdated, missing, or lacks `libass`.
 - Choose the `环境待配置` badge.
 - Choose `前往设置` in the workbench missing-dependency alert.
 
@@ -37,4 +37,4 @@ Preconditions:
 - In a mock run, yt-dlp reports the fake version `2099.01.01`, so `env-outdated` cannot be reached for yt-dlp. Drive this feature in a plain run.
 - The Environment Check runs when the app loads and when the user saves or rechecks. Changing `PATH` behind a running server shows nothing until `重新检测`.
 - `复制命令` appears only when a tool is missing or outdated, and it writes to the user's real clipboard. Headless clipboard access can fail and show `复制失败`. Report that result as the observed state, not as a pass.
-- The Environment Check runs only `--version` locally, plus a read-only GitHub lookup of the latest yt-dlp release (cached 6 hours, a failure cached 30 minutes, skipped while yt-dlp is missing). It never contacts YouTube. In a plain run, do not go further on the workbench, because `解析` needs a mock run.
+- The Environment Check runs only `--version` (and `ffmpeg -hide_banner -filters` to detect `libass`, reported as `ffmpeg.assFilter`) locally, plus a read-only GitHub lookup of the latest yt-dlp release (cached 6 hours, a failure cached 30 minutes, skipped while yt-dlp is missing). It never contacts YouTube. In a plain run, do not go further on the workbench, because `解析` needs a mock run.

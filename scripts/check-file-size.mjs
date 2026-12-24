@@ -4,6 +4,12 @@ import { fileURLToPath } from 'node:url';
 export const MAX_TOKENS = 5_000;
 export const BYTES_PER_TOKEN = 4;
 
+const IGNORED_SKILL_PATTERNS = [/^\.agents\/skills\//, /^\.claude\/skills\//, /^skills\//];
+
+export function isIgnoredSkillPath(filePath) {
+  return IGNORED_SKILL_PATTERNS.some((pattern) => pattern.test(filePath));
+}
+
 function git(cwd, args, input) {
   return execFileSync('git', args, { cwd, input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
@@ -44,7 +50,7 @@ function stagedSizes(cwd, paths) {
 }
 
 export function findOversizedStagedFiles({ cwd }) {
-  const candidates = stagedTextFiles(cwd);
+  const candidates = stagedTextFiles(cwd).filter((path) => !isIgnoredSkillPath(path));
   const generated = generatedFiles(cwd, candidates);
   const authored = candidates.filter((path) => !generated.has(path));
   const sizes = stagedSizes(cwd, authored);

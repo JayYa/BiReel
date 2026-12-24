@@ -15,6 +15,7 @@ An agent must never make the app talk to the real YouTube or DeepSeek. Everythin
 | ------------------------------------------------------------ | -------------------- | ------------------------------------------ | ---------------------------------------- |
 | App shell, settings, environment check                       | drive                | drive (yt-dlp shows the fake `2099.01.01`) | [features/](features/README.md)          |
 | Video inspect (`解析`), download jobs, cancel, retry, delete | **do not click**     | drive                                      | [video-jobs](features/video-jobs.md)     |
+| On-demand export (`烧录硬字幕`, `导出视频`), cancel, retry   | **do not click**     | drive                                      | [export](features/export.md)             |
 | DeepSeek key, `测试连通性`, bilingual translation            | **do not click**     | drive, with Base URL set to the mock first | [translation](features/translation.md)   |
 | `检测 Cookies`                                               | **do not click**     | drive                                      | [cookie-check](features/cookie-check.md) |
 | Companion extension sync, `打开扩展文件夹`                   | manual-only          | manual-only                                | —                                        |
@@ -23,9 +24,9 @@ What the mocks prove: the real UI, the real server routes, job ledger, download 
 
 Rules:
 
-- In a plain run, the table's **do not click** controls stay untouched. On `工作台` that means `button "解析"`, pressing Enter in `YouTube 视频链接`, `开始下载`, and every button in `region "任务列表"`. In settings it means `DeepSeek API Key`, `测试连通性`, and `检测 Cookies`.
-- In a mock run, set `DeepSeek Base URL` to the mock URL **before** typing a key or clicking `测试连通性`. The default Base URL is the real `https://api.deepseek.com`. Never set a custom yt-dlp path in a mock run. It would bypass the fake, and `doctor` fails when that happens.
-- Never substitute direct `/api/*` calls, the vitest fakes in `tests/helpers/`, or a UI-side fixture proxy for the mock run. The mocks sit behind the real server, so the UI and server code under test are the shipped ones.
+- In a plain run, leave the **do not click** controls untouched (`button "解析"`, Enter in `YouTube 视频链接`, `开始下载`, `region "任务列表"` buttons, `DeepSeek API Key`, `测试连通性`, `检测 Cookies`).
+- In a mock run, set `DeepSeek Base URL` to the mock URL **before** typing a key or clicking `测试连通性` (default is `https://api.deepseek.com`). Never set a custom yt-dlp path in a mock run (`doctor` fails).
+- Never substitute direct `/api/*` calls, vitest fakes in `tests/helpers/`, or a UI-side proxy; the mocks sit behind the real server.
 
 The headless browser blocks every host except `127.0.0.1` and `localhost` (`--host-resolver-rules`). Server-side calls are not blocked. Every Environment Check may ask GitHub for the latest yt-dlp release, a read-only metadata lookup.
 
@@ -61,7 +62,7 @@ What it does, in order:
 3. Starts `node dist/server/index.js --no-open` detached with `BIREEL_DATA_DIR=<scratch>/data`, `PORT=0` (a random free port), and `BIREEL_NO_OPEN=1`. Pass `--port N` to pin a port.
 4. The server is ready when all of these hold:
    - The log line `BiReel 本地服务已启动：http://127.0.0.1:<port>` appears.
-   - `/api/extension/identity` answers `{"app":"BiReel"}`.
+   - `/api/extension/identity` answers `{"app":"BiReel","protocol":1}`.
    - The browser page shows the `主导航` navigation.
 
    Startup also prints `environmentCheck.status` and whether yt-dlp and ffmpeg were found. Finding them only runs `--version` locally.
@@ -78,7 +79,7 @@ Isolation: any number of runs can coexist. Each has its own port, data dir, down
 
 `launch --mock-upstreams` adds two stand-ins to the run before the server starts. Both live in `scripts/fakes/` and log every call into the run's scratch dir:
 
-- **Fake yt-dlp** (`fakes/fake-yt-dlp.mjs`). Placed first on the server's `PATH` as `<scratch>/bin/yt-dlp(.exe)` (on Windows, a tiny launcher compiled per run from `fakes/YtDlpShim.cs` via `csc.exe`, since Node cannot spawn `.cmd` without a shell). `--version` prints `2099.01.01`, keeping Environment Check `已就绪`. Inspect returns title `BiReel 模拟视频 <id>` and an inline SVG thumbnail; download prints `[download] NN.N%` lines then writes a placeholder video and `.vtt`; cookie check prints an id. The 11-character video id picks the scenario:
+- **Fake yt-dlp** (`fakes/fake-yt-dlp.mjs`). Placed first on the server's `PATH` as `<scratch>/bin/yt-dlp(.exe)` (on Windows, a tiny launcher compiled per run from `fakes/YtDlpShim.cs` via `csc.exe`, since Node cannot spawn `.cmd` without a shell). `--version` prints `2099.01.01`, keeping Environment Check `已就绪`. Inspect returns title `BiReel 模拟视频 <id>` and an inline SVG thumbnail; download prints `[download] NN.N%` lines then writes a tiny real `.mp4` via `ffmpeg` (falling back to a placeholder if `ffmpeg` is absent) and a `.vtt`; cookie check prints an id. The 11-character video id picks the scenario:
 
   | Video id                                | Behavior                                                                   |
   | --------------------------------------- | -------------------------------------------------------------------------- |
@@ -87,6 +88,8 @@ Isolation: any number of runs can coexist. Each has its own port, data dir, down
   | `mocknosub01` (`mocknosub…`)            | no subtitles                                                               |
   | `mockslow001` (`mockslow…`)             | download takes 60 s (1.7 % per second), for progress and `取消` evidence   |
   | `mockinsp001` (`mockinsp…`)             | inspect takes 15 s, for `解析中` and inspection `取消` evidence            |
+  | `mockexpslow` (`mockexpslow…`)          | 15 s 720p video with English subtitle, for `导出中` progress and `取消`    |
+  | `mockbadmp41` (`mockbadmp4…`)           | unreadable placeholder `.mp4` with English subtitle, for `导出失败`        |
   | `mockbot0001` (`mockbot…`)              | inspect works; download fails at 40 % with YouTube's bot-check error       |
   | `mockpriv001` (`mockpriv…`)             | inspect fails with `Private video`                                         |
 
@@ -140,15 +143,15 @@ Matching rules:
 - `wait` polls the ARIA tree with a 10-second default timeout. Use it instead of `sleep`.
 - `network --url` is a plain substring filter. Pass `--url` and `goto [path]` without a leading slash (for example `--url api/environment-check`) to avoid Git Bash path rewriting on Windows. Add `--wait` (after `network --clear` and clicking a trigger) to poll until at least one matching response arrives before returning.
 
-Stable handles in this app (all Chinese UI, `zh-CN`):
+Stable handles (Chinese UI, `zh-CN`):
 
-- Shell: `navigation "主导航"` with buttons `工作台` and `设置`. The Environment Check badge is a button in every state: `环境就绪`, `翻译未配置` (tools found but no DeepSeek key, which is the usual baseline here), `工具可更新` (an Outdated Tool: a yt-dlp behind its latest GitHub release or, when GitHub is unreachable, dated more than 60 days ago, or an ffmpeg below 5.0; wins over `翻译未配置`, so it is the baseline instead whenever the local yt-dlp or ffmpeg is outdated), or `环境待配置` (a tool is missing; wins over everything). While loading it reads plain text `体检中…`; if the Environment Check fails with no prior result it reads plain text `体检失败` (not a button) and a separate `role="alert"` (`环境体检失败：…`) appears with `button "重试体检"`. Clicking the badge button opens settings. Focusing it (Tab from `设置`) opens `region "环境检查详情"`.
-- Workbench: a visually hidden `heading "工作台"`, `region "解析链接"` with `textbox "YouTube 视频链接"` and `button "解析"`, and `region "任务列表"`. Inside `任务列表`, each `inspected` job renders as `region "视频解析预览"` (multiple can coexist), each `queued_inspection`/`inspecting`/`inspection_failed` job renders as `article "<videoId>"`, and each download/translation/completed job renders as `article "任务 <title>"`.
-- Settings: a visually hidden `heading "设置"`, then four collapsible sections, each a region: `环境体检`, `下载与数据目录`, `DeepSeek 翻译配置`, and `YouTube Cookie Source`. **A collapsed section's controls are absent from the ARIA tree.** Each section's toggle is a button named `<state> <title> <summary>`, for example `通过 环境体检 yt-dlp … · ffmpeg …`, where `<state>` is `通过`, `需要留意`, `待处理`, `可选` or `检测中`. Expand a section with `$B click --role button --name-contains <title> --within "region:<title>"`. On a fresh page, a section is open only when its state is `需要留意` or `待处理`. In a baseline run that is only `DeepSeek 翻译配置`. Inside the sections: `button "保存设置"` and the toast `listitem "设置已保存"`; textboxes `默认下载路径`, `自定义 yt-dlp 路径（可选）`, `自定义 ffmpeg 路径（可选）`, `DeepSeek API Key`, and, after `高级选项（Base URL 与模型名称）`, `DeepSeek Base URL` and `模型名称`; `button "重新检测"`, `region "yt-dlp"`, `region "ffmpeg"`; and `radiogroup "YouTube Cookie Source 模式"` with radios `不使用`, `扩展同步（推荐）`, and `从 Firefox 读取`, plus `button "检测 Cookies"`.
+- Shell: `navigation "主导航"` (`工作台`, `设置`), and the Environment Check badge button (`环境就绪`, `翻译未配置`, `工具可更新`, `环境待配置`; appends ` · 缺少 libass` or becomes `缺少 libass` when `ffmpeg` lacks `libass`). Loading shows plain text `体检中…`; failure with no prior result shows plain text `体检失败` plus `role="alert"` (`环境体检失败：…`) with `button "重试体检"`. Clicking the badge opens settings; focusing it opens `region "环境检查详情"`. See [app-shell](features/app-shell.md).
+- Workbench: hidden `heading "工作台"`, `region "解析链接"` (`textbox "YouTube 视频链接"`, `button "解析"`), and `region "任务列表"` (`region "视频解析预览"` for `inspected`, `article "<videoId>"` for queued/inspecting/failed inspection, `article "任务 <title>"` for download/translation/export/completed jobs). See [video-jobs](features/video-jobs.md) and [export](features/export.md).
+- Settings: hidden `heading "设置"`, four collapsible regions (`环境体检`, `下载与数据目录`, `DeepSeek 翻译配置`, `YouTube Cookie Source`). Collapsed controls are absent from the ARIA tree; expand with `$B click --role button --name-contains <title> --within "region:<title>"`. Fresh pages open only `需要留意`/`待处理` sections. See [settings](features/settings.md), [environment-check](features/environment-check.md), [translation](features/translation.md), and [cookie-check](features/cookie-check.md).
 
 The feature map in [`features/README.md`](features/README.md) has the full per-feature recipes. Read its index before driving.
 
-In every run, never click `选择文件夹`, `打开所在文件夹`, or `打开扩展文件夹`. They open a native dialog or Explorer on the user's real desktop, not in the sandbox. Pass multi-word names quoted (`--name "检测 Cookies"`).
+In every run, never click `选择文件夹`, `打开所在文件夹`, `打开文件夹`, or `打开扩展文件夹`. They open a native dialog or Explorer on the user's real desktop, not in the sandbox. Pass multi-word names quoted (`--name "检测 Cookies"`).
 
 ## Evidence
 
@@ -182,6 +185,6 @@ Cleanup closes the browser through CDP `Browser.close`. Then it kills the browse
 
 ## Known environment facts
 
-- yt-dlp and ffmpeg are resolved from `PATH` or from custom paths in settings. In a plain run only their `--version` output is used. In a mock run the fake yt-dlp handles every yt-dlp call, while the real ffmpeg is only probed with `--version`, because the fake writes the merged file itself. If either tool is missing, the badge reads `环境待配置`.
+- yt-dlp and ffmpeg are resolved from `PATH` or from custom paths in settings. In a plain run only `--version` (and `ffmpeg -hide_banner -filters` for `libass`) is used. In a mock run the fake yt-dlp handles every yt-dlp call, while the real `ffmpeg` is used both for environment probing and for on-demand export (`烧录硬字幕` / `导出视频`). If either tool is missing, the badge reads `环境待配置`.
 - Edge may open an `edge://` sync page target in the background. The helper ignores `edge://` and `chrome://` targets and pins the app page.
 - In a Windows sandbox, run `launch`, `browser`, and `cleanup` inside one command or Node script (`try`/`finally` calling `cleanup`). Headless Edge/Chrome also exits in a restricted Windows sandbox; if `doctor` fails on browser pid/CDP right after `launch`, run outside the sandbox.

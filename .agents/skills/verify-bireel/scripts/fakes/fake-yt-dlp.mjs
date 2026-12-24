@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -35,6 +36,8 @@ const SCENARIOS = [
   },
   { prefix: 'mockslow', steps: 60, stepMs: 1000 },
   { prefix: 'mockinsp', inspectDelayMs: 15000 },
+  { prefix: 'mockbadmp4', subs: { en: 'manual' }, badMp4: true },
+  { prefix: 'mockexpslow', subs: { en: 'manual' }, videoDuration: 15, videoSize: '1280x720' },
   { prefix: 'mockzh', subs: { 'zh-Hans': 'manual' } },
   { prefix: 'mocknosub', subs: {} },
   { prefix: '', subs: { en: 'manual', ja: 'auto' } },
@@ -108,6 +111,49 @@ function log(entry) {
   if (file) appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 }
 
+function writeFakeVideo(filePath, scenario) {
+  if (scenario.badMp4) {
+    writeFileSync(filePath, 'BIREEL-VERIFY-FAKE-VIDEO\n');
+    return;
+  }
+  const duration = String(scenario.videoDuration ?? 2);
+  const size = scenario.videoSize ?? '320x180';
+  try {
+    execFileSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        `color=c=black:s=${size}:d=${duration}:r=15`,
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=48000:cl=stereo',
+        '-t',
+        duration,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        '-y',
+        filePath,
+      ],
+      { stdio: 'ignore', windowsHide: true },
+    );
+  } catch {
+    writeFileSync(filePath, 'BIREEL-VERIFY-FAKE-VIDEO\n');
+  }
+}
+
 async function download() {
   const infoPath = value('--load-info-json');
   const id = infoPath ? JSON.parse(readFileSync(infoPath, 'utf8')).id : videoIdOf(positional[0]);
@@ -131,7 +177,7 @@ async function download() {
     );
     await sleep(stepMs);
   }
-  writeFileSync(`${base}.${ext}`, 'BIREEL-VERIFY-FAKE-VIDEO\n');
+  writeFakeVideo(`${base}.${ext}`, s);
   if (has('--write-subs') || has('--write-auto-subs')) {
     const lang = value('--sub-langs');
     writeFileSync(`${base}.${lang}.vtt`, vtt(lang));

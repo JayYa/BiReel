@@ -136,7 +136,7 @@ const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   retryInspection: '重试解析',
   retryDownload: '重试下载',
   retryTranslation: '仅重试翻译',
-  openVideoFolder: '打开所在文件夹',
+  openVideoFolder: '打开文件夹',
   delete: '删除',
 };
 
@@ -383,7 +383,7 @@ export function projectJobItem(
       exportCommand && { ...exportCommand, label: job.subtitleTrack ? '重试烧录' : '重试导出' },
       downloadFailed ? null : cmdFrom('retryDownload', offered.retryDownload, true),
       translationFailed ? null : cmdFrom('retryTranslation', offered.retryTranslation, true),
-      folder && job.status === 'export_failed' ? { ...folder, label: '打开文件夹' } : folder,
+      folder,
       deleteCmd,
     ]),
   };

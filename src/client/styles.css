@@ -253,9 +253,6 @@ body {
   padding-bottom: 0;
 }
 @media (width >= 56rem) {
-  .brand {
-    line-height: 1.2;
-  }
   .app[data-tab='workbench'] .page {
     padding-top: calc(var(--rail-top) + 4px);
   }

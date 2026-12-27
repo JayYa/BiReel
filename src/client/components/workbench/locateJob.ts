@@ -1,5 +1,7 @@
+export const jobElementId = (id: string): string => `job-${id}`;
+
 export function locateJob(id: string) {
-  const row = document.getElementById('job-' + id);
+  const row = document.getElementById(jobElementId(id));
   if (!row) return;
   row.focus({ preventScroll: true });
   row.scrollIntoView?.({

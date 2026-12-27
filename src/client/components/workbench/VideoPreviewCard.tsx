@@ -8,6 +8,7 @@ import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import { previewStartDownload } from '../../../shared/jobLifecycle.js';
 import { ButtonIcon } from '../ButtonIcon.js';
+import { jobElementId } from './locateJob.js';
 
 const NO_SUBTITLE_VALUE = 'none';
 function formatQualityOptionLabel(quality: VideoQuality): string {
@@ -82,7 +83,7 @@ export function VideoPreviewCard({
   const autoTracks = video.subtitleTracks.filter((track) => track.origin === 'auto');
 
   return (
-    <section id={`job-${jobId}`} tabIndex={-1} aria-label="视频解析预览" className="choice">
+    <section id={jobElementId(jobId)} tabIndex={-1} aria-label="视频解析预览" className="choice">
       {video.thumbnailUrl && !thumbnailFailed ? (
         <img
           src={video.thumbnailUrl}

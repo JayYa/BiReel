@@ -32,9 +32,9 @@ export function JobList({ setupNeeded, onNavigateSettings }: JobListProps) {
     view: projectJobItem(job, translationConfigured, jobCommandErrors[job.id]),
   }));
   const active = jobs.filter(isActiveJob);
-  const failed = jobs.filter((job) => job.status.endsWith('_failed'));
+  const failed = items.filter(({ view }) => view.layout !== 'preview' && view.tone === 'failed');
   const firstActive = active[0];
-  const firstFailed = failed[0];
+  const firstFailed = failed[0]?.job;
   const previous = useRef<Map<string, Job['status']> | null>(null);
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => {

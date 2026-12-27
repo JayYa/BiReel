@@ -30,14 +30,16 @@ export function CookieSourceSection() {
   return (
     <div className="check-content">
       {showCookieMigrationNotice && (
-        <div role="note" aria-label="YouTube 登录来源（Cookie） 已迁移">
+        <div role="note" aria-label="YouTube 登录来源（Cookie）已迁移">
           <Info />
-          <span>已停用 cookies.txt 和 Chromium 直接读取，登录来源已重置为「不使用」。可改用「扩展同步」。</span>
+          <span>
+            已停用 cookies.txt 和 Chromium 直接读取，YouTube 登录来源（Cookie）已重置为「不使用」。可改用「扩展同步」。
+          </span>
         </div>
       )}
 
       <RadioGroup
-        aria-label="YouTube 登录来源（Cookie） 模式"
+        aria-label="YouTube 登录来源（Cookie）模式"
         value={cookieMode}
         onValueChange={(mode) => {
           if (mode) draft.setCookieMode(mode);
@@ -57,7 +59,7 @@ export function CookieSourceSection() {
           <ButtonIcon icon={ShieldCheck} />
           检测 Cookies
         </Button>
-        {cookieMode !== 'none' && <p className="muted">所有解析和下载都会使用此登录信息。</p>}
+        {cookieMode !== 'none' && <p className="muted">所有解析和下载都会使用此 YouTube 登录来源（Cookie）。</p>}
       </div>
 
       {cookieMode === 'extension' && (

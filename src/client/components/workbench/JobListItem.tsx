@@ -19,6 +19,7 @@ import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import { useAppStore, type ExecutableJobCommand } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 import type { JobItemView } from './jobDisplay.js';
+import { jobElementId } from './locateJob.js';
 import { useStateTransitionMotion } from './motion.js';
 
 export interface JobListItemProps {
@@ -53,7 +54,7 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
   if (view.layout === 'inspection') {
     const { tone } = view;
     return (
-      <article id={`job-${jobId}`} tabIndex={-1} aria-label={view.title} className="job" data-tone={tone}>
+      <article id={jobElementId(jobId)} tabIndex={-1} aria-label={view.title} className="job" data-tone={tone}>
         <JobThumbnail src={null} />
         <div className="job-body">
           <div className="job-head">
@@ -79,7 +80,7 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
   const completed = view.layout === 'completed';
   return (
     <article
-      id={`job-${jobId}`}
+      id={jobElementId(jobId)}
       tabIndex={-1}
       aria-label={`任务 ${view.title}`}
       className="job"
@@ -201,12 +202,12 @@ function ExecutableJobCommandButton({
     <Button
       data-variant={secondary ? 'ghost' : undefined}
       aria-label={folder && !completed ? command.label : undefined}
-      title={folder ? command.label : undefined}
+      title={folder && !completed ? command.label : undefined}
       disabled={command.disabled}
       onClick={() => onRun(command.kind)}
     >
       <ButtonIcon icon={COMMAND_ICON[command.kind]} />
-      {folder ? completed && '打开文件夹' : command.label}
+      {folder ? completed && command.label : command.label}
     </Button>
   );
 }

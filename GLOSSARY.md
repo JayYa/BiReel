@@ -82,9 +82,9 @@ _Avoid_: Output path, download dir, task folder
 
 ### Authentication
 
-**Cookie Source**:
+**Cookie Source**（UI 称「YouTube 登录来源（Cookie）」）:
 Optional YouTube authentication state used to inspect and download a **Source Video**: none, **Synced Cookies** from the **Companion Extension**, or a local Firefox profile.
-_Avoid_: Auth token, session, login config, uploaded cookies.txt
+_Avoid_: Auth token, session, login config, uploaded cookies.txt, 登录信息
 
 **Companion Extension**:
 BiReel's own Chromium browser extension that carries the user's existing YouTube login from their everyday browser to BiReel.

@@ -16,7 +16,7 @@ import { createSettingsDraftController, type SettingsDraft, type SettingsDraftSn
 
 type RecheckOutcome = 'applied' | 'failed' | 'superseded';
 
-export type InspectionSubmissionOutcome = { ok: true; job: Job; reused?: boolean } | { ok: false; error: ErrorNotice };
+export type InspectionSubmissionOutcome = { ok: true; job: Job; reused: boolean } | { ok: false; error: ErrorNotice };
 
 export type InspectionSubmission =
   | { kind: 'not_ready' }
@@ -258,7 +258,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       }
       const job = await api.createJob({ url });
       applyJobInput({ type: 'job', job });
-      return { ok: true, job };
+      return { ok: true, job, reused: false };
     } catch (err) {
       return { ok: false, error: errorNotice(err, '创建解析任务失败') };
     }

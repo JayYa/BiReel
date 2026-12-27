@@ -28,7 +28,7 @@ export function cookieSourceProfile(cookieSource: CookieSource): CookieSourcePro
     case 'none':
       return {
         args: () => [],
-        loginHint: '请前往「设置」页将 Cookie Source 设为「扩展同步」并完成同步后重试。',
+        loginHint: '请前往「设置」页将「YouTube 登录来源（Cookie）」设为「扩展同步」并完成同步后重试。',
         cookieTestSuccessMessage: '当前未使用 Cookies，已验证可直接访问 YouTube。',
         browserLabel: undefined,
       };

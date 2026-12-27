@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CommandRunner, HostPlatform } from '../../src/server/hostPlatform.js';
 import {
   isApiErrorResponse,
@@ -62,12 +62,6 @@ function post(url: string, body?: unknown) {
 
 describe('Tool Update', () => {
   const { harnesses } = trackLifecycleResources();
-
-  afterEach(async () => {
-    while (harnesses.length > 0) {
-      await harnesses.pop()?.cleanup();
-    }
-  });
 
   async function setupOutdatedToolApp(
     options: {

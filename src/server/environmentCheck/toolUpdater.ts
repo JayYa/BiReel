@@ -123,6 +123,10 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
           );
         }
 
+        if (await hasActiveToolStage()) {
+          throw new ToolUpdateBusyError('当前有解析、下载或导出任务正在运行，请等待完成后再更新工具。');
+        }
+
         const snapshot: ToolUpdateSnapshot = {
           id: crypto.randomUUID(),
           tool: rawTool,

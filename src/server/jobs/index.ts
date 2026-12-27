@@ -48,7 +48,7 @@ export interface CreateJobsOptions {
   openFolder: DesktopShell['openFolder'];
   createDeepSeekPort: (config: DeepSeekConfig) => DeepSeekPort;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
-  isToolUpdateRunning?: () => boolean;
+  isToolUpdateRunning: () => boolean;
 }
 
 class ToolUpdateInProgressError extends CodedError<'TOOL_UPDATE_IN_PROGRESS'> {
@@ -100,7 +100,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
   } = options;
 
   const ensureNoToolUpdate = () => {
-    if (isToolUpdateRunning?.()) {
+    if (isToolUpdateRunning()) {
       throw new ToolUpdateInProgressError();
     }
   };
@@ -183,8 +183,11 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     jobId: string,
     gather: (job: Job) => Promise<GatheredTransition>,
     enqueue: (id: string) => void,
+    options: { requiresTools?: boolean } = {},
   ): Promise<Job> {
+    if (options.requiresTools) ensureNoToolUpdate();
     const transition = await gather(await requireJob(jobId));
+    if (options.requiresTools) ensureNoToolUpdate();
     const job = appliedJob(await jobLedger.transition(jobId, transition));
     enqueue(job.id);
     return job;
@@ -258,8 +261,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         }
       }
     },
-    startDownload(jobId, input) {
-      ensureNoToolUpdate();
+    async startDownload(jobId, input) {
       return submit(
         jobId,
         (job) => {
@@ -268,6 +270,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
           return preconditions.startDownload(job, validateStartDownload(inspected.video, input));
         },
         (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: true }),
+        { requiresTools: true },
       );
     },
     async retryInspectionJob(jobId) {
@@ -276,20 +279,20 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       inspectionStage.enqueue(job.id);
       return job;
     },
-    retryDownloadJob: (jobId) => {
-      ensureNoToolUpdate();
+    async retryDownloadJob(jobId) {
       return submit(
         jobId,
         (job) => preconditions.retryDownload(job),
         (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: false }),
+        { requiresTools: true },
       );
     },
     async exportJob(jobId, revision) {
-      ensureNoToolUpdate();
       return submit(
         jobId,
         (job) => preconditions.exportJob(job, revision),
         (id) => exportStage.enqueue(id),
+        { requiresTools: true },
       );
     },
     retryTranslationJob: (jobId) =>

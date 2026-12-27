@@ -117,6 +117,7 @@ describe('Jobs module', () => {
       ytDlp,
       videoFolders: createVideoFolders({ host: hostPlatform, dataDir }),
       openFolder: async () => {},
+      isToolUpdateRunning: () => false,
       createDeepSeekPort: (dsConfig) => {
         seenDeepSeekConfigs.push(dsConfig);
         return deepSeek;

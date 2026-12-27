@@ -213,6 +213,22 @@ describe('Environment Check', () => {
       },
       {
         platform: 'win32',
+        tool: 'ytDlp',
+        binaryPath: 'C:\\Users\\me\\miniconda3\\envs\\media\\Scripts\\yt-dlp.exe',
+        kind: 'unknown',
+        canAutoUpdate: false,
+        upgradeCommand: 'yt-dlp -U',
+      },
+      {
+        platform: 'win32',
+        tool: 'ytDlp',
+        binaryPath: 'D:\\Tools\\Scripts\\yt-dlp.exe',
+        kind: 'unknown',
+        canAutoUpdate: false,
+        upgradeCommand: 'yt-dlp -U',
+      },
+      {
+        platform: 'win32',
         tool: 'ffmpeg',
         binaryPath: 'D:\\Tools\\ffmpeg.exe',
         kind: 'unknown',

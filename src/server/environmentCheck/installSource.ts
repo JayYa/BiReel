@@ -18,6 +18,15 @@ export interface ToolInstallPlan {
 }
 
 const SAFE_PACKAGE_ID = /^[a-zA-Z0-9._@+-]+$/;
+const CONDA_PATH_RE = /\/(?:mini|ana)?conda\d*\/|\/(?:mamba|mini)forge\d*\//i;
+
+async function isCondaEnv(envRoot: string): Promise<boolean> {
+  try {
+    return (await fs.stat(path.join(envRoot, 'conda-meta'))).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 async function safeRealpath(filePath: string): Promise<string> {
   try {
@@ -161,8 +170,7 @@ async function detectWindowsPlan(
   const lowerPaths = candidates.map(normalizeWin);
 
   if (lowerPaths.some((p) => p.includes('/microsoft/winget/'))) {
-    const extracted = extractWinGetPackageId(realPath) ?? extractWinGetPackageId(resolvedPath);
-    const packageId = extracted ?? (binary === 'yt-dlp' ? 'yt-dlp.yt-dlp' : null);
+    const packageId = extractWinGetPackageId(realPath) ?? extractWinGetPackageId(resolvedPath);
     if (packageId) {
       return autoUpdatablePlan({ kind: 'winget', label: 'WinGet' }, `winget upgrade --id ${packageId} --exact`, {
         command: 'winget',
@@ -182,7 +190,7 @@ async function detectWindowsPlan(
       canAutoUpdate: false,
       upgradeCommand: null,
       upgradeInstruction: '使用 WinGet 升级对应软件包',
-      upgradeNote: '检测到 WinGet 安装，但未能确定软件包 ID，请在终端运行 winget list ffmpeg 确认后升级。',
+      upgradeNote: `检测到 WinGet 安装，但未能确定软件包 ID，请在终端运行 winget list ${binary} 确认后升级。`,
       exec: null,
     };
   }
@@ -209,18 +217,24 @@ async function detectWindowsPlan(
 
   if (binary === 'yt-dlp') {
     for (const candidate of candidates) {
-      if (normalizeWin(candidate).endsWith('/scripts/yt-dlp.exe')) {
-        const scriptsDir = path.win32.dirname(candidate);
-        const siblingPython = path.win32.join(scriptsDir, 'python.exe');
-        const parentPython = path.win32.join(path.win32.dirname(scriptsDir), 'python.exe');
-        let pythonExe: string;
-        if (await fileExists(siblingPython)) {
-          pythonExe = siblingPython;
-        } else if (await fileExists(parentPython)) {
-          pythonExe = parentPython;
-        } else {
-          pythonExe = /\/\.?venv\//i.test(normalizeWin(candidate)) ? siblingPython : parentPython;
-        }
+      const lower = normalizeWin(candidate);
+      if (!lower.endsWith('/scripts/yt-dlp.exe') || CONDA_PATH_RE.test(lower)) continue;
+      const scriptsDir = path.win32.dirname(candidate);
+      const envRoot = path.win32.dirname(scriptsDir);
+      if (await isCondaEnv(envRoot)) continue;
+      const siblingPython = path.win32.join(scriptsDir, 'python.exe');
+      const parentPython = path.win32.join(envRoot, 'python.exe');
+      let pythonExe: string | null = null;
+      if (await fileExists(siblingPython)) {
+        pythonExe = siblingPython;
+      } else if (await fileExists(parentPython)) {
+        pythonExe = parentPython;
+      } else if (/\/\.?venv\//i.test(lower)) {
+        pythonExe = siblingPython;
+      } else if (/\/python\d+\/scripts\//i.test(lower)) {
+        pythonExe = parentPython;
+      }
+      if (pythonExe) {
         return autoUpdatablePlan({ kind: 'pip', label: 'pip' }, `"${pythonExe}" -m pip install -U "yt-dlp[default]"`, {
           command: pythonExe,
           args: ['-m', 'pip', 'install', '-U', 'yt-dlp[default]'],
@@ -281,6 +295,7 @@ async function detectPosixPlan(
 
   if (binary === 'yt-dlp') {
     for (const candidate of posixPaths) {
+      if (CONDA_PATH_RE.test(candidate)) continue;
       const dir = path.posix.dirname(candidate);
       const isSystemBin =
         dir === '/usr/bin' ||
@@ -289,6 +304,7 @@ async function detectPosixPlan(
         dir === '/snap/bin' ||
         dir === '/opt/local/bin';
       if (isSystemBin || path.posix.basename(dir) !== 'bin') continue;
+      if (await isCondaEnv(path.posix.dirname(dir))) continue;
       const py3 = path.posix.join(dir, 'python3');
       const py = path.posix.join(dir, 'python');
       let pythonBin: string | null = null;

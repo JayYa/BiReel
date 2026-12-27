@@ -59,15 +59,32 @@ const UPDATE_STATUS_TEXT: Record<ToolUpdateSnapshot['status'], string> = {
   cancelled: '已取消更新',
 };
 
-function ToolUpdatePanel({ update }: { update: ToolUpdateSnapshot }) {
+function ToolUpdatePanel({
+  update,
+  onCancelUpdate,
+}: {
+  update: ToolUpdateSnapshot;
+  onCancelUpdate: () => Promise<void>;
+}) {
   return (
-    <div className="stack-tight tool-update-panel">
-      <p>
-        {update.status === 'succeeded' && <CheckCircle2 aria-hidden="true" />} {UPDATE_STATUS_TEXT[update.status]}
-        {update.errorMessage ? `：${update.errorMessage}` : ''}
-      </p>
+    <div className="stack-tight">
+      <div className="row">
+        <p>
+          {update.status === 'succeeded' && <CheckCircle2 aria-hidden="true" />} {UPDATE_STATUS_TEXT[update.status]}
+          {update.errorMessage ? `：${update.errorMessage}` : ''}
+        </p>
+        {update.status === 'running' && (
+          <Button onClick={onCancelUpdate}>
+            <ButtonIcon icon={Square} />
+            取消更新
+          </Button>
+        )}
+      </div>
       {update.output && (
-        <Collapsible defaultOpen={update.status === 'failed'}>
+        <Collapsible
+          key={`${update.id}:${update.status === 'failed' ? 'failed' : 'other'}`}
+          defaultOpen={update.status === 'failed'}
+        >
           <CollapsibleTrigger>
             查看更新输出
             <ChevronDown aria-hidden="true" />
@@ -144,13 +161,18 @@ function BinaryStatusRow({
           ownUpdate={ownUpdate}
           anyUpdateRunning={anyUpdateRunning}
           onStartUpdate={onStartUpdate}
-          onCancelUpdate={onCancelUpdate}
         />
       )}
 
-      {ownUpdate && <ToolUpdatePanel update={ownUpdate} />}
+      {ownUpdate && <ToolUpdatePanel update={ownUpdate} onCancelUpdate={onCancelUpdate} />}
     </section>
   );
+}
+
+function upgradeLeadText(data: ToolCheck): string {
+  if (data.canAutoUpdate) return '可直接点击下方按钮更新，或在终端运行以下命令：';
+  if (data.upgradeCommand) return data.installSource?.kind === 'unknown' ? '' : '在终端运行以下命令升级：';
+  return data.upgradeInstruction ? `可${data.upgradeInstruction}。` : '';
 }
 
 function UpgradeGuidance({
@@ -159,14 +181,12 @@ function UpgradeGuidance({
   ownUpdate,
   anyUpdateRunning,
   onStartUpdate,
-  onCancelUpdate,
 }: {
   name: ManagedBinaryName;
   data: ToolCheck;
   ownUpdate: ToolUpdateSnapshot | null;
   anyUpdateRunning: boolean;
   onStartUpdate: () => Promise<void>;
-  onCancelUpdate: () => Promise<void>;
 }) {
   const versions = outdatedVersionsText(data.version, data.versionBaseline);
   const isThisRunning = ownUpdate?.status === 'running';
@@ -177,30 +197,14 @@ function UpgradeGuidance({
     <div className="stack-tight">
       <p>
         {versions}
-        {sourceLabel}。
-        {data.canAutoUpdate
-          ? '可直接点击下方按钮更新，或在终端运行以下命令：'
-          : data.upgradeCommand
-            ? data.installSource?.kind === 'unknown'
-              ? ''
-              : '在终端运行以下命令升级：'
-            : data.upgradeInstruction
-              ? `可${data.upgradeInstruction}。`
-              : ''}
+        {sourceLabel}。{upgradeLeadText(data)}
       </p>
-      {data.canAutoUpdate && (
+      {data.canAutoUpdate && !isThisRunning && (
         <div className="row">
-          {isThisRunning ? (
-            <Button onClick={onCancelUpdate}>
-              <ButtonIcon icon={Square} />
-              取消更新
-            </Button>
-          ) : (
-            <Button onClick={onStartUpdate} disabled={anyUpdateRunning}>
-              <ButtonIcon icon={ArrowUpCircle} />
-              立即更新 {name}
-            </Button>
-          )}
+          <Button onClick={onStartUpdate} disabled={anyUpdateRunning}>
+            <ButtonIcon icon={ArrowUpCircle} />
+            立即更新 {name}
+          </Button>
         </div>
       )}
       {data.upgradeCommand && <InstallCommandBox command={data.upgradeCommand} />}

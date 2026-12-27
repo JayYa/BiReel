@@ -694,3 +694,11 @@ body {
 .job[data-compact] .job-actions [data-variant='ghost'] {
   color: var(--ui-muted-foreground);
 }
+.tool-update-output {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--bireel-field);
+  font-family: var(--ui-font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}

@@ -150,6 +150,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let checkRevision = 0;
   let retryCheckUncached = false;
   let lastRecheckedUpdateId: string | null = null;
+  let initialUpdateId: string | null = null;
 
   const saveSettings = (patch: SettingsUpdateInput): Promise<PublicSettings> => {
     const write = async () => {
@@ -239,12 +240,17 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   const applyToolUpdate = (update: ToolUpdateSnapshot | null) => {
     if (disposed) return;
     const prev = snapshot.toolUpdate;
+    if (update && prev && prev.id === update.id) {
+      if (prev.status !== 'running' && update.status === 'running') return;
+      if (prev.status === 'running' && update.status === 'running' && update.output.length < prev.output.length) {
+        return;
+      }
+    }
     publish({ toolUpdate: update, ...(update ? { toolUpdateError: null } : {}) });
     if (
       update &&
       update.status === 'succeeded' &&
-      prev?.id === update.id &&
-      prev.status === 'running' &&
+      update.id !== initialUpdateId &&
       lastRecheckedUpdateId !== update.id
     ) {
       lastRecheckedUpdateId = update.id;
@@ -269,6 +275,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       .fetchToolUpdate()
       .then((res) => {
         if (!disposed && snapshot.toolUpdate === null && res.update !== null) {
+          if (res.update.status === 'succeeded') initialUpdateId = res.update.id;
           publish({ toolUpdate: res.update });
         }
       })

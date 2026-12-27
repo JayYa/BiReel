@@ -1,8 +1,8 @@
 import type { BiReelApiClient } from '../../src/client/api.js';
 import type {
+  AppSseEvent,
   EnvironmentCheckResult,
   Job,
-  JobSseEvent,
   JobStatus,
   PublicSettings,
   SourceVideo,
@@ -50,6 +50,9 @@ export const FAKE_EVENTS_URL = 'http://bireel.test/api/events';
 export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
   const gates: GatedApi = {
     fetchEnvironmentCheck: gated(),
+    fetchToolUpdate: gated(),
+    startToolUpdate: gated(),
+    cancelToolUpdate: gated(),
     fetchSettings: gated(),
     updateSettings: gated(),
     pickFolder: gated(),
@@ -71,6 +74,9 @@ export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
   };
   const client: BiReelApiClient = {
     fetchEnvironmentCheck: gates.fetchEnvironmentCheck.fn,
+    fetchToolUpdate: gates.fetchToolUpdate.fn,
+    startToolUpdate: gates.startToolUpdate.fn,
+    cancelToolUpdate: gates.cancelToolUpdate.fn,
     fetchSettings: gates.fetchSettings.fn,
     updateSettings: gates.updateSettings.fn,
     pickFolder: gates.pickFolder.fn,
@@ -95,15 +101,15 @@ export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
 }
 
 export interface FakeJobEvents {
-  subscribe: (eventsUrl: string, onEvent: (event: JobSseEvent) => void) => () => void;
-  emit: (event: JobSseEvent) => void;
+  subscribe: (eventsUrl: string, onEvent: (event: AppSseEvent) => void) => () => void;
+  emit: (event: AppSseEvent) => void;
   subscribedUrls: string[];
   isOpen: () => boolean;
 }
 
 export function createFakeJobEvents(): FakeJobEvents {
   const subscribedUrls: string[] = [];
-  let listener: ((event: JobSseEvent) => void) | null = null;
+  let listener: ((event: AppSseEvent) => void) | null = null;
   return {
     subscribedUrls,
     subscribe: (eventsUrl, onEvent) => {
@@ -143,11 +149,13 @@ function makeToolCheck(version: string): ToolCheck {
     version,
     resolvedPath: '/usr/bin/tool',
     customPath: '',
+    installSource: { kind: 'system', label: '系统包管理器' },
     installCommand: null,
     installInstruction: '',
     installHint: '',
     outdated: false,
     versionBaseline: null,
+    canAutoUpdate: false,
     upgradeCommand: null,
     upgradeInstruction: '',
     upgradeNote: '',

@@ -6,9 +6,11 @@ import type {
   DeleteJobResponse,
   DownloadSelection,
   Job,
+  JobStatus,
   JobsListResponse,
   SourceVideo,
 } from '../../shared/types.js';
+import { CodedError } from '../codedError.js';
 import { isRecord } from '../../shared/guards.js';
 import {
   coordinateVideoFolders,
@@ -46,7 +48,23 @@ export interface CreateJobsOptions {
   openFolder: DesktopShell['openFolder'];
   createDeepSeekPort: (config: DeepSeekConfig) => DeepSeekPort;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
+  isToolUpdateRunning: () => boolean;
 }
+
+class ToolUpdateInProgressError extends CodedError<'TOOL_UPDATE_IN_PROGRESS'> {
+  constructor() {
+    super('TOOL_UPDATE_IN_PROGRESS', '工具正在更新中，请等待更新完成后再启动任务。');
+  }
+}
+
+const ACTIVE_TOOL_STAGE_STATUSES = new Set<JobStatus>([
+  'queued_inspection',
+  'inspecting',
+  'queued_download',
+  'downloading',
+  'queued_export',
+  'exporting',
+]);
 
 export type CancelJobResult = { kind: 'cancelled'; job: Job } | { kind: 'removed' };
 
@@ -63,6 +81,7 @@ export interface Jobs {
   retryTranslationJob(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<string>;
+  hasActiveToolStage(): Promise<boolean>;
   attachSseClient(res: Response): Promise<void>;
   flush(): Promise<void>;
   shutdown(): Promise<void>;
@@ -76,8 +95,15 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     openFolder,
     createDeepSeekPort,
     loadSubtitleFonts,
+    isToolUpdateRunning,
     hostPlatform: { clock },
   } = options;
+
+  const ensureNoToolUpdate = () => {
+    if (isToolUpdateRunning()) {
+      throw new ToolUpdateInProgressError();
+    }
+  };
   const jobLedger = new JobLedger(
     options.dataDir,
     clock,
@@ -157,8 +183,11 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     jobId: string,
     gather: (job: Job) => Promise<GatheredTransition>,
     enqueue: (id: string) => void,
+    options: { requiresTools?: boolean } = {},
   ): Promise<Job> {
+    if (options.requiresTools) ensureNoToolUpdate();
     const transition = await gather(await requireJob(jobId));
+    if (options.requiresTools) ensureNoToolUpdate();
     const job = appliedJob(await jobLedger.transition(jobId, transition));
     enqueue(job.id);
     return job;
@@ -176,10 +205,13 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     },
     listJobs: () => jobLedger.snapshot(),
     getJob: (id) => jobLedger.getById(id),
+    hasActiveToolStage: async () =>
+      (await jobLedger.snapshot()).jobs.some((job) => ACTIVE_TOOL_STAGE_STATUSES.has(job.status)),
     attachSseClient: (res) => jobLedger.attachSseClient(res),
     flush: () => jobLedger.flush(),
 
     async createJob(rawInput) {
+      ensureNoToolUpdate();
       const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
       const result = await jobLedger.create((jobs) =>
         submitInspection(
@@ -229,7 +261,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         }
       }
     },
-    startDownload(jobId, input) {
+    async startDownload(jobId, input) {
       return submit(
         jobId,
         (job) => {
@@ -238,24 +270,29 @@ export function createJobs(options: CreateJobsOptions): Jobs {
           return preconditions.startDownload(job, validateStartDownload(inspected.video, input));
         },
         (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: true }),
+        { requiresTools: true },
       );
     },
     async retryInspectionJob(jobId) {
+      ensureNoToolUpdate();
       const job = appliedJob(await jobLedger.transition(jobId, retryInspectionTransition));
       inspectionStage.enqueue(job.id);
       return job;
     },
-    retryDownloadJob: (jobId) =>
-      submit(
+    async retryDownloadJob(jobId) {
+      return submit(
         jobId,
         (job) => preconditions.retryDownload(job),
         (id) => downloadStage.enqueue(id, { mayUseInspectionSnapshot: false }),
-      ),
+        { requiresTools: true },
+      );
+    },
     async exportJob(jobId, revision) {
       return submit(
         jobId,
         (job) => preconditions.exportJob(job, revision),
         (id) => exportStage.enqueue(id),
+        { requiresTools: true },
       );
     },
     retryTranslationJob: (jobId) =>

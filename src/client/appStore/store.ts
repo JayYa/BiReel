@@ -2,12 +2,15 @@ import { inspectionForVideo, previewStartDownload } from '../../shared/jobLifecy
 import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type {
+  AppSseEvent,
   StartDownloadRequest,
   EnvironmentCheckResult,
   Job,
   JobSseEvent,
+  ManagedBinaryName,
   PublicSettings,
   SettingsUpdateInput,
+  ToolUpdateSnapshot,
 } from '../../shared/types.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
@@ -24,7 +27,7 @@ export type InspectionSubmission =
   | { kind: 'needs_repeat_confirmation' }
   | { kind: 'accepted'; promise: Promise<InspectionSubmissionOutcome> };
 
-export type SubscribeToJobEvents = (eventsUrl: string, onEvent: (event: JobSseEvent) => void) => () => void;
+export type SubscribeToJobEvents = (eventsUrl: string, onEvent: (event: AppSseEvent) => void) => () => void;
 
 export type ExecutableJobCommand =
   | 'cancel'
@@ -90,6 +93,8 @@ export interface AppStoreSnapshot {
   readonly settingsDraft: SettingsDraftSnapshot;
   readonly environmentCheck: EnvironmentCheckResult | null;
   readonly environmentCheckError: string | null;
+  readonly toolUpdate: ToolUpdateSnapshot | null;
+  readonly toolUpdateError: string | null;
   readonly jobs: readonly Job[];
   readonly jobsLoaded: boolean;
   readonly loadError: string | null;
@@ -105,6 +110,8 @@ export interface AppStore {
   loadInitialData: () => Promise<void>;
   retryEnvironmentCheck: () => Promise<void>;
   recheckEnvironmentCheckUncached: () => Promise<RecheckOutcome>;
+  startToolUpdate: (tool: ManagedBinaryName) => Promise<void>;
+  cancelToolUpdate: () => Promise<void>;
   readonly settingsDraft: SettingsDraft;
   submitInspection: (rawUrl: string, options?: { confirmRepeat?: boolean }) => InspectionSubmission;
   startDownload(jobId: string, request: StartDownloadRequest): Promise<void>;
@@ -142,6 +149,8 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
   let pendingSave: Promise<PublicSettings> | undefined;
   let checkRevision = 0;
   let retryCheckUncached = false;
+  let lastRecheckedUpdateId: string | null = null;
+  let initialUpdateId: string | null = null;
 
   const saveSettings = (patch: SettingsUpdateInput): Promise<PublicSettings> => {
     const write = async () => {
@@ -178,6 +187,8 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     settingsDraft: draftController.getSnapshot(),
     environmentCheck: null,
     environmentCheckError: null,
+    toolUpdate: null,
+    toolUpdateError: null,
     jobs: [],
     jobsLoaded: false,
     loadError: null,
@@ -226,11 +237,49 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     });
   };
 
+  const applyToolUpdate = (update: ToolUpdateSnapshot | null) => {
+    if (disposed) return;
+    const prev = snapshot.toolUpdate;
+    if (update && prev && prev.id === update.id) {
+      if (prev.status !== 'running' && update.status === 'running') return;
+      if (prev.status === 'running' && update.status === 'running' && update.output.length < prev.output.length) {
+        return;
+      }
+    }
+    publish({ toolUpdate: update, ...(update ? { toolUpdateError: null } : {}) });
+    if (
+      update &&
+      update.status === 'succeeded' &&
+      update.id !== initialUpdateId &&
+      lastRecheckedUpdateId !== update.id
+    ) {
+      lastRecheckedUpdateId = update.id;
+      runEnvironmentCheck(true).catch(() => undefined);
+    }
+  };
+
+  const applySseEvent = (event: AppSseEvent) => {
+    if (event.type === 'tool_update') {
+      applyToolUpdate(event.update);
+      return;
+    }
+    applyJobInput(jobListInputOf(event));
+  };
+
   const loadInitialData = async (): Promise<void> => {
     if (disposed) return;
     const request = ++initialLoadRevision;
     const settingsAtStart = settingsRevision;
     runEnvironmentCheck(false).catch(() => undefined);
+    api
+      .fetchToolUpdate()
+      .then((res) => {
+        if (!disposed && snapshot.toolUpdate === null && res.update !== null) {
+          if (res.update.status === 'succeeded') initialUpdateId = res.update.id;
+          publish({ toolUpdate: res.update });
+        }
+      })
+      .catch(() => undefined);
     try {
       const [settings, jobs] = await Promise.all([api.fetchSettings(), api.fetchJobs()]);
       if (disposed) return;
@@ -310,7 +359,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     start() {
       if (started || disposed) return;
       started = true;
-      unsubscribeJobEvents = subscribeToJobEvents(api.getEventsUrl(), (event) => applyJobInput(jobListInputOf(event)));
+      unsubscribeJobEvents = subscribeToJobEvents(api.getEventsUrl(), applySseEvent);
       loadInitialData().catch(() => undefined);
     },
 
@@ -328,6 +377,25 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     recheckEnvironmentCheckUncached: () => runEnvironmentCheck(true),
     async retryEnvironmentCheck() {
       await runEnvironmentCheck(retryCheckUncached);
+    },
+
+    async startToolUpdate(tool) {
+      publish({ toolUpdateError: null });
+      try {
+        const update = await api.startToolUpdate(tool);
+        applyToolUpdate(update);
+      } catch (err) {
+        publish({ toolUpdateError: messageOf(err, '启动工具更新失败') });
+      }
+    },
+
+    async cancelToolUpdate() {
+      try {
+        const update = await api.cancelToolUpdate();
+        applyToolUpdate(update);
+      } catch (err) {
+        publish({ toolUpdateError: messageOf(err, '取消工具更新失败') });
+      }
     },
 
     settingsDraft: draftController.api,

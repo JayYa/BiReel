@@ -17,6 +17,8 @@ import {
   isOpenVideoFolderResponse,
   isPickFolderResponse,
   isPublicSettings,
+  isToolUpdateSnapshot,
+  isToolUpdateStateResponse,
   isYtDlpFailure,
 } from '../shared/payloadGuards.js';
 import type {
@@ -29,12 +31,15 @@ import type {
   EnvironmentCheckResult,
   Job,
   JobsListResponse,
+  ManagedBinaryName,
   OpenCompanionExtensionFolderResponse,
   OpenVideoFolderResponse,
   PickFolderResponse,
   PublicSettings,
   SettingsUpdateInput,
   StartDownloadRequest,
+  ToolUpdateSnapshot,
+  ToolUpdateStateResponse,
   YtDlpFailure,
 } from '../shared/types.js';
 
@@ -59,6 +64,9 @@ export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice 
 
 export interface BiReelApiClient {
   fetchEnvironmentCheck(options: { refresh: boolean }): Promise<EnvironmentCheckResult>;
+  fetchToolUpdate(): Promise<ToolUpdateStateResponse>;
+  startToolUpdate(tool: ManagedBinaryName): Promise<ToolUpdateSnapshot>;
+  cancelToolUpdate(): Promise<ToolUpdateSnapshot>;
   fetchSettings(): Promise<PublicSettings>;
   updateSettings(patch: SettingsUpdateInput): Promise<PublicSettings>;
   pickFolder(initialDir?: string): Promise<PickFolderResponse>;
@@ -108,6 +116,9 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
   return {
     fetchEnvironmentCheck: ({ refresh }) =>
       json(`/api/environment-check${refresh ? '?refresh=1' : ''}`, isEnvironmentCheckResult),
+    fetchToolUpdate: () => json('/api/environment-check/update', isToolUpdateStateResponse),
+    startToolUpdate: (tool) => json('/api/environment-check/update', isToolUpdateSnapshot, 'POST', { tool }),
+    cancelToolUpdate: () => json('/api/environment-check/update/cancel', isToolUpdateSnapshot, 'POST'),
     fetchSettings: () => json('/api/settings', isPublicSettings),
     updateSettings: (patch) => json('/api/settings', isPublicSettings, 'PUT', patch),
     pickFolder: (initialDir) =>

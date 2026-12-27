@@ -826,6 +826,15 @@ body {
   gap: 0.5rem;
 }
 
+.tool-update-output {
+  margin: 0;
+  padding: 0.75rem;
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .settings-submit {
   display: flex;
   justify-content: flex-start;

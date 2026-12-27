@@ -17,13 +17,21 @@ import {
   ENVIRONMENT_CHECK_STATUSES,
   HOST_PLATFORM_NAMES,
   JOB_STATUSES,
+  MANAGED_BINARY_NAMES,
+  TOOL_INSTALL_SOURCE_KINDS,
+  TOOL_UPDATE_STATUSES,
   TRANSLATION_PHASES,
   SUBTITLE_ORIGINS,
   VIDEO_ORIENTATIONS,
   SUPPORTED_BROWSERS,
   YT_DLP_FAILURE_KINDS,
   type ApiErrorResponse,
+  type AppSseEvent,
   type ToolCheck,
+  type ToolInstallSource,
+  type ToolUpdateSnapshot,
+  type ToolUpdateSseEvent,
+  type ToolUpdateStateResponse,
   type BinaryPathsConfig,
   type CookieSource,
   type CookiesTestResponse,
@@ -75,11 +83,17 @@ export const isApiErrorResponse = objectOf<ApiErrorResponse>({
   failure: optional(isYtDlpFailure),
 });
 
+const isToolInstallSource = objectOf<ToolInstallSource>({
+  kind: literal(...TOOL_INSTALL_SOURCE_KINDS),
+  label: isString,
+});
+
 const isToolCheck = objectOf<ToolCheck>({
   available: isBoolean,
   version: nullable(isString),
   resolvedPath: isString,
   customPath: isString,
+  installSource: nullable(isToolInstallSource),
   installCommand: nullable(isString),
   installInstruction: isString,
   installHint: isString,
@@ -94,10 +108,27 @@ const isToolCheck = objectOf<ToolCheck>({
       }),
     ),
   ),
+  canAutoUpdate: isBoolean,
   upgradeCommand: nullable(isString),
   upgradeInstruction: isString,
   upgradeNote: isString,
   error: optional(isString),
+});
+
+export const isToolUpdateSnapshot = objectOf<ToolUpdateSnapshot>({
+  id: isString,
+  tool: literal(...MANAGED_BINARY_NAMES),
+  installSource: isToolInstallSource,
+  status: literal(...TOOL_UPDATE_STATUSES),
+  commandDisplay: isString,
+  output: isString,
+  errorMessage: nullable(isString),
+  startedAt: isString,
+  finishedAt: nullable(isString),
+});
+
+export const isToolUpdateStateResponse = objectOf<ToolUpdateStateResponse>({
+  update: nullable(isToolUpdateSnapshot),
 });
 
 export const isEnvironmentCheckResult = objectOf<EnvironmentCheckResult>({
@@ -258,6 +289,13 @@ export const isJobSseEvent: Guard<JobSseEvent> = oneOf<JobSseEvent>(
   objectOf<Extract<JobSseEvent, { type: 'job_updated' }>>({ type: literal('job_updated'), job: isJob }),
   objectOf<Extract<JobSseEvent, { type: 'job_deleted' }>>({ type: literal('job_deleted'), jobId: isString }),
 );
+
+export const isToolUpdateSseEvent = objectOf<ToolUpdateSseEvent>({
+  type: literal('tool_update'),
+  update: nullable(isToolUpdateSnapshot),
+});
+
+export const isAppSseEvent: Guard<AppSseEvent> = oneOf<AppSseEvent>(isJobSseEvent, isToolUpdateSseEvent);
 
 const isFolderOpened = objectOf<OpenVideoFolderResponse>({ ok: literal(true), folderPath: isString });
 

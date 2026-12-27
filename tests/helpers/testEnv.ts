@@ -6,6 +6,7 @@ import { createApp, type BiReelApp } from '../../src/server/app.js';
 import type { FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
 import type { DesktopShell } from '../../src/server/desktopShell/index.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
+import { isToolUpdateSseEvent } from '../../src/shared/payloadGuards.js';
 import type { Job, JobSseEvent } from '../../src/shared/types.js';
 import { createFakeDesktopShell, type DesktopShellCalls, type FakeDesktopShell } from './fakeDesktopShell.js';
 import { createFakeHostPlatform, isDefaultFakeCommandRunner } from './fakeHostPlatform.js';
@@ -276,6 +277,7 @@ export function connectSse(url: string): SseTestClient {
           .map((line) => line.slice(5).trim());
         if (dataLines.length > 0) {
           const event: unknown = JSON.parse(dataLines.join('\n'));
+          if (isToolUpdateSseEvent(event)) continue;
           if (!isJobSseEvent(event)) throw new Error(`unexpected SSE event: ${dataLines.join('\n')}`);
           events.push(event);
           if (!settled && event.type === 'snapshot') {

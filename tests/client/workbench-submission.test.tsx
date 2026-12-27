@@ -24,9 +24,14 @@ describe('Workbench submission feedback', () => {
     expect(input).toHaveFocus();
     expect(input).toHaveValue(first);
     await user.keyboard('{Enter}');
+    const submit = screen.getByRole('button', { name: '解析' });
+    expect(submit).toHaveAttribute('data-creating');
+    expect(submit).toBeEnabled();
+    expect(screen.getByText(/正在创建任务/)).toHaveClass('visually-hidden');
     await user.paste(second);
     api.createJob.last().reject(new Error('网络中断'));
     expect(await screen.findByRole('alert')).toHaveTextContent(first);
+    expect(submit).not.toHaveAttribute('data-creating');
     expect(input).toHaveValue(second);
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(api.createJob.last().args[0]).toEqual({ url: first });

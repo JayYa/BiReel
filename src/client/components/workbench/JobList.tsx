@@ -50,7 +50,13 @@ export function JobList({ setupNeeded, onNavigateSettings }: JobListProps) {
   }, [jobs, jobsLoaded]);
   const completedCount = jobs.filter((job) => job.status === 'completed').length;
   const listRef = useJobListMotion(
-    items.map(({ job, view }) => ({ id: job.id, layoutKey: view.layoutKey })),
+    items.map(({ job, view }) => ({
+      id: job.id,
+      layoutKey:
+        view.layout === 'detailed'
+          ? [view.layoutKey, ...view.stages.map((stage) => Boolean(stage.detail))].join(':')
+          : view.layoutKey,
+    })),
     jobsLoaded,
   );
 

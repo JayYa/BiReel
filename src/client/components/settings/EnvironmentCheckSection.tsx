@@ -3,9 +3,9 @@ import { Button } from '@ui-sdk/react/button';
 import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { toast } from '@ui-sdk/react/toast';
-import { AlertCircle, ChevronDown, Copy, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowUpCircle, CheckCircle2, ChevronDown, Copy, RefreshCw, Square } from 'lucide-react';
 import { type MouseEvent, useRef } from 'react';
-import type { ToolCheck } from '../../../shared/types.js';
+import type { ManagedBinaryName, ToolCheck, ToolUpdateSnapshot } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
@@ -52,13 +52,60 @@ function InstallCommandBox({ command }: { command: string }) {
   );
 }
 
-function BinaryStatusRow({ name, data }: { name: string; data: ToolCheck | undefined }) {
+const UPDATE_STATUS_TEXT: Record<ToolUpdateSnapshot['status'], string> = {
+  running: '正在更新…',
+  succeeded: '更新已完成',
+  failed: '更新失败',
+  cancelled: '已取消更新',
+};
+
+function ToolUpdatePanel({ update }: { update: ToolUpdateSnapshot }) {
+  return (
+    <div className="stack-tight tool-update-panel">
+      <p>
+        {update.status === 'succeeded' && <CheckCircle2 aria-hidden="true" />} {UPDATE_STATUS_TEXT[update.status]}
+        {update.errorMessage ? `：${update.errorMessage}` : ''}
+      </p>
+      {update.output && (
+        <Collapsible defaultOpen={update.status === 'failed'}>
+          <CollapsibleTrigger>
+            查看更新输出
+            <ChevronDown aria-hidden="true" />
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <pre className="tool-update-output">{update.output}</pre>
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+    </div>
+  );
+}
+
+function BinaryStatusRow({
+  name,
+  data,
+  toolUpdate,
+  anyUpdateRunning,
+  onStartUpdate,
+  onCancelUpdate,
+}: {
+  name: ManagedBinaryName;
+  data: ToolCheck | undefined;
+  toolUpdate: ToolUpdateSnapshot | null;
+  anyUpdateRunning: boolean;
+  onStartUpdate: () => Promise<void>;
+  onCancelUpdate: () => Promise<void>;
+}) {
+  const ownUpdate = toolUpdate?.tool === name ? toolUpdate : null;
   return (
     <section aria-label={name}>
       {data?.available ? (
         <Collapsible>
           <CollapsibleTrigger>
             {name} <span className="muted">{data.version}</span>
+            {data.installSource && data.installSource.kind !== 'unknown' && (
+              <span className="muted">· {data.installSource.label}</span>
+            )}
             {data.outdated && (
               <span>
                 <AlertCircle />
@@ -90,20 +137,74 @@ function BinaryStatusRow({ name, data }: { name: string; data: ToolCheck | undef
         </div>
       )}
 
-      {data?.available && data.outdated && <UpgradeGuidance data={data} />}
+      {data?.available && data.outdated && (
+        <UpgradeGuidance
+          name={name}
+          data={data}
+          ownUpdate={ownUpdate}
+          anyUpdateRunning={anyUpdateRunning}
+          onStartUpdate={onStartUpdate}
+          onCancelUpdate={onCancelUpdate}
+        />
+      )}
+
+      {ownUpdate && <ToolUpdatePanel update={ownUpdate} />}
     </section>
   );
 }
 
-function UpgradeGuidance({ data }: { data: ToolCheck }) {
+function UpgradeGuidance({
+  name,
+  data,
+  ownUpdate,
+  anyUpdateRunning,
+  onStartUpdate,
+  onCancelUpdate,
+}: {
+  name: ManagedBinaryName;
+  data: ToolCheck;
+  ownUpdate: ToolUpdateSnapshot | null;
+  anyUpdateRunning: boolean;
+  onStartUpdate: () => Promise<void>;
+  onCancelUpdate: () => Promise<void>;
+}) {
   const versions = outdatedVersionsText(data.version, data.versionBaseline);
+  const isThisRunning = ownUpdate?.status === 'running';
+  const sourceLabel =
+    data.installSource && data.installSource.kind !== 'unknown' ? `（安装方式：${data.installSource.label}）` : '';
+
   return (
     <div className="stack-tight">
       <p>
-        {versions}。{data.upgradeCommand ? '在终端运行以下命令升级：' : `可${data.upgradeInstruction}。`}
+        {versions}
+        {sourceLabel}。
+        {data.canAutoUpdate
+          ? '可直接点击下方按钮更新，或在终端运行以下命令：'
+          : data.upgradeCommand
+            ? data.installSource?.kind === 'unknown'
+              ? ''
+              : '在终端运行以下命令升级：'
+            : data.upgradeInstruction
+              ? `可${data.upgradeInstruction}。`
+              : ''}
       </p>
+      {data.canAutoUpdate && (
+        <div className="row">
+          {isThisRunning ? (
+            <Button onClick={onCancelUpdate}>
+              <ButtonIcon icon={Square} />
+              取消更新
+            </Button>
+          ) : (
+            <Button onClick={onStartUpdate} disabled={anyUpdateRunning}>
+              <ButtonIcon icon={ArrowUpCircle} />
+              立即更新 {name}
+            </Button>
+          )}
+        </div>
+      )}
       {data.upgradeCommand && <InstallCommandBox command={data.upgradeCommand} />}
-      <p>{data.upgradeNote}</p>
+      {data.upgradeNote && <p>{data.upgradeNote}</p>}
     </div>
   );
 }
@@ -111,8 +212,9 @@ function UpgradeGuidance({ data }: { data: ToolCheck }) {
 export function EnvironmentCheckSection() {
   const store = useAppStore();
   const draft = store.settingsDraft;
-  const { environmentCheck, environmentCheckError, settingsDraft } = useAppStoreSnapshot();
+  const { environmentCheck, environmentCheckError, settingsDraft, toolUpdate, toolUpdateError } = useAppStoreSnapshot();
   const { ytDlpPath, ffmpegPath } = settingsDraft;
+  const anyUpdateRunning = toolUpdate?.status === 'running';
   const handleRecheck = async ({ currentTarget }: MouseEvent<HTMLElement>) => {
     const outcome = await store.recheckEnvironmentCheckUncached();
     if (currentTarget.isConnected && outcome === 'applied') toast.success('已重新检测');
@@ -125,10 +227,30 @@ export function EnvironmentCheckSection() {
         重新检测
       </Button>
 
+      {toolUpdateError && (
+        <p role="alert" className="field-error">
+          {toolUpdateError}
+        </p>
+      )}
+
       {(environmentCheck || environmentCheckError === null) && (
         <>
-          <BinaryStatusRow name="yt-dlp" data={environmentCheck?.ytDlp} />
-          <BinaryStatusRow name="ffmpeg" data={environmentCheck?.ffmpeg} />
+          <BinaryStatusRow
+            name="yt-dlp"
+            data={environmentCheck?.ytDlp}
+            toolUpdate={toolUpdate}
+            anyUpdateRunning={anyUpdateRunning}
+            onStartUpdate={() => store.startToolUpdate('yt-dlp')}
+            onCancelUpdate={() => store.cancelToolUpdate()}
+          />
+          <BinaryStatusRow
+            name="ffmpeg"
+            data={environmentCheck?.ffmpeg}
+            toolUpdate={toolUpdate}
+            anyUpdateRunning={anyUpdateRunning}
+            onStartUpdate={() => store.startToolUpdate('ffmpeg')}
+            onCancelUpdate={() => store.cancelToolUpdate()}
+          />
           {environmentCheck?.ffmpeg.available && !environmentCheck.ffmpeg.assFilter && (
             <p>如需烧录字幕，请安装支持 ass 滤镜（libass）的 ffmpeg。下载、翻译和无字幕导出不受影响。</p>
           )}

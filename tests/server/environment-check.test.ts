@@ -158,4 +158,159 @@ describe('Environment Check', () => {
       },
     );
   });
+
+  describe('tool install source and upgrade guidance', () => {
+    it.each([
+      {
+        platform: 'win32',
+        tool: 'ytDlp',
+        binaryPath:
+          'C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Packages\\yt-dlp.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe\\yt-dlp.exe',
+        kind: 'winget',
+        canAutoUpdate: true,
+        upgradeCommand: 'winget upgrade --id yt-dlp.yt-dlp --exact',
+      },
+      {
+        platform: 'win32',
+        tool: 'ffmpeg',
+        binaryPath:
+          'C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Packages\\BtbN.FFmpeg.GPL_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-master\\bin\\ffmpeg.exe',
+        kind: 'winget',
+        canAutoUpdate: true,
+        upgradeCommand: 'winget upgrade --id BtbN.FFmpeg.GPL --exact',
+      },
+      {
+        platform: 'win32',
+        tool: 'ffmpeg',
+        binaryPath: 'C:\\Users\\me\\scoop\\apps\\ffmpeg-shared\\current\\bin\\ffmpeg.exe',
+        kind: 'scoop',
+        canAutoUpdate: true,
+        upgradeCommand: 'scoop update ffmpeg-shared',
+      },
+      {
+        platform: 'win32',
+        tool: 'ytDlp',
+        binaryPath: 'C:\\ProgramData\\chocolatey\\bin\\yt-dlp.exe',
+        kind: 'chocolatey',
+        canAutoUpdate: false,
+        upgradeCommand: 'choco upgrade yt-dlp',
+      },
+      {
+        platform: 'win32',
+        tool: 'ytDlp',
+        binaryPath: 'C:\\Users\\me\\venv\\Scripts\\yt-dlp.exe',
+        kind: 'pip',
+        canAutoUpdate: true,
+        upgradeCommand: '"C:\\Users\\me\\venv\\Scripts\\python.exe" -m pip install -U "yt-dlp[default]"',
+      },
+      {
+        platform: 'win32',
+        tool: 'ytDlp',
+        binaryPath: 'D:\\Tools\\yt-dlp.exe',
+        kind: 'unknown',
+        canAutoUpdate: false,
+        upgradeCommand: 'yt-dlp -U',
+      },
+      {
+        platform: 'win32',
+        tool: 'ffmpeg',
+        binaryPath: 'D:\\Tools\\ffmpeg.exe',
+        kind: 'unknown',
+        canAutoUpdate: false,
+        upgradeCommand: null,
+      },
+      {
+        platform: 'darwin',
+        tool: 'ffmpeg',
+        binaryPath: '/opt/homebrew/Cellar/ffmpeg@7/7.1.1/bin/ffmpeg',
+        kind: 'homebrew',
+        canAutoUpdate: true,
+        upgradeCommand: 'brew upgrade ffmpeg@7',
+      },
+      {
+        platform: 'darwin',
+        tool: 'ffmpeg',
+        binaryPath: '/opt/local/bin/ffmpeg',
+        kind: 'macports',
+        canAutoUpdate: false,
+        upgradeCommand: 'sudo port upgrade ffmpeg',
+      },
+      {
+        platform: 'linux',
+        tool: 'ytDlp',
+        binaryPath: '/home/me/.local/pipx/venvs/yt-dlp/bin/yt-dlp',
+        kind: 'pipx',
+        canAutoUpdate: true,
+        upgradeCommand: 'pipx upgrade yt-dlp',
+      },
+      {
+        platform: 'linux',
+        tool: 'ytDlp',
+        binaryPath: '/home/me/.local/share/uv/tools/yt-dlp/bin/yt-dlp',
+        kind: 'uv',
+        canAutoUpdate: true,
+        upgradeCommand: 'uv tool upgrade yt-dlp',
+      },
+      {
+        platform: 'linux',
+        tool: 'ffmpeg',
+        binaryPath: '/home/linuxbrew/.linuxbrew/Cellar/ffmpeg/7.1/bin/ffmpeg',
+        kind: 'homebrew',
+        canAutoUpdate: true,
+        upgradeCommand: 'brew upgrade ffmpeg',
+      },
+      {
+        platform: 'linux',
+        tool: 'ffmpeg',
+        binaryPath: '/snap/bin/ffmpeg',
+        kind: 'snap',
+        canAutoUpdate: false,
+        upgradeCommand: 'sudo snap refresh ffmpeg',
+      },
+      {
+        platform: 'linux',
+        tool: 'ffmpeg',
+        binaryPath: '/usr/bin/ffmpeg',
+        kind: 'system',
+        canAutoUpdate: false,
+        upgradeCommand: null,
+      },
+      {
+        platform: 'linux',
+        tool: 'ytDlp',
+        binaryPath: '/opt/custom/yt-dlp',
+        kind: 'unknown',
+        canAutoUpdate: false,
+        upgradeCommand: 'yt-dlp -U',
+      },
+    ] as const)(
+      'detects $kind for $tool on $platform from $binaryPath',
+      async ({ platform, tool, binaryPath, kind, canAutoUpdate, upgradeCommand }) => {
+        const { environmentCheck } = environmentCheckWith({
+          platform,
+          config: stubConfig(tool === 'ytDlp' ? { ytDlpPath: binaryPath } : { ffmpegPath: binaryPath }),
+        });
+
+        const result = await environmentCheck.run(cached);
+        const check = result[tool];
+
+        expect(check.installSource?.kind).toBe(kind);
+        expect(check.canAutoUpdate).toBe(canAutoUpdate);
+        expect(check.upgradeCommand).toBe(upgradeCommand);
+      },
+    );
+
+    it('sets installSource to null and canAutoUpdate to false when a tool is missing', async () => {
+      const { environmentCheck } = environmentCheckWith({
+        binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
+      });
+
+      const result = await environmentCheck.run(cached);
+
+      expect(result.ytDlp.installSource).toBeNull();
+      expect(result.ytDlp.canAutoUpdate).toBe(false);
+      expect(result.ffmpeg.installSource).toBeNull();
+      expect(result.ffmpeg.canAutoUpdate).toBe(false);
+    });
+  });
 });

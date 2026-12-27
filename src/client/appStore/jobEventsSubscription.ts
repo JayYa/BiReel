@@ -1,16 +1,16 @@
-import { isJobSseEvent } from '../../shared/payloadGuards.js';
-import type { JobSseEvent } from '../../shared/types.js';
+import { isAppSseEvent } from '../../shared/payloadGuards.js';
+import type { AppSseEvent } from '../../shared/types.js';
 
-function parseSseData(raw: string): JobSseEvent | null {
+function parseSseData(raw: string): AppSseEvent | null {
   try {
     const parsed: unknown = JSON.parse(raw);
-    return isJobSseEvent(parsed) ? parsed : null;
+    return isAppSseEvent(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
-export function subscribeToJobEvents(eventsUrl: string, onEvent: (event: JobSseEvent) => void): () => void {
+export function subscribeToJobEvents(eventsUrl: string, onEvent: (event: AppSseEvent) => void): () => void {
   const source = new EventSource(eventsUrl);
   const handleMessage = (ev: Event) => {
     if (!('data' in ev) || typeof ev.data !== 'string') {
@@ -24,11 +24,13 @@ export function subscribeToJobEvents(eventsUrl: string, onEvent: (event: JobSseE
   source.addEventListener('snapshot', handleMessage);
   source.addEventListener('job_updated', handleMessage);
   source.addEventListener('job_deleted', handleMessage);
+  source.addEventListener('tool_update', handleMessage);
 
   return () => {
     source.removeEventListener('snapshot', handleMessage);
     source.removeEventListener('job_updated', handleMessage);
     source.removeEventListener('job_deleted', handleMessage);
+    source.removeEventListener('tool_update', handleMessage);
     source.close();
   };
 }

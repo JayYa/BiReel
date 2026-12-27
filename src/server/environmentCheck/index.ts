@@ -11,8 +11,10 @@ import type {
 import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured } from '../settings/index.js';
 import { hasAssFilter, probeFfmpeg, probeYtDlp, type BinaryVersionResult } from './binaryLookup.js';
+import { detectToolInstallPlan, type ToolInstallPlan } from './installSource.js';
 
 export { hasAssFilter, probeFfmpeg, resolveManagedBinary, resolveFfmpegLocation } from './binaryLookup.js';
+export { createToolUpdater, type ToolUpdater } from './toolUpdater.js';
 
 export type FetchLatestYtDlpRelease = () => Promise<string | null>;
 
@@ -31,37 +33,28 @@ const YT_DLP_ESTIMATE_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
 const SUCCESS_CACHE_MS = 6 * 60 * 60 * 1000;
 const FAILURE_CACHE_MS = 30 * 60 * 1000;
 
-const PACKAGE_METHODS: Record<
-  HostPlatformName,
-  Record<ManagedBinaryName, { command: boolean; install: string; upgrade: string }>
-> = {
+const INSTALL_METHODS: Record<HostPlatformName, Record<ManagedBinaryName, { command: boolean; install: string }>> = {
   win32: {
-    'yt-dlp': { command: true, install: 'winget install yt-dlp.yt-dlp', upgrade: 'winget upgrade yt-dlp.yt-dlp' },
-    ffmpeg: { command: true, install: 'winget install Gyan.FFmpeg', upgrade: 'winget upgrade Gyan.FFmpeg' },
+    'yt-dlp': { command: true, install: 'winget install yt-dlp.yt-dlp' },
+    ffmpeg: { command: true, install: 'winget install Gyan.FFmpeg' },
   },
   darwin: {
-    'yt-dlp': { command: true, install: 'brew install yt-dlp', upgrade: 'brew upgrade yt-dlp' },
-    ffmpeg: { command: true, install: 'brew install ffmpeg', upgrade: 'brew upgrade ffmpeg' },
+    'yt-dlp': { command: true, install: 'brew install yt-dlp' },
+    ffmpeg: { command: true, install: 'brew install ffmpeg' },
   },
   linux: {
-    'yt-dlp': { command: true, install: 'pipx install yt-dlp', upgrade: 'pipx upgrade yt-dlp' },
-    ffmpeg: { command: false, install: 'sudo apt install ffmpeg', upgrade: 'sudo apt install --only-upgrade ffmpeg' },
+    'yt-dlp': { command: true, install: 'pipx install yt-dlp' },
+    ffmpeg: { command: false, install: 'sudo apt install ffmpeg' },
   },
 };
 
-function toolGuidanceFor(platform: HostPlatformName, binary: ManagedBinaryName) {
-  const m = PACKAGE_METHODS[platform][binary];
+function installGuidanceFor(platform: HostPlatformName, binary: ManagedBinaryName) {
+  const m = INSTALL_METHODS[platform][binary];
   const installInstruction = m.command ? `在终端运行 ${m.install} 安装` : `用发行版包管理器安装（如 ${m.install}）`;
   return {
     installCommand: m.command ? m.install : null,
     installInstruction,
     installHint: `未检测到 ${binary}。可${installInstruction}（安装后重开终端/重启 BiReel），或在下方填写自定义 ${binary} 路径。`,
-    upgradeCommand: m.command ? m.upgrade : null,
-    upgradeInstruction: m.command ? `在终端运行 ${m.upgrade} 升级` : `用发行版包管理器升级（如 ${m.upgrade}）`,
-    upgradeNote:
-      binary === 'yt-dlp'
-        ? '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级；独立 exe 版可运行 yt-dlp -U 自更新。'
-        : '如果不是用 winget/brew/pipx 安装的，请用原来的安装方式升级。',
   };
 }
 
@@ -90,6 +83,7 @@ function toolCheckOf(
   binary: ManagedBinaryName,
   check: BinaryVersionResult,
   customPath: string,
+  plan: ToolInstallPlan | null,
   outdated: boolean,
   versionBaseline: ToolVersionBaseline | null,
 ): ToolCheck {
@@ -98,9 +92,14 @@ function toolCheckOf(
     version: check.version,
     resolvedPath: check.resolvedPath,
     customPath,
-    ...toolGuidanceFor(platform, binary),
+    installSource: plan?.installSource ?? null,
+    ...installGuidanceFor(platform, binary),
     outdated,
     versionBaseline,
+    canAutoUpdate: plan?.canAutoUpdate ?? false,
+    upgradeCommand: plan?.upgradeCommand ?? null,
+    upgradeInstruction: plan?.upgradeInstruction ?? '',
+    upgradeNote: plan?.upgradeNote ?? '',
     ...(check.error ? { error: check.error } : {}),
   };
 }
@@ -147,7 +146,15 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
         probeYtDlp(hostPlatform, config.binaries.ytDlpPath.trim() || undefined),
         probeFfmpeg(hostPlatform, config.binaries.ffmpegPath.trim() || undefined),
       ]);
-      const latest = ytDlpCheck.available ? await lookupLatest(refreshLatestRelease) : null;
+      const [ytDlpPlan, ffmpegPlan, latest] = await Promise.all([
+        ytDlpCheck.available
+          ? detectToolInstallPlan(hostPlatform.platform, hostPlatform.env, 'yt-dlp', ytDlpCheck.resolvedPath)
+          : Promise.resolve(null),
+        ffmpegCheck.available
+          ? detectToolInstallPlan(hostPlatform.platform, hostPlatform.env, 'ffmpeg', ffmpegCheck.resolvedPath)
+          : Promise.resolve(null),
+        ytDlpCheck.available ? lookupLatest(refreshLatestRelease) : Promise.resolve(null),
+      ]);
       const localDate = ytDlpCheck.version === null ? null : ytDlpReleaseDateOf(ytDlpCheck.version);
       const latestDate = latest === null ? null : ytDlpReleaseDateOf(latest);
       const ytDlpOutdated =
@@ -156,16 +163,25 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
         (latest === null
           ? hostPlatform.clock.now() - Date.parse(`${localDate}T00:00:00Z`) > YT_DLP_ESTIMATE_MAX_AGE_MS
           : latestDate !== null && localDate < latestDate);
-      const ytDlp = toolCheckOf(hostPlatform.platform, 'yt-dlp', ytDlpCheck, config.binaries.ytDlpPath, ytDlpOutdated, {
-        kind: 'latest',
-        version: latest,
-        isEstimate: latest === null,
-      });
+      const ytDlp = toolCheckOf(
+        hostPlatform.platform,
+        'yt-dlp',
+        ytDlpCheck,
+        config.binaries.ytDlpPath,
+        ytDlpPlan,
+        ytDlpOutdated,
+        {
+          kind: 'latest',
+          version: latest,
+          isEstimate: latest === null,
+        },
+      );
       const ffmpeg = toolCheckOf(
         hostPlatform.platform,
         'ffmpeg',
         ffmpegCheck,
         config.binaries.ffmpegPath,
+        ffmpegPlan,
         ffmpegCheck.available && ffmpegCheck.version !== null && isBelowFfmpegMinimum(ffmpegCheck.version),
         { kind: 'minimum', version: '5.0' },
       );

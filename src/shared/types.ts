@@ -90,22 +90,67 @@ export const HOST_PLATFORM_NAMES = ['win32', 'darwin', 'linux'] as const;
 
 export type HostPlatformName = (typeof HOST_PLATFORM_NAMES)[number];
 
-export type ManagedBinaryName = 'yt-dlp' | 'ffmpeg';
+export const MANAGED_BINARY_NAMES = ['yt-dlp', 'ffmpeg'] as const;
+
+export type ManagedBinaryName = (typeof MANAGED_BINARY_NAMES)[number];
+
+export const TOOL_INSTALL_SOURCE_KINDS = [
+  'winget',
+  'scoop',
+  'chocolatey',
+  'homebrew',
+  'macports',
+  'pipx',
+  'uv',
+  'pip',
+  'snap',
+  'system',
+  'unknown',
+] as const;
+
+export type ToolInstallSourceKind = (typeof TOOL_INSTALL_SOURCE_KINDS)[number];
+
+export interface ToolInstallSource {
+  kind: ToolInstallSourceKind;
+  label: string;
+}
 
 export interface ToolCheck {
   available: boolean;
   version: string | null;
   resolvedPath: string;
   customPath: string;
+  installSource: ToolInstallSource | null;
   installCommand: string | null;
   installInstruction: string;
   installHint: string;
   outdated: boolean;
   versionBaseline: ToolVersionBaseline | null;
+  canAutoUpdate: boolean;
   upgradeCommand: string | null;
   upgradeInstruction: string;
   upgradeNote: string;
   error?: string;
+}
+
+export const TOOL_UPDATE_STATUSES = ['running', 'succeeded', 'failed', 'cancelled'] as const;
+
+export type ToolUpdateStatus = (typeof TOOL_UPDATE_STATUSES)[number];
+
+export interface ToolUpdateSnapshot {
+  id: string;
+  tool: ManagedBinaryName;
+  installSource: ToolInstallSource;
+  status: ToolUpdateStatus;
+  commandDisplay: string;
+  output: string;
+  errorMessage: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface ToolUpdateStateResponse {
+  update: ToolUpdateSnapshot | null;
 }
 
 export type ToolVersionBaseline =
@@ -341,3 +386,7 @@ export type JobSseEvent =
   | { type: 'snapshot'; jobs: Job[]; revision: number }
   | { type: 'job_updated'; job: Job }
   | { type: 'job_deleted'; jobId: string };
+
+export type ToolUpdateSseEvent = { type: 'tool_update'; update: ToolUpdateSnapshot | null };
+
+export type AppSseEvent = JobSseEvent | ToolUpdateSseEvent;

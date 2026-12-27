@@ -107,9 +107,17 @@ _Avoid_: Pending settings, form state
 ### Environment
 
 **Environment Check**:
-A check of whether this machine can run BiReel's core capabilities: usable yt-dlp and ffmpeg binaries, any **Outdated Tool** warnings, and whether DeepSeek translation is configured.
+A check of whether this machine can run BiReel's core capabilities: usable yt-dlp and ffmpeg binaries, each tool's **Tool Install Source**, any **Outdated Tool** warnings, and whether DeepSeek translation is configured.
 _Avoid_: Health, status, runtime status, readiness
+
+**Tool Install Source**（UI 称「安装方式」）:
+How a managed tool (`yt-dlp` or `ffmpeg`) was installed on this machine (such as WinGet, Scoop, Homebrew, pipx, uv, pip, Chocolatey, system package manager, or unknown), inferred from its resolved binary path; determines both the upgrade command shown and whether BiReel can run a **Tool Update**.
+_Avoid_: Package manager, install method, binary source
 
 **Outdated Tool**:
 A required tool that works but is older than BiReel expects: a yt-dlp behind its latest release, or an ffmpeg below BiReel's minimum version.
 _Avoid_: Stale binary, old version, needs update
+
+**Tool Update**（UI 称「工具更新」）:
+An in-app upgrade of an **Outdated Tool** executed by BiReel using its detected **Tool Install Source**, mutually exclusive with active tool-using **Stages**.
+_Avoid_: Self-update, upgrade job, binary upgrade

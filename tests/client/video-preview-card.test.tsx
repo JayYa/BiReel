@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppStoreProvider } from '../../src/client/appStore/index.js';
@@ -51,9 +51,11 @@ describe('Configuring an inspected Job', () => {
 
     expect(qualitySelect()).toHaveTextContent('1080p · 30fps');
     expect(subtitleSelect()).toHaveTextContent('[人工] English');
-    expect(screen.getByText('人工 1 条，自动生成 1 条；默认优先人工字幕。')).toBeInTheDocument();
-    expect(screen.getByRole('status', { name: '字幕处理模式提示' })).toHaveTextContent('DeepSeek（deepseek-flash）');
-    expect(screen.getByText('/downloads')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'YouTube 视频链接' })).toBeVisible();
+    expect(subtitleSelect()).toHaveAccessibleDescription('使用 DeepSeek 生成双语字幕');
+    expect(screen.queryByText('/downloads')).toBeNull();
+    expect(screen.queryByText('vidDemo0001')).toBeNull();
+    expect(screen.queryByText(/自动搭配最佳音轨/)).toBeNull();
   });
 
   it('falls back to video-only without subtitles and disables download without any Video Quality', async () => {
@@ -61,20 +63,17 @@ describe('Configuring an inspected Job', () => {
       makeSourceVideo({ subtitleTracks: [], defaultSubtitleTrackId: null, qualities: [], defaultQualityHeight: null }),
     );
 
-    expect(subtitleSelect()).toHaveTextContent('不下载字幕（仅下载视频）');
-    expect(screen.getByText('这个视频没有可用字幕，只能下载视频。')).toBeInTheDocument();
+    expect(subtitleSelect()).toHaveTextContent('无可用字幕（仅下载视频）');
     expect(screen.getByRole('button', { name: '开始下载' })).toBeDisabled();
   });
 
   it('blocks a translating download without a DeepSeek API Key until a Chinese Subtitle is chosen', async () => {
     const { api, user, onNavigateSettings } = await renderInspectedCard(makeSourceVideo(), noApiKeySettings);
 
-    await user.click(screen.getByRole('button', { name: '开始下载' }));
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('无法翻译非中文字幕');
+    expect(screen.queryByRole('button', { name: '开始下载' })).toBeNull();
+    expect(screen.getByText(/也可以选择中文字幕/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '配置翻译' }));
     expect(api.startDownload.calls).toHaveLength(0);
-    await user.click(within(alert).getByRole('button', { name: '前往设置' }));
     expect(onNavigateSettings).toHaveBeenCalledOnce();
 
     await chooseOption(user, subtitleSelect(), /中文（简体）/);
@@ -88,11 +87,10 @@ describe('Configuring an inspected Job', () => {
     });
   });
 
-  it('lets a video-only download through without a DeepSeek API Key once the missing-key error is shown', async () => {
+  it('lets a video-only download through without a DeepSeek API Key', async () => {
     const { api, user } = await renderInspectedCard(makeSourceVideo(), noApiKeySettings);
 
-    await user.click(screen.getByRole('button', { name: '开始下载' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('无法翻译非中文字幕');
+    expect(screen.getByRole('button', { name: '配置翻译' })).toBeEnabled();
 
     await chooseOption(user, subtitleSelect(), '不下载字幕（仅下载视频）');
     expect(screen.queryByRole('alert')).toBeNull();

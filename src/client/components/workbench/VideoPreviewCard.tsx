@@ -1,25 +1,14 @@
 import { Button } from '@ui-sdk/react/button';
-import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
+import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { type ListData, Select, SelectContent, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  Download,
-  Trash2,
-  Film,
-  FolderOpen,
-  Info,
-  Languages,
-} from 'lucide-react';
+import { AlertTriangle, ArrowRight, Clock, Download, Trash2, Film, Info } from 'lucide-react';
 import { useState } from 'react';
 import type { SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import { previewStartDownload } from '../../../shared/jobLifecycle.js';
-import { DEFAULT_DEEPSEEK_MODEL } from '../../../shared/types.js';
 import { ButtonIcon } from '../ButtonIcon.js';
+import { jobElementId } from './locateJob.js';
 
 const NO_SUBTITLE_VALUE = 'none';
 function formatQualityOptionLabel(quality: VideoQuality): string {
@@ -55,7 +44,10 @@ function subtitleItems(manualTracks: SubtitleTrack[], autoTracks: SubtitleTrack[
   if (autoTracks.length > 0) {
     items.push({ type: 'group', label: '自动生成字幕', items: autoTracks.map(toItem) });
   }
-  items.push({ value: NO_SUBTITLE_VALUE, label: '不下载字幕（仅下载视频）' });
+  items.push({
+    value: NO_SUBTITLE_VALUE,
+    label: items.length ? '不下载字幕（仅下载视频）' : '无可用字幕（仅下载视频）',
+  });
   return items;
 }
 
@@ -75,14 +67,12 @@ export function VideoPreviewCard({
   onNavigateSettings,
 }: VideoPreviewCardProps) {
   const store = useAppStore();
-  const { settings, translationConfigured } = useAppStoreSnapshot();
+  const { translationConfigured } = useAppStoreSnapshot();
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
   const [selectedQualityHeight, setQuality] = useState(String(video.defaultQualityHeight ?? ''));
   const [selectedSubtitleId, setSubtitle] = useState(video.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
   const selectedTrack = video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null;
   const missingApiKey = previewStartDownload({ sourceVideo: video }, selectedTrack?.id ?? null, translationConfigured);
-  const deepseekModel = settings?.deepseek.model || DEFAULT_DEEPSEEK_MODEL;
-  const downloadRootLabel = settings?.defaultDownloadDir ?? '默认下载目录';
   function submit() {
     return store.startDownload(jobId, {
       qualityHeight: Number(selectedQualityHeight),
@@ -93,7 +83,7 @@ export function VideoPreviewCard({
   const autoTracks = video.subtitleTracks.filter((track) => track.origin === 'auto');
 
   return (
-    <section aria-label="视频解析预览" className="choice">
+    <section id={jobElementId(jobId)} tabIndex={-1} aria-label="视频解析预览" className="choice">
       {video.thumbnailUrl && !thumbnailFailed ? (
         <img
           src={video.thumbnailUrl}
@@ -115,9 +105,6 @@ export function VideoPreviewCard({
             <span>
               <Clock aria-hidden="true" />
               {video.durationText}
-            </span>
-            <span>
-              <code>{video.videoId}</code>
             </span>
           </p>
           {video.strippedPlaylist && (
@@ -147,11 +134,18 @@ export function VideoPreviewCard({
               </SelectTrigger>
               <SelectContent />
             </Select>
-            <FieldDescription>自动搭配最佳音轨，无损封装。</FieldDescription>
           </Field>
 
-          <Field>
-            <FieldLabel>字幕轨道</FieldLabel>
+          <Field disabled={video.subtitleTracks.length === 0}>
+            <FieldLabel>
+              字幕轨道
+              {selectedTrack && !selectedTrack.isChinese && !missingApiKey && (
+                <span className="muted" aria-hidden="true">
+                  {' '}
+                  · DeepSeek 双语翻译
+                </span>
+              )}
+            </FieldLabel>
             <Select
               items={subtitleItems(manualTracks, autoTracks)}
               value={selectedSubtitleId}
@@ -162,54 +156,27 @@ export function VideoPreviewCard({
                 }
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger
+                aria-description={
+                  selectedTrack && !selectedTrack.isChinese && !missingApiKey ? '使用 DeepSeek 生成双语字幕' : undefined
+                }
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent />
             </Select>
-            <FieldDescription>
-              {video.subtitleTracks.length === 0
-                ? '这个视频没有可用字幕，只能下载视频。'
-                : `人工 ${manualTracks.length} 条，自动生成 ${autoTracks.length} 条；默认优先人工字幕。`}
-            </FieldDescription>
           </Field>
         </div>
 
-        <div role="status" aria-label="字幕处理模式提示" className="choice-outcome">
-          <p>
-            {!selectedTrack ? (
-              <>
-                <Film aria-hidden="true" />
-                只下载视频，不下载字幕，也不调用 DeepSeek 翻译。
-              </>
-            ) : selectedTrack.isChinese ? (
-              <>
-                <CheckCircle2 aria-hidden="true" />
-                中文字幕：直接下载原始 <code>.srt</code>，跳过翻译。
-              </>
-            ) : (
-              <>
-                <Languages aria-hidden="true" />
-                保留原文 <code>.srt</code>，并用 DeepSeek（{deepseekModel}）翻译成与视频同名的双语 <code>.ass</code>。
-              </>
-            )}
+        {missingApiKey && (
+          <p role="status" className="choice-warning">
+            <AlertTriangle aria-hidden="true" />
+            翻译外语字幕需要 DeepSeek API Key。
+            {video.subtitleTracks.some((track) => track.isChinese)
+              ? '也可以选择中文字幕或仅下载视频。'
+              : '也可以仅下载视频。'}
           </p>
-          <p className="muted">
-            <FolderOpen aria-hidden="true" />
-            保存到 <code>{downloadRootLabel}</code>
-          </p>
-
-          {missingApiKey && (
-            <p className="choice-warning">
-              <AlertTriangle aria-hidden="true" />
-              还没有配置 DeepSeek API Key，翻译非中文字幕前需要先配置。{' '}
-              <Button onClick={onNavigateSettings}>
-                前往设置
-                <ArrowRight aria-hidden="true" />
-              </Button>
-            </p>
-          )}
-        </div>
+        )}
 
         {commandError && (
           <div role="alert" className="job-alert" data-tone="failed">
@@ -233,10 +200,22 @@ export function VideoPreviewCard({
               {deleteLabel}
             </Button>
           )}
-          <Button data-variant="solid" onClick={submit} disabled={!selectedQualityHeight} pendingAnnouncement="提交中">
-            <ButtonIcon icon={Download} />
-            开始下载
-          </Button>
+          {missingApiKey ? (
+            <Button data-variant="solid" onClick={onNavigateSettings}>
+              配置翻译
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          ) : (
+            <Button
+              data-variant="solid"
+              onClick={submit}
+              disabled={!selectedQualityHeight}
+              pendingAnnouncement="提交中"
+            >
+              <ButtonIcon icon={Download} />
+              开始下载
+            </Button>
+          )}
         </div>
       </div>
     </section>

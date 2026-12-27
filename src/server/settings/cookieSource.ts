@@ -36,7 +36,7 @@ export function isRetiredCookieSource(input: unknown): boolean {
 
 export function validateCookieSourceInput(input: unknown): CookieSource {
   if (!isRecord(input)) {
-    throw new CookieSourceInputError('Cookie Source 配置格式无效');
+    throw new CookieSourceInputError('YouTube 登录来源（Cookie）配置格式无效');
   }
   if (input.mode === 'none') {
     return { mode: 'none' };
@@ -50,5 +50,5 @@ export function validateCookieSourceInput(input: unknown): CookieSource {
     }
     return { mode: 'browser', browser: input.browser };
   }
-  throw new CookieSourceInputError('无效的 Cookie Source 模式，仅支持不使用、扩展同步或从 Firefox 读取');
+  throw new CookieSourceInputError('无效的 YouTube 登录来源（Cookie）模式，仅支持不使用、扩展同步或从 Firefox 读取');
 }

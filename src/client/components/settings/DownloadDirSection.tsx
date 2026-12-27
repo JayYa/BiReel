@@ -12,8 +12,6 @@ export function DownloadDirSection() {
 
   return (
     <div className="check-content">
-      <p className="muted">每个视频会在这里建一个独立的文件夹。</p>
-
       <Field>
         <FieldLabel>默认下载路径</FieldLabel>
         <Input

@@ -16,22 +16,11 @@ export function DeepSeekSection() {
 
   return (
     <div className="check-content">
-      <p className="muted">把非中文字幕翻译成双语 .ass 字幕时使用；中文字幕不需要。</p>
-      {hasSavedKey ? (
-        <p>
-          <span>已配置</span> <span>{settings?.deepseek.apiKeyMasked}</span>
-        </p>
-      ) : (
-        <p>未配置</p>
-      )}
-
       <Field>
         <FieldLabel>DeepSeek API Key</FieldLabel>
         <PasswordInput value={apiKeyInput} autoComplete="off" onValueChange={draft.setApiKeyInput}>
           <PasswordInputControl
-            placeholder={
-              hasSavedKey ? '已保存密钥（留空保持不变，输入新密钥可覆盖）' : '请输入 sk- 开头的 DeepSeek API Key'
-            }
+            placeholder={hasSavedKey ? `${settings?.deepseek.apiKeyMasked ?? ''}（留空不变）` : 'sk-…'}
           />
           <PasswordInputToggle aria-label="显示 API Key">
             {(state) => (state.visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />)}
@@ -47,9 +36,7 @@ export function DeepSeekSection() {
             清除
           </Button>
         )}
-        {clearSavedApiKey && (
-          <FieldDescription>点击下方「保存设置」后将清除已保存的 DeepSeek API Key。</FieldDescription>
-        )}
+        {clearSavedApiKey && <FieldDescription>保存后将清除已保存的 DeepSeek API Key。</FieldDescription>}
       </Field>
 
       {testResult && (
@@ -62,19 +49,22 @@ export function DeepSeekSection() {
 
       <Collapsible>
         <CollapsibleTrigger>
-          高级选项（Base URL 与模型名称）
+          高级选项
           <ChevronDown aria-hidden="true" />
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <Field>
             <FieldLabel>DeepSeek Base URL</FieldLabel>
-            <Input value={baseUrl} onValueChange={draft.setBaseUrl} placeholder={DEFAULT_DEEPSEEK_BASE_URL} />
-            <FieldDescription>默认 {DEFAULT_DEEPSEEK_BASE_URL}，兼容 /v1 中转地址</FieldDescription>
+            <Input
+              aria-description="兼容 /v1 中转地址"
+              value={baseUrl}
+              onValueChange={draft.setBaseUrl}
+              placeholder={DEFAULT_DEEPSEEK_BASE_URL}
+            />
           </Field>
           <Field>
             <FieldLabel>模型名称</FieldLabel>
             <Input value={model} onValueChange={draft.setModel} placeholder={DEFAULT_DEEPSEEK_MODEL} />
-            <FieldDescription>默认 {DEFAULT_DEEPSEEK_MODEL}（翻译请求自动关闭思考模式）</FieldDescription>
           </Field>
         </CollapsiblePanel>
       </Collapsible>

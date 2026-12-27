@@ -33,7 +33,7 @@ function toolsConclusion(check: EnvironmentCheckResult | null): CheckConclusion 
   if (warnings.length) return { state: 'warn', summary: warnings.join(' · ') };
   return {
     state: 'ok',
-    summary: tools.map(({ name, tool }) => `${name} ${tool.version ?? '版本未知'}`).join(' · '),
+    summary: '已就绪',
   };
 }
 
@@ -48,13 +48,13 @@ function deepSeekConclusion(check: EnvironmentCheckResult | null): CheckConclusi
   if (!check) return { state: 'pending', summary: '检测中…' };
   return check.deepseek.configured
     ? { state: 'ok', summary: `已配置 · ${check.deepseek.model}` }
-    : { state: 'warn', summary: '未配置，只影响非中文字幕的翻译' };
+    : { state: 'warn', summary: '未配置' };
 }
 
 function cookieConclusion(settings: PublicSettings | null): CheckConclusion {
   if (!settings) return { state: 'pending', summary: '加载中…' };
   return settings.cookieSource.mode === 'none'
-    ? { state: 'optional', summary: '未使用，遇到登录校验时再配置' }
+    ? { state: 'optional', summary: '不使用' }
     : { state: 'ok', summary: describeCookieSource(settings.cookieSource) };
 }
 
@@ -90,15 +90,15 @@ export function SettingsPage() {
         <EnvironmentCheckSection />
       </ChecklistItem>
 
-      <ChecklistItem title="下载与数据目录" {...downloadDir}>
+      <ChecklistItem title="下载与数据目录" summaryWhenClosed {...downloadDir}>
         <DownloadDirSection />
       </ChecklistItem>
 
-      <ChecklistItem title="DeepSeek 翻译配置" {...deepSeek}>
+      <ChecklistItem title="DeepSeek 翻译" {...deepSeek}>
         <DeepSeekSection />
       </ChecklistItem>
 
-      <ChecklistItem title="YouTube Cookie Source" {...cookie}>
+      <ChecklistItem title="YouTube 登录来源（Cookie）" summaryWhenClosed {...cookie}>
         <CookieSourceSection />
       </ChecklistItem>
 

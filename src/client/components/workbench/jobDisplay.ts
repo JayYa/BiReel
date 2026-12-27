@@ -94,7 +94,7 @@ export type JobItemView =
       readonly errorMessage: string | null;
     };
 
-const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   queued_inspection: '等待解析',
   inspecting: '解析中',
   inspection_failed: '解析失败',
@@ -136,7 +136,7 @@ const COMMAND_LABEL: Record<JobCommandView['kind'], string> = {
   retryInspection: '重试解析',
   retryDownload: '重试下载',
   retryTranslation: '仅重试翻译',
-  openVideoFolder: '打开所在文件夹',
+  openVideoFolder: '打开文件夹',
   delete: '删除',
 };
 
@@ -342,9 +342,9 @@ export function projectJobItem(
       metaItems: buildMetaItems(job),
       notice: commandError ?? null,
       commands: collect([
+        cmdFrom('openVideoFolder', offered.openVideoFolder),
         exportCommand && { ...exportCommand, label },
         cmdFrom('retryTranslation', offered.retryTranslation, true),
-        cmdFrom('openVideoFolder', offered.openVideoFolder),
         deleteCmd,
       ]),
     };
@@ -383,7 +383,7 @@ export function projectJobItem(
       exportCommand && { ...exportCommand, label: job.subtitleTrack ? '重试烧录' : '重试导出' },
       downloadFailed ? null : cmdFrom('retryDownload', offered.retryDownload, true),
       translationFailed ? null : cmdFrom('retryTranslation', offered.retryTranslation, true),
-      folder && job.status === 'export_failed' ? { ...folder, label: '打开文件夹' } : folder,
+      folder,
       deleteCmd,
     ]),
   };

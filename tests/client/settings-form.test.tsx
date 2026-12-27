@@ -54,7 +54,7 @@ describe('设置页表单', () => {
     cleanup();
     render(<App apiBaseUrl={backend.baseUrl} initialTab="settings" />);
     await expandSettingsChecklist(userEvent.setup());
-    await screen.findByText('已配置');
+    await screen.findByText(/^已配置 · /);
 
     const apiKey = screen.getByLabelText('DeepSeek API Key');
     expect(apiKey).toHaveAttribute('type', 'password');
@@ -90,7 +90,7 @@ describe('设置页表单', () => {
     await expandSettingsChecklist(userEvent.setup());
     await waitFor(() => {
       expect(screen.getByLabelText('默认下载路径')).toHaveValue(backend.defaultDownloadDir);
-      expect(screen.getByText('已配置')).toBeInTheDocument();
+      expect(screen.getByText(/^已配置 · /)).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: '清除' }));

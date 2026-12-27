@@ -1,11 +1,13 @@
 import { Button } from '@ui-sdk/react/button';
-import { useState } from 'react';
+import { isActiveJob } from '../../../shared/jobLifecycle.js';
+import { locateJob } from './locateJob.js';
+import { useState, useRef, useEffect } from 'react';
 import type { Job } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ClearCompletedDialog } from './ClearCompletedDialog.js';
 import { DeleteJobDialog } from './DeleteJobDialog.js';
 import { JobListItem } from './JobListItem.js';
-import { formatCount, projectJobItem } from './jobDisplay.js';
+import { JOB_STATUS_LABEL, formatCount, projectJobItem } from './jobDisplay.js';
 import { useJobListMotion } from './motion.js';
 
 export interface JobListProps {
@@ -29,6 +31,23 @@ export function JobList({ setupNeeded, onNavigateSettings }: JobListProps) {
     job,
     view: projectJobItem(job, translationConfigured, jobCommandErrors[job.id]),
   }));
+  const active = jobs.filter(isActiveJob);
+  const failed = jobs.filter((job) => job.status.endsWith('_failed'));
+  const firstActive = active[0];
+  const firstFailed = failed[0];
+  const previous = useRef<Map<string, Job['status']> | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    if (!jobsLoaded) return;
+    const before = previous.current;
+    previous.current = new Map(jobs.map((job) => [job.id, job.status]));
+    if (!before) return;
+    const changes = jobs.filter((job) => !isActiveJob(job) && before.get(job.id) !== job.status);
+    if (changes.length)
+      setAnnouncement(
+        changes.map((job) => (job.title || job.videoId) + '，' + JOB_STATUS_LABEL[job.status]).join('。'),
+      );
+  }, [jobs, jobsLoaded]);
   const completedCount = jobs.filter((job) => job.status === 'completed').length;
   const listRef = useJobListMotion(
     items.map(({ job, view }) => ({ id: job.id, layoutKey: view.layoutKey })),
@@ -38,9 +57,22 @@ export function JobList({ setupNeeded, onNavigateSettings }: JobListProps) {
   return (
     <>
       <section aria-label="任务列表" className="jobs">
+        <div className="visually-hidden" role="status" aria-atomic="true">
+          {announcement}
+        </div>
         <div className="jobs-head">
           <h2>任务</h2>
           {loaded && jobs.length > 0 && <span className="jobs-count">{formatCount(jobs.length)}</span>}
+          {firstActive && (
+            <Button data-variant="ghost" data-tone="active" onClick={() => locateJob(firstActive.id)}>
+              进行中 {formatCount(active.length)}
+            </Button>
+          )}
+          {firstFailed && (
+            <Button data-variant="ghost" data-tone="failed" onClick={() => locateJob(firstFailed.id)}>
+              失败 {formatCount(failed.length)}
+            </Button>
+          )}
         </div>
 
         {!loaded ? (
@@ -55,7 +87,11 @@ export function JobList({ setupNeeded, onNavigateSettings }: JobListProps) {
           ) : (
             <div className="jobs-empty">
               <p>还没有任务。在上方粘贴一个 YouTube 链接开始。</p>
-              <p>完成后，视频和同名的双语字幕放在同一个文件夹里，本地播放器打开视频会自动加载字幕。</p>
+              <p>
+                {translationConfigured
+                  ? '选择外语字幕后，会生成与视频同名的双语字幕。'
+                  : '可以先下载视频或中文字幕。配置翻译后，选择外语字幕即可生成双语字幕。'}
+              </p>
             </div>
           )
         ) : (

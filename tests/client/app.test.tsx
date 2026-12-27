@@ -244,8 +244,8 @@ describe('BiReel React UI integration (against real backend)', () => {
 
     await waitFor(() => {
       expect(instanceOf(screen.getByLabelText('默认下载路径'), HTMLInputElement).value).toBe('E:\\YouTube\\BiReel');
-      expect(screen.getByText('已配置')).toBeInTheDocument();
-      expect(screen.getByText('sk-f****9876')).toBeInTheDocument();
+      expect(screen.getByText(/^已配置 · /)).toBeInTheDocument();
+      expect(screen.getByLabelText('DeepSeek API Key')).toHaveAttribute('placeholder', 'sk-f****9876（留空不变）');
     });
 
     expect(document.body.textContent).not.toContain('sk-frontend-secret-9876');

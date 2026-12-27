@@ -1,4 +1,4 @@
-import { AlertTriangle, Clapperboard, RotateCw } from 'lucide-react';
+import { AlertTriangle, PanelsTopLeft, SlidersHorizontal, RotateCw } from 'lucide-react';
 import { Button } from '@ui-sdk/react/button';
 import { ToastRegion } from '@ui-sdk/react/toast';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -65,11 +65,23 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
   const store = useAppStore();
   const { environmentCheck, environmentCheckError, settings, loadError } = useAppStoreSnapshot();
 
+  const notices = (
+    <>
+      {loadError !== null && <ErrorBanner message={loadError} retry={store.loadInitialData} label="重试" />}
+      {environmentCheckError !== null && (
+        <ErrorBanner
+          message={`环境体检失败：${environmentCheckError}`}
+          retry={store.retryEnvironmentCheck}
+          label="重试体检"
+        />
+      )}
+    </>
+  );
   return (
-    <div className="app">
+    <div className="app" data-tab={activeTab}>
       <header className="topbar">
         <p className="brand">
-          <Clapperboard aria-hidden="true" />
+          <img src="/favicon.svg" alt="" width="37" height="37" />
           <strong>BiReel</strong>
         </p>
 
@@ -78,9 +90,11 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
             aria-current={activeTab === 'workbench' ? 'page' : undefined}
             onClick={() => onSelectTab('workbench')}
           >
+            <PanelsTopLeft aria-hidden="true" />
             工作台
           </Button>
           <Button aria-current={activeTab === 'settings' ? 'page' : undefined} onClick={() => onSelectTab('settings')}>
+            <SlidersHorizontal aria-hidden="true" />
             设置
           </Button>
         </nav>
@@ -99,20 +113,18 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
       </header>
 
       <main className="page">
-        {loadError !== null && <ErrorBanner message={loadError} retry={store.loadInitialData} label="重试" />}
-        {environmentCheckError !== null && (
-          <ErrorBanner
-            message={`环境体检失败：${environmentCheckError}`}
-            retry={store.retryEnvironmentCheck}
-            label="重试体检"
-          />
-        )}
-
-        <div hidden={activeTab !== 'workbench'}>
-          <WorkbenchPage onNavigateSettings={() => onSelectTab('settings')} />
+        <div className="workbench-host" hidden={activeTab !== 'workbench'}>
+          <WorkbenchPage onNavigateSettings={() => onSelectTab('settings')}>
+            {activeTab === 'workbench' && notices}
+          </WorkbenchPage>
         </div>
 
-        {activeTab === 'settings' && <SettingsPage />}
+        {activeTab === 'settings' && (
+          <>
+            {notices}
+            <SettingsPage />
+          </>
+        )}
       </main>
 
       <ToastRegion aria-label="通知" />

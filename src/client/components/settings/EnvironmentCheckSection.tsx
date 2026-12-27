@@ -1,23 +1,14 @@
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible';
 import { Button } from '@ui-sdk/react/button';
 import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { toast } from '@ui-sdk/react/toast';
-import { AlertCircle, CheckCircle2, Copy, RefreshCw } from 'lucide-react';
+import { AlertCircle, ChevronDown, Copy, RefreshCw } from 'lucide-react';
 import { type MouseEvent, useRef } from 'react';
-import type { ToolCheck, EnvironmentCheckResult } from '../../../shared/types.js';
+import type { ToolCheck } from '../../../shared/types.js';
 import { outdatedVersionsText } from '../../../shared/toolVersionBaseline.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
-
-const BINARY_PATH_EXAMPLES: Record<EnvironmentCheckResult['platform'], { ytDlp: string; ffmpeg: string }> = {
-  win32: { ytDlp: 'C:\\Tools\\yt-dlp.exe', ffmpeg: 'C:\\Tools\\ffmpeg.exe' },
-  darwin: { ytDlp: '/opt/homebrew/bin/yt-dlp', ffmpeg: '/opt/homebrew/bin/ffmpeg' },
-  linux: { ytDlp: '/usr/local/bin/yt-dlp', ffmpeg: '/usr/bin/ffmpeg' },
-};
-
-function binaryPathPlaceholder(example: string | undefined): string {
-  return example ? `留空则自动从系统 PATH 检测，例如 ${example}` : '留空则自动从系统 PATH 检测';
-}
 
 function selectElementText(element: HTMLElement | null) {
   const selection = window.getSelection();
@@ -64,34 +55,33 @@ function InstallCommandBox({ command }: { command: string }) {
 function BinaryStatusRow({ name, data }: { name: string; data: ToolCheck | undefined }) {
   return (
     <section aria-label={name}>
-      <p>
-        <span>{name}</span>{' '}
-        {data ? (
-          data.available ? (
-            data.outdated ? (
+      {data?.available ? (
+        <Collapsible>
+          <CollapsibleTrigger>
+            {name} <span className="muted">{data.version}</span>
+            {data.outdated && (
               <span>
                 <AlertCircle />
                 可更新
               </span>
-            ) : (
-              <span>
-                <CheckCircle2 />
-                已就绪
-              </span>
-            )
-          ) : (
+            )}
+            <ChevronDown aria-hidden="true" />
+          </CollapsibleTrigger>
+          <CollapsiblePanel className="muted">{data.resolvedPath}</CollapsiblePanel>
+        </Collapsible>
+      ) : (
+        <p>
+          {name}{' '}
+          {data ? (
             <span>
               <AlertCircle />
               未检测到
             </span>
-          )
-        ) : (
-          <span>检测中…</span>
-        )}{' '}
-        {data?.version && <span>{data.version}</span>}
-      </p>
-
-      {data?.available && <p>路径：{data.resolvedPath}</p>}
+          ) : (
+            '检测中…'
+          )}
+        </p>
+      )}
 
       {data && !data.available && (
         <div className="stack-tight">
@@ -123,7 +113,6 @@ export function EnvironmentCheckSection() {
   const draft = store.settingsDraft;
   const { environmentCheck, environmentCheckError, settingsDraft } = useAppStoreSnapshot();
   const { ytDlpPath, ffmpegPath } = settingsDraft;
-  const pathExamples = environmentCheck ? BINARY_PATH_EXAMPLES[environmentCheck.platform] : undefined;
   const handleRecheck = async ({ currentTarget }: MouseEvent<HTMLElement>) => {
     const outcome = await store.recheckEnvironmentCheckUncached();
     if (currentTarget.isConnected && outcome === 'applied') toast.success('已重新检测');
@@ -131,7 +120,6 @@ export function EnvironmentCheckSection() {
 
   return (
     <div className="check-content">
-      <p className="muted">如果 yt-dlp 或 ffmpeg 没有加入 PATH，可以在下面填写可执行文件的路径。</p>
       <Button onClick={handleRecheck} pendingAnnouncement="检测中">
         <ButtonIcon icon={RefreshCw} />
         重新检测
@@ -148,20 +136,12 @@ export function EnvironmentCheckSection() {
       )}
 
       <Field>
-        <FieldLabel>自定义 yt-dlp 路径（可选）</FieldLabel>
-        <Input
-          value={ytDlpPath}
-          onValueChange={draft.setYtDlpPath}
-          placeholder={binaryPathPlaceholder(pathExamples?.ytDlp)}
-        />
+        <FieldLabel>yt-dlp 路径</FieldLabel>
+        <Input value={ytDlpPath} onValueChange={draft.setYtDlpPath} placeholder="留空自动检测" />
       </Field>
       <Field>
-        <FieldLabel>自定义 ffmpeg 路径（可选）</FieldLabel>
-        <Input
-          value={ffmpegPath}
-          onValueChange={draft.setFfmpegPath}
-          placeholder={binaryPathPlaceholder(pathExamples?.ffmpeg)}
-        />
+        <FieldLabel>ffmpeg 路径</FieldLabel>
+        <Input value={ffmpegPath} onValueChange={draft.setFfmpegPath} placeholder="留空自动检测" />
       </Field>
     </div>
   );

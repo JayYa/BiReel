@@ -94,7 +94,7 @@ export type JobItemView =
       readonly errorMessage: string | null;
     };
 
-const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   queued_inspection: '等待解析',
   inspecting: '解析中',
   inspection_failed: '解析失败',
@@ -342,9 +342,9 @@ export function projectJobItem(
       metaItems: buildMetaItems(job),
       notice: commandError ?? null,
       commands: collect([
+        cmdFrom('openVideoFolder', offered.openVideoFolder),
         exportCommand && { ...exportCommand, label },
         cmdFrom('retryTranslation', offered.retryTranslation, true),
-        cmdFrom('openVideoFolder', offered.openVideoFolder),
         deleteCmd,
       ]),
     };

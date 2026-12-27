@@ -1,33 +1,38 @@
 @layer ui-sdk {
   :root {
-    --ui-background: light-dark(oklch(0.99 0.004 80), oklch(0.16 0.006 70));
-    --ui-foreground: light-dark(oklch(0.17 0.01 70), oklch(0.96 0.008 85));
-    --ui-muted: light-dark(oklch(0.96 0.008 80), oklch(0.22 0.008 70));
-    --ui-muted-foreground: light-dark(oklch(0.5 0.015 70), oklch(0.72 0.015 80));
-    --ui-border: light-dark(oklch(0.91 0.01 80), oklch(0.29 0.01 70));
-    --ui-input: light-dark(oklch(0.62 0.015 70), oklch(0.52 0.012 70));
-    --ui-primary: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
-    --ui-primary-foreground: light-dark(oklch(1 0 0), oklch(0.2 0.03 60));
-    --ui-ring: light-dark(oklch(0.88 0.07 80), oklch(0.38 0.07 70));
-    --ui-ring-border: light-dark(oklch(0.56 0.145 65), oklch(0.82 0.15 80));
-    --ui-destructive: light-dark(oklch(0.552 0.224 25.5), oklch(0.712 0.181 22.8));
-    --ui-font-size: 0.875rem;
+    --ui-background: light-dark(#f7f9fd, #111318);
+    --ui-foreground: light-dark(#151e32, #f5f7fc);
+    --ui-muted: light-dark(#e9eef8, #222630);
+    --ui-muted-foreground: light-dark(#525f77, #a9b3c6);
+    --ui-border: light-dark(#d9dfec, #303641);
+    --ui-input: light-dark(#8694ac, #606b80);
+    --ui-primary: light-dark(#215bd5, #2865e5);
+    --ui-primary-foreground: light-dark(#ffffff, #ffffff);
+    --ui-ring: light-dark(#dbe7ff, #233455);
+    --ui-ring-border: light-dark(#235ad0, #82b4ff);
+    --ui-destructive: light-dark(#bf3242, #ff8b93);
+
+    --bireel-rail: light-dark(#eef2fa, #181b22);
+    --bireel-field: light-dark(#fff, #1d212a);
+    --bireel-accent: light-dark(#174ebf, #8eb9ff);
+    --ui-radius: 0.5rem;
+    --ui-font-size: 0.9375rem;
     --ui-font-sans:
       ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB',
       'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
     --ui-font-mono:
       ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei UI', monospace;
 
-    --bireel-success: light-dark(oklch(0.5 0.12 150), oklch(0.78 0.14 150));
-    --bireel-progress: light-dark(oklch(0.3 0.012 70), oklch(0.86 0.01 85));
-    --bireel-track: light-dark(oklch(0.88 0.01 80), oklch(0.34 0.01 70));
+    --bireel-success: light-dark(#00765a, #62dbb8);
+    --bireel-progress: light-dark(#235cd8, #528dff);
+    --bireel-track: light-dark(#dbe3f1, #333b4b);
     --bireel-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --bireel-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   }
 }
 
 ::selection {
-  background: light-dark(oklch(0.9 0.08 85), oklch(0.45 0.1 70));
+  background: light-dark(#c8dcff, #304c80);
   color: var(--ui-foreground);
 }
 
@@ -52,12 +57,12 @@ body {
 }
 
 .app h1 {
-  font-size: 1.375rem;
+  font-size: clamp(1.5rem, 2.15vw, 1.875rem);
   font-weight: 650;
 }
 
 .app h2 {
-  font-size: 1.0625rem;
+  font-size: 1.3125rem;
   font-weight: 650;
   line-height: 1.4;
 }
@@ -81,7 +86,7 @@ body {
 .stage-detail,
 .stage-value,
 .jobs-count {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 
 :is(.app, [data-slot='alert-dialog-content']) code {
@@ -90,35 +95,37 @@ body {
 }
 
 .topbar {
-  border-bottom: 1px solid var(--ui-border);
+  background: var(--bireel-rail);
+  border-inline-end: 1px solid var(--ui-border);
 }
-
 .brand {
-  font-size: 1rem;
-  letter-spacing: -0.01em;
+  font-size: 1.75rem;
+  letter-spacing: -0.035em;
 }
-
-.brand svg.lucide {
-  color: var(--ui-primary);
-}
-
 .topbar nav [data-slot='button'] {
+  font-size: 1rem;
   border-color: transparent;
-  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--ui-muted-foreground);
-
-  &:hover:not([data-disabled]) {
-    background: transparent;
+  &:hover {
+    background: var(--ui-muted);
     color: var(--ui-foreground);
   }
+  &[aria-current='page'] {
+    color: var(--bireel-accent);
+    background: var(--ui-ring);
+    font-weight: 650;
+  }
 }
-
-.topbar nav [aria-current='page'] {
-  border-bottom-color: var(--ui-primary);
-  color: var(--ui-foreground);
+@media (width < 56rem) {
+  .topbar {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .brand {
+    font-size: 1.375rem;
+  }
 }
-
 [data-environment-check] {
   border-color: transparent;
   background: transparent;
@@ -190,8 +197,95 @@ body {
   color: var(--ui-foreground);
 }
 
-.link-bar [data-slot='input'] {
-  font-size: 0.9375rem;
+:root {
+  color-scheme: light dark;
+  scrollbar-color: var(--ui-input) transparent;
+}
+:is(.choice-thumb, .job-thumb, .banner, .job-alert) {
+  border-radius: var(--ui-radius);
+}
+:is(
+  [data-slot='alert-dialog-content'],
+  [data-slot='hover-card-content'],
+  [data-slot='select-content'],
+  [data-slot='toast']
+) {
+  border-radius: 0.75rem;
+  background: var(--bireel-field);
+}
+[data-slot='button'] {
+  transition:
+    color 140ms,
+    background-color 140ms,
+    border-color 140ms,
+    scale 140ms var(--bireel-ease-out);
+}
+[data-slot='button'][data-variant='solid']:hover:not([data-disabled]) {
+  background: color-mix(in srgb, var(--ui-primary), black 12%);
+}
+.link-entry [data-slot='button'] {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.link-entry {
+  background: var(--bireel-field);
+  border: 1px solid var(--ui-input);
+  border-radius: 0.75rem;
+  color: var(--ui-muted-foreground);
+  transition:
+    border-color 0.16s,
+    box-shadow 0.16s;
+}
+.link-entry:has(input:focus) {
+  border-color: var(--ui-ring-border);
+  box-shadow: 0 0 0 3px var(--ui-ring);
+}
+.link-entry:has([aria-invalid='true']) {
+  border-color: var(--ui-destructive);
+}
+.link-entry [data-slot='input'] {
+  font-size: 1rem;
+  background: transparent;
+  color: var(--ui-foreground);
+  border: none;
+  box-shadow: none;
+  outline: none;
+}
+.jobs-empty p:first-child {
+  font-weight: 600;
+}
+.jobs-head {
+  border-bottom: 1px solid var(--ui-border);
+}
+.app .job h3 {
+  font-size: 1.0625rem;
+}
+.job-status,
+.stage [data-slot='progress-value'] {
+  color: var(--bireel-accent);
+}
+.stage-bar,
+.stage [data-slot='progress-track'],
+.stage [data-slot='progress-indicator'] {
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.check-trigger[data-slot='collapsible-trigger']:is(:hover, [data-open]) .check-title {
+  color: var(--bireel-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot='button']:active:not([data-disabled]) {
+    scale: 0.97;
+  }
+  .link-entry:has(input:focus) > svg {
+    color: var(--bireel-accent);
+    rotate: -12deg;
+  }
+  .link-entry > svg {
+    transition:
+      rotate 0.2s var(--bireel-ease-out),
+      color 0.2s;
+  }
 }
 
 .choice {
@@ -217,7 +311,7 @@ body {
 }
 
 .job-status {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   transition: color 180ms ease;
 }
@@ -256,7 +350,7 @@ body {
 }
 
 .stage [data-slot='progress-value'] {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -334,7 +428,7 @@ body {
 
 .check-summary {
   font-weight: 400;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 
 .check-chevron {
@@ -500,4 +594,22 @@ body {
       scale: none;
     }
   }
+}
+
+.jobs-head [data-slot='button'][data-tone='active'] {
+  color: var(--bireel-accent);
+}
+.jobs-head [data-slot='button'][data-tone='failed'],
+.submission[role='alert'] > span {
+  color: var(--ui-destructive);
+}
+.submission {
+  background: var(--bireel-field);
+  border-radius: 0.5rem;
+}
+.submission small {
+  color: var(--ui-muted-foreground);
+}
+.job[data-compact] .job-actions [data-variant='ghost'] {
+  color: var(--ui-muted-foreground);
 }

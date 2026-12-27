@@ -16,10 +16,11 @@ export interface ChecklistItemProps {
   title: string;
   state: CheckState;
   summary: ReactNode;
+  summaryWhenClosed?: boolean;
   children: ReactNode;
 }
 
-export function ChecklistItem({ title, state, summary, children }: ChecklistItemProps) {
+export function ChecklistItem({ title, state, summary, summaryWhenClosed, children }: ChecklistItemProps) {
   const { Icon, label } = STATE_ICON[state];
   const [open, setOpen] = useState<boolean | null>(null);
   const [settled, setSettled] = useState<CheckState | null>(null);
@@ -35,7 +36,7 @@ export function ChecklistItem({ title, state, summary, children }: ChecklistItem
           <CollapsibleTrigger className="check-trigger">
             <Icon className="check-icon" role="img" aria-label={label} />
             <span className="check-title">{title}</span>
-            <span className="check-summary">{summary}</span>
+            <span className="check-summary">{summaryWhenClosed && open ? null : summary}</span>
             <ChevronDown className="check-chevron" aria-hidden="true" />
           </CollapsibleTrigger>
         </h2>

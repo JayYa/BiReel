@@ -52,7 +52,7 @@ export function EnvironmentCheckBadge({ environmentCheck, settings, onOpenSettin
           <h3>当前配置</h3>
           <ul>
             <ConfigItem name="默认下载路径">{settings?.defaultDownloadDir ?? '加载中…'}</ConfigItem>
-            <ConfigItem name="Cookie Source">
+            <ConfigItem name="YouTube 登录来源（Cookie）">
               {settings ? describeCookieSource(settings.cookieSource) : '加载中…'}
             </ConfigItem>
           </ul>

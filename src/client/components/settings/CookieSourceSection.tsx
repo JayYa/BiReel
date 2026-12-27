@@ -1,9 +1,10 @@
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible';
 import { Button } from '@ui-sdk/react/button';
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
 import type { ReactNode } from 'react';
-import { AlertCircle, CheckCircle2, FolderOpen, Info, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, FolderOpen, Info, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   SUPPORTED_BROWSER_OPTIONS,
   type CookieSource,
@@ -14,10 +15,10 @@ import {
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
 
-const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string; description: string }[] = [
-  { value: 'none', label: '不使用', description: '默认匿名访问，不向 yt-dlp 传递额外 Cookies 参数' },
-  { value: 'extension', label: '扩展同步（推荐）', description: '由配套扩展自动同步浏览器中的 YouTube 登录态' },
-  { value: 'browser', label: '从 Firefox 读取', description: '由 yt-dlp 直接读取本机 Firefox 中的 YouTube 登录态' },
+const COOKIE_MODE_OPTIONS: readonly { value: CookieSource['mode']; label: string }[] = [
+  { value: 'none', label: '不使用' },
+  { value: 'extension', label: '扩展同步（推荐）' },
+  { value: 'browser', label: '从 Firefox 读取' },
 ];
 
 export function CookieSourceSection() {
@@ -28,27 +29,15 @@ export function CookieSourceSection() {
 
   return (
     <div className="check-content">
-      <div className="row">
-        <p className="muted">遇到 YouTube 登录校验或人机验证时使用，配置后对所有解析和下载生效。</p>
-        <Button onClick={draft.testCookies} pendingAnnouncement="检测中">
-          <ButtonIcon icon={ShieldCheck} />
-          检测 Cookies
-        </Button>
-      </div>
-
       {showCookieMigrationNotice && (
-        <div role="note" aria-label="Cookie Source 已迁移">
+        <div role="note" aria-label="YouTube 登录来源（Cookie） 已迁移">
           <Info />
-          <span>
-            BiReel 不再支持上传 cookies.txt，也不再读取 Edge、Chrome 等 Chromium 内核浏览器的
-            Cookies，原有设置已切换为「不使用」。推荐安装配套扩展（Companion
-            Extension）并选择「扩展同步」，由扩展自动同步 YouTube 登录态。
-          </span>
+          <span>已停用 cookies.txt 和 Chromium 直接读取，登录来源已重置为「不使用」。可改用「扩展同步」。</span>
         </div>
       )}
 
       <RadioGroup
-        aria-label="YouTube Cookie Source 模式"
+        aria-label="YouTube 登录来源（Cookie） 模式"
         value={cookieMode}
         onValueChange={(mode) => {
           if (mode) draft.setCookieMode(mode);
@@ -60,10 +49,16 @@ export function CookieSourceSection() {
               <RadioIndicator />
             </Radio>
             <FieldLabel>{option.label}</FieldLabel>
-            <FieldDescription>{option.description}</FieldDescription>
           </Field>
         ))}
       </RadioGroup>
+      <div className="row">
+        <Button onClick={draft.testCookies} pendingAnnouncement="检测中">
+          <ButtonIcon icon={ShieldCheck} />
+          检测 Cookies
+        </Button>
+        {cookieMode !== 'none' && <p className="muted">所有解析和下载都会使用此登录信息。</p>}
+      </div>
 
       {cookieMode === 'extension' && (
         <SyncedCookiesPanel syncedCookies={settings?.syncedCookies ?? null}>
@@ -95,9 +90,7 @@ export function CookieSourceSection() {
               ))}
             </SelectContent>
           </Select>
-          <FieldDescription>
-            Edge、Chrome 等 Chromium 内核浏览器在 Windows 下会锁定并加密 Cookies，请改用「扩展同步」。
-          </FieldDescription>
+          <FieldDescription>Edge 和 Chrome 请用「扩展同步」。</FieldDescription>
         </Field>
       )}
 
@@ -145,13 +138,9 @@ function SyncedCookiesPanel({
           ) : (
             <p>
               <strong>未同步</strong>
-              尚未收到配套扩展同步的 Cookies
             </p>
           )}
-          <p>
-            配套扩展（Companion Extension）会在浏览器中自动把 youtube.com 的登录 Cookies 同步到 BiReel，解析与下载时交给
-            yt-dlp 使用。
-          </p>
+          <p>扩展自动将 YouTube 登录 Cookies 同步到本机，供 yt-dlp 使用。</p>
         </div>
       </div>
       {children}
@@ -169,21 +158,28 @@ function CompanionExtensionInstallGuide({
   return (
     <div className="stack-tight">
       <div className="row">
-        <strong>安装配套扩展</strong>
         <Button onClick={onOpenFolder}>
           <ButtonIcon icon={FolderOpen} />
           打开扩展文件夹
         </Button>
       </div>
-      <ol aria-label="安装配套扩展">
-        <li>
-          在 Edge、Chrome 或 Brave 中打开扩展管理页（地址栏输入 edge://extensions、chrome://extensions 或
-          brave://extensions）。
-        </li>
-        <li>打开页面上的「开发者模式」开关。</li>
-        <li>点击「加载已解压的扩展程序」，选择上方按钮打开的 BiReel 扩展文件夹。</li>
-        <li>保持浏览器登录 YouTube，扩展会自动把登录态同步到 BiReel。</li>
-      </ol>
+      <Collapsible>
+        <CollapsibleTrigger>
+          安装步骤
+          <ChevronDown aria-hidden="true" />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <ol aria-label="安装配套扩展">
+            <li>
+              在 Edge、Chrome 或 Brave 中打开扩展管理页（地址栏输入 edge://extensions、chrome://extensions 或
+              brave://extensions）。
+            </li>
+            <li>打开页面上的「开发者模式」开关。</li>
+            <li>点击「加载已解压的扩展程序」，选择上方按钮打开的 BiReel 扩展文件夹。</li>
+            <li>保持浏览器登录 YouTube，扩展会自动把登录态同步到 BiReel。</li>
+          </ol>
+        </CollapsiblePanel>
+      </Collapsible>
       {extensionFolderError && (
         <div role="status">
           <AlertCircle />

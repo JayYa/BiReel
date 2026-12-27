@@ -53,8 +53,8 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
   if (view.layout === 'inspection') {
     const { tone } = view;
     return (
-      <article aria-label={view.title} className="job" data-tone={tone}>
-        <span className="job-thumb" data-empty="" aria-hidden="true" />
+      <article id={`job-${jobId}`} tabIndex={-1} aria-label={view.title} className="job" data-tone={tone}>
+        <JobThumbnail src={null} />
         <div className="job-body">
           <div className="job-head">
             <h3>{view.title}</h3>
@@ -79,6 +79,8 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
   const completed = view.layout === 'completed';
   return (
     <article
+      id={`job-${jobId}`}
+      tabIndex={-1}
       aria-label={`任务 ${view.title}`}
       className="job"
       data-tone={view.tone}
@@ -96,7 +98,13 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
       </div>
       <div className="job-actions">
         {view.commands.map((command) => (
-          <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
+          <JobCommandButton
+            key={command.kind}
+            command={command}
+            onRun={onRun}
+            onDelete={onDelete}
+            completed={completed}
+          />
         ))}
       </div>
       {!completed && (
@@ -181,26 +189,34 @@ const COMMAND_ICON = {
 function ExecutableJobCommandButton({
   command,
   onRun,
+  completed = false,
 }: {
+  completed?: boolean;
   command: ExecutableJobCommandView;
   onRun: JobCommandHandlers['onRun'];
 }) {
   const folder = command.kind === 'openVideoFolder';
+  const secondary = completed ? !folder : folder;
   return (
     <Button
-      data-variant={folder ? 'ghost' : undefined}
-      aria-label={folder ? command.label : undefined}
+      data-variant={secondary ? 'ghost' : undefined}
+      aria-label={folder && !completed ? command.label : undefined}
       title={folder ? command.label : undefined}
       disabled={command.disabled}
       onClick={() => onRun(command.kind)}
     >
       <ButtonIcon icon={COMMAND_ICON[command.kind]} />
-      {!folder && command.label}
+      {folder ? completed && '打开文件夹' : command.label}
     </Button>
   );
 }
 
-function JobCommandButton({ command, onRun, onDelete }: { command: JobCommandView } & JobCommandHandlers) {
+function JobCommandButton({
+  command,
+  onRun,
+  onDelete,
+  completed = false,
+}: { command: JobCommandView; completed?: boolean } & JobCommandHandlers) {
   if (command.kind === 'delete') {
     return (
       <Button
@@ -213,7 +229,7 @@ function JobCommandButton({ command, onRun, onDelete }: { command: JobCommandVie
       </Button>
     );
   }
-  return <ExecutableJobCommandButton command={command} onRun={onRun} />;
+  return <ExecutableJobCommandButton completed={completed} command={command} onRun={onRun} />;
 }
 
 function fillStyle(fraction: number | null): CSSProperties | undefined {

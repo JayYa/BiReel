@@ -40,38 +40,51 @@ colors:
 typography:
   page:
     fontSize: clamp(1.5rem, 2.15vw, 1.875rem)
-    fontWeight: 650
+    fontWeight: 700
+    letterSpacing: -0.025em
   brand:
+    fontFamily: "'Bricolage Grotesque', 'Onest', ui-sans-serif, system-ui, sans-serif"
     fontSize: 1.75rem
-    letterSpacing: -0.035em
+    fontWeight: 800
+    letterSpacing: -0.03em
+    lineHeight: 1
+    fontVariation: "'opsz' 48, 'wdth' 96"
   brand-compact:
+    fontFamily: "'Bricolage Grotesque', 'Onest', ui-sans-serif, system-ui, sans-serif"
     fontSize: 1.375rem
-    letterSpacing: -0.035em
+    fontWeight: 800
+    letterSpacing: -0.025em
+    lineHeight: 1
+    fontVariation: "'opsz' 48, 'wdth' 96"
   control:
     fontSize: 1rem
+    fontWeight: 500
   preview:
     fontSize: 1.125rem
     fontWeight: 650
     lineHeight: 1.4
+    letterSpacing: -0.015em
   section:
-    fontSize: 1.3125rem
+    fontSize: 1.25rem
     fontWeight: 650
-    lineHeight: 1.4
+    lineHeight: 1.35
+    letterSpacing: -0.015em
   job:
     fontSize: 1.0625rem
     fontWeight: 600
     lineHeight: 1.45
+    letterSpacing: -0.01em
   body:
     fontSize: 0.9375rem
-    fontFamily: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif
+    fontFamily: "'Onest', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif"
     fontWeight: 400
     lineHeight: 1.6
   status:
     fontSize: 0.875rem
     fontWeight: 600
   code:
-    fontSize: 0.92em
-    fontFamily: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei UI', monospace
+    fontSize: 0.88em
+    fontFamily: "'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei UI', monospace"
 rounded:
   base: 0.5rem
   panel: 0.75rem
@@ -151,14 +164,14 @@ components:
 
 ## Typography
 
-正文沿用系统无衬线字体栈，中文依平台回退到苹方、微软雅黑或思源黑体。代码切换到等宽字体栈（0.92em）。字号按信息用途逐级变化。
+所有拉丁与数字字体均自托管于 `public/fonts/`，离线可用，无外部字体请求。品牌字采用可变字体 **Bricolage Grotesque**（800，光学字号 `opsz 48`、字宽 `wdth 96`），与片尾猫图标形成鲜明辨识度；正文与界面控件采用 **Onest**（400–700），中文依平台回退到苹方、微软雅黑或思源黑体；代码与路径采用 **JetBrains Mono**（400–500，0.88em，关闭连字）。深色模式下启用抗锯齿以保持亮字边缘锐利。
 
 ### Hierarchy
 
-- **品牌字**使用 1.75rem，字距为 -0.035em。导航移到顶部时缩为 1.375rem。
-- **任务区标题**（650，1.3125rem，行高 1.4）与计数同行，空间不足时允许换行。工作台和设置页保留供读屏使用的一级标题，视觉上从链接框或检查项开始。
-- **视频标题**在预览中用 1.125rem，在任务行用 1.0625rem、字重 600。保留视频原文的书写方向。
-- **正文**（0.9375rem，行高 1.6）用于表单和说明。导航、链接输入和解析按钮使用 1rem，解析按钮字重为 600。
+- **品牌字**使用 Bricolage Grotesque（800，1.75rem，字距 -0.03em，行高 1）。导航移到顶部时缩为 1.375rem（字距 -0.025em）。
+- **任务区标题**（650，1.25rem，行高 1.35，字距 -0.015em）与计数同行，空间不足时允许换行。工作台和设置页保留供读屏使用的一级标题，视觉上从链接框或检查项开始。
+- **视频标题**在预览中用 1.125rem（行高 1.4），在任务行用 1.0625rem、字重 600。保留视频原文的书写方向。
+- **正文**（0.9375rem，行高 1.6）用于表单和说明。导航、链接输入和解析按钮使用 1rem，导航默认字重 500、当前项 650，解析按钮字重 600。
 - **状态与明细**（0.875rem）用字重区分结论和细节。状态用 600，任务计数用 500。
 
 **The 数字对齐 Rule.** 全局启用 `tabular-nums`。进度数值靠阶段标题行末端对齐，更新时让阶段名保持原位。

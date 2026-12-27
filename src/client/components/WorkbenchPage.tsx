@@ -132,7 +132,12 @@ export function WorkbenchPage({ onNavigateSettings, children }: WorkbenchPagePro
                 }}
                 autoComplete="off"
               />
-              <Button disabled={!jobsLoaded} type="submit" data-variant="solid">
+              <Button
+                disabled={!jobsLoaded}
+                type="submit"
+                data-variant="solid"
+                data-creating={requests.some((row) => !row.error) ? '' : undefined}
+              >
                 <ButtonIcon icon={Search} />
                 解析
               </Button>
@@ -166,39 +171,35 @@ export function WorkbenchPage({ onNavigateSettings, children }: WorkbenchPagePro
       </section>
       <div className="task-scroll" ref={scrollArea}>
         {children}
-        {requests.map(({ id, url, error }) => (
-          <div key={id} className="submission" role={error ? 'alert' : 'status'}>
-            <span>
-              {error ? (
-                <>
-                  {error.message} {error.hint}
-                </>
-              ) : (
-                '正在创建任务…'
-              )}
-              <small>{url}</small>
+        {requests.map(({ id, url, error }) =>
+          error ? (
+            <div key={id} className="submission" role="alert">
+              <span>
+                {error.message} {error.hint}
+                <small>{url}</small>
+              </span>
+              {error.needsSettingsFix && <Button onClick={onNavigateSettings}>前往设置</Button>}
+              <Button onClick={() => submit(url, id)}>重试</Button>
+              <Button
+                disabled={Boolean(urlInput && urlInput !== url)}
+                title={urlInput && urlInput !== url ? '先提交或清空正在输入的链接' : undefined}
+                onClick={() => {
+                  edit(url);
+                  dismiss(id);
+                }}
+              >
+                编辑链接
+              </Button>
+              <Button data-variant="ghost" onClick={() => dismiss(id)}>
+                关闭
+              </Button>
+            </div>
+          ) : (
+            <span key={id} className="visually-hidden" role="status">
+              正在创建任务… {url}
             </span>
-            {error && (
-              <>
-                {error.needsSettingsFix && <Button onClick={onNavigateSettings}>前往设置</Button>}
-                <Button onClick={() => submit(url, id)}>重试</Button>
-                <Button
-                  disabled={Boolean(urlInput && urlInput !== url)}
-                  title={urlInput && urlInput !== url ? '先提交或清空正在输入的链接' : undefined}
-                  onClick={() => {
-                    edit(url);
-                    dismiss(id);
-                  }}
-                >
-                  编辑链接
-                </Button>
-                <Button data-variant="ghost" onClick={() => dismiss(id)}>
-                  关闭
-                </Button>
-              </>
-            )}
-          </div>
-        ))}
+          ),
+        )}
 
         {missingTools.length > 0 && (
           <div role="alert" className="banner" data-tone="failed">

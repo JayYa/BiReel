@@ -1,3 +1,5 @@
+import { messageOf } from './messageOf.js';
+import { createRequestGuard } from './requestGuard.js';
 import type {
   CookieSource,
   CookiesTestResponse,
@@ -57,7 +59,7 @@ export interface SettingsDraft {
 export interface SettingsDraftController {
   readonly api: SettingsDraft;
   getSnapshot: () => SettingsDraftSnapshot;
-  syncFromSettings: (settings: PublicSettings) => SettingsDraftSnapshot;
+  hydrateUntouched: (settings: PublicSettings) => SettingsDraftSnapshot;
   dispose: () => void;
 }
 
@@ -70,6 +72,7 @@ export interface SettingsDraftControllerOptions {
   saveSettings: (patch: SettingsUpdateInput) => Promise<PublicSettings>;
   acknowledgeCookieMigrationNotice: () => Promise<void>;
   isDisposed: () => boolean;
+  onSaved: (settings: PublicSettings, draft: SettingsDraftSnapshot) => void;
   onChange: (snapshot: SettingsDraftSnapshot) => void;
 }
 
@@ -154,10 +157,6 @@ function settingsPatch(fields: SettingsDraftFields, dirty: ReadonlyMap<FieldName
   return patch;
 }
 
-function messageOf(err: unknown, fallback: string): string {
-  return Error.isError(err) ? err.message : fallback;
-}
-
 export function createSettingsDraftController({
   api,
   getSettings,
@@ -165,6 +164,7 @@ export function createSettingsDraftController({
   acknowledgeCookieMigrationNotice,
   isDisposed,
   onChange,
+  onSaved,
 }: SettingsDraftControllerOptions): SettingsDraftController {
   let snapshot: SettingsDraftSnapshot = {
     ...EMPTY_FIELDS,
@@ -172,16 +172,16 @@ export function createSettingsDraftController({
   };
   const dirty = new Map<FieldName, number>();
   let open = false;
-  let sessionRevision = 0;
+  let session = Symbol();
   let editRevision = 0;
-  let saveRevision = 0;
-  let pickRevision = 0;
-  let extensionFolderRevision = 0;
-  let deepSeekRevision = 0;
-  let cookieRevision = 0;
+  const saveRequests = createRequestGuard();
+  const pickRequests = createRequestGuard();
+  const extensionFolderRequests = createRequestGuard();
+  const deepSeekRequests = createRequestGuard();
+  const cookieRequests = createRequestGuard();
   let noticeSeen = false;
 
-  const isSessionStale = (sessionAtStart: number) => isDisposed() || !open || sessionRevision !== sessionAtStart;
+  const isSessionStale = (sessionAtStart: symbol) => isDisposed() || !open || session !== sessionAtStart;
 
   const triggerMigrationNotice = (settings: PublicSettings | null): boolean => {
     if (!open || noticeSeen || !settings?.cookieMigrationNotice) return false;
@@ -190,35 +190,38 @@ export function createSettingsDraftController({
     return true;
   };
 
-  const commit = (next: Partial<SettingsDraftSnapshot>, emit: boolean): SettingsDraftSnapshot => {
+  const update = (next: Partial<SettingsDraftSnapshot>): SettingsDraftSnapshot => {
     if (isDisposed()) return snapshot;
     const modeChanged = next.cookieMode !== undefined && next.cookieMode !== snapshot.cookieMode;
-    if (modeChanged) extensionFolderRevision += 1;
+    if (modeChanged) extensionFolderRequests.invalidate();
     snapshot = { ...snapshot, ...next, ...(modeChanged ? { extensionFolderError: null } : {}) };
-    if (emit) onChange(snapshot);
+
     return snapshot;
   };
 
+  const commit = (next: Partial<SettingsDraftSnapshot>) => {
+    if (!isDisposed()) onChange(update(next));
+  };
   const edit = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
     if (isDisposed() || !open) return;
     editRevision += 1;
     for (const field of FIELD_NAMES) if (field in changes) dirty.set(fieldGroup(field), editRevision);
-    commit({ ...extra, ...changes, saveError: null }, true);
+    commit({ ...extra, ...changes, saveError: null });
   };
 
   const editDeepSeek = (changes: Partial<SettingsDraftFields>) => {
     if (isDisposed() || !open) return;
-    deepSeekRevision += 1;
+    deepSeekRequests.invalidate();
     edit(changes, { deepSeekTestResult: null });
   };
 
   const editCookieSource = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
     if (isDisposed() || !open) return;
-    cookieRevision += 1;
+    cookieRequests.invalidate();
     edit(changes, { ...extra, cookieTestResult: null });
   };
 
-  const hydrateUntouched = (settings: PublicSettings, emit: boolean): SettingsDraftSnapshot => {
+  const hydrateUntouched = (settings: PublicSettings): SettingsDraftSnapshot => {
     const persisted = fieldsFrom(settings, snapshot);
     const keep = <K extends FieldName>(field: K): SettingsDraftFields[K] =>
       dirty.has(fieldGroup(field)) ? snapshot[field] : persisted[field];
@@ -242,18 +245,15 @@ export function createSettingsDraftController({
       next.cookieMode !== snapshot.cookieMode ||
       next.cookieBrowser !== snapshot.cookieBrowser ||
       next.ytDlpPath !== snapshot.ytDlpPath;
-    if (deepSeekChanged) deepSeekRevision += 1;
-    if (cookieChanged) cookieRevision += 1;
+    if (deepSeekChanged) deepSeekRequests.invalidate();
+    if (cookieChanged) cookieRequests.invalidate();
     const showNotice = triggerMigrationNotice(settings);
-    return commit(
-      {
-        ...next,
-        ...(deepSeekChanged ? { deepSeekTestResult: null } : {}),
-        ...(cookieChanged ? { cookieTestResult: null } : {}),
-        ...(showNotice ? { showCookieMigrationNotice: true } : {}),
-      },
-      emit,
-    );
+    return update({
+      ...next,
+      ...(deepSeekChanged ? { deepSeekTestResult: null } : {}),
+      ...(cookieChanged ? { cookieTestResult: null } : {}),
+      ...(showNotice ? { showCookieMigrationNotice: true } : {}),
+    });
   };
 
   const resetSession = () => {
@@ -262,21 +262,18 @@ export function createSettingsDraftController({
     const settings = getSettings();
     const fields = settings ? fieldsFrom(settings, EMPTY_FIELDS) : EMPTY_FIELDS;
     const showNotice = triggerMigrationNotice(settings);
-    commit(
-      {
-        ...fields,
-        ...EMPTY_TRANSIENT,
-        showCookieMigrationNotice: showNotice,
-      },
-      true,
-    );
+    commit({
+      ...fields,
+      ...EMPTY_TRANSIENT,
+      showCookieMigrationNotice: showNotice,
+    });
   };
 
   const draftApi: SettingsDraft = {
     open() {
       if (isDisposed()) return;
       open = true;
-      sessionRevision += 1;
+      session = Symbol();
       resetSession();
       void api.warmupFolderPicker().catch(() => {});
     },
@@ -284,13 +281,13 @@ export function createSettingsDraftController({
     close() {
       if (!open || isDisposed()) return;
       open = false;
-      sessionRevision += 1;
+      session = Symbol();
       resetSession();
     },
 
     setDefaultDownloadDir(value) {
       if (isDisposed() || !open) return;
-      pickRevision += 1;
+      pickRequests.invalidate();
       edit({ defaultDownloadDir: value }, { pickError: null });
     },
     setApiKeyInput: (value) =>
@@ -305,94 +302,92 @@ export function createSettingsDraftController({
 
     async save() {
       if (isDisposed() || !open) return { saved: false };
-      saveRevision += 1;
-      const revision = saveRevision;
-      const sessionAtStart = sessionRevision;
+      const isLatest = saveRequests.begin();
+      const sessionAtStart = session;
       const editRevisionAtStart = editRevision;
       const patch = settingsPatch(snapshot, dirty);
-      commit({ saveError: null }, true);
-      const isCurrent = () =>
-        !isSessionStale(sessionAtStart) && saveRevision === revision && editRevision === editRevisionAtStart;
+      if (snapshot.saveError !== null) commit({ saveError: null });
+      const isCurrent = () => !isSessionStale(sessionAtStart) && isLatest() && editRevision === editRevisionAtStart;
       try {
         const settings = await saveSettings(patch);
-        if (isSessionStale(sessionAtStart)) return { saved: false };
+        if (isDisposed()) return { saved: false };
+        if (isSessionStale(sessionAtStart)) {
+          onSaved(settings, open ? hydrateUntouched(settings) : snapshot);
+          return { saved: false };
+        }
         for (const [field, editedAt] of dirty) {
           if (editedAt <= editRevisionAtStart) dirty.delete(field);
         }
-        hydrateUntouched(getSettings() ?? settings, true);
+        onSaved(settings, hydrateUntouched(settings));
         return { saved: isCurrent() };
       } catch (err) {
         if (isDisposed() || (err instanceof DOMException && err.name === 'AbortError')) {
           return { saved: false };
         }
-        const detached = !open || sessionRevision !== sessionAtStart;
-        if (!detached && revision !== saveRevision) {
+        const detached = !open || session !== sessionAtStart;
+        if (!detached && !isLatest()) {
           return { saved: false };
         }
         const message = messageOf(err, '保存设置失败') || '保存设置失败';
         if (detached) {
           return { saved: false, detachedError: message };
         }
-        commit({ saveError: message }, true);
+        commit({ saveError: message });
         return { saved: false };
       }
     },
 
     async openCompanionExtensionFolder() {
       if (isDisposed() || !open) return;
-      extensionFolderRevision += 1;
-      const revision = extensionFolderRevision;
-      const sessionAtStart = sessionRevision;
-      commit({ extensionFolderError: null }, true);
+      const isLatest = extensionFolderRequests.begin();
+      const sessionAtStart = session;
+      commit({ extensionFolderError: null });
       try {
         await api.openCompanionExtensionFolder();
       } catch (err) {
-        if (isSessionStale(sessionAtStart) || revision !== extensionFolderRevision) return;
-        commit({ extensionFolderError: messageOf(err, '打开扩展文件夹失败') }, true);
+        if (isSessionStale(sessionAtStart) || !isLatest()) return;
+        commit({ extensionFolderError: messageOf(err, '打开扩展文件夹失败') });
       }
     },
 
     async pickFolder() {
       if (isDisposed() || !open) return;
-      pickRevision += 1;
-      const revision = pickRevision;
-      const sessionAtStart = sessionRevision;
-      commit({ pickError: null }, true);
+      const isLatest = pickRequests.begin();
+      const sessionAtStart = session;
+      commit({ pickError: null });
       try {
         const result = await api.pickFolder(snapshot.defaultDownloadDir || undefined);
-        if (isSessionStale(sessionAtStart) || pickRevision !== revision) return;
+        if (isSessionStale(sessionAtStart) || !isLatest()) return;
         if (!result.cancelled && result.path) edit({ defaultDownloadDir: result.path });
       } catch (err) {
-        if (isSessionStale(sessionAtStart) || pickRevision !== revision) return;
-        commit({ pickError: messageOf(err, '打开原生文件夹选择器失败') }, true);
+        if (isSessionStale(sessionAtStart) || !isLatest()) return;
+        commit({ pickError: messageOf(err, '打开原生文件夹选择器失败') });
       }
     },
 
     async testDeepSeek() {
       if (isDisposed() || !open) return;
-      deepSeekRevision += 1;
-      const revision = deepSeekRevision;
-      const sessionAtStart = sessionRevision;
+      const isLatest = deepSeekRequests.begin();
+      const sessionAtStart = session;
       const { apiKeyInput, baseUrl, model, clearSavedApiKey } = snapshot;
-      commit({ deepSeekTestResult: null }, true);
+      commit({ deepSeekTestResult: null });
       let result: DeepSeekTestResponse;
       try {
         result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
       } catch (err) {
         result = { ok: false, message: messageOf(err, '连通性测试失败'), model, baseUrl, latencyMs: 0 };
       }
-      if (isSessionStale(sessionAtStart) || deepSeekRevision !== revision) return;
-      commit({ deepSeekTestResult: result }, true);
+      if (isSessionStale(sessionAtStart) || !isLatest()) return;
+      commit({ deepSeekTestResult: result });
     },
 
     async testCookies() {
       if (isDisposed() || !open) return;
-      cookieRevision += 1;
-      const revision = cookieRevision;
-      const sessionAtStart = sessionRevision;
+      const isLatest = cookieRequests.begin();
+      const sessionAtStart = session;
       const fields = snapshot;
       const ytDlpPath = fields.ytDlpPath.trim();
-      commit({ cookieTestResult: null }, true);
+      commit({ cookieTestResult: null });
       let result: CookiesTestResponse;
       try {
         result = await api.testCookies({
@@ -407,18 +402,18 @@ export function createSettingsDraftController({
           latencyMs: 0,
         };
       }
-      if (isSessionStale(sessionAtStart) || cookieRevision !== revision) return;
-      commit({ cookieTestResult: result }, true);
+      if (isSessionStale(sessionAtStart) || !isLatest()) return;
+      commit({ cookieTestResult: result });
     },
   };
 
   return {
     api: draftApi,
     getSnapshot: () => snapshot,
-    syncFromSettings: (settings) => hydrateUntouched(settings, false),
+    hydrateUntouched,
     dispose() {
       open = false;
-      sessionRevision += 1;
+      session = Symbol();
     },
   };
 }

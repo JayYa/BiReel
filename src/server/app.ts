@@ -181,7 +181,10 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/jobs/:id/open-folder', async (req, res) => {
     res.json({ ok: true, folderPath: await jobs.openVideoFolder(jobIdOf(req)) });
   });
-  expressApp.get('/api/events', (_req, res) => eventStream.attach(res));
+  expressApp.get('/api/events', async (_req, res) => {
+    await jobs.ensureLoaded();
+    eventStream.attach(res);
+  });
 
   if (options.staticDir && fs.existsSync(options.staticDir)) {
     const resolvedStaticDir = path.resolve(options.staticDir);

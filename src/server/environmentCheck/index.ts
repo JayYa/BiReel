@@ -143,29 +143,28 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
   };
 
   async function probeTool(config: AppConfig, tool: ManagedBinaryName, refresh: boolean) {
-    const isYtDlp = tool === 'yt-dlp';
-    const customPath = isYtDlp ? config.binaries.ytDlpPath : config.binaries.ffmpegPath;
-    const probe = isYtDlp ? probeYtDlp : probeFfmpeg;
+    const { customPath, probe } =
+      tool === 'yt-dlp'
+        ? { customPath: config.binaries.ytDlpPath, probe: probeYtDlp }
+        : { customPath: config.binaries.ffmpegPath, probe: probeFfmpeg };
     const result = await probe(hostPlatform, customPath.trim() || undefined);
     const [plan, latest] = await Promise.all([
       result.available
         ? detectToolInstallPlan(hostPlatform.platform, hostPlatform.env, tool, result.resolvedPath)
         : null,
-      result.available && isYtDlp ? lookupLatest(refresh) : null,
+      result.available && tool === 'yt-dlp' ? lookupLatest(refresh) : null,
     ]);
+    const baseline: ToolVersionBaseline =
+      tool === 'yt-dlp'
+        ? { kind: 'latest', version: latest, isEstimate: latest === null }
+        : { kind: 'minimum', version: '5.0' };
     const outdated =
       result.available &&
       result.version !== null &&
-      (isYtDlp ? isYtDlpOutdated(result.version, latest) : isBelowFfmpegMinimum(result.version));
-    const check = toolCheckOf(
-      hostPlatform.platform,
-      tool,
-      result,
-      customPath,
-      plan,
-      outdated,
-      isYtDlp ? { kind: 'latest', version: latest, isEstimate: latest === null } : { kind: 'minimum', version: '5.0' },
-    );
+      (baseline.kind === 'latest'
+        ? isYtDlpOutdated(result.version, baseline.version)
+        : isBelowFfmpegMinimum(result.version));
+    const check = toolCheckOf(hostPlatform.platform, tool, result, customPath, plan, outdated, baseline);
     return { check, plan };
   }
   function isYtDlpOutdated(version: string, latest: string | null) {

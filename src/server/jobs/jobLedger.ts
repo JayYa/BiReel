@@ -121,6 +121,7 @@ export class JobLedger {
     return this.currentSnapshot();
   }
   currentSnapshot(): JobsListResponse {
+    if (!this.loaded) throw new Error('Job Ledger has not loaded');
     return { jobs: structuredClone(this.jobs), revision: this.revision };
   }
 

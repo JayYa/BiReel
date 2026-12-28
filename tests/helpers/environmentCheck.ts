@@ -41,8 +41,10 @@ export function environmentCheckWithHost(hostPlatform: HostPlatform, options: En
   const calls = { latestYtDlpReleaseFetches: 0 };
   const fetchLatest = options.fetchLatestYtDlpRelease ?? latestRelease('2026.08.19');
   const config = options.config ?? stubConfig();
+  const toolGate = new ToolExecutionGate();
+  toolGate.registerStages(async () => false);
   const environmentCheck = createEnvironmentCheck({
-    toolGate: new ToolExecutionGate(),
+    toolGate,
     readConfig: async () => config,
     hostPlatform,
     fetchLatestYtDlpRelease: () => {

@@ -83,9 +83,9 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
       if (!isManagedBinaryName(rawTool)) {
         throw new ToolUpdateNotSupportedError('请选择要更新的工具（yt-dlp 或 ffmpeg）。');
       }
-      const release = await toolGate.tryUpdate();
-      if (release === 'update') throw new ToolUpdateBusyError('已有工具更新正在运行，请等待完成后再试。');
-      if (release === 'stage')
+      const permit = await toolGate.tryUpdate();
+      if (permit.kind === 'update') throw new ToolUpdateBusyError('已有工具更新正在运行，请等待完成后再试。');
+      if (permit.kind === 'stage')
         throw new ToolUpdateBusyError('当前有解析、下载或导出任务正在运行，请等待完成后再更新工具。');
       try {
         const { check, plan } = await probe(rawTool);
@@ -134,7 +134,7 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
 
         let processError: string | null = null;
         const settle = (status: ToolUpdateSnapshot['status'], errorMessage: string | null) => {
-          release();
+          permit.release();
           activeTimer?.cancel();
           activeTimer = null;
           activeChild = null;
@@ -178,7 +178,7 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
         emit();
         return structuredClone(snapshot);
       } catch (error) {
-        if (!activeChild) release();
+        if (!activeChild) permit.release();
         throw error;
       }
     },

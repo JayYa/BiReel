@@ -41,6 +41,7 @@ export function createEventStream<E extends StreamEvent>(clock: Clock, sources: 
   heartbeat.unref();
   return {
     attach(res: StreamClient) {
+      if (res.destroyed || res.writableEnded) return;
       if (closed) {
         res.end();
         return;

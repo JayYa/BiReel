@@ -10,12 +10,12 @@ it('blocks updates from the first pending submission through the last active too
   expect(first).toBeDefined();
   expect(second).toBeDefined();
   first?.();
-  expect(await gate.tryUpdate()).toBe('stage');
+  expect((await gate.tryUpdate()).kind).toBe('stage');
   active = true;
   second?.();
-  expect(await gate.tryUpdate()).toBe('stage');
+  expect((await gate.tryUpdate()).kind).toBe('stage');
   active = false;
-  expect(await gate.tryUpdate()).toBeTypeOf('function');
+  expect((await gate.tryUpdate()).kind).toBe('granted');
 });
 
 it('reserves exclusive access before reading the ledger and releases it on failure or completion', async () => {
@@ -25,13 +25,18 @@ it('reserves exclusive access before reading the ledger and releases it on failu
   gate.registerStages(() => reading);
   const update = gate.tryUpdate();
   expect(gate.trySubmit()).toBeUndefined();
-  expect(await gate.tryUpdate()).toBe('update');
+  expect((await gate.tryUpdate()).kind).toBe('update');
   pending.reject(new Error('ledger'));
   await expect(update).rejects.toThrow('ledger');
   reading = Promise.resolve(false);
-  const release = await gate.tryUpdate();
+  const permit = await gate.tryUpdate();
   expect(gate.trySubmit()).toBeUndefined();
-  if (typeof release !== 'function') throw new Error('expected update permit');
-  release();
+  if (permit.kind !== 'granted') throw new Error('expected update permit');
+  permit.release();
+  const next = await gate.tryUpdate();
+  if (next.kind !== 'granted') throw new Error('expected second permit');
+  permit.release();
+  expect(gate.trySubmit()).toBeUndefined();
+  next.release();
   expect(gate.trySubmit()).toBeTypeOf('function');
 });

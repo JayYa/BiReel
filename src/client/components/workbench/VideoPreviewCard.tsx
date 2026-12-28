@@ -1,13 +1,14 @@
 import { Button } from '@ui-sdk/react/button';
 import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { type ListData, Select, SelectContent, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
-import { AlertTriangle, ArrowRight, Clock, Download, Trash2, Film, Info } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, ArrowRight, Clock, Download, Film, Info } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import type { SourceVideo, SubtitleTrack, VideoQuality } from '../../../shared/types.js';
 import { useAppStore, useAppStoreSnapshot } from '../../appStore/index.js';
 import type { ErrorNotice } from '../../../shared/apiErrors.js';
 import { previewStartDownload } from '../../../shared/jobLifecycle.js';
 import { ButtonIcon } from '../ButtonIcon.js';
+import { CommandNotice } from './CommandNotice.js';
 import { jobElementId } from './locateJob.js';
 
 const NO_SUBTITLE_VALUE = 'none';
@@ -54,7 +55,7 @@ function subtitleItems(manualTracks: SubtitleTrack[], autoTracks: SubtitleTrack[
 export interface VideoPreviewCardProps {
   jobId: string;
   video: SourceVideo;
-  deleteLabel: string | null;
+  deleteButton: ReactNode;
   commandError: ErrorNotice | null;
   onNavigateSettings: () => void;
 }
@@ -62,7 +63,7 @@ export interface VideoPreviewCardProps {
 export function VideoPreviewCard({
   jobId,
   video,
-  deleteLabel,
+  deleteButton,
   commandError,
   onNavigateSettings,
 }: VideoPreviewCardProps) {
@@ -178,28 +179,9 @@ export function VideoPreviewCard({
           </p>
         )}
 
-        {commandError && (
-          <div role="alert" className="job-alert" data-tone="failed">
-            <p>
-              <AlertTriangle aria-hidden="true" />
-              {commandError.message}
-            </p>
-            {commandError.needsSettingsFix && (
-              <Button onClick={onNavigateSettings}>
-                前往设置
-                <ArrowRight aria-hidden="true" />
-              </Button>
-            )}
-          </div>
-        )}
-
+        {commandError && <CommandNotice tone="failed" notice={commandError} onNavigateSettings={onNavigateSettings} />}
         <div className="choice-submit">
-          {deleteLabel && (
-            <Button onClick={() => store.runJobCommand(jobId, 'deleteRecord')}>
-              <ButtonIcon icon={Trash2} />
-              {deleteLabel}
-            </Button>
-          )}
+          {deleteButton}
           {missingApiKey ? (
             <Button data-variant="solid" onClick={onNavigateSettings}>
               配置翻译

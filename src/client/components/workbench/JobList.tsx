@@ -52,10 +52,7 @@ export function JobList({ setupNeeded, onNavigateSettings }: JobListProps) {
   const listRef = useJobListMotion(
     items.map(({ job, view }) => ({
       id: job.id,
-      layoutKey:
-        view.layout === 'detailed'
-          ? [view.layoutKey, ...view.stages.map((stage) => Boolean(stage.detail))].join(':')
-          : view.layoutKey,
+      layoutKey: view.layoutKey,
     })),
     jobsLoaded,
   );

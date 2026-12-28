@@ -15,10 +15,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { type CSSProperties, useState } from 'react';
-import type { ErrorNotice } from '../../../shared/apiErrors.js';
-import { useAppStore, type ExecutableJobCommand } from '../../appStore/index.js';
+import { CommandNotice } from './CommandNotice.js';
+import { useAppStore } from '../../appStore/index.js';
 import { ButtonIcon } from '../ButtonIcon.js';
-import type { JobItemView } from './jobDisplay.js';
+import type { JobItemView, JobCommandView, JobStageView, StageFailureView, JobTone } from './jobDisplay.js';
 import { jobElementId } from './locateJob.js';
 import { useStateTransitionMotion } from './motion.js';
 
@@ -29,24 +29,20 @@ export interface JobListItemProps {
   onNavigateSettings: () => void;
 }
 
-type DetailedJobItemView = Extract<JobItemView, { layout: 'detailed' }>;
-type JobCommandView = DetailedJobItemView['commands'][number];
-type ExecutableJobCommandView = Exclude<JobCommandView, { kind: 'delete' }>;
-type JobStageView = DetailedJobItemView['stages'][number];
-type StageFailureView = NonNullable<Extract<JobStageView, { mode: 'static' }>['failure']>;
-type JobCommandHandlers = Pick<JobListItemProps, 'onDelete'> & {
-  onRun: (command: ExecutableJobCommand) => Promise<void>;
-};
+type RunCommand = (command: JobCommandView) => void | Promise<void>;
 
 export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobListItemProps) {
   const store = useAppStore();
-  const onRun = (command: ExecutableJobCommand) => store.runJobCommand(jobId, command);
+  const onRun: RunCommand = (command) => {
+    if (command.kind !== 'delete') return store.runJobCommand(jobId, command.kind);
+    return command.confirm ? onDelete() : store.runJobCommand(jobId, 'deleteRecord');
+  };
   if (view.layout === 'preview')
     return (
       <VideoPreviewCard
         jobId={jobId}
         video={view.video}
-        deleteLabel={view.deleteLabel}
+        deleteButton={view.deleteCommand && <JobCommandButton command={view.deleteCommand} onRun={onRun} />}
         commandError={view.notice}
         onNavigateSettings={onNavigateSettings}
       />
@@ -69,7 +65,7 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
           {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
           <div className="job-actions">
             {view.commands.map((command) => (
-              <JobCommandButton key={command.kind} command={command} onRun={onRun} onDelete={onDelete} />
+              <JobCommandButton key={command.kind} command={command} onRun={onRun} />
             ))}
           </div>
         </div>
@@ -93,19 +89,13 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
           {view.title}
         </h3>
         <div className="job-summary">
-          <StatusLabel tone={view.tone} label={completed && view.exported ? '已导出' : view.statusLabel} />
+          <StatusLabel tone={view.tone} label={view.statusLabel} />
           <JobMeta items={view.metaItems} />
         </div>
       </div>
       <div className="job-actions">
         {view.commands.map((command) => (
-          <JobCommandButton
-            key={command.kind}
-            command={command}
-            onRun={onRun}
-            onDelete={onDelete}
-            completed={completed}
-          />
+          <JobCommandButton key={command.kind} command={command} onRun={onRun} />
         ))}
       </div>
       {!completed && (
@@ -149,7 +139,7 @@ function JobMeta({ items }: { items: readonly string[] }) {
   );
 }
 
-function StatusLabel({ tone, label }: { tone: DetailedJobItemView['tone']; label: string }) {
+function StatusLabel({ tone, label }: { tone: JobTone; label: string }) {
   const ref = useStateTransitionMotion<HTMLSpanElement>(`${tone}:${label}`, 'status');
   return (
     <span ref={ref} className="job-status" data-tone={tone}>
@@ -160,25 +150,8 @@ function StatusLabel({ tone, label }: { tone: DetailedJobItemView['tone']; label
   );
 }
 
-function CommandNotice({ notice, onNavigateSettings }: { notice: ErrorNotice; onNavigateSettings: () => void }) {
-  return (
-    <div role="alert" className="job-alert">
-      <p>
-        <AlertTriangle aria-hidden="true" />
-        <span>{notice.message}</span>
-        {notice.hint && <span>{notice.hint}</span>}
-      </p>
-      {notice.needsSettingsFix && (
-        <Button onClick={onNavigateSettings}>
-          前往设置
-          <ArrowRight aria-hidden="true" />
-        </Button>
-      )}
-    </div>
-  );
-}
-
 const COMMAND_ICON = {
+  delete: Trash2,
   export: Film,
   cancel: Ban,
   retryInspection: RotateCcw,
@@ -187,50 +160,19 @@ const COMMAND_ICON = {
   openVideoFolder: FolderOpen,
 };
 
-function ExecutableJobCommandButton({
-  command,
-  onRun,
-  completed = false,
-}: {
-  completed?: boolean;
-  command: ExecutableJobCommandView;
-  onRun: JobCommandHandlers['onRun'];
-}) {
-  const folder = command.kind === 'openVideoFolder';
-  const secondary = completed ? !folder : folder;
+function JobCommandButton({ command, onRun }: { command: JobCommandView; onRun: RunCommand }) {
   return (
     <Button
-      data-variant={secondary ? 'ghost' : undefined}
-      aria-label={folder && !completed ? command.label : undefined}
-      title={folder && !completed ? command.label : undefined}
+      data-variant={command.secondary ? 'ghost' : undefined}
+      aria-label={command.iconOnly ? command.label : undefined}
+      title={command.iconOnly ? command.label : undefined}
       disabled={command.disabled}
-      onClick={() => onRun(command.kind)}
+      onClick={() => onRun(command)}
     >
       <ButtonIcon icon={COMMAND_ICON[command.kind]} />
-      {folder ? completed && command.label : command.label}
+      {!command.iconOnly && command.label}
     </Button>
   );
-}
-
-function JobCommandButton({
-  command,
-  onRun,
-  onDelete,
-  completed = false,
-}: { command: JobCommandView; completed?: boolean } & JobCommandHandlers) {
-  if (command.kind === 'delete') {
-    return (
-      <Button
-        data-variant="ghost"
-        aria-label={command.label}
-        title={command.label}
-        onClick={command.confirm ? onDelete : () => onRun('deleteRecord')}
-      >
-        <ButtonIcon icon={Trash2} />
-      </Button>
-    );
-  }
-  return <ExecutableJobCommandButton completed={completed} command={command} onRun={onRun} />;
 }
 
 function fillStyle(fraction: number | null): CSSProperties | undefined {
@@ -245,7 +187,7 @@ function FailureBlock({
   onNavigateSettings,
 }: {
   failure: StageFailureView;
-  onRun: JobCommandHandlers['onRun'];
+  onRun: RunCommand;
   onNavigateSettings: () => void;
 }) {
   return (
@@ -259,7 +201,7 @@ function FailureBlock({
       </p>
       {failure.notice && <p className="job-alert-note">{failure.notice.message}</p>}
       <div className="job-actions">
-        {failure.retryCommand && <ExecutableJobCommandButton command={failure.retryCommand} onRun={onRun} />}
+        {failure.retryCommand && <JobCommandButton command={failure.retryCommand} onRun={onRun} />}
         {failure.notice?.needsSettingsFix && (
           <Button onClick={onNavigateSettings}>
             前往设置
@@ -277,7 +219,7 @@ function StageItem({
   onNavigateSettings,
 }: {
   stage: JobStageView;
-  onRun: JobCommandHandlers['onRun'];
+  onRun: RunCommand;
   onNavigateSettings: () => void;
 }) {
   const stageState = stage.mode === 'active' ? 'active' : stage.state;

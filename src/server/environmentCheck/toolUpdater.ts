@@ -132,10 +132,8 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
         const done = Promise.withResolvers<ToolUpdateSnapshot>();
         activeDone = done.promise;
 
-        let settled = false;
+        let processError: string | null = null;
         const settle = (status: ToolUpdateSnapshot['status'], errorMessage: string | null) => {
-          if (settled) return;
-          settled = true;
           release();
           activeTimer?.cancel();
           activeTimer = null;
@@ -160,11 +158,13 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
         child.once('error', (err) => {
           const message = Error.isError(err) ? err.message : String(err);
           snapshot.output = appendBounded(snapshot.output, `${snapshot.output ? '\n' : ''}${message}`);
-          settle('failed', `无法启动更新命令：${message}`);
+          processError = `无法启动更新命令：${message}`;
         });
 
         child.once('close', (code) => {
-          if (cancelRequested) {
+          if (processError !== null) {
+            settle('failed', processError);
+          } else if (cancelRequested) {
             settle('cancelled', '已取消工具更新。');
           } else if (timedOut) {
             settle('failed', '工具更新超时，请尝试在终端手动运行更新命令。');

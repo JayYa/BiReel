@@ -9,7 +9,7 @@ import {
 import { createFakeChildProcess, createFakeHostPlatform, type FakeChildProcess } from '../helpers/fakeHostPlatform.js';
 import { withFakeManagedBinaries, ytDlpReporting, ffmpegReporting } from '../helpers/fakeManagedBinaries.js';
 import { trackLifecycleResources } from '../helpers/lifecycleJobs.js';
-import { readJson } from '../helpers/narrow.js';
+import { readJson, required } from '../helpers/narrow.js';
 import { createTestApp } from '../helpers/testEnv.js';
 
 interface SpawnRecord {
@@ -156,6 +156,18 @@ describe('Tool Update', () => {
     const res = await post(`${harness.baseUrl}/api/environment-check/update`, { tool: 'yt-dlp' });
     expect(res.status).toBe(400);
     expect((await readJson(res, isApiErrorResponse)).code).toBe('TOOL_UPDATE_NOT_SUPPORTED');
+  });
+
+  it('keeps another update blocked after a process error until the update closes', async () => {
+    const { harness, spawner } = await setupOutdatedToolApp();
+    const url = harness.baseUrl + '/api/environment-check/update';
+    expect((await post(url, { tool: 'yt-dlp' })).status).toBe(202);
+    const child = required(spawner.spawned[0]?.child);
+    child.emit('error', new Error('process error'));
+    const blocked = await post(url, { tool: 'ffmpeg' });
+    child.finish(1);
+    expect(blocked.status).toBe(409);
+    expect((await post(url, { tool: 'ffmpeg' })).status).toBe(400);
   });
 
   it('cancels a running update and reports cancelled status', async () => {

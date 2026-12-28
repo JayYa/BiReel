@@ -439,7 +439,7 @@ export function beginExportTransition(job: Job, facts: ExportFacts | FactsUnavai
   if (job.status !== 'queued_export') return rejectStage('JOB_NOT_QUEUED_FOR_EXPORT', '任务已不在导出队列中。');
   const errorMessage =
     'unavailable' in facts
-      ? facts.unavailable
+      ? `导出失败：${facts.unavailable}`
       : hasExportPaths(job)
         ? exportPreconditionError(job, facts)
         : EXPORT_NOT_READY;

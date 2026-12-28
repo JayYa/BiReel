@@ -164,7 +164,7 @@ describe('Job lifecycle', () => {
     const job = makeJob('queued_export');
     expect(beginExportTransition(job, { unavailable: '配置读取失败' })).toMatchObject({
       ok: true,
-      job: { status: 'export_failed', errorMessage: '配置读取失败', exportProgress: null },
+      job: { status: 'export_failed', errorMessage: '导出失败：配置读取失败', exportProgress: null },
     });
   });
   it('offers export for a completed Job with a Bilingual Subtitle', () => {

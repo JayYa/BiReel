@@ -435,10 +435,17 @@ export function translationOutcomeTransition(job: Job, outcome: TranslationOutco
   });
 }
 
-export function beginExportTransition(job: Job): StageTransition {
-  return job.status === 'queued_export'
-    ? ok({ ...job, status: 'exporting' })
-    : rejectStage('JOB_NOT_QUEUED_FOR_EXPORT', '任务已不在导出队列中。');
+export function beginExportTransition(job: Job, facts: ExportFacts | FactsUnavailable): StageTransition {
+  if (job.status !== 'queued_export') return rejectStage('JOB_NOT_QUEUED_FOR_EXPORT', '任务已不在导出队列中。');
+  const errorMessage =
+    'unavailable' in facts
+      ? facts.unavailable
+      : hasExportPaths(job)
+        ? exportPreconditionError(job, facts)
+        : EXPORT_NOT_READY;
+  return errorMessage !== null
+    ? ok({ ...job, status: 'export_failed', exportProgress: null, errorMessage })
+    : ok({ ...job, status: 'exporting' });
 }
 export function exportProgressTransition(
   job: Job,
@@ -471,22 +478,30 @@ export function exportSubtitle(job: Job) {
       : job.output.bilingualSubtitlePath;
 }
 
-export function enqueueExportTransition(job: Job, facts: ExportFacts): JobTransition {
-  if (
-    (job.status !== 'completed' && job.status !== 'export_failed') ||
-    !job.output.videoFilePath ||
-    (job.subtitleTrack && !exportSubtitle(job))
-  )
-    return reject('EXPORT_NOT_APPLICABLE', '请先完成视频与所选字幕下载。');
-  if (!facts.sourceOnDisk) return reject('EXPORT_NOT_APPLICABLE', '未找到源视频，请重新下载。');
+const EXPORT_NOT_READY = '请先完成视频与所选字幕下载。';
+
+function hasExportPaths(job: Job) {
+  return !!job.output.videoFilePath && (!job.subtitleTrack || !!exportSubtitle(job));
+}
+
+export function canEnqueueExport(job: Job) {
+  return (job.status === 'completed' || job.status === 'export_failed') && hasExportPaths(job);
+}
+
+function exportPreconditionError(job: Job, facts: ExportFacts) {
+  if (!facts.sourceOnDisk) return '未找到源视频，请重新下载。';
   if (job.subtitleTrack && !facts.subtitleOnDisk)
-    return reject(
-      'EXPORT_NOT_APPLICABLE',
-      job.subtitleTrack.isChinese ? '未找到中文字幕（.srt），请重新下载。' : '未找到双语字幕（.ass），请重新翻译。',
-    );
-  if (!facts.ffmpegAvailable) return reject('EXPORT_NOT_APPLICABLE', '请安装 ffmpeg 或在设置中检查可执行文件路径。');
-  if (job.subtitleTrack && !facts.assFilter)
-    return reject('EXPORT_NOT_APPLICABLE', '无法烧录字幕，请安装支持 ass 滤镜（libass）的 ffmpeg。');
+    return job.subtitleTrack.isChinese
+      ? '未找到中文字幕（.srt），请重新下载。'
+      : '未找到双语字幕（.ass），请重新翻译。';
+  if (!facts.ffmpegAvailable) return '请安装 ffmpeg 或在设置中检查可执行文件路径。';
+  if (job.subtitleTrack && !facts.assFilter) return '无法烧录字幕，请安装支持 ass 滤镜（libass）的 ffmpeg。';
+  return null;
+}
+
+export function enqueueExportTransition(job: Job, facts: ExportFacts): JobTransition {
+  const error = canEnqueueExport(job) ? exportPreconditionError(job, facts) : EXPORT_NOT_READY;
+  if (error) return reject('EXPORT_NOT_APPLICABLE', error);
   return ok({ ...job, status: 'queued_export', errorMessage: null, exportProgress: null });
 }
 

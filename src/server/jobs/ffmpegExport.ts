@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import type { JobExportProgress } from '../shared/types.js';
-import { isRecord } from '../shared/guards.js';
-import { resolveManagedBinary } from './environmentCheck/index.js';
-import { terminateTree, type HostPlatform } from './hostPlatform.js';
+import type { JobExportProgress } from '../../shared/types.js';
+import { isRecord } from '../../shared/guards.js';
+import { resolveManagedBinary } from '../environmentCheck/index.js';
+import { terminateTree, type HostPlatform } from '../hostPlatform.js';
 
 async function probe(host: HostPlatform, binary: string, input: string, signal: AbortSignal) {
   let info: string;

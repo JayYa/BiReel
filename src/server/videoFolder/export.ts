@@ -34,14 +34,17 @@ export async function checkExportInputs(paths: FolderPaths, source: string | nul
   };
 }
 
+export async function readChineseSubtitle(paths: FolderPaths, videoId: string, file: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  await safeExportTarget(paths, videoId);
+  if (file !== paths.chineseSubtitle || !(await validInput(paths, file))) throw unsafe('字幕路径无效，已阻止导出。');
+  return fs.readFile(file, { encoding: 'utf8', signal });
+}
 export interface ExportRequest {
   videoId: string;
   sourceVideoPath: string;
   signal: AbortSignal;
-  subtitle:
-    | null
-    | { kind: 'bilingual'; path: string }
-    | { kind: 'chinese'; path: string; renderAss: (srt: string) => Promise<string> };
+  subtitle: null | { kind: 'bilingual'; path: string } | { kind: 'chinese'; path: string; assContent: string };
 }
 export type EncodeVideo = (input: { tempVideoPath: string; assPath: string | null }) => Promise<void>;
 async function safeExportTarget(paths: FolderPaths, videoId: string) {
@@ -115,10 +118,7 @@ export async function publishExport(
     signal.throwIfAborted();
     const burn = (assPath: string | null) => encode({ tempVideoPath: temp, assPath });
     if (subtitle?.kind === 'chinese') {
-      const srt = await fs.readFile(paths.chineseSubtitle, { encoding: 'utf8', signal });
-      const content = await subtitle.renderAss(srt);
-      signal.throwIfAborted();
-      await withTemporaryAss(paths, content, signal, burn);
+      await withTemporaryAss(paths, subtitle.assContent, signal, burn);
     } else await burn(subtitle?.path ?? null);
     signal.throwIfAborted();
     if (!(await isNonemptyRegularFile(temp))) throw Error('编码未生成有效的导出视频。');

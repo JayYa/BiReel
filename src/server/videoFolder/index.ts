@@ -1,5 +1,6 @@
 import {
   checkExportInputs,
+  readChineseSubtitle,
   publishExport,
   removeExportedVideo,
   type ExportRequest,
@@ -36,6 +37,7 @@ export interface VideoFolder {
     sourceVideoPath: string | null,
     subtitlePath: string | null,
   ): Promise<{ sourceOnDisk: boolean; subtitleOnDisk: boolean }>;
+  readChineseSubtitle(videoId: string, file: string, signal: AbortSignal): Promise<string>;
   publishExport(request: ExportRequest, encode: EncodeVideo): Promise<string>;
   receiveDownload(track: SubtitleTrack | null, download: DownloadRun): Promise<ReceivedDownload>;
   cleanupPartials(): Promise<number>;
@@ -66,6 +68,7 @@ export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
       return {
         removeExportedVideo: (videoId) => removeExportedVideo(paths, videoId),
         checkExportInputs: (source, subtitle) => checkExportInputs(paths, source, subtitle),
+        readChineseSubtitle: (videoId, file, signal) => readChineseSubtitle(paths, videoId, file, signal),
         publishExport: (request, encode) => publishExport(paths, request, encode),
         receiveDownload: (track, download) => receiveDownload(paths, track, download),
         cleanupPartials: () => cleanupPartials(paths),

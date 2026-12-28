@@ -2,7 +2,7 @@ import { it, expect } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { exportVideo } from '../../src/server/ffmpegExport.js';
+import { exportVideo } from '../../src/server/jobs/ffmpegExport.js';
 import { fakeFfmpeg } from '../helpers/fakeFfmpeg.js';
 import { required } from '../helpers/narrow.js';
 

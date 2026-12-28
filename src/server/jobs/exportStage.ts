@@ -1,5 +1,5 @@
+import type { JobPreconditions } from './jobPreconditions.js';
 import {
-  beginExportTransition,
   exportSubtitle,
   exportOutcomeTransition,
   exportProgressTransition,
@@ -7,32 +7,42 @@ import {
 } from '../../shared/jobLifecycle.js';
 import type { Job } from '../../shared/types.js';
 import { renderChineseAss } from '../subtitles/index.js';
-import { exportVideo } from '../ffmpegExport.js';
+import { exportVideo } from './ffmpegExport.js';
 import type { CreateJobsOptions } from './index.js';
 import type { StageDefinition } from './stage.js';
 export function exportStageDefinition(
   options: Pick<CreateJobsOptions, 'hostPlatform' | 'settingsStore' | 'videoFolders' | 'loadSubtitleFonts'>,
+  preconditions: JobPreconditions,
 ): StageDefinition<void, NonNullable<Job['exportProgress']>, ExportOutcome> {
   const { settingsStore, videoFolders, loadSubtitleFonts } = options;
   return {
     name: '导出',
     concurrency: 1,
     runningStatus: 'exporting',
-    begin: async () => beginExportTransition,
+    begin: (job) => preconditions.beginExport(job),
     transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
     work: async (job, handle) => {
       const folder = videoFolders.at(job.output);
       const { videoFolder, videoFilePath: sourceVideoPath } = job.output;
       if (!sourceVideoPath) throw Error('未找到源视频。');
-      const renderAss = async (srt: string) =>
-        renderChineseAss(srt, { fonts: await loadSubtitleFonts(), title: job.title, orientation: job.orientation });
       const subtitlePath = exportSubtitle(job);
       if (job.subtitleTrack && !subtitlePath)
         throw Error(job.subtitleTrack.isChinese ? '未找到中文字幕。' : '未找到双语字幕。');
       const subtitle = !subtitlePath
         ? null
         : job.subtitleTrack?.isChinese
-          ? { kind: 'chinese' as const, path: subtitlePath, renderAss }
+          ? {
+              kind: 'chinese' as const,
+              path: subtitlePath,
+              assContent: await renderChineseAss(
+                await folder.readChineseSubtitle(job.videoId, subtitlePath, handle.signal),
+                {
+                  fonts: await loadSubtitleFonts(),
+                  title: job.title,
+                  orientation: job.orientation,
+                },
+              ),
+            }
           : { kind: 'bilingual' as const, path: subtitlePath };
       const { signal } = handle;
       const customPath = (await settingsStore.getConfig()).binaries.ffmpegPath;

@@ -1,5 +1,7 @@
 import {
   beginDownloadTransition,
+  beginExportTransition,
+  canEnqueueExport,
   beginTranslationTransition,
   deleteTransition,
   enqueueExportTransition,
@@ -44,6 +46,7 @@ export type GatheredDeletion =
   | { deleteFiles: true; transition: GatheredTransition; defaultDownloadDir: string };
 
 export interface JobPreconditions {
+  beginExport(job: Job): Promise<GatheredStageTransition>;
   exportJob(job: Job, revision: number): Promise<GatheredTransition>;
   startDownload(job: Job, selection: DownloadSelection): Promise<GatheredTransition>;
   retryDownload(job: Job): Promise<GatheredTransition>;
@@ -73,27 +76,32 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
     };
   };
 
+  const unavailableInputs: ExportFacts = {
+    sourceOnDisk: false,
+    subtitleOnDisk: false,
+    ffmpegAvailable: false,
+    assFilter: false,
+  };
+  async function gatherExportFacts(job: Job): Promise<ExportFacts> {
+    const inputs = await videoFolders.at(job.output).checkExportInputs(job.output.videoFilePath, exportSubtitle(job));
+    if (!inputs.sourceOnDisk || (job.subtitleTrack && !inputs.subtitleOnDisk))
+      return { ...unavailableInputs, ...inputs };
+    const config = await settingsStore.getConfig();
+    const ffmpeg = await probeFfmpeg(hostPlatform, config.binaries.ffmpegPath);
+    return {
+      ...inputs,
+      ffmpegAvailable: ffmpeg.available,
+      assFilter: ffmpeg.available && !!job.subtitleTrack && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath)),
+    };
+  }
   return {
+    beginExport: async (job) => {
+      const facts = await gatherExportFacts(job).catch(factsUnavailable);
+      return unlessJobChanged(job, (current) => beginExportTransition(current, facts));
+    },
     exportJob: async (job, revision) => {
       if (job.revision !== revision) return () => JOB_CHANGED;
-      const facts: ExportFacts = {
-        sourceOnDisk: false,
-        subtitleOnDisk: false,
-        ffmpegAvailable: false,
-        assFilter: false,
-      };
-      if (job.status === 'completed' || job.status === 'export_failed') {
-        ({ sourceOnDisk: facts.sourceOnDisk, subtitleOnDisk: facts.subtitleOnDisk } = await videoFolders
-          .at(job.output)
-          .checkExportInputs(job.output.videoFilePath, exportSubtitle(job)));
-        if (facts.sourceOnDisk && (!job.subtitleTrack || facts.subtitleOnDisk)) {
-          const config = await settingsStore.getConfig();
-          const ffmpeg = await probeFfmpeg(hostPlatform, config.binaries.ffmpegPath);
-          facts.ffmpegAvailable = ffmpeg.available;
-          facts.assFilter =
-            ffmpeg.available && !!job.subtitleTrack && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath));
-        }
-      }
+      const facts = canEnqueueExport(job) ? await gatherExportFacts(job) : unavailableInputs;
       return unlessJobChanged(job, (current) => enqueueExportTransition(current, facts));
     },
     startDownload: async (job, selection) => {

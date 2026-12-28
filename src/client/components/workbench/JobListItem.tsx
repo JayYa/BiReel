@@ -58,11 +58,11 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
             <StatusLabel tone={tone} label={view.statusLabel} />
           </div>
           {view.failure ? (
-            <CommandNotice notice={view.failure} onNavigateSettings={onNavigateSettings} />
+            <CommandNotice tone="neutral" notice={view.failure} onNavigateSettings={onNavigateSettings} />
           ) : (
             view.errorMessage && <p role="alert">{view.errorMessage}</p>
           )}
-          {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
+          {view.notice && <CommandNotice tone="neutral" notice={view.notice} onNavigateSettings={onNavigateSettings} />}
           <div className="job-actions">
             {view.commands.map((command) => (
               <JobCommandButton key={command.kind} command={command} onRun={onRun} />
@@ -113,7 +113,7 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
           </p>
         </div>
       )}
-      {view.notice && <CommandNotice notice={view.notice} onNavigateSettings={onNavigateSettings} />}
+      {view.notice && <CommandNotice tone="neutral" notice={view.notice} onNavigateSettings={onNavigateSettings} />}
     </article>
   );
 }

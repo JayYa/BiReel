@@ -371,12 +371,12 @@ export function projectJobItem(
     ),
     ...exportStages(job),
   ];
-  const layout = isExportStatus(job.status)
+  const baseLayoutKey = isExportStatus(job.status)
     ? job.status + suffix
     : (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix;
   return {
     layout: 'detailed',
-    layoutKey: [layout, ...stages.map((stage) => Boolean(stage.detail))].join(':'),
+    layoutKey: [baseLayoutKey, ...stages.map((stage) => Boolean(stage.detail))].join(':'),
     ...base,
     statusLabel: JOB_STATUS_LABEL[job.status],
     metaItems: buildMetaItems(job),

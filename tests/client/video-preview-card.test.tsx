@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '../../src/client/api.js';
 import { AppStoreProvider } from '../../src/client/appStore/index.js';
 import { WorkbenchPage } from '../../src/client/components/WorkbenchPage.js';
 import type { PublicSettings, SourceVideo } from '../../src/shared/types.js';
@@ -115,9 +116,16 @@ describe('Configuring an inspected Job', () => {
 
     await user.click(screen.getByRole('button', { name: '开始下载' }));
     await waitFor(() => expect(api.startDownload.calls).toHaveLength(1));
-    api.startDownload.last().reject(new Error('下载目录不可写'));
+    const message = '未检测到 yt-dlp，无法下载。';
+    const hint = '请先前往「设置」页检查环境，或填写自定义 yt-dlp 路径。';
+    api.startDownload
+      .last()
+      .reject(new ApiRequestError(message, { failure: { kind: 'yt_dlp_missing', message, hint } }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('下载目录不可写');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent(hint);
+    expect(screen.getByRole('button', { name: '前往设置' })).toBeEnabled();
     expect(screen.getByRole('region', { name: '视频解析预览' })).toBeInTheDocument();
 
     await chooseOption(user, qualitySelect(), /720p/);

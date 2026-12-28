@@ -8,11 +8,11 @@ export function CommandNotice({
   tone,
 }: {
   notice: ErrorNotice;
-  tone?: 'failed';
+  tone: 'neutral' | 'failed';
   onNavigateSettings: () => void;
 }) {
   return (
-    <div role="alert" className="job-alert" data-tone={tone}>
+    <div role="alert" className="job-alert" data-tone={tone === 'failed' ? tone : undefined}>
       <p>
         <AlertTriangle aria-hidden="true" />
         <span>{notice.message}</span>

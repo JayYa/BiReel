@@ -108,7 +108,7 @@ export function createSettings(options: CreateSettingsOptions): Settings {
 }
 
 class FileSettings implements Settings {
-  private readonly testConnection: CreateSettingsOptions['testDeepSeek'];
+  private readonly testDeepSeekConnection: CreateSettingsOptions['testDeepSeek'];
   readonly dataDir: string;
   private readonly settingsFilePath: string;
   private readonly syncedCookies: SyncedCookiesStore;
@@ -120,7 +120,7 @@ class FileSettings implements Settings {
   private mutationChain: Promise<void> = Promise.resolve();
 
   constructor(options: CreateSettingsOptions) {
-    this.testConnection = options.testDeepSeek;
+    this.testDeepSeekConnection = options.testDeepSeek;
     const host = options.hostPlatform;
     this.dataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDefaultDataDir(host);
     this.settingsFilePath = path.join(this.dataDir, 'settings.json');
@@ -259,7 +259,7 @@ class FileSettings implements Settings {
     if (message) {
       return { ok: false, message, model: config.model, baseUrl: config.baseUrl, latencyMs: 0 };
     }
-    return this.testConnection(config);
+    return this.testDeepSeekConnection(config);
   }
 
   async update(input: unknown): Promise<PublicSettings> {

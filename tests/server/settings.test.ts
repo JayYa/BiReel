@@ -2,10 +2,16 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { isPickFolderResponse, isApiErrorResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
+import {
+  isCookiesTestResponse,
+  isPickFolderResponse,
+  isApiErrorResponse,
+  isPublicSettings,
+} from '../../src/shared/payloadGuards.js';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
 import { createSettings } from '../../src/server/settings/index.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
+import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
@@ -51,6 +57,27 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       ytDlpPath: 'saved',
       ffmpegPath: 'encoder',
     });
+  });
+
+  it('checks the draft Cookie Source and yt-dlp path through POST /api/settings/cookies/test', async () => {
+    const fakeYtDlp = createFakeYtDlp();
+    const app = await createTestApp({ fakeYtDlp });
+    harnesses.push(app);
+    const ytDlpPath = path.join(app.dataDir, 'draft', 'yt-dlp.exe');
+    const response = await fetch(`${app.baseUrl}/api/settings/cookies/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookieSource: { mode: 'browser', browser: 'firefox' }, ytDlpPath }),
+    });
+    expect(response.status).toBe(200);
+    expect(await readJson(response, isCookiesTestResponse)).toMatchObject({ ok: true, mode: 'browser' });
+    expect(fakeYtDlp.calls).toContainEqual(
+      expect.objectContaining({
+        action: 'cookieTest',
+        command: ytDlpPath,
+        cookies: { kind: 'browser', browser: 'firefox' },
+      }),
+    );
   });
 
   it('starts the folder picker at the trimmed draft path or falls back to the saved Download Root', async () => {

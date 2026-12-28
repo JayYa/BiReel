@@ -1,3 +1,4 @@
+import { messageOf } from './messageOf.js';
 import { createRequestGuard } from './requestGuard.js';
 import type {
   CookieSource,
@@ -154,10 +155,6 @@ function settingsPatch(fields: SettingsDraftFields, dirty: ReadonlyMap<FieldName
     if (dirty.has('baseUrl')) patch.deepseek.baseUrl = fields.baseUrl;
   }
   return patch;
-}
-
-function messageOf(err: unknown, fallback: string): string {
-  return Error.isError(err) ? err.message : fallback;
 }
 
 export function createSettingsDraftController({

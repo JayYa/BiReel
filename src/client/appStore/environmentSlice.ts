@@ -1,19 +1,20 @@
-import type { EnvironmentCheckResult, ToolUpdateSnapshot } from '../../shared/types.js';
+import { messageOf } from './messageOf.js';
+import type { EnvironmentCheckResult, ToolUpdateSnapshot, ManagedBinaryName } from '../../shared/types.js';
 import type { BiReelApiClient } from '../api.js';
-import type { AppStore, AppStoreSnapshot, RecheckOutcome } from './store.js';
 import { createRequestGuard } from './requestGuard.js';
-type EnvironmentState = Pick<
-  AppStoreSnapshot,
-  'environmentCheck' | 'environmentCheckError' | 'toolUpdate' | 'toolUpdateError'
->;
-type EnvironmentApi = Pick<
-  AppStore,
-  'recheckEnvironmentCheckUncached' | 'retryEnvironmentCheck' | 'startToolUpdate' | 'cancelToolUpdate'
->;
-function messageOf(err: unknown, fallback: string): string {
-  return Error.isError(err) ? err.message : fallback;
+type RecheckOutcome = 'applied' | 'failed' | 'superseded';
+export interface EnvironmentState {
+  readonly environmentCheck: EnvironmentCheckResult | null;
+  readonly environmentCheckError: string | null;
+  readonly toolUpdate: ToolUpdateSnapshot | null;
+  readonly toolUpdateError: string | null;
 }
-
+export interface EnvironmentApi {
+  retryEnvironmentCheck: () => Promise<void>;
+  recheckEnvironmentCheckUncached: () => Promise<RecheckOutcome>;
+  startToolUpdate: (tool: ManagedBinaryName) => Promise<void>;
+  cancelToolUpdate: () => Promise<void>;
+}
 export function createEnvironmentSlice(
   api: BiReelApiClient,
   getSnapshot: () => EnvironmentState,

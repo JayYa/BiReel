@@ -129,29 +129,30 @@ describe('AppStore Settings Draft', () => {
     expect(store.getSnapshot().settingsDraft.showCookieMigrationNotice).toBe(true);
     store.dispose();
   });
-});
 
-it('acknowledges migration when Settings opens before initial loading finishes', async () => {
-  const { store, api } = setup();
-  const loading = store.loadInitialData();
-  store.settingsDraft.open();
-  resolveInitialLoad(api, { settings: makeSettings({ cookieMigrationNotice: true }) });
-  await loading;
-  api.markCookieMigrationNoticeSeen.last().resolve(makeSettings({ cookieMigrationNotice: false }));
-  await vi.waitFor(() => expect(store.getSnapshot().settings?.cookieMigrationNotice).toBe(false));
-  store.dispose();
+  it('acknowledges the cookie migration notice when Settings opens before initial loading finishes', async () => {
+    const { store, api } = setup();
+    const loading = store.loadInitialData();
+    store.settingsDraft.open();
+    resolveInitialLoad(api, { settings: makeSettings({ cookieMigrationNotice: true }) });
+    await loading;
+    api.markCookieMigrationNoticeSeen.last().resolve(makeSettings({ cookieMigrationNotice: false }));
+    await vi.waitFor(() => expect(store.getSnapshot().settings?.cookieMigrationNotice).toBe(false));
+    store.dispose();
+  });
 });
-
-it('ignores an older Environment Check failure after a successful recheck', async () => {
-  const { store, api } = await loadedStore();
-  const first = store.recheckEnvironmentCheckUncached();
-  const older = api.fetchEnvironmentCheck.last();
-  const second = store.recheckEnvironmentCheckUncached();
-  const latest = makeEnvironmentCheck('2099.01.01');
-  api.fetchEnvironmentCheck.last().resolve(latest);
-  expect(await second).toBe('applied');
-  older.reject(new Error('late failure'));
-  expect(await first).toBe('superseded');
-  expect(store.getSnapshot()).toMatchObject({ environmentCheck: latest, environmentCheckError: null });
-  store.dispose();
+describe('AppStore Environment Check', () => {
+  it('ignores an older Environment Check failure after a successful recheck', async () => {
+    const { store, api } = await loadedStore();
+    const first = store.recheckEnvironmentCheckUncached();
+    const older = api.fetchEnvironmentCheck.last();
+    const second = store.recheckEnvironmentCheckUncached();
+    const latest = makeEnvironmentCheck('2099.01.01');
+    api.fetchEnvironmentCheck.last().resolve(latest);
+    expect(await second).toBe('applied');
+    older.reject(new Error('late failure'));
+    expect(await first).toBe('superseded');
+    expect(store.getSnapshot()).toMatchObject({ environmentCheck: latest, environmentCheckError: null });
+    store.dispose();
+  });
 });

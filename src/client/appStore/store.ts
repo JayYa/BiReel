@@ -1,78 +1,34 @@
-import type { ErrorNotice } from '../../shared/apiErrors.js';
-import type {
-  AppSseEvent,
-  StartDownloadRequest,
-  EnvironmentCheckResult,
-  Job,
-  ManagedBinaryName,
-  PublicSettings,
-  SettingsUpdateInput,
-  ToolUpdateSnapshot,
-} from '../../shared/types.js';
-import { type BiReelApiClient } from '../api.js';
+import { messageOf } from './messageOf.js';
+import type { AppSseEvent, PublicSettings, SettingsUpdateInput } from '../../shared/types.js';
+import type { BiReelApiClient } from '../api.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
-import { createJobsSlice } from './jobsSlice.js';
-import { createEnvironmentSlice } from './environmentSlice.js';
+export type { ExecutableJobCommand, InspectionSubmission, InspectionSubmissionOutcome } from './jobsSlice.js';
+import { createJobsSlice, type JobsApi, type JobsState } from './jobsSlice.js';
+import { createEnvironmentSlice, type EnvironmentApi, type EnvironmentState } from './environmentSlice.js';
 import { createRequestGuard } from './requestGuard.js';
 import { createSettingsDraftController, type SettingsDraft, type SettingsDraftSnapshot } from './settingsDraft.js';
 
-export type RecheckOutcome = 'applied' | 'failed' | 'superseded';
-
-export type InspectionSubmissionOutcome = { ok: true; job: Job; reused: boolean } | { ok: false; error: ErrorNotice };
-
-export type InspectionSubmission =
-  | { kind: 'not_ready' }
-  | { kind: 'invalid_url'; error: ErrorNotice }
-  | { kind: 'needs_repeat_confirmation' }
-  | { kind: 'accepted'; promise: Promise<InspectionSubmissionOutcome> };
-
 export type SubscribeToJobEvents = (eventsUrl: string, onEvent: (event: AppSseEvent) => void) => () => void;
-
-export type ExecutableJobCommand =
-  | 'cancel'
-  | 'deleteRecord'
-  | 'retryInspection'
-  | 'retryDownload'
-  | 'export'
-  | 'retryTranslation'
-  | 'openVideoFolder';
 
 export interface AppStoreOptions {
   api: BiReelApiClient;
   subscribeToJobEvents?: SubscribeToJobEvents;
 }
 
-export interface AppStoreSnapshot {
+export interface AppStoreSnapshot extends JobsState, EnvironmentState {
   readonly settings: PublicSettings | null;
   readonly settingsDraft: SettingsDraftSnapshot;
-  readonly environmentCheck: EnvironmentCheckResult | null;
-  readonly environmentCheckError: string | null;
-  readonly toolUpdate: ToolUpdateSnapshot | null;
-  readonly toolUpdateError: string | null;
-  readonly jobs: readonly Job[];
-  readonly jobsLoaded: boolean;
   readonly loadError: string | null;
-  readonly jobCommandErrors: Readonly<Record<string, ErrorNotice>>;
   readonly translationConfigured: boolean;
 }
 
-export interface AppStore {
+export interface AppStore extends JobsApi, EnvironmentApi {
   getSnapshot: () => AppStoreSnapshot;
   subscribe: (listener: () => void) => () => void;
   start: () => void;
   dispose: () => void;
   loadInitialData: () => Promise<void>;
-  retryEnvironmentCheck: () => Promise<void>;
-  recheckEnvironmentCheckUncached: () => Promise<RecheckOutcome>;
-  startToolUpdate: (tool: ManagedBinaryName) => Promise<void>;
-  cancelToolUpdate: () => Promise<void>;
   readonly settingsDraft: SettingsDraft;
-  submitInspection: (rawUrl: string, options?: { confirmRepeat?: boolean }) => InspectionSubmission;
-  startDownload(jobId: string, request: StartDownloadRequest): Promise<void>;
-  runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
-  clearJobCommandError: (jobId: string) => void;
-  deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
-  clearCompletedJobs: () => Promise<void>;
 }
 
 export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSource }: AppStoreOptions): AppStore {
@@ -167,7 +123,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       });
     } catch (err) {
       if (!isCurrent()) return;
-      publish({ loadError: Error.isError(err) ? err.message : '加载配置失败' });
+      publish({ loadError: messageOf(err, '加载配置失败') });
     }
   };
 

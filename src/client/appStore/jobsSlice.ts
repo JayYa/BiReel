@@ -1,9 +1,38 @@
 import { inspectionForVideo, previewStartDownload } from '../../shared/jobLifecycle.js';
 import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
-import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
+import type { Job, JobSseEvent, JobsListResponse, StartDownloadRequest } from '../../shared/types.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
-import type { AppStore, AppStoreSnapshot, ExecutableJobCommand, InspectionSubmissionOutcome } from './store.js';
+export type InspectionSubmissionOutcome = { ok: true; job: Job; reused: boolean } | { ok: false; error: ErrorNotice };
+
+export type InspectionSubmission =
+  | { kind: 'not_ready' }
+  | { kind: 'invalid_url'; error: ErrorNotice }
+  | { kind: 'needs_repeat_confirmation' }
+  | { kind: 'accepted'; promise: Promise<InspectionSubmissionOutcome> };
+
+export type ExecutableJobCommand =
+  | 'cancel'
+  | 'deleteRecord'
+  | 'retryInspection'
+  | 'retryDownload'
+  | 'export'
+  | 'retryTranslation'
+  | 'openVideoFolder';
+
+export interface JobsState {
+  readonly jobs: readonly Job[];
+  readonly jobsLoaded: boolean;
+  readonly jobCommandErrors: Readonly<Record<string, ErrorNotice>>;
+}
+export interface JobsApi {
+  submitInspection: (rawUrl: string, options?: { confirmRepeat?: boolean }) => InspectionSubmission;
+  startDownload(jobId: string, request: StartDownloadRequest): Promise<void>;
+  runJobCommand: (jobId: string, command: ExecutableJobCommand) => Promise<void>;
+  clearJobCommandError: (jobId: string) => void;
+  deleteJob: (jobId: string, options: { deleteFiles: boolean }) => Promise<void>;
+  clearCompletedJobs: () => Promise<void>;
+}
 
 interface JobListState {
   readonly jobs: Job[];
@@ -116,14 +145,9 @@ function jobListInputOf(event: JobSseEvent): JobListInput {
   }
 }
 
-type JobsApi = Pick<
-  AppStore,
-  'submitInspection' | 'startDownload' | 'runJobCommand' | 'clearJobCommandError' | 'deleteJob' | 'clearCompletedJobs'
->;
-type JobsState = Pick<AppStoreSnapshot, 'jobs' | 'jobsLoaded' | 'jobCommandErrors'>;
 export function createJobsSlice(
   api: BiReelApiClient,
-  getSnapshot: () => JobsState & Pick<AppStoreSnapshot, 'translationConfigured'>,
+  getSnapshot: () => JobsState & { readonly translationConfigured: boolean },
   publish: (patch: Partial<JobsState>) => void,
   isDisposed: () => boolean,
 ) {
@@ -181,7 +205,7 @@ export function createJobsSlice(
     }
   }
 
-  const deleteJob: AppStore['deleteJob'] = async (jobId, options) => {
+  const deleteJob: JobsApi['deleteJob'] = async (jobId, options) => {
     setJobCommandError(jobId, null);
     await api.deleteJob(jobId, options);
     applyJobInput({ type: 'deleted', jobId });

@@ -140,8 +140,28 @@ describe('AppStore Settings Draft', () => {
     await vi.waitFor(() => expect(store.getSnapshot().settings?.cookieMigrationNotice).toBe(false));
     store.dispose();
   });
+
+  it('falls back to the default save error when saving Settings Draft fails with a blank message', async () => {
+    const { api, store } = await loadedStore();
+    store.settingsDraft.open();
+    store.settingsDraft.setDefaultDownloadDir('/broken');
+    const saving = store.settingsDraft.save();
+    api.updateSettings.last().reject(new Error('   '));
+    expect(await saving).toEqual({ saved: false });
+    expect(store.getSnapshot().settingsDraft.saveError).toBe('保存设置失败');
+    store.dispose();
+  });
 });
 describe('AppStore Environment Check', () => {
+  it('falls back to the default error when Environment Check rejects with a blank message', async () => {
+    const { store, api } = await loadedStore();
+    const recheck = store.recheckEnvironmentCheckUncached();
+    api.fetchEnvironmentCheck.last().reject(new Error('  '));
+    expect(await recheck).toBe('failed');
+    expect(store.getSnapshot().environmentCheckError).toBe('环境体检请求失败');
+    store.dispose();
+  });
+
   it('ignores an older Environment Check failure after a successful recheck', async () => {
     const { store, api } = await loadedStore();
     const first = store.recheckEnvironmentCheckUncached();

@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Response } from 'express';
 import { isRecord } from '../../shared/guards.js';
 import {
   interruptedRecoveryTransition,
@@ -11,7 +10,7 @@ import {
 import { isJob } from '../../shared/payloadGuards.js';
 import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
 import { atomicWriteJson } from '../atomicWrite.js';
-import { isoNow, type Clock, type ClockTimer } from '../clock.js';
+import { isoNow, type Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
 
 export type JobLedgerOutcome<Rejection extends { ok: false }> = { ok: true; job: Job } | Rejection;
@@ -45,8 +44,7 @@ export class JobLedger {
   private readonly clock: Clock;
   private readonly coordinateVideoFolders: (jobs: readonly Job[], current: Job, next: Job) => VideoFolderDecision;
   private readonly removeStaleExports: (folders: readonly Job['output'][], videoId: string) => Promise<void>;
-  private readonly sseClients = new Set<Response>();
-  private readonly heartbeatTimer: ClockTimer;
+  private readonly listeners = new Set<(event: JobSseEvent) => void>();
   private jobs: Job[] = [];
   private unreadableEntries: unknown[] = [];
   private revision = 0;
@@ -65,12 +63,6 @@ export class JobLedger {
     this.clock = clock;
     this.coordinateVideoFolders = coordinateVideoFolders;
     this.removeStaleExports = removeStaleExports;
-    this.heartbeatTimer = clock.setInterval(() => {
-      for (const client of this.sseClients) {
-        if (!client.writableEnded) client.write(': keepalive\n\n');
-      }
-    }, 25_000);
-    this.heartbeatTimer.unref();
   }
 
   async ensureLoaded(): Promise<Job[]> {
@@ -126,6 +118,10 @@ export class JobLedger {
 
   async snapshot(): Promise<JobsListResponse> {
     await this.ensureLoaded();
+    return this.currentSnapshot();
+  }
+  currentSnapshot(): JobsListResponse {
+    if (!this.loaded) throw new Error('Job Ledger has not loaded');
     return { jobs: structuredClone(this.jobs), revision: this.revision };
   }
 
@@ -192,28 +188,10 @@ export class JobLedger {
     return { kind: 'applied', job: snapshot };
   }
 
-  async attachSseClient(res: Response): Promise<void> {
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-    this.sseClients.add(res);
-    res.on('close', () => this.sseClients.delete(res));
-    const { jobs, revision } = await this.snapshot();
-    this.writeSse(res, { type: 'snapshot', jobs, revision });
+  subscribe(listener: (event: JobSseEvent) => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
-
-  async close(): Promise<void> {
-    this.heartbeatTimer.cancel();
-    for (const client of this.sseClients) {
-      if (!client.writableEnded) client.end();
-    }
-    this.sseClients.clear();
-    await this.flush();
-  }
-
   async flush(): Promise<void> {
     await this.writeChain;
   }
@@ -235,17 +213,9 @@ export class JobLedger {
     return { kind: 'applied', job: snapshot };
   }
 
-  private writeSse(res: Response, event: JobSseEvent): void {
-    if (!res.writableEnded) res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  private emit(event: JobSseEvent) {
+    for (const listener of this.listeners) listener(event);
   }
-
-  private emit(event: JobSseEvent): void {
-    for (const client of this.sseClients) {
-      if (client.writableEnded) this.sseClients.delete(client);
-      else this.writeSse(client, event);
-    }
-  }
-
   private async persist(afterWrite?: () => Promise<void>): Promise<void> {
     const snapshot = {
       version: 1,

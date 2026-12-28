@@ -1,3 +1,4 @@
+import { ToolExecutionGate } from '../../src/server/toolExecutionGate.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -117,7 +118,7 @@ describe('Jobs module', () => {
       ytDlp,
       videoFolders: createVideoFolders({ host: hostPlatform, dataDir }),
       openFolder: async () => {},
-      isToolUpdateRunning: () => false,
+      toolGate: new ToolExecutionGate(),
       createDeepSeekPort: (dsConfig) => {
         seenDeepSeekConfigs.push(dsConfig);
         return deepSeek;

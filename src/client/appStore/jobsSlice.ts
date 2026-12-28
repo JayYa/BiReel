@@ -3,9 +3,9 @@ import { normalizeYouTubeUrl } from '../../shared/youtubeUrl.js';
 import type { ErrorNotice } from '../../shared/apiErrors.js';
 import type { Job, JobSseEvent, JobsListResponse, StartDownloadRequest } from '../../shared/types.js';
 import { type BiReelApiClient, errorNotice } from '../api.js';
-export type InspectionSubmissionOutcome = { ok: true; job: Job; reused: boolean } | { ok: false; error: ErrorNotice };
+type InspectionSubmissionOutcome = { ok: true; job: Job; reused: boolean } | { ok: false; error: ErrorNotice };
 
-export type InspectionSubmission =
+type InspectionSubmission =
   | { kind: 'not_ready' }
   | { kind: 'invalid_url'; error: ErrorNotice }
   | { kind: 'needs_repeat_confirmation' }

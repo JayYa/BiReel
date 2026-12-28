@@ -2,7 +2,7 @@ import { messageOf } from './messageOf.js';
 import type { AppSseEvent, PublicSettings, SettingsUpdateInput } from '../../shared/types.js';
 import type { BiReelApiClient } from '../api.js';
 import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
-export type { ExecutableJobCommand, InspectionSubmission, InspectionSubmissionOutcome } from './jobsSlice.js';
+export type { ExecutableJobCommand } from './jobsSlice.js';
 import { createJobsSlice, type JobsApi, type JobsState } from './jobsSlice.js';
 import { createEnvironmentSlice, type EnvironmentApi, type EnvironmentState } from './environmentSlice.js';
 import { createRequestGuard } from './requestGuard.js';

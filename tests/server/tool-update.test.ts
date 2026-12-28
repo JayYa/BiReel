@@ -78,9 +78,13 @@ describe('Tool Update', () => {
       ytDlp: ytDlpReporting(options.ytDlpVersion ?? '2025.01.01'),
       ffmpeg: ffmpegReporting(options.ffmpegVersion ?? '7.1.1'),
     });
+    let releaseLookups = 0;
     const harness = await createTestApp({
       hostPlatform: spawner.wrap(hostPlatform),
-      fetchLatestYtDlpRelease: async () => '2026.08.19',
+      fetchLatestYtDlpRelease: async () => {
+        releaseLookups++;
+        return '2026.08.19';
+      },
     });
     harnesses.push(harness);
     await harness.app.settings.update({
@@ -89,9 +93,18 @@ describe('Tool Update', () => {
         ffmpegPath: options.ffmpegPath ?? '',
       },
     });
-    return { harness, spawner };
+    return { harness, spawner, releaseLookups: () => releaseLookups };
   }
 
+  it('checks ffmpeg offline and allows another update after rejecting an up-to-date tool', async () => {
+    const app = await setupOutdatedToolApp();
+    const url = app.harness.baseUrl + '/api/environment-check/update';
+    const response = await post(url, { tool: 'ffmpeg' });
+    expect(await readJson(response, isApiErrorResponse)).toMatchObject({ code: 'TOOL_UPDATE_NOT_SUPPORTED' });
+    expect(app.releaseLookups()).toBe(0);
+    expect((await post(url, { tool: 'yt-dlp' })).status).toBe(202);
+    app.spawner.spawned[0]?.child.finish(0);
+  });
   it('starts an update for an outdated auto-updatable tool, streams output, and settles to succeeded', async () => {
     const { harness, spawner } = await setupOutdatedToolApp();
 

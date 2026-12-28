@@ -1,17 +1,16 @@
 import crypto from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
-import type { Response } from 'express';
 import {
   MANAGED_BINARY_NAMES,
   type ManagedBinaryName,
   type ToolUpdateSnapshot,
-  type ToolUpdateSseEvent,
+  type ToolCheck,
 } from '../../shared/types.js';
 import { isoNow, type ClockTimer } from '../clock.js';
 import { CodedError } from '../codedError.js';
 import { terminateTree, type HostPlatform } from '../hostPlatform.js';
-import type { EnvironmentCheck } from './index.js';
-import { detectToolInstallPlan } from './installSource.js';
+import type { ToolExecutionGate } from '../toolExecutionGate.js';
+import type { ToolInstallPlan } from './installSource.js';
 
 const UPDATE_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_OUTPUT_CHARS = 32_768;
@@ -36,16 +35,15 @@ export class ToolUpdateNotRunningError extends CodedError<'TOOL_UPDATE_NOT_RUNNI
 
 export interface ToolUpdaterDeps {
   hostPlatform: HostPlatform;
-  environmentCheck: EnvironmentCheck;
-  hasActiveToolStage: () => Promise<boolean>;
+  toolGate: ToolExecutionGate;
+  probe: (tool: ManagedBinaryName) => Promise<{ check: ToolCheck; plan: ToolInstallPlan | null }>;
 }
 
 export interface ToolUpdater {
   getSnapshot(): ToolUpdateSnapshot | null;
-  isRunning(): boolean;
   start(rawTool: unknown): Promise<ToolUpdateSnapshot>;
   cancel(): Promise<ToolUpdateSnapshot>;
-  attachSseClient(res: Response): void;
+  subscribe(listener: (update: ToolUpdateSnapshot | null) => void): () => void;
   shutdown(): Promise<void>;
 }
 
@@ -59,11 +57,11 @@ function appendBounded(current: string, chunk: string): string {
 }
 
 export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
-  const { hostPlatform, environmentCheck, hasActiveToolStage } = deps;
+  const { hostPlatform, toolGate, probe } = deps;
   const { clock } = hostPlatform;
-  const sseClients = new Set<Response>();
+  const listeners = new Set<(update: ToolUpdateSnapshot | null) => void>();
   let current: ToolUpdateSnapshot | null = null;
-  let starting = false;
+  let stopped = false;
   let activeChild: ChildProcess | null = null;
   let activeDone: Promise<ToolUpdateSnapshot> | null = null;
   let activeTimer: ClockTimer | null = null;
@@ -72,59 +70,37 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
 
   const cloneCurrent = (): ToolUpdateSnapshot | null => (current ? structuredClone(current) : null);
 
-  const writeSse = (res: Response, event: ToolUpdateSseEvent) => {
-    if (!res.writableEnded) res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-  };
-
   const emit = () => {
-    const event: ToolUpdateSseEvent = { type: 'tool_update', update: cloneCurrent() };
-    for (const client of sseClients) {
-      if (client.writableEnded) sseClients.delete(client);
-      else writeSse(client, event);
-    }
+    for (const listener of listeners) listener(cloneCurrent());
   };
-
   return {
     getSnapshot: cloneCurrent,
-
-    isRunning: () => starting || activeChild !== null,
-
-    attachSseClient(res) {
-      sseClients.add(res);
-      res.on('close', () => sseClients.delete(res));
-      writeSse(res, { type: 'tool_update', update: cloneCurrent() });
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
-
     async start(rawTool) {
       if (!isManagedBinaryName(rawTool)) {
         throw new ToolUpdateNotSupportedError('请选择要更新的工具（yt-dlp 或 ffmpeg）。');
       }
-      if (starting || activeChild !== null) {
-        throw new ToolUpdateBusyError('已有工具更新正在运行，请等待完成后再试。');
-      }
-      starting = true;
+      const release = await toolGate.tryUpdate();
+      if (release === 'update') throw new ToolUpdateBusyError('已有工具更新正在运行，请等待完成后再试。');
+      if (release === 'stage')
+        throw new ToolUpdateBusyError('当前有解析、下载或导出任务正在运行，请等待完成后再更新工具。');
       try {
-        if (await hasActiveToolStage()) {
-          throw new ToolUpdateBusyError('当前有解析、下载或导出任务正在运行，请等待完成后再更新工具。');
-        }
-        const envCheck = await environmentCheck.run({ refreshLatestRelease: false });
-        const check = rawTool === 'yt-dlp' ? envCheck.ytDlp : envCheck.ffmpeg;
-        if (!check.available) {
+        const { check, plan } = await probe(rawTool);
+        if (stopped) throw new ToolUpdateBusyError('服务正在关闭。');
+        if (!check.available || !plan) {
           throw new ToolUpdateNotSupportedError(`未检测到 ${rawTool}，无法运行更新。`);
         }
         if (!check.outdated) {
           throw new ToolUpdateNotSupportedError(`${rawTool} 当前无需更新。`);
         }
-        const plan = await detectToolInstallPlan(hostPlatform.platform, hostPlatform.env, rawTool, check.resolvedPath);
         if (!plan.canAutoUpdate || !plan.exec) {
           throw new ToolUpdateNotSupportedError(
             plan.upgradeNote ||
               `当前安装方式（${plan.installSource.label}）不支持在网页内自动更新，请在终端手动运行更新命令。`,
           );
-        }
-
-        if (await hasActiveToolStage()) {
-          throw new ToolUpdateBusyError('当前有解析、下载或导出任务正在运行，请等待完成后再更新工具。');
         }
 
         const snapshot: ToolUpdateSnapshot = {
@@ -160,6 +136,7 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
         const settle = (status: ToolUpdateSnapshot['status'], errorMessage: string | null) => {
           if (settled) return;
           settled = true;
+          release();
           activeTimer?.cancel();
           activeTimer = null;
           activeChild = null;
@@ -200,8 +177,9 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
 
         emit();
         return structuredClone(snapshot);
-      } finally {
-        starting = false;
+      } catch (error) {
+        if (!activeChild) release();
+        throw error;
       }
     },
 
@@ -215,12 +193,13 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
     },
 
     async shutdown() {
+      stopped = true;
       if (activeChild && activeDone) {
         cancelRequested = true;
         terminateTree(hostPlatform, activeChild);
         await activeDone;
       }
-      sseClients.clear();
+      listeners.clear();
     },
   };
 }

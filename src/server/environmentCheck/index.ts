@@ -14,15 +14,18 @@ import { hasAssFilter, probeFfmpeg, probeYtDlp, type BinaryVersionResult } from 
 import { detectToolInstallPlan, type ToolInstallPlan } from './installSource.js';
 
 export { hasAssFilter, probeFfmpeg, resolveManagedBinary, resolveFfmpegLocation } from './binaryLookup.js';
-export { createToolUpdater, type ToolUpdater } from './toolUpdater.js';
+import type { ToolExecutionGate } from '../toolExecutionGate.js';
+import { createToolUpdater, type ToolUpdater } from './toolUpdater.js';
 
 export type FetchLatestYtDlpRelease = () => Promise<string | null>;
 
 export interface EnvironmentCheck {
+  updates: ToolUpdater;
   run(options: { refreshLatestRelease: boolean }): Promise<EnvironmentCheckResult>;
 }
 
 export interface EnvironmentCheckDeps {
+  toolGate: ToolExecutionGate;
   readConfig: () => Promise<AppConfig>;
   hostPlatform: HostPlatform;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
@@ -139,52 +142,52 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
     return version;
   };
 
+  async function probeTool(config: AppConfig, tool: ManagedBinaryName, refresh: boolean) {
+    const isYtDlp = tool === 'yt-dlp';
+    const customPath = isYtDlp ? config.binaries.ytDlpPath : config.binaries.ffmpegPath;
+    const probe = isYtDlp ? probeYtDlp : probeFfmpeg;
+    const result = await probe(hostPlatform, customPath.trim() || undefined);
+    const [plan, latest] = await Promise.all([
+      result.available
+        ? detectToolInstallPlan(hostPlatform.platform, hostPlatform.env, tool, result.resolvedPath)
+        : null,
+      result.available && isYtDlp ? lookupLatest(refresh) : null,
+    ]);
+    const outdated =
+      result.available &&
+      result.version !== null &&
+      (isYtDlp ? isYtDlpOutdated(result.version, latest) : isBelowFfmpegMinimum(result.version));
+    const check = toolCheckOf(
+      hostPlatform.platform,
+      tool,
+      result,
+      customPath,
+      plan,
+      outdated,
+      isYtDlp ? { kind: 'latest', version: latest, isEstimate: latest === null } : { kind: 'minimum', version: '5.0' },
+    );
+    return { check, plan };
+  }
+  function isYtDlpOutdated(version: string, latest: string | null) {
+    const localDate = ytDlpReleaseDateOf(version);
+    if (!localDate) return false;
+    if (latest === null)
+      return hostPlatform.clock.now() - Date.parse(localDate + 'T00:00:00Z') > YT_DLP_ESTIMATE_MAX_AGE_MS;
+    const latestDate = ytDlpReleaseDateOf(latest);
+    return latestDate !== null && localDate < latestDate;
+  }
   return {
+    updates: createToolUpdater({
+      hostPlatform,
+      toolGate: deps.toolGate,
+      probe: async (tool) => probeTool(await readConfig(), tool, false),
+    }),
     async run({ refreshLatestRelease }) {
       const config = await readConfig();
-      const [ytDlpCheck, ffmpegCheck] = await Promise.all([
-        probeYtDlp(hostPlatform, config.binaries.ytDlpPath.trim() || undefined),
-        probeFfmpeg(hostPlatform, config.binaries.ffmpegPath.trim() || undefined),
+      const [{ check: ytDlp }, { check: ffmpeg }] = await Promise.all([
+        probeTool(config, 'yt-dlp', refreshLatestRelease),
+        probeTool(config, 'ffmpeg', false),
       ]);
-      const [ytDlpPlan, ffmpegPlan, latest] = await Promise.all([
-        ytDlpCheck.available
-          ? detectToolInstallPlan(hostPlatform.platform, hostPlatform.env, 'yt-dlp', ytDlpCheck.resolvedPath)
-          : Promise.resolve(null),
-        ffmpegCheck.available
-          ? detectToolInstallPlan(hostPlatform.platform, hostPlatform.env, 'ffmpeg', ffmpegCheck.resolvedPath)
-          : Promise.resolve(null),
-        ytDlpCheck.available ? lookupLatest(refreshLatestRelease) : Promise.resolve(null),
-      ]);
-      const localDate = ytDlpCheck.version === null ? null : ytDlpReleaseDateOf(ytDlpCheck.version);
-      const latestDate = latest === null ? null : ytDlpReleaseDateOf(latest);
-      const ytDlpOutdated =
-        ytDlpCheck.available &&
-        localDate !== null &&
-        (latest === null
-          ? hostPlatform.clock.now() - Date.parse(`${localDate}T00:00:00Z`) > YT_DLP_ESTIMATE_MAX_AGE_MS
-          : latestDate !== null && localDate < latestDate);
-      const ytDlp = toolCheckOf(
-        hostPlatform.platform,
-        'yt-dlp',
-        ytDlpCheck,
-        config.binaries.ytDlpPath,
-        ytDlpPlan,
-        ytDlpOutdated,
-        {
-          kind: 'latest',
-          version: latest,
-          isEstimate: latest === null,
-        },
-      );
-      const ffmpeg = toolCheckOf(
-        hostPlatform.platform,
-        'ffmpeg',
-        ffmpegCheck,
-        config.binaries.ffmpegPath,
-        ffmpegPlan,
-        ffmpegCheck.available && ffmpegCheck.version !== null && isBelowFfmpegMinimum(ffmpegCheck.version),
-        { kind: 'minimum', version: '5.0' },
-      );
       const translationConfigured = isTranslationConfigured(config);
       const status: EnvironmentCheckStatus =
         !ytDlp.available || !ffmpeg.available

@@ -1,3 +1,6 @@
+import type { AppSseEvent } from '../shared/types.js';
+import { createEventStream } from './eventStream.js';
+import { ToolExecutionGate } from './toolExecutionGate.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -8,10 +11,8 @@ import { createDeepSeekAdapter, testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
 import {
   createEnvironmentCheck,
-  createToolUpdater,
   type EnvironmentCheck,
   type FetchLatestYtDlpRelease,
-  type ToolUpdater,
 } from './environmentCheck/index.js';
 import { ApiRouteNotFoundError, errorResponseOf } from './errorResponse.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
@@ -39,7 +40,6 @@ export interface BiReelApp {
   jobs: Jobs;
   desktopShell: DesktopShell;
   environmentCheck: EnvironmentCheck;
-  toolUpdater: ToolUpdater;
   start: (port?: number, host?: string) => Promise<{ url: string; port: number }>;
   stop: () => Promise<void>;
 }
@@ -62,12 +62,13 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     hostPlatform,
     readSettings: () => settings.readYtDlpSettings(),
   });
+  const toolGate = new ToolExecutionGate();
   const environmentCheck = createEnvironmentCheck({
+    toolGate,
     readConfig: () => settings.getConfig(),
     hostPlatform,
     fetchLatestYtDlpRelease: options.fetchLatestYtDlpRelease,
   });
-  let toolUpdaterRef: ToolUpdater | null = null;
   const jobs = createJobs({
     dataDir: settings.dataDir,
     settingsStore: settings,
@@ -77,14 +78,18 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     createDeepSeekPort: createDeepSeekAdapter,
     loadSubtitleFonts: createSubtitleFontLoader(),
     hostPlatform,
-    isToolUpdateRunning: () => toolUpdaterRef?.isRunning() ?? false,
+    toolGate,
   });
-  const toolUpdater = createToolUpdater({
-    hostPlatform,
-    environmentCheck,
-    hasActiveToolStage: () => jobs.hasActiveToolStage(),
-  });
-  toolUpdaterRef = toolUpdater;
+  const eventStream = createEventStream<AppSseEvent>(hostPlatform.clock, [
+    {
+      snapshot: () => ({ type: 'snapshot', ...jobs.currentSnapshot() }),
+      subscribe: (listener) => jobs.subscribe(listener),
+    },
+    {
+      snapshot: () => ({ type: 'tool_update', update: environmentCheck.updates.getSnapshot() }),
+      subscribe: (emit) => environmentCheck.updates.subscribe((update) => emit({ type: 'tool_update', update })),
+    },
+  ]);
 
   const expressApp = express();
   expressApp.use(loopbackGuard);
@@ -94,14 +99,14 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await environmentCheck.run({ refreshLatestRelease: req.query.refresh === '1' }));
   });
   expressApp.get('/api/environment-check/update', (_req, res) => {
-    res.json({ update: toolUpdater.getSnapshot() });
+    res.json({ update: environmentCheck.updates.getSnapshot() });
   });
   expressApp.post('/api/environment-check/update', async (req, res) => {
     const tool = isRecord(req.body) ? req.body.tool : undefined;
-    res.status(202).json(await toolUpdater.start(tool));
+    res.status(202).json(await environmentCheck.updates.start(tool));
   });
   expressApp.post('/api/environment-check/update/cancel', async (_req, res) => {
-    res.json(await toolUpdater.cancel());
+    res.json(await environmentCheck.updates.cancel());
   });
   expressApp.get('/api/settings', async (_req, res) => {
     res.json(await settings.getPublicSettings());
@@ -176,10 +181,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
   expressApp.post('/api/jobs/:id/open-folder', async (req, res) => {
     res.json({ ok: true, folderPath: await jobs.openVideoFolder(jobIdOf(req)) });
   });
-  expressApp.get('/api/events', async (_req, res) => {
-    await jobs.attachSseClient(res);
-    toolUpdater.attachSseClient(res);
-  });
+  expressApp.get('/api/events', (_req, res) => eventStream.attach(res));
 
   if (options.staticDir && fs.existsSync(options.staticDir)) {
     const resolvedStaticDir = path.resolve(options.staticDir);
@@ -226,8 +228,9 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
 
   const stop = async (): Promise<void> => {
     try {
-      await Promise.all([jobs.shutdown(), toolUpdater.shutdown()]);
+      await Promise.all([jobs.shutdown(), environmentCheck.updates.shutdown()]);
     } finally {
+      eventStream.close();
       await desktopShell.dispose();
     }
     if (!server.listening) return;
@@ -246,7 +249,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     jobs,
     desktopShell,
     environmentCheck,
-    toolUpdater,
     start,
     stop,
   };

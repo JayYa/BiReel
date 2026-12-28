@@ -1,6 +1,7 @@
 export { JobValidationError } from './jobErrors.js';
 import crypto from 'node:crypto';
-import type { Response } from 'express';
+import type { ToolExecutionGate } from '../toolExecutionGate.js';
+import type { JobSseEvent } from '../../shared/types.js';
 import type {
   DeepSeekConfig,
   DeleteJobResponse,
@@ -48,7 +49,7 @@ export interface CreateJobsOptions {
   openFolder: DesktopShell['openFolder'];
   createDeepSeekPort: (config: DeepSeekConfig) => DeepSeekPort;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
-  isToolUpdateRunning: () => boolean;
+  toolGate: ToolExecutionGate;
 }
 
 class ToolUpdateInProgressError extends CodedError<'TOOL_UPDATE_IN_PROGRESS'> {
@@ -81,8 +82,8 @@ export interface Jobs {
   retryTranslationJob(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<string>;
-  hasActiveToolStage(): Promise<boolean>;
-  attachSseClient(res: Response): Promise<void>;
+  currentSnapshot(): JobsListResponse;
+  subscribe(listener: (event: JobSseEvent) => void): () => void;
   flush(): Promise<void>;
   shutdown(): Promise<void>;
 }
@@ -95,15 +96,19 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     openFolder,
     createDeepSeekPort,
     loadSubtitleFonts,
-    isToolUpdateRunning,
+    toolGate,
     hostPlatform: { clock },
   } = options;
 
-  const ensureNoToolUpdate = () => {
-    if (isToolUpdateRunning()) {
-      throw new ToolUpdateInProgressError();
+  async function withTools(work: () => Promise<Job>) {
+    const release = toolGate.trySubmit();
+    if (!release) throw new ToolUpdateInProgressError();
+    try {
+      return await work();
+    } finally {
+      release();
     }
-  };
+  }
   const jobLedger = new JobLedger(
     options.dataDir,
     clock,
@@ -117,6 +122,9 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         }
       }
     },
+  );
+  toolGate.registerStages(async () =>
+    (await jobLedger.list()).some((job) => ACTIVE_TOOL_STAGE_STATUSES.has(job.status)),
   );
   const preconditions = createJobPreconditions({
     hostPlatform: options.hostPlatform,
@@ -185,12 +193,14 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     enqueue: (id: string) => void,
     options: { requiresTools?: boolean } = {},
   ): Promise<Job> {
-    if (options.requiresTools) ensureNoToolUpdate();
-    const transition = await gather(await requireJob(jobId));
-    if (options.requiresTools) ensureNoToolUpdate();
-    const job = appliedJob(await jobLedger.transition(jobId, transition));
-    enqueue(job.id);
-    return job;
+    const commit = async () => {
+      const transition = await gather(await requireJob(jobId));
+
+      const job = appliedJob(await jobLedger.transition(jobId, transition));
+      enqueue(job.id);
+      return job;
+    };
+    return options.requiresTools ? withTools(commit) : commit();
   }
 
   async function decide(jobId: string, transition: GatheredTransition): Promise<Job> {
@@ -205,26 +215,26 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     },
     listJobs: () => jobLedger.snapshot(),
     getJob: (id) => jobLedger.getById(id),
-    hasActiveToolStage: async () =>
-      (await jobLedger.snapshot()).jobs.some((job) => ACTIVE_TOOL_STAGE_STATUSES.has(job.status)),
-    attachSseClient: (res) => jobLedger.attachSseClient(res),
+    currentSnapshot: () => jobLedger.currentSnapshot(),
+    subscribe: (listener) => jobLedger.subscribe(listener),
     flush: () => jobLedger.flush(),
 
     async createJob(rawInput) {
-      ensureNoToolUpdate();
-      const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
-      const result = await jobLedger.create((jobs) =>
-        submitInspection(
-          jobs.filter((job) => !inspectionStops.has(job.id)),
-          crypto.randomUUID(),
-          isoNow(clock),
-          url,
-        ),
-      );
-      if (result.kind === 'existing') return result.job;
-      const job = appliedJob(result);
-      inspectionStage.enqueue(job.id);
-      return job;
+      return withTools(async () => {
+        const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
+        const result = await jobLedger.create((jobs) =>
+          submitInspection(
+            jobs.filter((job) => !inspectionStops.has(job.id)),
+            crypto.randomUUID(),
+            isoNow(clock),
+            url,
+          ),
+        );
+        if (result.kind === 'existing') return result.job;
+        const job = appliedJob(result);
+        inspectionStage.enqueue(job.id);
+        return job;
+      });
     },
     async cancelJob(jobId) {
       const current = await requireJob(jobId);
@@ -274,10 +284,11 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       );
     },
     async retryInspectionJob(jobId) {
-      ensureNoToolUpdate();
-      const job = appliedJob(await jobLedger.transition(jobId, retryInspectionTransition));
-      inspectionStage.enqueue(job.id);
-      return job;
+      return withTools(async () => {
+        const job = appliedJob(await jobLedger.transition(jobId, retryInspectionTransition));
+        inspectionStage.enqueue(job.id);
+        return job;
+      });
     },
     async retryDownloadJob(jobId) {
       return submit(
@@ -328,7 +339,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         translationStage.shutdown(),
         exportStage.shutdown(),
       ]);
-      await jobLedger.close();
+      await jobLedger.flush();
     },
   };
 }

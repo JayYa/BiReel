@@ -1,3 +1,4 @@
+import { ToolExecutionGate } from '../../src/server/toolExecutionGate.js';
 import { createEnvironmentCheck, type FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import type { AppConfig, HostPlatformName } from '../../src/shared/types.js';
@@ -41,6 +42,7 @@ export function environmentCheckWithHost(hostPlatform: HostPlatform, options: En
   const fetchLatest = options.fetchLatestYtDlpRelease ?? latestRelease('2026.08.19');
   const config = options.config ?? stubConfig();
   const environmentCheck = createEnvironmentCheck({
+    toolGate: new ToolExecutionGate(),
     readConfig: async () => config,
     hostPlatform,
     fetchLatestYtDlpRelease: () => {

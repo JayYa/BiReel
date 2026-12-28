@@ -2,7 +2,7 @@
 
 This directory is the maintained source for verifying the user-facing behavior of BiReel. Read the index before you drive the app, then use the matching feature file as the recipe.
 
-Source reviewed at: c53a4b3c2fbc027bd019b9f30f72a2c7350af80d
+Source reviewed at: 9ea554a337ff5ea691475296c31e4677310aaf77
 
 ## Baseline preconditions
 
@@ -50,7 +50,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 - [App shell and Environment Check badge](./app-shell.md) covers the main navigation, the environment badge, and the load-error retry.
 - [Settings](./settings.md) covers editing, saving, and persisting the download path and cookie source mode, and the required-field check. This feature was proven end to end when the map was written.
-- [Environment check](./environment-check.md) covers yt-dlp and ffmpeg detection, custom binary paths, re-checking, and the missing-tool warnings.
+- [Environment check](./environment-check.md) covers yt-dlp and ffmpeg detection, detected install sources, custom binary paths, re-checking, missing-tool warnings, outdated guidance, and in-app tool updates (`立即更新`).
 - [Video inspect and download jobs](./video-jobs.md) (**mock run**) covers `解析`, the preview, `开始下载`, progress, list reordering, cancel, download failures, retry, and delete.
 - [On-demand video export](./export.md) (**mock run**) covers `烧录硬字幕`, `导出视频`, export progress, cancel, export failure, retry, and invalidation on re-translate.
 - [DeepSeek configuration and translation](./translation.md) (**mock run**) covers the key, Base URL, `测试连通性`, the `翻译` stage, its failure, and `仅重试翻译`.

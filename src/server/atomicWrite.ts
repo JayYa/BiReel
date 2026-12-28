@@ -24,7 +24,7 @@ export async function atomicWriteText(
       await fs.writeFile(tempFile, content, { encoding: 'utf8', mode: options.mode });
       await fs.chmod(tempFile, options.mode);
     }
-    await renameRetryingLocks(tempFile, filePath, undefined);
+    await renameRetryingLocks(tempFile, filePath, { signal: undefined, retryDelayMs: 20 });
   } catch (err) {
     await fs.rm(tempFile, { force: true }).catch(() => {});
     throw err;
@@ -34,7 +34,7 @@ export async function atomicWriteText(
 export async function renameRetryingLocks(
   source: string,
   target: string,
-  signal: AbortSignal | undefined,
+  { signal, retryDelayMs }: { signal: AbortSignal | undefined; retryDelayMs: number },
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     signal?.throwIfAborted();
@@ -44,7 +44,7 @@ export async function renameRetryingLocks(
     } catch (err) {
       signal?.throwIfAborted();
       if (attempt >= 5 || !isWindowsLockError(err)) throw err;
-      await sleep(systemClock, (signal ? 30 : 20) * attempt);
+      await sleep(systemClock, retryDelayMs * attempt);
     }
   }
 }

@@ -119,7 +119,7 @@ export async function publishExport(
     } else await burn(subtitle?.path ?? null);
     signal.throwIfAborted();
     if (!(await isNonemptyRegularFile(temp))) throw Error('编码未生成有效的导出视频。');
-    await renameRetryingLocks(temp, target, signal);
+    await renameRetryingLocks(temp, target, { signal, retryDelayMs: 30 });
     return target;
   } catch (err) {
     await rmRetryingLocks(temp, false);

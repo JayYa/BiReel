@@ -59,10 +59,6 @@ interface ActiveRun {
   promise: Promise<void>;
 }
 
-function isRunning(run: ActiveRun, jobId: string): boolean {
-  return run.jobId === jobId && !run.controller.signal.aborted;
-}
-
 function waitBounded(clock: Clock, promise: Promise<unknown> | null): Promise<void> {
   if (!promise) {
     return Promise.resolve();
@@ -87,6 +83,10 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
   const queue: QueuedRun<EnqueueOptions>[] = [];
   const active = new Set<ActiveRun>();
   const publishing = new WeakSet<AbortSignal>();
+  function isRunning(run: ActiveRun, jobId: string) {
+    const { signal } = run.controller;
+    return run.jobId === jobId && (!signal.aborted || publishing.has(signal));
+  }
   const concurrency = definition.concurrency;
   let shuttingDown = false;
 
@@ -166,9 +166,7 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
   };
 
   const abortJob = (jobId: string): Promise<void> | null => {
-    const current = [...active].find(
-      (run) => run.jobId === jobId && (publishing.has(run.controller.signal) || !run.controller.signal.aborted),
-    );
+    const current = [...active].find((run) => isRunning(run, jobId));
     if (current) {
       current.controller.abort();
       return publishing.has(current.controller.signal) ? current.promise : waitBounded(clock, current.promise);

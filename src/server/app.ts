@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { isRecord } from '../shared/guards.js';
+import { resolveCompanionExtensionDir } from './companionExtension.js';
 import { createDeepSeekAdapter, testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
 import {
@@ -52,8 +53,6 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
     hostPlatform,
-    desktopShell,
-    testCookies: (target) => ytDlp.testCookies(target),
     testDeepSeek: (config) => testDeepSeekConnection(config, { clock: hostPlatform.clock }),
   });
   const ytDlp = createYtDlp({
@@ -114,23 +113,30 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await settings.update(req.body));
   });
   expressApp.post('/api/settings/pick-folder/warmup', (_req, res) => {
-    settings.warmupFolderPicker();
+    desktopShell.warmupFolderPicker();
     res.status(204).end();
   });
   expressApp.post('/api/settings/pick-folder', async (req, res) => {
-    res.json(await settings.pickFolder(req.body));
+    const input: unknown = req.body;
+    const requestedDir = isRecord(input) && typeof input.initialDir === 'string' ? input.initialDir.trim() : '';
+    const selected = await desktopShell.pickFolder(requestedDir || (await settings.getConfig()).defaultDownloadDir);
+    res.json({ cancelled: selected === null, path: selected });
   });
   expressApp.post('/api/settings/cookie-migration-notice/seen', async (_req, res) => {
     res.json(await settings.markCookieMigrationNoticeSeen());
   });
   expressApp.post('/api/settings/cookies/test', async (req, res) => {
-    res.json(await settings.testCookies(req.body));
+    res.json(await ytDlp.testCookies(await settings.resolveCookieTestTarget(req.body)));
   });
   expressApp.post('/api/settings/deepseek/test', async (req, res) => {
     res.json(await settings.testDeepSeek(req.body));
   });
   expressApp.post('/api/extension/open-folder', async (_req, res) => {
-    res.json(await settings.openCompanionExtensionFolder());
+    const folderPath = resolveCompanionExtensionDir();
+    await desktopShell.openFolder(folderPath).catch((err: unknown) => {
+      throw new Error(`打开扩展文件夹失败：${Error.isError(err) ? err.message : String(err)}`, { cause: err });
+    });
+    res.json({ ok: true, folderPath });
   });
   expressApp.get('/api/extension/identity', (_req, res) => {
     res.json({ app: 'BiReel', protocol: 1 });

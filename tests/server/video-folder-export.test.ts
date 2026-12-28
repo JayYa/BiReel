@@ -221,3 +221,41 @@ it('stops retrying a locked Exported Video on cancellation', async ({ onTestFini
   expect(await fs.readFile(target, 'utf8')).toBe('old');
   expect((await fs.readdir(dir)).sort()).toEqual(['Movie.export.mp4', 'Movie.mp4']);
 });
+
+it('publishes the Exported Video after a temporary Windows file lock clears', async ({ onTestFinished }) => {
+  const { folder, request, target } = await setup(onTestFinished);
+  await fs.writeFile(target, 'old');
+  failFsCallFor('rename', target, 'EPERM', { times: 2 });
+  try {
+    await folder.publishExport(request, ({ tempVideoPath }) => fs.writeFile(tempVideoPath, 'new'));
+  } finally {
+    vi.restoreAllMocks();
+  }
+  expect(await fs.readFile(target, 'utf8')).toBe('new');
+});
+
+it('does not encode after cancellation while rendering a Chinese Subtitle', async ({ onTestFinished }) => {
+  const { folder, request, srt, dir } = await setup(onTestFinished);
+  await fs.writeFile(srt, 'Chinese');
+  const controller = new AbortController();
+  await expect(
+    folder.publishExport(
+      {
+        ...request,
+        signal: controller.signal,
+        subtitle: {
+          kind: 'chinese',
+          path: srt,
+          renderAss: async () => {
+            controller.abort();
+            return 'ASS';
+          },
+        },
+      },
+      async () => {
+        throw Error('unexpected encode');
+      },
+    ),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect((await fs.readdir(dir)).sort()).toEqual(['Movie.mp4', 'Movie.srt']);
+});

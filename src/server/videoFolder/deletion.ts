@@ -1,14 +1,12 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CodedError } from '../codedError.js';
 import { isErrnoCode } from '../errno.js';
 import type { HostPlatform } from '../hostPlatform.js';
-import { removeTreeWithRetry } from './files.js';
-import { safeVideoIdOf, type FolderPaths } from './naming.js';
+import { removeTreeWithRetry, isRegularVideoFolder } from './files.js';
+import type { FolderPaths } from './naming.js';
 
 export interface RemoveOptions {
   defaultDownloadDir: string;
-  videoId: string;
 }
 
 export interface DeletionContext {
@@ -35,7 +33,11 @@ export function unsafe(message: string): VideoFolderError {
   return new VideoFolderError('UNSAFE_VIDEO_FOLDER_PATH', message);
 }
 
-function resolveSafeTarget(folderPath: string, options: RemoveOptions, context: DeletionContext): string {
+function resolveSafeTarget(
+  { videoFolder: folderPath, safeVideoId }: FolderPaths,
+  options: RemoveOptions,
+  context: DeletionContext,
+): string {
   const trimmed = folderPath.trim();
   if (!trimmed || !path.isAbsolute(trimmed)) {
     throw unsafe('任务记录中的本地文件夹路径无效，已阻止删除磁盘目录以防误删。');
@@ -53,7 +55,7 @@ function resolveSafeTarget(folderPath: string, options: RemoveOptions, context: 
     throw unsafe('检测到父级或受保护系统目录，已阻止删除磁盘目录以防误删其他文件。');
   }
 
-  const expectedSuffix = ` [${safeVideoIdOf(options.videoId)}]`;
+  const expectedSuffix = ` [${safeVideoId}]`;
   const folderName = path.basename(resolved);
   if (!folderName.endsWith(expectedSuffix) || folderName.length <= expectedSuffix.length) {
     throw unsafe('目标路径不符合 BiReel 视频文件夹命名规范，已阻止删除磁盘目录。');
@@ -74,18 +76,18 @@ export async function removeVideoFolder(
   options: RemoveOptions,
   context: DeletionContext,
 ): Promise<boolean> {
-  const target = resolveSafeTarget(paths.videoFolder, options, context);
+  const target = resolveSafeTarget(paths, options, context);
 
-  let stat;
+  let regular;
   try {
-    stat = await fs.lstat(target);
+    regular = await isRegularVideoFolder(target);
   } catch (err) {
     if (isErrnoCode(err, 'ENOENT')) {
       return false;
     }
     throw deleteFailed(err);
   }
-  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+  if (!regular) {
     throw unsafe('目标路径不是常规本地文件夹，已阻止删除磁盘目录。');
   }
 

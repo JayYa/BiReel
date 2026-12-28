@@ -22,7 +22,7 @@ export function exportStageDefinition(
     begin: (job) => preconditions.beginExport(job),
     transitions: { progress: exportProgressTransition, settle: exportOutcomeTransition },
     work: async (job, handle) => {
-      const folder = videoFolders.at(job.output);
+      const folder = videoFolders.at(job.output, job.videoId);
       const { videoFolder, videoFilePath: sourceVideoPath } = job.output;
       if (!sourceVideoPath) throw Error('未找到源视频。');
       const subtitlePath = exportSubtitle(job);
@@ -34,22 +34,20 @@ export function exportStageDefinition(
           ? {
               kind: 'chinese' as const,
               path: subtitlePath,
-              assContent: await renderChineseAss(
-                await folder.readChineseSubtitle(job.videoId, subtitlePath, handle.signal),
-                {
+              renderAss: async (srt: string) =>
+                renderChineseAss(srt, {
                   fonts: await loadSubtitleFonts(),
                   title: job.title,
                   orientation: job.orientation,
-                },
-              ),
+                }),
             }
           : { kind: 'bilingual' as const, path: subtitlePath };
       const { signal } = handle;
       const customPath = (await settingsStore.getConfig()).binaries.ffmpegPath;
       const exportVideoPath = await folder.publishExport(
-        { videoId: job.videoId, sourceVideoPath, signal, subtitle },
-        ({ tempVideoPath, assPath }) =>
-          exportVideo({
+        { sourceVideoPath, signal, subtitle },
+        async ({ tempVideoPath, assPath }) => {
+          await exportVideo({
             host: options.hostPlatform,
             customPath,
             videoFolder,
@@ -59,7 +57,9 @@ export function exportStageDefinition(
             durationSeconds: job.durationSeconds,
             signal,
             report: (progress) => handle.progress(progress),
-          }),
+          });
+          handle.beginPublication();
+        },
       );
       return { exportVideoPath };
     },

@@ -1,6 +1,5 @@
 import {
   checkExportInputs,
-  readChineseSubtitle,
   publishExport,
   removeExportedVideo,
   type ExportRequest,
@@ -32,12 +31,11 @@ export interface VideoFoldersOptions {
 }
 
 export interface VideoFolder {
-  removeExportedVideo(videoId: string): Promise<void>;
+  removeExportedVideo(): Promise<void>;
   checkExportInputs(
     sourceVideoPath: string | null,
     subtitlePath: string | null,
   ): Promise<{ sourceOnDisk: boolean; subtitleOnDisk: boolean }>;
-  readChineseSubtitle(videoId: string, file: string, signal: AbortSignal): Promise<string>;
   publishExport(request: ExportRequest, encode: EncodeVideo): Promise<string>;
   receiveDownload(track: SubtitleTrack | null, download: DownloadRun): Promise<ReceivedDownload>;
   cleanupPartials(): Promise<number>;
@@ -55,7 +53,7 @@ export interface VideoFolderAddress extends VideoFolderLocation {
 export interface VideoFolders {
   prepareDownloadRoot(rawRoot: string): Promise<DownloadDirCheck>;
   locate(downloadDir: string, video: VideoIdentity): VideoFolderLocation;
-  at(location: VideoFolderAddress): VideoFolder;
+  at(location: VideoFolderAddress, videoId: string): VideoFolder;
 }
 
 export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
@@ -63,12 +61,11 @@ export function createVideoFolders(options: VideoFoldersOptions): VideoFolders {
   return {
     prepareDownloadRoot,
     locate: locateVideoFolder,
-    at(location) {
-      const paths = pathsOf(location);
+    at(location, videoId) {
+      const paths = pathsOf(location, videoId);
       return {
-        removeExportedVideo: (videoId) => removeExportedVideo(paths, videoId),
+        removeExportedVideo: () => removeExportedVideo(paths),
         checkExportInputs: (source, subtitle) => checkExportInputs(paths, source, subtitle),
-        readChineseSubtitle: (videoId, file, signal) => readChineseSubtitle(paths, videoId, file, signal),
         publishExport: (request, encode) => publishExport(paths, request, encode),
         receiveDownload: (track, download) => receiveDownload(paths, track, download),
         cleanupPartials: () => cleanupPartials(paths),

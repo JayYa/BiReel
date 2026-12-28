@@ -58,6 +58,7 @@ export function locateVideoFolder(downloadDir: string, video: VideoIdentity): Vi
 }
 
 export interface FolderPaths {
+  safeVideoId: string;
   videoFolder: string;
   baseFileName: string;
   sourceDir: string;
@@ -66,11 +67,12 @@ export interface FolderPaths {
   exportVideo: string;
 }
 
-export function pathsOf(location: VideoFolderLocation): FolderPaths {
+export function pathsOf(location: VideoFolderLocation, videoId: string): FolderPaths {
   const { videoFolder, baseFileName } = location;
   return {
     videoFolder,
     baseFileName,
+    safeVideoId: safeVideoIdOf(videoId),
     sourceDir: path.join(videoFolder, 'source'),
     chineseSubtitle: path.join(videoFolder, `${baseFileName}.srt`),
     exportVideo: path.join(videoFolder, baseFileName + '.export.mp4'),

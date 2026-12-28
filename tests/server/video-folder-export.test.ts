@@ -1,4 +1,5 @@
-import { it, expect } from 'vitest';
+import { failFsCallFor } from '../helpers/fsFailure.js';
+import { it, expect, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -12,7 +13,7 @@ async function setup(onTestFinished: (fn: () => Promise<void>) => void) {
   onTestFinished(() => fs.rm(root, { recursive: true, force: true }));
   const folders = createVideoFolders({ host: createFakeHostPlatform('linux'), dataDir: root });
   const location = folders.locate(root, { title: 'Movie', videoId: 'id' });
-  const folder = folders.at({ ...location, sourceSubtitlePath: null });
+  const folder = folders.at({ ...location, sourceSubtitlePath: null }, 'id');
   const dir = location.videoFolder;
   await fs.mkdir(dir);
   const source = path.join(dir, 'Movie.mp4');
@@ -21,8 +22,8 @@ async function setup(onTestFinished: (fn: () => Promise<void>) => void) {
   const outside = path.join(root, 'outside.mp4');
   await fs.writeFile(source, 'source');
   await fs.writeFile(outside, 'outside');
-  const request = { videoId: 'id', sourceVideoPath: source, subtitle: null, signal: new AbortController().signal };
-  return { folder, dir, source, target, srt, outside, request };
+  const request = { sourceVideoPath: source, subtitle: null, signal: new AbortController().signal };
+  return { folders, location, folder, dir, source, target, srt, outside, request };
 }
 it('accepts only nonempty inputs directly inside the Video Folder', async ({ onTestFinished }) => {
   const { folder, source, srt, outside, target } = await setup(onTestFinished);
@@ -61,7 +62,7 @@ it('removes temporary Chinese ASS and partial MP4 on cancellation and preserves 
   const subtitle = {
     kind: 'chinese',
     path: srt,
-    assContent: 'ASS ' + (await folder.readChineseSubtitle(request.videoId, srt, request.signal)),
+    renderAss: async (text: string) => 'ASS ' + text,
   } as const;
   let rendered = '';
   await expect(
@@ -80,7 +81,7 @@ it('removes temporary Chinese ASS and partial MP4 on cancellation and preserves 
 it('rejects outside inputs, the export target and a replaced Video Folder before encoding', async ({
   onTestFinished,
 }) => {
-  const { folder, dir, source, target, outside, request } = await setup(onTestFinished);
+  const { folders, location, folder, dir, source, target, outside, request } = await setup(onTestFinished);
   await fs.writeFile(target, 'old');
   const unexpected = async () => {
     throw Error('unexpected encode');
@@ -93,21 +94,28 @@ it('rejects outside inputs, the export target and a replaced Video Folder before
   await expect(
     folder.publishExport({ ...request, subtitle: { kind: 'bilingual', path: outside } }, unexpected),
   ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
-  await expect(folder.removeExportedVideo('wrong')).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
-  await expect(folder.readChineseSubtitle(request.videoId, outside, request.signal)).rejects.toMatchObject({
-    code: 'UNSAFE_VIDEO_FOLDER_PATH',
-  });
+  await expect(
+    folders.at({ ...location, sourceSubtitlePath: null }, 'wrong').removeExportedVideo(),
+  ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+  await expect(
+    folder.publishExport(
+      { ...request, subtitle: { kind: 'chinese', path: outside, renderAss: unexpected } },
+      unexpected,
+    ),
+  ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   const chinese = path.join(dir, 'Movie.srt');
   await fs.writeFile(chinese, 'Chinese');
   await fs.rename(dir, dir + '-moved');
 
   await fs.symlink(dir + '-moved', dir, 'junction');
-  await expect(folder.readChineseSubtitle(request.videoId, chinese, request.signal)).rejects.toMatchObject({
-    code: 'UNSAFE_VIDEO_FOLDER_PATH',
-  });
-  await expect(folder.removeExportedVideo('id')).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+  await expect(folder.removeExportedVideo()).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   expect(await folder.checkExportInputs(source, null)).toMatchObject({ sourceOnDisk: false });
-  await expect(folder.publishExport(request, unexpected)).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+  await expect(
+    folder.publishExport(
+      { ...request, subtitle: { kind: 'chinese', path: chinese, renderAss: unexpected } },
+      unexpected,
+    ),
+  ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   expect(await fs.readFile(target, 'utf8')).toBe('old');
 });
 
@@ -142,8 +150,8 @@ it('passes through the Bilingual Subtitle and removes only the Exported Video on
     },
   );
   expect(await fs.readFile(target, 'utf8')).toBe('new');
-  await folder.removeExportedVideo(request.videoId);
-  await folder.removeExportedVideo(request.videoId);
+  await folder.removeExportedVideo();
+  await folder.removeExportedVideo();
   await expect(fs.stat(target)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await fs.readFile(source, 'utf8')).toBe('source');
   expect(await fs.readFile(ass, 'utf8')).toBe('ASS');
@@ -164,7 +172,7 @@ it('rejects SRT as a Bilingual Subtitle and cleans temporary ASS after successfu
       subtitle: {
         kind: 'chinese',
         path: srt,
-        assContent: 'ASS ' + (await folder.readChineseSubtitle(request.videoId, srt, request.signal)),
+        renderAss: async (text: string) => 'ASS ' + text,
       },
     },
     async ({ tempVideoPath, assPath }) => {
@@ -176,4 +184,78 @@ it('rejects SRT as a Bilingual Subtitle and cleans temporary ASS after successfu
   expect(temporary).toMatch(/\.tmp\.ass$/);
   await expect(fs.stat(temporary)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await fs.readFile(srt, 'utf8')).toBe('Chinese');
+});
+
+it('keeps the previous Exported Video when a lock outlasts publication retries', async ({ onTestFinished }) => {
+  const { folder, request, target, dir } = await setup(onTestFinished);
+  await fs.writeFile(target, 'old');
+  failFsCallFor('rename', target, 'EBUSY', { times: 5 });
+  try {
+    await expect(
+      folder.publishExport(request, ({ tempVideoPath }) => fs.writeFile(tempVideoPath, 'new')),
+    ).rejects.toMatchObject({ code: 'EBUSY' });
+  } finally {
+    vi.restoreAllMocks();
+  }
+  expect(await fs.readFile(target, 'utf8')).toBe('old');
+  expect((await fs.readdir(dir)).sort()).toEqual(['Movie.export.mp4', 'Movie.mp4']);
+});
+
+it('stops retrying a locked Exported Video on cancellation', async ({ onTestFinished }) => {
+  const { folder, request, target, dir } = await setup(onTestFinished);
+  await fs.writeFile(target, 'old');
+  const controller = new AbortController();
+  const spy = vi.spyOn(fs, 'rename').mockImplementationOnce(async () => {
+    controller.abort();
+    throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+  });
+  try {
+    await expect(
+      folder.publishExport({ ...request, signal: controller.signal }, ({ tempVideoPath }) =>
+        fs.writeFile(tempVideoPath, 'new'),
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await fs.readFile(target, 'utf8')).toBe('old');
+  expect((await fs.readdir(dir)).sort()).toEqual(['Movie.export.mp4', 'Movie.mp4']);
+});
+
+it('publishes the Exported Video after a temporary Windows file lock clears', async ({ onTestFinished }) => {
+  const { folder, request, target } = await setup(onTestFinished);
+  await fs.writeFile(target, 'old');
+  failFsCallFor('rename', target, 'EPERM', { times: 2 });
+  try {
+    await folder.publishExport(request, ({ tempVideoPath }) => fs.writeFile(tempVideoPath, 'new'));
+  } finally {
+    vi.restoreAllMocks();
+  }
+  expect(await fs.readFile(target, 'utf8')).toBe('new');
+});
+
+it('does not encode after cancellation while rendering a Chinese Subtitle', async ({ onTestFinished }) => {
+  const { folder, request, srt, dir } = await setup(onTestFinished);
+  await fs.writeFile(srt, 'Chinese');
+  const controller = new AbortController();
+  await expect(
+    folder.publishExport(
+      {
+        ...request,
+        signal: controller.signal,
+        subtitle: {
+          kind: 'chinese',
+          path: srt,
+          renderAss: async () => {
+            controller.abort();
+            return 'ASS';
+          },
+        },
+      },
+      async () => {
+        throw Error('unexpected encode');
+      },
+    ),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect((await fs.readdir(dir)).sort()).toEqual(['Movie.mp4', 'Movie.srt']);
 });

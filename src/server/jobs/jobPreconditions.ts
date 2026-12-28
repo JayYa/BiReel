@@ -71,7 +71,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
     const config = await settingsStore.getConfig();
     return {
       translationConfigured: isTranslationConfigured(config),
-      sourceSubtitleOnDisk: await videoFolders.at(job.output).hasSourceSubtitle(),
+      sourceSubtitleOnDisk: await videoFolders.at(job.output, job.videoId).hasSourceSubtitle(),
     };
   };
 
@@ -82,7 +82,9 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
     assFilter: false,
   };
   async function gatherExportFacts(job: Job): Promise<ExportFacts> {
-    const inputs = await videoFolders.at(job.output).checkExportInputs(job.output.videoFilePath, exportSubtitle(job));
+    const inputs = await videoFolders
+      .at(job.output, job.videoId)
+      .checkExportInputs(job.output.videoFilePath, exportSubtitle(job));
     if (!inputs.sourceOnDisk || (job.subtitleTrack && !inputs.subtitleOnDisk))
       return { ...unavailableInputs, ...inputs };
     const config = await settingsStore.getConfig();
@@ -130,7 +132,9 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       return unlessJobChanged(job, (current) => retryTranslationTransition(current, facts));
     },
     openVideoFolder: async (job) => {
-      const videoFolderOnDisk = job.output.videoFolder ? await videoFolders.at(job.output).exists() : false;
+      const videoFolderOnDisk = job.output.videoFolder
+        ? await videoFolders.at(job.output, job.videoId).exists()
+        : false;
       return unlessJobChanged(job, (current) => openVideoFolderTransition(current, { videoFolderOnDisk }));
     },
     deleteJob: async (job, { deleteFiles }) => {

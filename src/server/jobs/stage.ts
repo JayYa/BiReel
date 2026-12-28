@@ -13,6 +13,7 @@ export interface Stage<EnqueueOptions> {
 export interface StageWorkHandle<Progress> {
   readonly signal: AbortSignal;
   stopped(): boolean;
+  beginPublication(): void;
   progress(progress: Progress): void;
 }
 
@@ -58,10 +59,6 @@ interface ActiveRun {
   promise: Promise<void>;
 }
 
-function isRunning(run: ActiveRun, jobId: string): boolean {
-  return run.jobId === jobId && !run.controller.signal.aborted;
-}
-
 function waitBounded(clock: Clock, promise: Promise<unknown> | null): Promise<void> {
   if (!promise) {
     return Promise.resolve();
@@ -85,11 +82,17 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
   const { jobLedger, clock, onSettled } = options;
   const queue: QueuedRun<EnqueueOptions>[] = [];
   const active = new Set<ActiveRun>();
+  const publishing = new WeakSet<AbortSignal>();
+  function isRunning(run: ActiveRun, jobId: string) {
+    const { signal } = run.controller;
+    return run.jobId === jobId && (!signal.aborted || publishing.has(signal));
+  }
   const concurrency = definition.concurrency;
   let shuttingDown = false;
 
   const runJob = async (initialJob: Job, enqueued: EnqueueOptions, signal: AbortSignal): Promise<void> => {
-    const stopped = () => signal.aborted;
+    let published = false;
+    const stopped = () => signal.aborted && !published;
     const commit = async (transition: GatheredStageTransition): Promise<Job | null> => {
       const written = await jobLedger.transition(initialJob.id, (current) =>
         stopped() ? STAGE_STOPPED : transition(current),
@@ -104,6 +107,10 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
     const handle: StageWorkHandle<Progress> = {
       signal,
       stopped,
+      beginPublication: () => {
+        signal.throwIfAborted();
+        publishing.add(signal);
+      },
       progress: (progress) => {
         const report = transitions.progress;
         if (report) commit((current) => report(current, progress)).catch(() => {});
@@ -112,6 +119,7 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
     let outcome: Outcome | 'stopped';
     try {
       outcome = await definition.work(running, handle, enqueued);
+      published = publishing.has(signal) && outcome !== 'stopped';
     } catch (err) {
       if (stopped()) {
         return;
@@ -161,7 +169,7 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
     const current = [...active].find((run) => isRunning(run, jobId));
     if (current) {
       current.controller.abort();
-      return current.promise;
+      return publishing.has(current.controller.signal) ? current.promise : waitBounded(clock, current.promise);
     }
     const queuedIdx = queue.findIndex((run) => run.jobId === jobId);
     if (queuedIdx !== -1) {
@@ -184,7 +192,7 @@ export function createStage<EnqueueOptions, Progress, Outcome>(
       pump();
     },
     cancel: async (jobId) => {
-      await waitBounded(clock, abortJob(jobId));
+      await abortJob(jobId);
       const job = await jobLedger.getById(jobId);
       if (job) {
         await onCancelled(job);

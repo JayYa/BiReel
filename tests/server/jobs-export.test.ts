@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { makeSourceVideo } from '../helpers/translationJobs.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -388,6 +388,35 @@ it.each(['subtitle', 'ffmpeg'])('fails directly from the export queue when %s di
     expect(calls).toHaveLength(1);
   } finally {
     sse.close();
+    await app.cleanup();
+  }
+});
+
+it('records an Exported Video when cancellation races with a successful atomic replacement', async () => {
+  const { hostPlatform, calls } = fakeFfmpeg();
+  const app = await createTestApp({
+    hostPlatform,
+    jobs: ({ defaultDownloadDir }) => [videoOnlyJob(defaultDownloadDir)],
+  });
+  const { jobs } = app.app;
+  const rename = fs.rename.bind(fs);
+  const cancellation = Promise.withResolvers<unknown>();
+  const spy = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (String(to).endsWith('.export.mp4')) {
+      cancellation.resolve(jobs.cancelJob('plain').catch((error: unknown) => error));
+    }
+    await rename(from, to);
+  });
+  try {
+    const queued = await jobs.exportJob('plain', { revision: 0 });
+    await expect.poll(() => calls.length).toBe(1);
+    required(calls[0]).child.finish(0);
+    await expect(cancellation.promise).resolves.toMatchObject({ code: 'JOB_NOT_CANCELLABLE' });
+    const target = path.join(queued.output.videoFolder, queued.output.baseFileName + '.export.mp4');
+    expect(await fs.readFile(target, 'utf8')).toBe('encoded');
+    expect((await jobs.getJob('plain'))?.output.exportVideoPath).toBe(target);
+  } finally {
+    spy.mockRestore();
     await app.cleanup();
   }
 });

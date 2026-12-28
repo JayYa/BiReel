@@ -24,29 +24,29 @@ export async function atomicWriteText(
       await fs.writeFile(tempFile, content, { encoding: 'utf8', mode: options.mode });
       await fs.chmod(tempFile, options.mode);
     }
+    await renameRetryingLocks(tempFile, filePath, { signal: undefined, retryDelayMs: 20 });
   } catch (err) {
     await fs.rm(tempFile, { force: true }).catch(() => {});
     throw err;
   }
+}
 
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+export async function renameRetryingLocks(
+  source: string,
+  target: string,
+  { signal, retryDelayMs }: { signal: AbortSignal | undefined; retryDelayMs: number },
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
     try {
-      await fs.rename(tempFile, filePath);
+      await fs.rename(source, target);
       return;
     } catch (err) {
-      if (isWindowsLockError(err)) {
-        lastError = err;
-        await sleep(systemClock, 20 * (attempt + 1));
-        continue;
-      }
-      await fs.rm(tempFile, { force: true }).catch(() => {});
-      throw err;
+      signal?.throwIfAborted();
+      if (attempt >= 5 || !isWindowsLockError(err)) throw err;
+      await sleep(systemClock, retryDelayMs * attempt, signal);
     }
   }
-
-  await fs.rm(tempFile, { force: true }).catch(() => {});
-  throw lastError;
 }
 
 export async function atomicWriteJson(

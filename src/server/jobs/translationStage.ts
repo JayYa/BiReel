@@ -49,7 +49,7 @@ export function translationStageDefinition(
       if (!subtitleTrack) {
         throw new Error('翻译任务缺少字幕轨道，无法翻译。');
       }
-      const folder = videoFolders.at(job.output);
+      const folder = videoFolders.at(job.output, job.videoId);
       const config = await settingsStore.getConfig();
       const fonts = await loadSubtitleFonts();
       const bilingual = await buildBilingualSubtitle({

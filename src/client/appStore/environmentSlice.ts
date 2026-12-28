@@ -35,7 +35,7 @@ export function createEnvironmentSlice(
     } catch (err) {
       if (isDisposed() || !isCurrent()) return 'superseded';
       retryCheckUncached = refresh;
-      publish({ environmentCheckError: Error.isError(err) && err.message.trim() ? err.message : '环境体检请求失败' });
+      publish({ environmentCheckError: messageOf(err, '环境体检请求失败') });
       return 'failed';
     }
     if (isDisposed() || !isCurrent()) return 'superseded';

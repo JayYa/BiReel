@@ -85,12 +85,6 @@ describe('Jobs module', () => {
         const videoId = match?.[1] ?? 'dQw4w9WgXcQ';
         return { json: ytDlpVideoJson(videoId, `Video ${videoId}`) };
       },
-      download: (_call, ctx) => ({
-        files: {
-          [ctx.outputPath('mp4')]: 'fake-video',
-          [ctx.outputPath('en.srt')]: srt(['00:00:01,000', '00:00:03,000', 'Hello from seam test']),
-        },
-      }),
       ...options.ytDlpHandlers,
     });
 
@@ -135,8 +129,35 @@ describe('Jobs module', () => {
     return { jobs, deepSeek, seenDeepSeekConfigs };
   }
 
-  it('completes inspection, download and bilingual subtitle translation for a job', async () => {
-    const { jobs, deepSeek, seenDeepSeekConfigs } = await setup();
+  it.each([
+    null,
+    {},
+    { revision: -1 },
+    { revision: 1.5 },
+    { revision: '1' },
+    { revision: Number.MAX_SAFE_INTEGER + 1 },
+  ])('rejects invalid export revisions before looking up the Job (%j)', async (input) => {
+    const { jobs } = await setup();
+    await expect(jobs.exportJob('missing', input)).rejects.toMatchObject({ code: 'JOB_VALIDATION_ERROR' });
+  });
+
+  it('completes inspection and download without clearing an Exported Video again at translation handoff', async () => {
+    const downloading = createDeferred();
+    const resume = createDeferred();
+    const { jobs, deepSeek, seenDeepSeekConfigs } = await setup({
+      ytDlpHandlers: {
+        download: async (_call, ctx) => {
+          downloading.resolve();
+          await resume.promise;
+          return {
+            files: {
+              [ctx.outputPath('mp4')]: 'fake-video',
+              [ctx.outputPath('en.srt')]: srt(['00:00:01,000', '00:00:03,000', 'Hello from seam test']),
+            },
+          };
+        },
+      },
+    });
 
     const created = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
     await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'inspected');
@@ -149,7 +170,16 @@ describe('Jobs module', () => {
       subtitleTrackId: englishTrack.id,
     });
 
+    await downloading.promise;
+    const { videoFolder, baseFileName } = required(await jobs.getJob(created.id)).output;
+    const exported = path.join(videoFolder, baseFileName + '.export.mp4');
+    try {
+      await fs.writeFile(exported, 'created after download began');
+    } finally {
+      resume.resolve();
+    }
     await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'completed');
+    expect(await fs.readFile(exported, 'utf8')).toBe('created after download began');
 
     const completed = required(await jobs.getJob(created.id), 'completed job');
     expect(seenDeepSeekConfigs).toEqual([

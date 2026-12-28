@@ -8,7 +8,6 @@ import {
   exportSubtitle,
   type ExportFacts,
   isInspectionStatus,
-  videoFolderDeletionFacts,
   openVideoFolderTransition,
   startDownloadTransition,
   retryDownloadTransition,
@@ -26,7 +25,7 @@ import type { DownloadSelection, Job } from '../../shared/types.js';
 import { hasAssFilter, probeFfmpeg } from '../environmentCheck/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured, type Settings } from '../settings/index.js';
-import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
+import type { VideoFolders } from '../videoFolder/index.js';
 
 export type ConfigReader = Pick<Settings, 'getConfig'>;
 
@@ -38,7 +37,7 @@ export interface JobPreconditionsOptions {
   hostPlatform: HostPlatform;
   settingsStore: ConfigReader;
   videoFolders: VideoFolders;
-  jobs: { list(): Promise<Job[]> };
+  jobs: { isVideoFolderInUse(job: Job): Promise<boolean> };
 }
 
 export type GatheredDeletion =
@@ -141,7 +140,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
           transition: unlessJobChanged(job, (current) => deleteTransition(current, { videoFolderInUse: false })),
         };
       }
-      const facts = videoFolderDeletionFacts(await jobs.list(), job, isSameVideoFolderPath);
+      const facts = { videoFolderInUse: await jobs.isVideoFolderInUse(job) };
       const { defaultDownloadDir } = await settingsStore.getConfig();
       return {
         deleteFiles: true,

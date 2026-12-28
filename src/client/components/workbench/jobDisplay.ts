@@ -1,35 +1,35 @@
 import { type ErrorNotice, errorNoticeForYtDlpFailure } from '../../../shared/apiErrors.js';
-import {
-  isExportStatus,
-  isInspectionStatus,
-  previewJobCommands,
-  type JobCommandAvailability,
-} from '../../../shared/jobLifecycle.js';
+import { isExportStatus, isInspectionStatus, previewJobCommands } from '../../../shared/jobLifecycle.js';
 import type { Job, JobStatus, SubtitleTrack } from '../../../shared/types.js';
 import type { ExecutableJobCommand } from '../../appStore/index.js';
 
 type NonDeleteJobCommand = Exclude<ExecutableJobCommand, 'deleteRecord'>;
-type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
+export type JobTone = 'failed' | 'active' | 'waiting' | 'done' | 'cancelled';
 type StaticStageState = 'waiting' | 'done' | 'failed' | 'skipped' | 'cancelled';
 
-interface ExecutableJobCommandView {
-  readonly kind: NonDeleteJobCommand;
+interface CommandPresentation {
   readonly label: string;
   readonly disabled: boolean;
+  readonly secondary: boolean;
+  readonly iconOnly: boolean;
 }
+export interface ExecutableJobCommandView extends CommandPresentation {
+  readonly kind: NonDeleteJobCommand;
+}
+interface DeleteCommandView extends CommandPresentation {
+  readonly kind: 'delete';
+  readonly confirm: boolean;
+}
+export type JobCommandView = ExecutableJobCommandView | DeleteCommandView;
 
-type JobCommandView =
-  | ExecutableJobCommandView
-  | { readonly kind: 'delete'; readonly confirm: boolean; readonly label: string; readonly disabled: boolean };
-
-interface StageFailureView {
+export interface StageFailureView {
   readonly prefix: string | null;
   readonly message: string | null;
   readonly notice: ErrorNotice | null;
   readonly retryCommand: ExecutableJobCommandView | null;
 }
 
-type JobStageView =
+export type JobStageView =
   | {
       readonly mode: 'active';
       readonly name: string;
@@ -63,7 +63,6 @@ interface BaseJobItemView {
 
 interface CompletedJobItemView extends BaseJobItemView {
   readonly layout: 'completed';
-  readonly exported: boolean;
 }
 
 interface DetailedJobItemView extends BaseJobItemView {
@@ -75,7 +74,7 @@ interface DetailedJobItemView extends BaseJobItemView {
 export type JobItemView =
   | {
       readonly layout: 'preview';
-      readonly deleteLabel: string | null;
+      readonly deleteCommand: DeleteCommandView | null;
       readonly layoutKey: string;
       readonly video: NonNullable<Job['sourceVideo']>;
       readonly notice: ErrorNotice | null;
@@ -149,15 +148,6 @@ function formatSubtitleSummary(track: SubtitleTrack | null): string {
   if (!track) return '无字幕';
   return track.isChinese ? '中文字幕' : '双语字幕';
 }
-
-const cmdFrom = (
-  kind: NonDeleteJobCommand,
-  availability: JobCommandAvailability | undefined,
-  onlyEnabled = false,
-): ExecutableJobCommandView | null =>
-  !availability || (onlyEnabled && availability.disabled)
-    ? null
-    : { kind, label: COMMAND_LABEL[kind], disabled: availability.disabled };
 
 const collect = (candidates: readonly (JobCommandView | null)[]): JobCommandView[] =>
   candidates.filter((c): c is JobCommandView => c !== null);
@@ -286,25 +276,42 @@ export function projectJobItem(
 ): JobItemView {
   const inspection = isInspectionStatus(job.status);
   const offered = previewJobCommands(job, translationConfigured);
+  function command(kind: NonDeleteJobCommand, onlyEnabled = false): ExecutableJobCommandView | null {
+    const availability = offered[kind];
+    if (!availability || (onlyEnabled && availability.disabled)) return null;
+    const folder = kind === 'openVideoFolder';
+    const completed = job.status === 'completed';
+    return {
+      kind,
+      label: COMMAND_LABEL[kind],
+      disabled: availability.disabled,
+      secondary: completed ? !folder : folder,
+      iconOnly: folder && !completed,
+    };
+  }
   const suffix = commandError ? ':error' : '';
-  if (job.status === 'inspected' && job.sourceVideo) {
+  const preview = job.status === 'inspected' ? job.sourceVideo : null;
+  const deleteCmd: DeleteCommandView | null = offered.delete
+    ? {
+        kind: 'delete',
+        confirm: !inspection,
+        secondary: !preview,
+        iconOnly: !preview,
+        label: COMMAND_LABEL.delete,
+        disabled: offered.delete.disabled,
+      }
+    : null;
+  if (preview) {
     return {
       layout: 'preview',
-      deleteLabel: offered.delete && !offered.delete.disabled ? COMMAND_LABEL.delete : null,
+      deleteCommand: deleteCmd?.disabled ? null : deleteCmd,
       layoutKey: 'preview' + suffix,
-      video: job.sourceVideo,
+      video: preview,
       notice: commandError ?? null,
     };
   }
-  const deleteCmd: JobCommandView | null = offered.delete
-    ? { kind: 'delete', confirm: !inspection, label: COMMAND_LABEL.delete, disabled: offered.delete.disabled }
-    : null;
   if (inspection) {
-    const commands = collect([
-      cmdFrom('cancel', offered.cancel),
-      cmdFrom('retryInspection', offered.retryInspection),
-      deleteCmd,
-    ]);
+    const commands = collect([command('cancel'), command('retryInspection'), deleteCmd]);
     return {
       layout: 'inspection',
       layoutKey: (job.status === 'inspection_failed' ? 'inspecting:failed' : 'inspecting') + suffix,
@@ -322,9 +329,8 @@ export function projectJobItem(
     title: job.title,
     thumbnailUrl: job.thumbnailUrl,
     tone: JOB_TONE[job.status],
-    statusLabel: JOB_STATUS_LABEL[job.status],
   };
-  const exportCommand = cmdFrom('export', offered.export);
+  const exportCommand = command('export');
   if (job.status === 'completed') {
     const exported = Boolean(job.output.exportVideoPath);
     const label = job.subtitleTrack
@@ -336,53 +342,52 @@ export function projectJobItem(
         : '导出视频';
     return {
       layout: 'completed',
-      exported,
       layoutKey: 'completed' + suffix,
       ...base,
+      statusLabel: exported ? '已导出' : JOB_STATUS_LABEL.completed,
       metaItems: buildMetaItems(job),
       notice: commandError ?? null,
       commands: collect([
-        cmdFrom('openVideoFolder', offered.openVideoFolder),
+        command('openVideoFolder'),
         exportCommand && { ...exportCommand, label },
-        cmdFrom('retryTranslation', offered.retryTranslation, true),
+        command('retryTranslation', true),
         deleteCmd,
       ]),
     };
   }
-  const folder = cmdFrom('openVideoFolder', offered.openVideoFolder);
+  const folder = command('openVideoFolder');
   const downloadFailed = job.status === 'download_failed';
   const translationFailed = job.status === 'translation_failed';
   const failedRetry = downloadFailed ? offered.retryDownload : translationFailed ? offered.retryTranslation : undefined;
   const notice = commandError ?? (failedRetry?.disabled ? failedRetry.notice : null);
+  const stages = [
+    buildDownloadStage(
+      job,
+      downloadFailed ? buildStageFailure('下载', job.errorMessage, notice, command('retryDownload')) : null,
+    ),
+    buildTranslationStage(
+      job,
+      translationFailed ? buildStageFailure('翻译', job.errorMessage, notice, command('retryTranslation')) : null,
+    ),
+    ...exportStages(job),
+  ];
+  const baseLayoutKey = isExportStatus(job.status)
+    ? job.status + suffix
+    : (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix;
   return {
     layout: 'detailed',
-    layoutKey: isExportStatus(job.status)
-      ? job.status + suffix
-      : (downloadFailed || translationFailed ? 'detailed:failed' : 'detailed') + suffix,
+    layoutKey: [baseLayoutKey, ...stages.map((stage) => Boolean(stage.detail))].join(':'),
     ...base,
+    statusLabel: JOB_STATUS_LABEL[job.status],
     metaItems: buildMetaItems(job),
-    stages: [
-      buildDownloadStage(
-        job,
-        downloadFailed
-          ? buildStageFailure('下载', job.errorMessage, notice, cmdFrom('retryDownload', offered.retryDownload))
-          : null,
-      ),
-      buildTranslationStage(
-        job,
-        translationFailed
-          ? buildStageFailure('翻译', job.errorMessage, notice, cmdFrom('retryTranslation', offered.retryTranslation))
-          : null,
-      ),
-      ...exportStages(job),
-    ],
+    stages,
     errorMessage: !downloadFailed && !translationFailed ? job.errorMessage : null,
     notice: !downloadFailed && !translationFailed ? notice : null,
     commands: collect([
-      cmdFrom('cancel', offered.cancel),
+      command('cancel'),
       exportCommand && { ...exportCommand, label: job.subtitleTrack ? '重试烧录' : '重试导出' },
-      downloadFailed ? null : cmdFrom('retryDownload', offered.retryDownload, true),
-      translationFailed ? null : cmdFrom('retryTranslation', offered.retryTranslation, true),
+      downloadFailed ? null : command('retryDownload', true),
+      translationFailed ? null : command('retryTranslation', true),
       folder,
       deleteCmd,
     ]),

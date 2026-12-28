@@ -77,7 +77,11 @@ it('fails a relocated download in its original Video Folder if the destination i
   await expect(
     ledger.transition(target.id, (current) => ({
       ok: true,
-      job: { ...current, status: 'downloading', output: busy.output },
+      job: {
+        ...current,
+        status: 'downloading',
+        output: { ...busy.output, videoFolder: busy.output.videoFolder + '/.' },
+      },
     })),
   ).resolves.toMatchObject({ kind: 'applied', job: { status: 'download_failed', output: target.output } });
 });
@@ -119,3 +123,26 @@ it.each([
     );
   },
 );
+
+it('invalidates a sibling Exported Video when retrying a failed translation', async () => {
+  const { ledger, add } = await setup();
+  const target = await add('target', 'translation_failed', 'same');
+  const sibling = await add('sibling', 'completed', 'same');
+  const events: JobSseEvent[] = [];
+  ledger.subscribe((event) => events.push(event));
+  const before = await ledger.snapshot();
+  await expect(
+    ledger.transition(target.id, (current) => ({
+      ok: true,
+      job: {
+        ...current,
+        status: 'queued_translation',
+      },
+    })),
+  ).resolves.toMatchObject({ kind: 'applied' });
+  expect(events).toMatchObject([
+    { type: 'job_updated', job: { id: sibling.id, revision: before.revision + 1, output: { exportVideoPath: null } } },
+    { type: 'job_updated', job: { id: target.id, revision: before.revision + 2, status: 'queued_translation' } },
+  ]);
+  await expect(fs.stat(required(sibling.output.exportVideoPath))).rejects.toMatchObject({ code: 'ENOENT' });
+});

@@ -58,7 +58,11 @@ it('removes temporary Chinese ASS and partial MP4 on cancellation and preserves 
   await fs.writeFile(srt, 'Chinese');
   await fs.writeFile(target, 'old');
   const controller = new AbortController();
-  const subtitle = { kind: 'chinese', path: srt, renderAss: async (text: string) => 'ASS ' + text } as const;
+  const subtitle = {
+    kind: 'chinese',
+    path: srt,
+    assContent: 'ASS ' + (await folder.readChineseSubtitle(request.videoId, srt, request.signal)),
+  } as const;
   let rendered = '';
   await expect(
     folder.publishExport({ ...request, signal: controller.signal, subtitle }, async ({ tempVideoPath, assPath }) => {
@@ -90,9 +94,17 @@ it('rejects outside inputs, the export target and a replaced Video Folder before
     folder.publishExport({ ...request, subtitle: { kind: 'bilingual', path: outside } }, unexpected),
   ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   await expect(folder.removeExportedVideo('wrong')).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
+  await expect(folder.readChineseSubtitle(request.videoId, outside, request.signal)).rejects.toMatchObject({
+    code: 'UNSAFE_VIDEO_FOLDER_PATH',
+  });
+  const chinese = path.join(dir, 'Movie.srt');
+  await fs.writeFile(chinese, 'Chinese');
   await fs.rename(dir, dir + '-moved');
 
   await fs.symlink(dir + '-moved', dir, 'junction');
+  await expect(folder.readChineseSubtitle(request.videoId, chinese, request.signal)).rejects.toMatchObject({
+    code: 'UNSAFE_VIDEO_FOLDER_PATH',
+  });
   await expect(folder.removeExportedVideo('id')).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   expect(await folder.checkExportInputs(source, null)).toMatchObject({ sourceOnDisk: false });
   await expect(folder.publishExport(request, unexpected)).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
@@ -147,7 +159,14 @@ it('rejects SRT as a Bilingual Subtitle and cleans temporary ASS after successfu
   ).rejects.toMatchObject({ code: 'UNSAFE_VIDEO_FOLDER_PATH' });
   let temporary = '';
   await folder.publishExport(
-    { ...request, subtitle: { kind: 'chinese', path: srt, renderAss: async (text) => 'ASS ' + text } },
+    {
+      ...request,
+      subtitle: {
+        kind: 'chinese',
+        path: srt,
+        assContent: 'ASS ' + (await folder.readChineseSubtitle(request.videoId, srt, request.signal)),
+      },
+    },
     async ({ tempVideoPath, assPath }) => {
       temporary = required(assPath);
       expect(await fs.readFile(temporary, 'utf8')).toBe('ASS Chinese');

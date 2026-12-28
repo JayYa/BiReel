@@ -351,3 +351,43 @@ it('starts a download even when the stale Exported Video cannot be removed', asy
     await app.cleanup();
   }
 });
+
+it.each(['subtitle', 'ffmpeg'])('fails directly from the export queue when %s disappears', async (missing) => {
+  const { hostPlatform, calls } = fakeFfmpeg();
+  const app = await createTestApp({
+    hostPlatform,
+    jobs: ({ defaultDownloadDir: dir }) => [videoOnlyJob(dir), bilingualJob(dir)],
+  });
+  const sse = connectSse(app.baseUrl + '/api/events');
+  try {
+    await sse.ready;
+    const enqueue = async (id: string) =>
+      readJson(
+        await fetch(app.baseUrl + '/api/jobs/' + id + '/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{"revision":0}',
+        }),
+        isJob,
+      );
+    await enqueue('plain');
+    await expect.poll(() => calls.length).toBe(1);
+    const queued = await enqueue('export1');
+    expect(queued.status).toBe('queued_export');
+    if (missing === 'subtitle') await fs.unlink(required(queued.output.bilingualSubtitlePath));
+    else
+      hostPlatform.commands.execFile = async () => {
+        throw new Error('missing ffmpeg');
+      };
+    required(calls[0]).child.finish(0);
+    const updates = () =>
+      sse.events.flatMap((e) => (e.type === 'job_updated' && e.job.id === queued.id ? [e.job] : []));
+    await expect.poll(() => updates().at(-1)?.status).toBe('export_failed');
+    expect(updates().map((job) => job.status)).toEqual(['queued_export', 'export_failed']);
+    expect(updates().at(-1)?.errorMessage).toContain(missing === 'subtitle' ? '未找到双语字幕' : '请安装 ffmpeg');
+    expect(calls).toHaveLength(1);
+  } finally {
+    sse.close();
+    await app.cleanup();
+  }
+});

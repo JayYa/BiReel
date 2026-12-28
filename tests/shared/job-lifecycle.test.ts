@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   videoFolderDeletionFacts,
   coordinateVideoFolders,
+  beginExportTransition,
   enqueueExportTransition,
   previewJobCommands,
   previewStartDownload,
@@ -159,6 +160,13 @@ describe('Job lifecycle', () => {
       });
     },
   );
+  it('records unavailable export facts as a failure without starting the encoder', () => {
+    const job = makeJob('queued_export');
+    expect(beginExportTransition(job, { unavailable: '配置读取失败' })).toMatchObject({
+      ok: true,
+      job: { status: 'export_failed', errorMessage: '导出失败：配置读取失败', exportProgress: null },
+    });
+  });
   it('offers export for a completed Job with a Bilingual Subtitle', () => {
     const job = makeJob('completed');
     job.subtitleTrack = makeEnglishTrack();

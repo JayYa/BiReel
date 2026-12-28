@@ -154,7 +154,11 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     },
     { jobLedger, clock, onSettled: () => {} },
   );
-  const exportStage = createStage(exportStageDefinition(options), { jobLedger, clock, onSettled: () => {} });
+  const exportStage = createStage(exportStageDefinition(options, preconditions), {
+    jobLedger,
+    clock,
+    onSettled: () => {},
+  });
   const translationStage = createStage(
     translationStageDefinition({
       settingsStore,

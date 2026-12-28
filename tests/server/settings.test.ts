@@ -2,10 +2,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { isApiErrorResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
+import { isPickFolderResponse, isApiErrorResponse, isPublicSettings } from '../../src/shared/payloadGuards.js';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
 import { createSettings } from '../../src/server/settings/index.js';
-import { createFakeDesktopShell } from '../helpers/fakeDesktopShell.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
@@ -15,10 +14,6 @@ function createIsolatedSettings(dir: string) {
   return createSettings({
     dataDir: dir,
     hostPlatform: createFakeHostPlatform('linux'),
-    desktopShell: createFakeDesktopShell(),
-    testCookies: async () => {
-      throw new Error('unexpected testCookies call');
-    },
     testDeepSeek: async () => {
       throw new Error('unexpected testDeepSeek call');
     },
@@ -33,6 +28,44 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     while (harnesses.length > 0) {
       await harnesses.pop()?.cleanup();
     }
+  });
+
+  it('resolves a Cookie Source and yt-dlp path from a Settings Draft without changing Saved Settings', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-settings-cookie-'));
+    onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
+    const settings = createIsolatedSettings(dir);
+    await settings.update({ cookieSource: { mode: 'none' }, binaries: { ytDlpPath: 'saved', ffmpegPath: 'encoder' } });
+    expect(
+      await settings.resolveCookieTestTarget({
+        cookieSource: { mode: 'browser', browser: 'firefox' },
+        ytDlpPath: ' draft ',
+      }),
+    ).toEqual({ cookieSource: { mode: 'browser', browser: 'firefox' }, ytDlpPath: 'draft', syncedCookiesFile: null });
+    expect(await settings.resolveCookieTestTarget({ ytDlpPath: '  ' })).toEqual({
+      cookieSource: { mode: 'none' },
+      ytDlpPath: 'saved',
+      syncedCookiesFile: null,
+    });
+    expect(await settings.readYtDlpSettings()).toMatchObject({
+      cookieSource: { mode: 'none' },
+      ytDlpPath: 'saved',
+      ffmpegPath: 'encoder',
+    });
+  });
+
+  it('starts the folder picker at the trimmed draft path or falls back to the saved Download Root', async () => {
+    const app = await createTestApp();
+    harnesses.push(app);
+    const draft = path.join(app.dataDir, 'draft');
+    for (const initialDir of [`  ${draft}  `, '   ']) {
+      const response = await fetch(`${app.baseUrl}/api/settings/pick-folder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initialDir }),
+      });
+      expect(await readJson(response, isPickFolderResponse)).toEqual({ cancelled: true, path: null });
+    }
+    expect(app.desktopShellCalls.pickFolderInitialDirs).toEqual([draft, app.defaultDownloadDir]);
   });
 
   it('returns sensible defaults including deepseek-flash and none CookieSource before any save', async () => {

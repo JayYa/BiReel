@@ -9,6 +9,7 @@ import type {
 } from '../../shared/types.js';
 import { resolveFfmpegLocation, resolveManagedBinary } from '../environmentCheck/index.js';
 import { terminateTree, type HostPlatform } from '../hostPlatform.js';
+import type { CookieTestTarget, YtDlpSettings } from '../settings/index.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import { cookieSourceProfile } from './cookieSource.js';
 import { createInspectionSnapshots } from './inspectionSnapshots.js';
@@ -20,6 +21,8 @@ import {
 } from './failures.js';
 import { parseSourceVideo } from './metadata.js';
 
+export type { CookieTestTarget, YtDlpSettings } from '../settings/index.js';
+
 export class YtDlpError extends Error {
   readonly failure: YtDlpFailure;
 
@@ -28,16 +31,6 @@ export class YtDlpError extends Error {
     this.name = 'YtDlpError';
     this.failure = failure;
   }
-}
-
-export interface CookieTestTarget {
-  cookieSource: CookieSource;
-  syncedCookiesFile: string | null;
-  ytDlpPath: string;
-}
-
-export interface YtDlpSettings extends CookieTestTarget {
-  ffmpegPath: string;
 }
 
 export interface YtDlpDeps {

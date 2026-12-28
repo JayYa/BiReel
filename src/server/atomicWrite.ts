@@ -44,7 +44,7 @@ export async function renameRetryingLocks(
     } catch (err) {
       signal?.throwIfAborted();
       if (attempt >= 5 || !isWindowsLockError(err)) throw err;
-      await sleep(systemClock, retryDelayMs * attempt);
+      await sleep(systemClock, retryDelayMs * attempt, signal);
     }
   }
 }

@@ -32,8 +32,17 @@ export function isoNow(clock: Clock): string {
   return new Date(clock.now()).toISOString();
 }
 
-export function sleep(clock: Clock, delayMs: number): Promise<void> {
-  return new Promise<void>((resolve) => {
-    clock.setTimeout(resolve, delayMs);
+export function sleep(clock: Clock, delayMs: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const timer = clock.setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, delayMs);
+    function abort() {
+      timer.cancel();
+      reject(signal?.reason);
+    }
+    signal?.addEventListener('abort', abort, { once: true });
   });
 }

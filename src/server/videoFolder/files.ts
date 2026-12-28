@@ -63,7 +63,7 @@ export async function rmRetryingLocks(targetPath: string, recursive: boolean): P
       if (!isWindowsLockError(err) || attempt >= MAX_REMOVE_ATTEMPTS) {
         throw err;
       }
-      await sleep(systemClock, 30 * attempt);
+      await sleep(systemClock, 30 * attempt, undefined);
     }
   }
 }

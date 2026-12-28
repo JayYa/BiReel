@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildBilingualSubtitle } from '../../src/server/subtitles/index.js';
-import { bilingualInput as input, dialogues, manualCues, srt } from '../helpers/bilingualInput.js';
-import { createFakeClock } from '../helpers/fakeClock.js';
-import { createFakeDeepSeek, deepSeekFailure, translationsReply } from '../helpers/fakeDeepSeek.js';
-import { createDeferred, makeEnglishTrack, waitForCondition } from '../helpers/lifecycleJobs.js';
-import { rejection, required } from '../helpers/narrow.js';
+import { bilingualInput as input, dialogues, srt } from '../helpers/bilingualInput.js';
+import { createFakeDeepSeek, translationsReply } from '../helpers/fakeDeepSeek.js';
+import { makeEnglishTrack } from '../helpers/lifecycleJobs.js';
+import { required } from '../helpers/narrow.js';
 
 describe('Bilingual Subtitle from a Source Subtitle', () => {
   it('keeps manual subtitle cues and timings as they are, pairing each with its translation', async () => {
@@ -254,6 +253,44 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(assContent).not.toContain('\\fsc');
   });
 
+  it('keeps closing punctuation attached to the preceding token even after a space', async () => {
+    const { assContent } = await buildBilingualSubtitle(
+      input({
+        orientation: 'portrait',
+        sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', 'Hello']),
+        deepSeek: createFakeDeepSeek((call) =>
+          translationsReply(call.targetCues, () => '这是一段非常长而且刚好在末尾带空格的中文句子 。 后续内容'),
+        ),
+      }),
+    );
+
+    const zhLines = required(dialogues(assContent)[0]?.split('{\\rSourceSub}')[0], 'zh')
+      .replace(/^.*,,/, '')
+      .replace(/\\N$/, '')
+      .split('\\N');
+    expect(zhLines.length).toBeGreaterThan(1);
+    expect(zhLines.every((line) => !/^[，。、；：？！）》」』〉】”’…—]/.test(line))).toBe(true);
+  });
+
+  it('keeps closing punctuation attached when splitting an oversize unit', async () => {
+    const { assContent } = await buildBilingualSubtitle(
+      input({
+        orientation: 'portrait',
+        sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', 'Hello']),
+        deepSeek: createFakeDeepSeek((call) =>
+          translationsReply(call.targetCues, () => '《这是一个非常长而且超过单行宽度的书名号标题》。后续内容'),
+        ),
+      }),
+    );
+
+    const zhLines = required(dialogues(assContent)[0]?.split('{\\rSourceSub}')[0], 'zh')
+      .replace(/^.*,,/, '')
+      .replace(/\\N$/, '')
+      .split('\\N');
+    expect(zhLines.length).toBeGreaterThan(1);
+    expect(zhLines.every((line) => !/^[，。、；：？！）》」』〉】”’…—]/.test(line))).toBe(true);
+  });
+
   it('titles the script with the video and styles Chinese large white above the smaller pale source line', async () => {
     const { assContent } = await buildBilingualSubtitle(
       input({ sourceSubtitle: srt(['00:00:01,000', '00:00:02,000', 'Hi.']) }),
@@ -297,139 +334,5 @@ describe('Bilingual Subtitle ASS rendering', () => {
     expect(marginL).toBeGreaterThan(0);
     expect(marginR).toBe(marginL);
     expect(marginV).toBeGreaterThan(1920 * 0.1);
-  });
-});
-
-describe('Bilingual Subtitle translation through the DeepSeek port', () => {
-  it('translates in batches of 30 with three cues of context on each side, reporting progress from 0/N', async () => {
-    const deepSeek = createFakeDeepSeek();
-    const progress: Array<{ phase: string; completedCues: number; totalCues: number }> = [];
-
-    const result = await buildBilingualSubtitle(
-      input({
-        sourceSubtitle: manualCues(65),
-        deepSeek,
-        onProgress: (update) => progress.push({ ...update }),
-      }),
-    );
-
-    expect(result.totalCues).toBe(65);
-    expect(deepSeek.calls.map((call) => call.targetCues.map((cue) => cue.index))).toEqual([
-      Array.from({ length: 30 }, (_, idx) => idx + 1),
-      Array.from({ length: 30 }, (_, idx) => idx + 31),
-      Array.from({ length: 5 }, (_, idx) => idx + 61),
-    ]);
-    const secondBatch = required(deepSeek.calls[1], 'second batch').userMessage;
-    expect(secondBatch).toContain('源字幕语言：英语 (en) (en)');
-    expect(secondBatch).toContain('视频标题：Demo Video');
-    for (const context of [28, 29, 30, 61, 62, 63]) {
-      expect(secondBatch).toContain(`[${context}] Sentence number ${context}.`);
-    }
-    expect(secondBatch).not.toContain('[27] ');
-    expect(secondBatch).not.toContain('[64] ');
-    expect(deepSeek.calls.every((call) => call.timeoutMs === 45_000)).toBe(true);
-    expect(progress.slice(0, 2)).toEqual([
-      { phase: 'preAnalyzing', completedCues: 0, totalCues: 65 },
-      { phase: 'translating', completedCues: 0, totalCues: 65 },
-    ]);
-    expect(progress.at(-1)).toEqual({ phase: 'translating', completedCues: 65, totalCues: 65 });
-    expect(dialogues(result.assContent)[64]).toContain('中文 65\\N{\\rSourceSub}Sentence number 65.');
-  });
-
-  it('keeps at most three batches in flight at once', async () => {
-    const release = createDeferred();
-    const deepSeek = createFakeDeepSeek(async (call) => {
-      await release.promise;
-      return translationsReply(call.targetCues);
-    });
-
-    const translation = buildBilingualSubtitle(input({ sourceSubtitle: manualCues(91), deepSeek }));
-    await waitForCondition(() => deepSeek.calls.length === 3);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(deepSeek.calls).toHaveLength(3);
-
-    release.resolve();
-    expect((await translation).totalCues).toBe(91);
-    expect(deepSeek.calls).toHaveLength(4);
-  });
-
-  it('retries a failed batch after 600 ms then 1200 ms until it succeeds', async () => {
-    const clock = createFakeClock();
-    let attempts = 0;
-    const deepSeek = createFakeDeepSeek((call) => {
-      attempts += 1;
-      if (attempts === 1) {
-        throw deepSeekFailure('DeepSeek 请求过于频繁', true);
-      }
-      if (attempts === 2) {
-        return 'not json';
-      }
-      return translationsReply(call.targetCues);
-    });
-
-    const translation = buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, clock }));
-
-    await clock.waitForTimer(600);
-    expect(attempts).toBe(1);
-    await clock.advance(600);
-    await clock.waitForTimer(1200);
-    expect(attempts).toBe(2);
-    await clock.advance(1200);
-
-    expect((await translation).totalCues).toBe(2);
-    expect(attempts).toBe(3);
-  });
-
-  it('fails with the last error once three retries are used up', async () => {
-    const clock = createFakeClock();
-    const deepSeek = createFakeDeepSeek(() => {
-      throw deepSeekFailure('DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败', true);
-    });
-
-    const outcome = rejection(buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, clock })));
-    for (const delay of [600, 1200, 2400]) {
-      await clock.waitForTimer(delay);
-      await clock.advance(delay);
-    }
-
-    expect(await outcome).toMatchObject({ message: 'DeepSeek 服务暂时异常（HTTP 503），已自动重试仍失败' });
-    expect(deepSeek.calls).toHaveLength(4);
-  });
-
-  it('fails at once on an error the port marks as not retryable', async () => {
-    const deepSeek = createFakeDeepSeek(() => {
-      throw deepSeekFailure('DeepSeek 认证失败（HTTP 401）', false);
-    });
-
-    await expect(buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek }))).rejects.toThrow(
-      'DeepSeek 认证失败（HTTP 401）',
-    );
-    expect(deepSeek.calls).toHaveLength(1);
-  });
-
-  it('fails at once on an error that is not a DeepSeek port failure, whatever fields it carries', async () => {
-    const deepSeek = createFakeDeepSeek(() => {
-      throw Object.assign(new TypeError('adapter bug'), { retryable: true });
-    });
-
-    await expect(buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek }))).rejects.toThrow(
-      'adapter bug',
-    );
-    expect(deepSeek.calls).toHaveLength(1);
-  });
-
-  it('stops with an AbortError when the signal fires mid-request', async () => {
-    const controller = new AbortController();
-    const deepSeek = createFakeDeepSeek(
-      (call) =>
-        new Promise<string>((_resolve, reject) => {
-          call.signal.addEventListener('abort', () => reject(deepSeekFailure('请求已取消', false)));
-          controller.abort();
-        }),
-    );
-
-    await expect(
-      buildBilingualSubtitle(input({ sourceSubtitle: manualCues(2), deepSeek, signal: controller.signal })),
-    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

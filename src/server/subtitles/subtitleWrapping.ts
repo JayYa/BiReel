@@ -90,15 +90,15 @@ function splitIntoUnits(text: string, textWidth: Measure, segmenter: Intl.Segmen
     const prevLastChar = previous ? lastCharOf(previous.text) : '';
 
     const joinsInsideTitle = previous !== undefined && titleDepth > 0;
+    const joinsClosingPunctuation = previous !== undefined && isPureClosingPunctuation(segment);
     const joinsWithoutSpace =
       previous !== undefined &&
       !pendingSpace &&
       (attachNext ||
-        isPureClosingPunctuation(segment) ||
         (/^[([]$/.test(segment) && /[\w)\]]/.test(prevLastChar)) ||
         (isPureNarrowNonOpening(segment) && !isWideGlyph(prevLastChar) && !OPENING_PUNCTUATION.has(prevLastChar)));
 
-    if (previous && (joinsInsideTitle || joinsWithoutSpace)) {
+    if (previous && (joinsInsideTitle || joinsClosingPunctuation || joinsWithoutSpace)) {
       if (pendingSpace) {
         previous.text += ` ${segment}`;
         previous.width += textWidth(' ' + segment);
@@ -158,6 +158,12 @@ function splitOversize(unit: LineUnit, limit: number, measure: Measure): LineUni
   if (unit.width <= limit) return [unit];
   const pieces: LineUnit[] = [];
   function append(text: string) {
+    const previous = pieces.at(-1);
+    if (previous && isPureClosingPunctuation(text)) {
+      previous.text += text;
+      previous.width += measure(text);
+      return;
+    }
     pieces.push({ text, width: measure(text), spaceBefore: !pieces.length && unit.spaceBefore });
   }
   for (const part of unit.text.split(/(?<=[/._?&=#:;,\\-])/u)) {

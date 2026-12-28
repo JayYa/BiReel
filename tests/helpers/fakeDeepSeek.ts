@@ -1,4 +1,4 @@
-import { DeepSeekPortFailure, type DeepSeekPort } from '../../src/server/subtitles/index.js';
+import { DeepSeekPortFailure, type DeepSeekMessage, type DeepSeekPort } from '../../src/server/subtitles/index.js';
 import {
   extractSubtitleText,
   extractTargetCues,
@@ -11,6 +11,7 @@ type CompleteArgs = Parameters<DeepSeekPort['complete']>;
 
 export interface FakeDeepSeekCall {
   targetCues: TargetCue[];
+  messages: readonly DeepSeekMessage[];
   userMessage: string;
   systemMessage: string;
   timeoutMs: number;
@@ -73,6 +74,7 @@ export function createFakeDeepSeek(
       }
       const call: FakeDeepSeekCall = {
         targetCues: extractTargetCues(body),
+        messages,
         userMessage: extractUserMessage(body),
         systemMessage: messages.find((message) => message.role === 'system')?.content ?? '',
         timeoutMs: options.timeoutMs,

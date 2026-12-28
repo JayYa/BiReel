@@ -76,6 +76,7 @@ export async function completeWithRetry<T>(params: {
 }): Promise<T> {
   const { signal } = params;
   let lastError: unknown;
+  let correctionTurn: readonly DeepSeekMessage[] = [];
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
     if (signal.aborted) {
       throw createAbortError();
@@ -86,8 +87,10 @@ export async function completeWithRetry<T>(params: {
       await sleepWithAbort(params.clock, delayMs, signal);
     }
 
+    let content: string | undefined;
     try {
-      const content = await params.deepSeek.complete(params.messages, { timeoutMs: params.timeoutMs, signal });
+      const messages = correctionTurn.length > 0 ? [...params.messages, ...correctionTurn] : params.messages;
+      content = await params.deepSeek.complete(messages, { timeoutMs: params.timeoutMs, signal });
       return params.parse(content);
     } catch (err) {
       if (isAbortError(err) || signal.aborted) {
@@ -95,6 +98,12 @@ export async function completeWithRetry<T>(params: {
       }
 
       lastError = err;
+      if (err instanceof MalformedReplyError && content !== undefined && content.trim().length > 0) {
+        correctionTurn = [
+          { role: 'assistant', content },
+          { role: 'user', content: `上一次输出未通过校验：${err.message}。请修正问题并重新仅返回合法 JSON。` },
+        ];
+      }
       if (!isRetryable(err) || attempt === MAX_RETRIES) {
         throw err;
       }

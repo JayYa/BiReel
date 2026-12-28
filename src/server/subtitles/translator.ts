@@ -32,7 +32,16 @@ const BATCH_CONCURRENCY = 3;
 const CONTEXT_SIZE = 3;
 const REQUEST_TIMEOUT_MS = 45_000;
 
-function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonly number[]): Map<number, string> {
+function isPunctuationOnly(text: string): boolean {
+  const compact = text.replace(/\s+/g, '');
+  return compact.length > 0 && /^[\p{P}]+$/u.test(compact);
+}
+
+function hasPunctuationOnlyLine(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => isPunctuationOnly(line));
+}
+
+function parseBatchTranslationsJson(rawContent: string, targetCues: readonly SubtitleCue[]): Map<number, string> {
   const parsed = parseJsonReply(rawContent, 'DeepSeek 返回的翻译结果不是合法 JSON（已自动重试），请重试翻译');
 
   let items: unknown;
@@ -46,7 +55,7 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
     throw new MalformedReplyError('DeepSeek 返回的 JSON 缺少 translations 数组（已自动重试），请重试翻译');
   }
 
-  const expectedSet = new Set(expectedIndices);
+  const expectedCues = new Map(targetCues.map((cue) => [cue.index, cue]));
   const result = new Map<number, string>();
 
   for (const entry of items) {
@@ -56,7 +65,11 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
     const rawIdx = typeof entry.index === 'number' ? entry.index : Number(entry.index);
     const rawText = typeof entry.text === 'string' ? entry.text.trim() : '';
 
-    if (!Number.isInteger(rawIdx) || !expectedSet.has(rawIdx)) {
+    if (!Number.isInteger(rawIdx)) {
+      continue;
+    }
+    const sourceCue = expectedCues.get(rawIdx);
+    if (!sourceCue) {
       continue;
     }
     if (result.has(rawIdx)) {
@@ -65,10 +78,13 @@ function parseBatchTranslationsJson(rawContent: string, expectedIndices: readonl
     if (!rawText) {
       throw new MalformedReplyError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文为空`);
     }
+    if (hasPunctuationOnlyLine(rawText) && !isPunctuationOnly(sourceCue.text)) {
+      throw new MalformedReplyError(`DeepSeek 返回的字幕编号 #${rawIdx} 译文仅含标点符号`);
+    }
     result.set(rawIdx, rawText);
   }
 
-  const missingIndices = expectedIndices.filter((idx) => !result.has(idx));
+  const missingIndices = targetCues.map((cue) => cue.index).filter((idx) => !result.has(idx));
   if (missingIndices.length > 0) {
     throw new MalformedReplyError(
       `DeepSeek 返回的字幕编号缺失（缺少 ${missingIndices.slice(0, 5).join(', ')}），时间轴对齐校验失败`,
@@ -90,13 +106,13 @@ function buildTranslationMessages(params: {
     '你是一名专业视频字幕翻译专家，负责将外语视频字幕翻译为自然、准确、简洁的简体中文。',
     '要求：',
     '1. 仅翻译 TARGET_CUES_JSON 中的条目，前后文上下文仅用于理解语境与代词指代，切勿输出上下文条目。',
-    '2. 严格保持每条字幕的 index 编号与输入完全一一对应，不可合并、拆分、遗漏或重复任何编号；严禁把前一条或后一条的内容提前或重复翻译到当前条目中。',
+    '2. 严格保持每条字幕的 index 编号与输入完全一一对应，不可合并、拆分、遗漏或重复任何编号；严禁把前一条或后一条的内容提前或重复翻译到当前条目中。遇到跨条目的长句或倒装从句（如英文定语从句），请按时间轴自然拆分成对应各条目的中文分句，绝不可在前一条译完后让当前条目只留标点符号。',
     '3. 译文需符合地道中文口语与字幕阅读习惯，避免生硬直译和不必要的英文夹杂（如 literally 应意译而非保留英文）；遵循视频摘要中的术语统一译法，修正自动字幕中明显的语音识别同音错词，不要添加额外解释。',
     '4. 音效或画面标注译成中文并保留括号形式，例如 [Music] 译为 [音乐]、[Applause] 译为 [掌声]、(laughs) 译为 （笑）。',
     '5. 纯人名、数字、URL、代码、♪、emoji 这类条目原样返回。',
     '6. Yeah.、So— 这类短条目直接翻译，不要求补充上下文，也不与相邻条目合并。',
     '7. 每条译文统一输出为一行，不要插入换行；适当使用中文标点（逗号、句号等）清晰断句，便于字幕自然换行。',
-    '8. 每条译文都不得返回空字符串；无需翻译时返回原文，译文与原文相同是合法的。',
+    '8. 每条译文都不得返回空字符串或仅含标点符号（如单独的“。”）；无需翻译时返回原文，译文与原文相同是合法的。',
     '9. 必须仅返回合法 JSON 对象，格式为：{"translations":[{"index":1,"text":"简体中文译文"}]}。',
   ].join('\n');
 
@@ -172,7 +188,6 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
 
   await withForwardedAbort(signal, async (internal) => {
     const translateSingleBatch = async (batch: BatchSpec): Promise<Map<number, string>> => {
-      const expectedIndices = batch.targetCues.map((c) => c.index);
       const messages = buildTranslationMessages({
         sourceLanguage,
         videoTitle,
@@ -188,7 +203,7 @@ export async function translateSubtitleCues(params: TranslateSubtitleCuesParams)
         timeoutMs: REQUEST_TIMEOUT_MS,
         clock: params.clock,
         signal: internal.signal,
-        parse: (content) => parseBatchTranslationsJson(content, expectedIndices),
+        parse: (content) => parseBatchTranslationsJson(content, batch.targetCues),
       });
     };
 

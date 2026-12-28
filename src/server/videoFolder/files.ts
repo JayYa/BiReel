@@ -38,6 +38,12 @@ export async function prepareDownloadRoot(rawRoot: string): Promise<DownloadDirC
   }
 }
 
+export async function isRegularVideoFolder(dir: string): Promise<boolean> {
+  if (!path.isAbsolute(dir) || path.resolve(dir) !== dir) return false;
+  const stat = await fs.lstat(dir);
+  return stat.isDirectory() && !stat.isSymbolicLink();
+}
+
 export async function folderExists(paths: FolderPaths): Promise<boolean> {
   try {
     return (await fs.stat(paths.videoFolder)).isDirectory();

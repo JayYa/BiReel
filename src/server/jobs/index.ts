@@ -314,8 +314,8 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       if (gathered.deleteFiles) {
         const deleting = await decide(jobId, gathered.transition);
         deletedFiles = await videoFolders
-          .at(deleting.output)
-          .remove({ defaultDownloadDir: gathered.defaultDownloadDir, videoId: deleting.videoId });
+          .at(deleting.output, deleting.videoId)
+          .remove({ defaultDownloadDir: gathered.defaultDownloadDir });
       }
       appliedJob(await jobLedger.remove(jobId, gathered.transition));
       return { ok: true, jobId, deletedFiles };

@@ -61,23 +61,25 @@ export function downloadStageDefinition(
         }
       };
 
-      const received = await videoFolders.at(job.output).receiveDownload(job.subtitleTrack, async (target) => {
-        if (handle.stopped()) {
-          return 'stopped';
-        }
-        await ytDlp.download(
-          {
-            url: job.canonicalUrl,
-            qualityHeight: job.qualityHeight,
-            subtitleTrack: job.subtitleTrack,
-            outputDir: target.outputDir,
-            baseFileName: target.baseFileName,
-            inspectionSnapshotVideoId: enqueued.mayUseInspectionSnapshot ? job.videoId : null,
-          },
-          { signal: handle.signal, onProgress: handleProgress },
-        );
-        return handle.stopped() ? 'stopped' : 'downloaded';
-      });
+      const received = await videoFolders
+        .at(job.output, job.videoId)
+        .receiveDownload(job.subtitleTrack, async (target) => {
+          if (handle.stopped()) {
+            return 'stopped';
+          }
+          await ytDlp.download(
+            {
+              url: job.canonicalUrl,
+              qualityHeight: job.qualityHeight,
+              subtitleTrack: job.subtitleTrack,
+              outputDir: target.outputDir,
+              baseFileName: target.baseFileName,
+              inspectionSnapshotVideoId: enqueued.mayUseInspectionSnapshot ? job.videoId : null,
+            },
+            { signal: handle.signal, onProgress: handleProgress },
+          );
+          return handle.stopped() ? 'stopped' : 'downloaded';
+        });
       return received.kind === 'stopped' ? 'stopped' : received;
     },
     failureOutcome: (err) => ({
@@ -87,7 +89,7 @@ export function downloadStageDefinition(
     }),
     onCancelled: async (job) => {
       if (job.output.videoFolder) {
-        await videoFolders.at(job.output).cleanupPartials();
+        await videoFolders.at(job.output, job.videoId).cleanupPartials();
       }
     },
   };

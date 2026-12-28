@@ -1,16 +1,12 @@
-import { renameSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { sleep, systemClock } from '../clock.js';
+import { renameRetryingLocks } from '../atomicWrite.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { rmRetryingLocks } from './files.js';
-import { isErrnoCode, isWindowsLockError } from '../errno.js';
+import { rmRetryingLocks, isRegularVideoFolder } from './files.js';
+import { isErrnoCode } from '../errno.js';
 import { unsafe, VideoFolderError, isSameVideoFolderPath } from './deletion.js';
-import { safeVideoIdOf, type FolderPaths } from './naming.js';
+import type { FolderPaths } from './naming.js';
 
-async function validFolder(dir: string) {
-  return path.isAbsolute(dir) && path.resolve(dir) === dir && (await fs.lstat(dir)).isDirectory();
-}
 async function validInput(paths: FolderPaths, file: string | null) {
   if (!file || path.dirname(file) !== paths.videoFolder || isSameVideoFolderPath(file, paths.exportVideo)) return false;
   return isNonemptyRegularFile(file);
@@ -25,7 +21,8 @@ async function isNonemptyRegularFile(file: string) {
   }
 }
 export async function checkExportInputs(paths: FolderPaths, source: string | null, subtitle: string | null) {
-  if (!(await validFolder(paths.videoFolder).catch(() => false))) return { sourceOnDisk: false, subtitleOnDisk: false };
+  if (!(await isRegularVideoFolder(paths.videoFolder).catch(() => false)))
+    return { sourceOnDisk: false, subtitleOnDisk: false };
   return {
     sourceOnDisk: await validInput(paths, source),
     subtitleOnDisk:
@@ -34,35 +31,31 @@ export async function checkExportInputs(paths: FolderPaths, source: string | nul
   };
 }
 
-export async function readChineseSubtitle(paths: FolderPaths, videoId: string, file: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  await safeExportTarget(paths, videoId);
-  if (file !== paths.chineseSubtitle || !(await validInput(paths, file))) throw unsafe('字幕路径无效，已阻止导出。');
-  return fs.readFile(file, { encoding: 'utf8', signal });
-}
 export interface ExportRequest {
-  videoId: string;
   sourceVideoPath: string;
   signal: AbortSignal;
-  subtitle: null | { kind: 'bilingual'; path: string } | { kind: 'chinese'; path: string; assContent: string };
+  subtitle:
+    | null
+    | { kind: 'bilingual'; path: string }
+    | { kind: 'chinese'; path: string; renderAss: (srt: string) => Promise<string> };
 }
 export type EncodeVideo = (input: { tempVideoPath: string; assPath: string | null }) => Promise<void>;
-async function safeExportTarget(paths: FolderPaths, videoId: string) {
+async function safeExportTarget(paths: FolderPaths) {
   const { videoFolder, baseFileName, exportVideo } = paths;
   if (
     !baseFileName ||
     path.dirname(exportVideo) !== videoFolder ||
-    path.basename(videoFolder) !== baseFileName + ' [' + safeVideoIdOf(videoId) + ']'
+    path.basename(videoFolder) !== baseFileName + ' [' + paths.safeVideoId + ']'
   )
     throw unsafe('导出文件路径无效，已阻止操作。');
-  if (!(await validFolder(videoFolder))) throw unsafe('视频文件夹不是常规目录，已阻止操作。');
+  if (!(await isRegularVideoFolder(videoFolder))) throw unsafe('视频文件夹不是常规目录，已阻止操作。');
   return exportVideo;
 }
 
-export async function removeExportedVideo(paths: FolderPaths, videoId: string) {
+export async function removeExportedVideo(paths: FolderPaths) {
   if (!paths.videoFolder) return;
   try {
-    await rmRetryingLocks(await safeExportTarget(paths, videoId), false);
+    await rmRetryingLocks(await safeExportTarget(paths), false);
   } catch (error) {
     if (error instanceof VideoFolderError) throw error;
     if (!isErrnoCode(error, 'ENOENT'))
@@ -96,11 +89,11 @@ async function withTemporaryAss(
 
 export async function publishExport(
   paths: FolderPaths,
-  { videoId, sourceVideoPath: source, signal, subtitle }: ExportRequest,
+  { sourceVideoPath: source, signal, subtitle }: ExportRequest,
   encode: EncodeVideo,
 ) {
   signal.throwIfAborted();
-  const target = await safeExportTarget(paths, videoId);
+  const target = await safeExportTarget(paths);
   if (!(await validInput(paths, source))) throw unsafe('源视频路径无效，已阻止导出。');
   if (
     subtitle &&
@@ -118,20 +111,16 @@ export async function publishExport(
     signal.throwIfAborted();
     const burn = (assPath: string | null) => encode({ tempVideoPath: temp, assPath });
     if (subtitle?.kind === 'chinese') {
-      await withTemporaryAss(paths, subtitle.assContent, signal, burn);
+      const srt = await fs.readFile(subtitle.path, { encoding: 'utf8', signal });
+      signal.throwIfAborted();
+      const content = await subtitle.renderAss(srt);
+      signal.throwIfAborted();
+      await withTemporaryAss(paths, content, signal, burn);
     } else await burn(subtitle?.path ?? null);
     signal.throwIfAborted();
     if (!(await isNonemptyRegularFile(temp))) throw Error('编码未生成有效的导出视频。');
-    for (let attempt = 1; ; attempt++) {
-      signal.throwIfAborted();
-      try {
-        renameSync(temp, target);
-        return target;
-      } catch (err) {
-        if (attempt >= 5 || !isWindowsLockError(err)) throw err;
-        await sleep(systemClock, 30 * attempt);
-      }
-    }
+    await renameRetryingLocks(temp, target, signal);
+    return target;
   } catch (err) {
     await rmRetryingLocks(temp, false);
     throw err;

@@ -70,7 +70,7 @@ export class JobLedger {
   private async removeStaleExports(folders: readonly JobOutputFiles[], videoId: string): Promise<void> {
     for (const folder of folders) {
       try {
-        await this.videoFolders.at(folder).removeExportedVideo(videoId);
+        await this.videoFolders.at(folder, videoId).removeExportedVideo();
       } catch (error) {
         console.warn('[BiReel] 清理已失效的导出视频失败：', error);
       }

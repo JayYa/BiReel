@@ -1,4 +1,3 @@
-export { JobValidationError } from './jobErrors.js';
 import crypto from 'node:crypto';
 import type { ToolExecutionGate } from '../toolExecutionGate.js';
 import type { JobSseEvent } from '../../shared/types.js';
@@ -14,14 +13,15 @@ import type {
 import { CodedError } from '../codedError.js';
 import { isRecord } from '../../shared/guards.js';
 import {
-  coordinateVideoFolders,
+  inspectionForVideo,
+  emptyDownloadProgress,
+  emptyJobOutput,
   beginInspectionTransition,
   cancelInspectionTransition,
   cancelTransition,
   inspectedVideo,
   inspectionOutcomeTransition,
   retryInspectionTransition,
-  submitInspection,
   type InspectionOutcome,
   type JobCommandRejection,
 } from '../../shared/jobLifecycle.js';
@@ -30,11 +30,11 @@ import type { DesktopShell } from '../desktopShell/index.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import { type DeepSeekPort, type SubtitleFontFiles } from '../subtitles/index.js';
-import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
+import type { VideoFolders } from '../videoFolder/index.js';
 import { YtDlpError, type YtDlp } from '../ytDlp/index.js';
 import { downloadStageDefinition } from './downloadStage.js';
 import { JobLifecycleError, JobNotFoundError, JobValidationError } from './jobErrors.js';
-import { JobLedger, type JobLedgerWrite } from './jobLedger.js';
+import { JobLedger, type JobLedgerWrite, type InspectionDecision } from './jobLedger.js';
 import { createJobPreconditions, type ConfigReader, type GatheredTransition } from './jobPreconditions.js';
 import { exportStageDefinition } from './exportStage.js';
 import { createStage } from './stage.js';
@@ -78,7 +78,7 @@ export interface Jobs {
   startDownload(jobId: string, input: unknown): Promise<Job>;
   retryInspectionJob(jobId: string): Promise<Job>;
   retryDownloadJob(jobId: string): Promise<Job>;
-  exportJob(jobId: string, revision: number): Promise<Job>;
+  exportJob(jobId: string, input: unknown): Promise<Job>;
   retryTranslationJob(jobId: string): Promise<Job>;
   deleteJob(jobId: string, options: { deleteFiles: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<string>;
@@ -109,20 +109,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       release();
     }
   }
-  const jobLedger = new JobLedger(
-    options.dataDir,
-    clock,
-    (jobs, current, next) => coordinateVideoFolders(jobs, current, next, isSameVideoFolderPath),
-    async (folders, videoId) => {
-      for (const folder of folders) {
-        try {
-          await videoFolders.at(folder).removeExportedVideo(videoId);
-        } catch (error) {
-          console.warn('[BiReel] 清理已失效的导出视频失败：', error);
-        }
-      }
-    },
-  );
+  const jobLedger = new JobLedger(options.dataDir, clock, videoFolders);
   toolGate.registerStages(async () =>
     (await jobLedger.list()).some((job) => ACTIVE_TOOL_STAGE_STATUSES.has(job.status)),
   );
@@ -302,7 +289,11 @@ export function createJobs(options: CreateJobsOptions): Jobs {
         { requiresTools: true },
       );
     },
-    async exportJob(jobId, revision) {
+    async exportJob(jobId, input) {
+      const revision = isRecord(input) ? input.revision : undefined;
+      if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)
+        throw new JobValidationError('请提供有效的任务版本。', 'JOB_VALIDATION_ERROR');
+
       return submit(
         jobId,
         (job) => preconditions.exportJob(job, revision),
@@ -371,4 +362,48 @@ function validateStartDownload(video: SourceVideo, input: unknown): DownloadSele
   if (subtitleTrack === undefined)
     throw new JobValidationError('请选择解析结果中的字幕轨道。', 'INVALID_SUBTITLE_TRACK');
   return { qualityHeight: input.qualityHeight, subtitleTrack };
+}
+
+function submitInspection(
+  jobs: readonly Job[],
+  id: string,
+  now: string,
+  url: Pick<SourceVideo, 'videoId' | 'canonicalUrl' | 'originalUrl'>,
+): InspectionDecision {
+  const existing = inspectionForVideo(jobs, url.videoId);
+  if (!existing) {
+    return {
+      kind: 'create',
+      job: {
+        id,
+        videoId: url.videoId,
+        canonicalUrl: url.canonicalUrl,
+        originalUrl: url.originalUrl,
+        title: url.videoId,
+        channel: null,
+        thumbnailUrl: null,
+        durationSeconds: null,
+        durationText: '未知时长',
+        qualityHeight: 0,
+        qualityLabel: '',
+        orientation: 'landscape',
+        subtitleTrack: null,
+        status: 'queued_inspection',
+        downloadProgress: emptyDownloadProgress(),
+        translationProgress: null,
+        exportProgress: null,
+        output: emptyJobOutput({ videoFolder: '', baseFileName: '' }),
+        errorMessage: null,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+        revision: 0,
+      },
+    };
+  }
+  if (existing.status !== 'inspection_failed') return { kind: 'existing', job: existing };
+  const retry = retryInspectionTransition(existing);
+  return retry.ok
+    ? { kind: 'retry', job: { ...retry.job, originalUrl: url.originalUrl } }
+    : { kind: 'rejected', rejection: retry };
 }

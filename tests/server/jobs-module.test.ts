@@ -135,6 +135,18 @@ describe('Jobs module', () => {
     return { jobs, deepSeek, seenDeepSeekConfigs };
   }
 
+  it.each([
+    null,
+    {},
+    { revision: -1 },
+    { revision: 1.5 },
+    { revision: '1' },
+    { revision: Number.MAX_SAFE_INTEGER + 1 },
+  ])('rejects invalid export revisions before looking up the Job (%j)', async (input) => {
+    const { jobs } = await setup();
+    await expect(jobs.exportJob('missing', input)).rejects.toMatchObject({ code: 'JOB_VALIDATION_ERROR' });
+  });
+
   it('completes inspection, download and bilingual subtitle translation for a job', async () => {
     const { jobs, deepSeek, seenDeepSeekConfigs } = await setup();
 

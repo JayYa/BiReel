@@ -1,14 +1,15 @@
+import { isSameVideoFolderPath, type VideoFolders } from '../videoFolder/index.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isRecord } from '../../shared/guards.js';
 import {
   interruptedRecoveryTransition,
-  type VideoFolderDecision,
-  type InspectionDecision,
+  beginDownloadTransition,
+  isActiveJob,
   type JobCommandRejection,
 } from '../../shared/jobLifecycle.js';
 import { isJob } from '../../shared/payloadGuards.js';
-import type { Job, JobSseEvent, JobsListResponse } from '../../shared/types.js';
+import type { Job, JobOutputFiles, JobSseEvent, JobsListResponse } from '../../shared/types.js';
 import { atomicWriteJson } from '../atomicWrite.js';
 import { isoNow, type Clock } from '../clock.js';
 import { isErrnoCode } from '../errno.js';
@@ -38,12 +39,15 @@ function storedJob(item: unknown): Job | null {
   return isJob(candidate) ? candidate : null;
 }
 
+export type InspectionDecision =
+  | { kind: 'create' | 'existing' | 'retry'; job: Job }
+  | { kind: 'rejected'; rejection: JobCommandRejection };
+
 export class JobLedger {
   readonly dataDir: string;
   readonly jobsFilePath: string;
   private readonly clock: Clock;
-  private readonly coordinateVideoFolders: (jobs: readonly Job[], current: Job, next: Job) => VideoFolderDecision;
-  private readonly removeStaleExports: (folders: readonly Job['output'][], videoId: string) => Promise<void>;
+  private readonly videoFolders: Pick<VideoFolders, 'at'>;
   private readonly listeners = new Set<(event: JobSseEvent) => void>();
   private jobs: Job[] = [];
   private unreadableEntries: unknown[] = [];
@@ -52,17 +56,25 @@ export class JobLedger {
   private loadPromise: Promise<Job[]> | null = null;
   private writeChain: Promise<void> = Promise.resolve();
 
-  constructor(
-    dataDir: string,
-    clock: Clock,
-    coordinateVideoFolders: (jobs: readonly Job[], current: Job, next: Job) => VideoFolderDecision,
-    removeStaleExports: (folders: readonly Job['output'][], videoId: string) => Promise<void>,
-  ) {
+  constructor(dataDir: string, clock: Clock, videoFolders: Pick<VideoFolders, 'at'>) {
     this.dataDir = path.resolve(dataDir);
     this.jobsFilePath = path.join(this.dataDir, 'jobs.json');
     this.clock = clock;
-    this.coordinateVideoFolders = coordinateVideoFolders;
-    this.removeStaleExports = removeStaleExports;
+    this.videoFolders = videoFolders;
+  }
+  async isVideoFolderInUse(job: Job): Promise<boolean> {
+    await this.ensureLoaded();
+    return otherJobsInFolders(this.jobs, job.id, [job.output]).some(isActiveJob);
+  }
+
+  private async removeStaleExports(folders: readonly JobOutputFiles[], videoId: string): Promise<void> {
+    for (const folder of folders) {
+      try {
+        await this.videoFolders.at(folder).removeExportedVideo(videoId);
+      } catch (error) {
+        console.warn('[BiReel] 清理已失效的导出视频失败：', error);
+      }
+    }
   }
 
   async ensureLoaded(): Promise<Job[]> {
@@ -158,7 +170,7 @@ export class JobLedger {
     if (current === undefined) return { kind: 'not_found' };
     const outcome = transition(structuredClone(current));
     if (!outcome.ok) return { kind: 'rejected', rejection: outcome };
-    const decision = this.coordinateVideoFolders(this.jobs, current, outcome.job);
+    const decision = coordinateVideoFolders(this.jobs, current, outcome.job);
     if (!decision.ok) return { kind: 'rejected', rejection: decision };
     const invalidatedJobs = decision.invalidatedJobs.map((job) => this.stamp(job));
     if (invalidatedJobs.length) {
@@ -229,4 +241,54 @@ export class JobLedger {
     this.writeChain = nextWrite.catch(() => {});
     await nextWrite;
   }
+}
+
+function invalidateExport(job: Job): Job {
+  return { ...job, output: { ...job.output, exportVideoPath: null } };
+}
+
+function otherJobsInFolders(jobs: readonly Job[], id: string, folders: readonly JobOutputFiles[]) {
+  return jobs.filter(
+    (job) =>
+      job.id !== id &&
+      job.output.videoFolder.trim() &&
+      folders.some(
+        (folder) => folder.videoFolder.trim() && isSameVideoFolderPath(folder.videoFolder, job.output.videoFolder),
+      ),
+  );
+}
+
+type VideoFolderDecision =
+  | JobCommandRejection
+  | { ok: true; job: Job; invalidatedJobs: Job[]; foldersWithStaleExports: JobOutputFiles[] };
+function coordinateVideoFolders(jobs: readonly Job[], current: Job, next: Job): VideoFolderDecision {
+  const changedFolder =
+    !!current.output.videoFolder && !isSameVideoFolderPath(current.output.videoFolder, next.output.videoFolder);
+  const relocated = next.status === 'downloading' && changedFolder;
+  const startsWork =
+    next.status !== current.status &&
+    (next.status === 'queued_download' ||
+      next.status === 'queued_export' ||
+      (next.status === 'queued_translation' && current.status !== 'downloading'));
+  const invalidatedJobs: Job[] = [];
+  const foldersWithStaleExports: JobOutputFiles[] = [];
+  if (startsWork || relocated) {
+    const folders = [next.output];
+    if (changedFolder && !relocated) folders.push(current.output);
+    const others = otherJobsInFolders(jobs, current.id, folders);
+    if (others.some(isActiveJob)) {
+      const message = '同一视频文件夹中有任务正在进行，请稍后重试。';
+
+      if (relocated) {
+        const failure = beginDownloadTransition(current, { unavailable: message }, () => current.output);
+        if (failure.ok) return { ...failure, invalidatedJobs, foldersWithStaleExports };
+      }
+      return { ok: false, code: 'JOB_IS_ACTIVE', message };
+    }
+    if (next.status !== 'queued_export') {
+      foldersWithStaleExports.push(...folders);
+      for (const other of others) if (other.output.exportVideoPath) invalidatedJobs.push(invalidateExport(other));
+    }
+  }
+  return { ok: true, job: next, invalidatedJobs, foldersWithStaleExports };
 }

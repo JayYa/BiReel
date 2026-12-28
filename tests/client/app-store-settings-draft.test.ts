@@ -1,8 +1,35 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadedStore } from '../helpers/appStoreHarness.js';
-import { makeSettings } from '../helpers/fakeAppStoreApi.js';
+import { loadedStore, setup, resolveInitialLoad } from '../helpers/appStoreHarness.js';
+import { makeSettings, makeEnvironmentCheck } from '../helpers/fakeAppStoreApi.js';
 
 describe('AppStore Settings Draft', () => {
+  it('publishes Saved Settings and the normalized Settings Draft together exactly once', async () => {
+    const { api, store } = await loadedStore();
+    store.settingsDraft.open();
+    store.settingsDraft.setDefaultDownloadDir(' /saved ');
+    const snapshots: ReturnType<typeof store.getSnapshot>[] = [];
+    store.subscribe(() => snapshots.push(store.getSnapshot()));
+    const saving = store.settingsDraft.save();
+    const settings = makeSettings({ defaultDownloadDir: '/saved', translationConfigured: false });
+    api.updateSettings.last().resolve(settings);
+    expect(await saving).toEqual({ saved: true });
+    expect(snapshots).toMatchObject([
+      { settings, settingsDraft: { defaultDownloadDir: '/saved' }, translationConfigured: false },
+    ]);
+    store.dispose();
+  });
+  it('updates global Saved Settings after closing the saving session', async () => {
+    const { api, store } = await loadedStore();
+    store.settingsDraft.open();
+    store.settingsDraft.setDefaultDownloadDir('/saved');
+    const saving = store.settingsDraft.save();
+    store.settingsDraft.close();
+    const settings = makeSettings({ defaultDownloadDir: '/saved', translationConfigured: false });
+    api.updateSettings.last().resolve(settings);
+    expect(await saving).toEqual({ saved: false });
+    expect(store.getSnapshot()).toMatchObject({ settings, translationConfigured: false });
+    store.dispose();
+  });
   it('keeps edits made while a save is in flight and reports saved: false', async () => {
     const { api, store } = await loadedStore({
       settings: makeSettings({
@@ -102,4 +129,29 @@ describe('AppStore Settings Draft', () => {
     expect(store.getSnapshot().settingsDraft.showCookieMigrationNotice).toBe(true);
     store.dispose();
   });
+});
+
+it('acknowledges migration when Settings opens before initial loading finishes', async () => {
+  const { store, api } = setup();
+  const loading = store.loadInitialData();
+  store.settingsDraft.open();
+  resolveInitialLoad(api, { settings: makeSettings({ cookieMigrationNotice: true }) });
+  await loading;
+  api.markCookieMigrationNoticeSeen.last().resolve(makeSettings({ cookieMigrationNotice: false }));
+  await vi.waitFor(() => expect(store.getSnapshot().settings?.cookieMigrationNotice).toBe(false));
+  store.dispose();
+});
+
+it('ignores an older Environment Check failure after a successful recheck', async () => {
+  const { store, api } = await loadedStore();
+  const first = store.recheckEnvironmentCheckUncached();
+  const older = api.fetchEnvironmentCheck.last();
+  const second = store.recheckEnvironmentCheckUncached();
+  const latest = makeEnvironmentCheck('2099.01.01');
+  api.fetchEnvironmentCheck.last().resolve(latest);
+  expect(await second).toBe('applied');
+  older.reject(new Error('late failure'));
+  expect(await first).toBe('superseded');
+  expect(store.getSnapshot()).toMatchObject({ environmentCheck: latest, environmentCheckError: null });
+  store.dispose();
 });

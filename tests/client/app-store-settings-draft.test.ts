@@ -141,7 +141,7 @@ describe('AppStore Settings Draft', () => {
     store.dispose();
   });
 
-  it('falls back to the default save error when updateSettings rejects with a blank message', async () => {
+  it('falls back to the default save error when saving Settings Draft fails with a blank message', async () => {
     const { api, store } = await loadedStore();
     store.settingsDraft.open();
     store.settingsDraft.setDefaultDownloadDir('/broken');

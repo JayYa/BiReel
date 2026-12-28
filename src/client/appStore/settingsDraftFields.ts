@@ -115,3 +115,38 @@ export function settingsPatch(fields: SettingsDraftFields, dirty: ReadonlyMap<Fi
   }
   return patch;
 }
+
+export function mergeUntouchedFields(
+  settings: PublicSettings,
+  current: SettingsDraftFields,
+  dirty: ReadonlyMap<FieldName, number>,
+): {
+  readonly fields: SettingsDraftFields;
+  readonly deepSeekChanged: boolean;
+  readonly cookieChanged: boolean;
+} {
+  const persisted = fieldsFrom(settings, current);
+  const keep = <K extends FieldName>(field: K): SettingsDraftFields[K] =>
+    dirty.has(fieldGroup(field)) ? current[field] : persisted[field];
+  const fields: SettingsDraftFields = {
+    defaultDownloadDir: keep('defaultDownloadDir'),
+    apiKeyInput: keep('apiKeyInput'),
+    clearSavedApiKey: keep('clearSavedApiKey'),
+    baseUrl: keep('baseUrl'),
+    model: keep('model'),
+    ytDlpPath: keep('ytDlpPath'),
+    ffmpegPath: keep('ffmpegPath'),
+    cookieMode: keep('cookieMode'),
+    cookieBrowser: keep('cookieBrowser'),
+  };
+  const deepSeekChanged =
+    fields.apiKeyInput !== current.apiKeyInput ||
+    fields.clearSavedApiKey !== current.clearSavedApiKey ||
+    fields.baseUrl !== current.baseUrl ||
+    fields.model !== current.model;
+  const cookieChanged =
+    fields.cookieMode !== current.cookieMode ||
+    fields.cookieBrowser !== current.cookieBrowser ||
+    fields.ytDlpPath !== current.ytDlpPath;
+  return { fields, deepSeekChanged, cookieChanged };
+}

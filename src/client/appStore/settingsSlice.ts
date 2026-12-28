@@ -16,14 +16,13 @@ import {
   INITIAL_SETTINGS_DRAFT_SNAPSHOT,
   fieldGroup,
   fieldsFrom,
+  mergeUntouchedFields,
   selectedCookieSource,
   settingsPatch,
   type FieldName,
   type SettingsDraftFields,
   type SettingsDraftSnapshot,
 } from './settingsDraftFields.js';
-
-export type { SettingsDraftSnapshot } from './settingsDraftFields.js';
 
 export type SettingsDraftSaveOutcome =
   | { readonly saved: true }
@@ -123,7 +122,7 @@ export function createSettingsSlice(
     return true;
   };
 
-  const nextDraft = (next: Partial<SettingsDraftSnapshot>): SettingsDraftSnapshot => {
+  const prepareDraftUpdate = (next: Partial<SettingsDraftSnapshot>): SettingsDraftSnapshot => {
     const current = getSnapshot().settingsDraft;
     if (isDisposed()) return current;
     const modeChanged = next.cookieMode !== undefined && next.cookieMode !== current.cookieMode;
@@ -132,7 +131,7 @@ export function createSettingsSlice(
   };
 
   const commitDraft = (next: Partial<SettingsDraftSnapshot>) => {
-    if (!isDisposed()) publish({ settingsDraft: nextDraft(next) });
+    if (!isDisposed()) publish({ settingsDraft: prepareDraftUpdate(next) });
   };
 
   const edit = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
@@ -155,35 +154,16 @@ export function createSettingsSlice(
   };
 
   const hydrateUntouched = (settings: PublicSettings): SettingsDraftSnapshot => {
-    const current = getSnapshot().settingsDraft;
-    const persisted = fieldsFrom(settings, current);
-    const keep = <K extends FieldName>(field: K): SettingsDraftFields[K] =>
-      dirty.has(fieldGroup(field)) ? current[field] : persisted[field];
-    const next: SettingsDraftFields = {
-      defaultDownloadDir: keep('defaultDownloadDir'),
-      apiKeyInput: keep('apiKeyInput'),
-      clearSavedApiKey: keep('clearSavedApiKey'),
-      baseUrl: keep('baseUrl'),
-      model: keep('model'),
-      ytDlpPath: keep('ytDlpPath'),
-      ffmpegPath: keep('ffmpegPath'),
-      cookieMode: keep('cookieMode'),
-      cookieBrowser: keep('cookieBrowser'),
-    };
-    const deepSeekChanged =
-      next.apiKeyInput !== current.apiKeyInput ||
-      next.clearSavedApiKey !== current.clearSavedApiKey ||
-      next.baseUrl !== current.baseUrl ||
-      next.model !== current.model;
-    const cookieChanged =
-      next.cookieMode !== current.cookieMode ||
-      next.cookieBrowser !== current.cookieBrowser ||
-      next.ytDlpPath !== current.ytDlpPath;
+    const { fields, deepSeekChanged, cookieChanged } = mergeUntouchedFields(
+      settings,
+      getSnapshot().settingsDraft,
+      dirty,
+    );
     if (deepSeekChanged) deepSeekRequests.invalidate();
     if (cookieChanged) cookieRequests.invalidate();
     const showNotice = triggerMigrationNotice(settings);
-    return nextDraft({
-      ...next,
+    return prepareDraftUpdate({
+      ...fields,
       ...(deepSeekChanged ? { deepSeekTestResult: null } : {}),
       ...(cookieChanged ? { cookieTestResult: null } : {}),
       ...(showNotice ? { showCookieMigrationNotice: true } : {}),

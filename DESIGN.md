@@ -1,6 +1,6 @@
 ---
 name: BiReel
-description: 随系统切换明暗的桌面下载管理器，下载和字幕翻译在同一行跟踪。
+description: 默认跟随系统明暗、支持手动切换亮暗的桌面下载管理器，下载和字幕翻译在同一行跟踪。
 colors:
   background: '#f7f9fd'
   background-dark: '#111318'
@@ -148,7 +148,7 @@ components:
 
 ## Colors
 
-灰蓝底色衬托白字或墨色字。主题由系统决定，以下各对颜色按浅色、深色排列，对应 `src/client/theme.css` 中的 `light-dark()`。
+灰蓝底色衬托白字或墨色字。主题默认跟随系统，支持在侧栏底部环境检查旁手动切换浅色/深色；以下各对颜色按浅色、深色排列，对应 `src/client/theme.css` 中的 `light-dark()`。
 
 ### Primary
 

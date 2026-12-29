@@ -106,8 +106,13 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+:root[data-theme='dark'] body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
 @media (prefers-color-scheme: dark) {
-  body {
+  :root:not([data-theme='light']) body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -279,6 +284,12 @@ body {
 :root {
   color-scheme: light dark;
   scrollbar-color: var(--ui-input) transparent;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 :is(.choice-thumb, .job-thumb, .banner, .job-alert) {
   border-radius: var(--ui-radius);

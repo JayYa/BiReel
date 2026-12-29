@@ -161,12 +161,25 @@ body {
 }
 .topbar-status {
   margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 .topbar-status [data-environment-check] {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   white-space: normal;
   height: auto;
   min-height: 2.5rem;
+  text-align: start;
+}
+.topbar-status [data-theme-toggle] {
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
 }
 @media (width < 56rem) {
   .app {
@@ -637,7 +650,8 @@ body {
 }
 
 @media (any-pointer: coarse) {
-  .job-actions [data-slot='button'] {
+  .job-actions [data-slot='button'],
+  .topbar-status [data-theme-toggle] {
     min-width: 2.75rem;
     min-height: 2.75rem;
   }

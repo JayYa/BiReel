@@ -148,7 +148,7 @@ components:
 
 ## Colors
 
-灰蓝底色衬托白字或墨色字。主题默认跟随系统，支持在侧栏底部环境检测旁手动切换浅色/深色；以下各对颜色按浅色、深色排列，对应 `src/client/theme.css` 中的 `light-dark()`。
+灰蓝底色衬托白字或墨色字。主题默认跟随系统，支持在侧栏底部环境检查旁手动切换浅色/深色；以下各对颜色按浅色、深色排列，对应 `src/client/theme.css` 中的 `light-dark()`。
 
 ### Primary
 

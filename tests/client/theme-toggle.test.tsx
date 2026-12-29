@@ -108,6 +108,11 @@ describe('ThemeToggle', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
 
     act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null, storageArea: sessionStorage }));
+    });
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    act(() => {
       window.dispatchEvent(
         new StorageEvent('storage', { key: 'bireel-theme', newValue: null, storageArea: localStorage }),
       );

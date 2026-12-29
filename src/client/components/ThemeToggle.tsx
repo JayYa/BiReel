@@ -20,7 +20,7 @@ function readStoredTheme(): Theme | null {
 }
 
 function readSystemTheme(): Theme {
-  return typeof window !== 'undefined' && window.matchMedia(DARK_MEDIA_QUERY).matches ? 'dark' : 'light';
+  return window.matchMedia(DARK_MEDIA_QUERY).matches ? 'dark' : 'light';
 }
 
 function applyTheme(theme: Theme | null) {
@@ -47,6 +47,7 @@ export function ThemeToggle() {
     media.addEventListener('change', onMediaChange);
 
     const onStorage = (event: StorageEvent) => {
+      if (event.storageArea && event.storageArea !== localStorage) return;
       if (event.key === STORAGE_KEY) {
         setStored(parseTheme(event.newValue));
       } else if (event.key === null) {
@@ -75,14 +76,7 @@ export function ThemeToggle() {
   }
 
   return (
-    <Button
-      type="button"
-      data-variant="ghost"
-      data-theme-toggle=""
-      aria-label={label}
-      title={label}
-      onClick={handleToggle}
-    >
+    <Button data-variant="ghost" data-theme-toggle="" aria-label={label} title={label} onClick={handleToggle}>
       <Icon aria-hidden="true" />
     </Button>
   );

@@ -6,6 +6,7 @@ import { type BiReelApiClient, createApiClient } from './api.js';
 import { type AppStore, AppStoreProvider, createAppStore, useAppStore, useAppStoreSnapshot } from './appStore/index.js';
 import { EnvironmentCheckBadge } from './components/EnvironmentCheckBadge.js';
 import { SettingsPage } from './components/SettingsPage.js';
+import { ThemeToggle } from './components/ThemeToggle.js';
 import { WorkbenchPage } from './components/WorkbenchPage.js';
 import { ButtonIcon } from './components/ButtonIcon.js';
 
@@ -109,6 +110,7 @@ function AppShell({ activeTab, onSelectTab }: AppShellProps) {
           ) : (
             <span className="muted">{environmentCheckError !== null ? '体检失败' : '体检中…'}</span>
           )}
+          <ThemeToggle />
         </div>
       </header>
 

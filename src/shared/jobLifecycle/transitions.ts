@@ -136,6 +136,16 @@ export function cancelTransition(job: Job): JobTransition {
   if (cancelInspectionTransition(job).ok) return reject('JOB_NOT_CANCELLABLE', '当前无法取消解析任务。');
   if (job.status === 'queued_export' || job.status === 'exporting')
     return ok({ ...job, status: 'completed', exportProgress: null, errorMessage: null });
+  if ((job.status === 'queued_download' || job.status === 'downloading') && job.sourceVideo)
+    return ok({
+      ...job,
+      status: 'inspected',
+      downloadProgress: emptyDownloadProgress(),
+      translationProgress: null,
+      exportProgress: null,
+      output: emptyJobOutput({ videoFolder: '', baseFileName: '' }),
+      errorMessage: null,
+    });
   if (!isActiveJob(job)) return reject('JOB_NOT_CANCELLABLE', '当前任务已结束，无法取消。');
   return ok({ ...job, status: 'cancelled', errorMessage: null });
 }

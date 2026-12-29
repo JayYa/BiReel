@@ -1,4 +1,5 @@
 import type { BiReelApiClient } from '../../src/client/api.js';
+import { isInspectionStatus } from '../../src/shared/jobLifecycle.js';
 import type {
   AppSseEvent,
   EnvironmentCheckResult,
@@ -173,6 +174,7 @@ export function makeEnvironmentCheck(ytDlpVersion = '2026.01.01'): EnvironmentCh
 }
 
 export function makeJob(id: string, status: JobStatus, revision: number, createdAt = '2026-01-01T00:00:00.000Z'): Job {
+  const inspection = isInspectionStatus(status);
   return {
     id,
     videoId: 'jlVid000001',
@@ -182,8 +184,8 @@ export function makeJob(id: string, status: JobStatus, revision: number, created
     thumbnailUrl: null,
     durationSeconds: 180,
     durationText: '03:00',
-    qualityHeight: 1080,
-    qualityLabel: '1080p',
+    qualityHeight: inspection ? 0 : 1080,
+    qualityLabel: inspection ? '' : '1080p',
     orientation: 'landscape',
     subtitleTrack: null,
     status,

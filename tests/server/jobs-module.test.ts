@@ -36,6 +36,16 @@ function ytDlpVideoJson(videoId = 'dQw4w9WgXcQ', title = 'Seam Test Video') {
         fps: 30,
         filesize: 1024 * 1024,
       },
+      {
+        format_id: '136',
+        ext: 'mp4',
+        vcodec: 'avc1',
+        acodec: 'none',
+        width: 1280,
+        height: 720,
+        fps: 30,
+        filesize: 512 * 1024,
+      },
       { format_id: '140', ext: 'm4a', vcodec: 'none', acodec: 'mp4a', filesize: 128 * 1024 },
     ],
     subtitles: { en: [{ ext: 'vtt', name: 'English' }] },
@@ -293,5 +303,162 @@ describe('Jobs module', () => {
     } finally {
       releaseFirstTranslation.resolve();
     }
+  });
+
+  it('returns a downloading Job to inspected on cancel, cleans .part files, and reuses the Inspection Snapshot on re-selection', async () => {
+    const firstDownloadStarted = createDeferred<void>();
+    const snapshotPaths: Array<string | undefined> = [];
+    let attempt = 0;
+
+    const { jobs } = await setup({
+      ytDlpHandlers: {
+        download: async (call, ctx) => {
+          attempt += 1;
+          snapshotPaths.push(call.inspectionSnapshotPath);
+          if (attempt === 1) {
+            const folder = path.dirname(ctx.outputPath('mp4'));
+            await fs.mkdir(folder, { recursive: true });
+            await fs.writeFile(ctx.outputPath('mp4.part'), 'partial-video');
+            await fs.writeFile(path.join(folder, 'existing.txt'), 'keep-me');
+            firstDownloadStarted.resolve();
+            await ctx.waitForAbort();
+            return { exitCode: 1, stderr: 'aborted' };
+          }
+          return {
+            files: {
+              [ctx.outputPath('mp4')]: 'reselected-video',
+            },
+          };
+        },
+      },
+    });
+
+    const created = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
+    await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'inspected');
+    const englishTrack = required((await jobs.getJob(created.id))?.sourceVideo?.subtitleTracks[0], 'english track');
+
+    await jobs.startDownload(created.id, { qualityHeight: 1080, subtitleTrackId: englishTrack.id });
+    await firstDownloadStarted.promise;
+    const activeFolder = required((await jobs.getJob(created.id))?.output.videoFolder, 'active video folder');
+
+    const cancelled = await jobs.cancelJob(created.id);
+    expect(cancelled).toMatchObject({
+      kind: 'cancelled',
+      job: {
+        status: 'inspected',
+        qualityHeight: 1080,
+        subtitleTrack: englishTrack,
+        errorMessage: null,
+        output: { videoFolder: '', baseFileName: '' },
+      },
+    });
+
+    const remainingFiles = await fs.readdir(activeFolder);
+    expect(remainingFiles).toEqual(['existing.txt']);
+
+    await jobs.startDownload(created.id, { qualityHeight: 720, subtitleTrackId: null });
+    await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'completed');
+
+    const completed = required(await jobs.getJob(created.id), 'completed job');
+    expect(completed.qualityHeight).toBe(720);
+    expect(completed.subtitleTrack).toBeNull();
+    expect(snapshotPaths[1]).toBeTruthy();
+  });
+
+  it('returns a queued_download Job to inspected on cancel without downloading it', async () => {
+    const firstDownloadStarted = createDeferred<void>();
+    const releaseFirstDownload = createDeferred<void>();
+    const downloadedCalls: number[] = [];
+
+    const { jobs } = await setup({
+      ytDlpHandlers: {
+        download: async (_call, ctx) => {
+          downloadedCalls.push(1);
+          if (downloadedCalls.length === 1) {
+            firstDownloadStarted.resolve();
+            await releaseFirstDownload.promise;
+          }
+          return {
+            files: {
+              [ctx.outputPath('mp4')]: 'fake-video',
+            },
+          };
+        },
+      },
+    });
+
+    try {
+      const first = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' });
+      const second = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb' });
+      await waitForCondition(
+        async () =>
+          (await jobs.getJob(first.id))?.status === 'inspected' &&
+          (await jobs.getJob(second.id))?.status === 'inspected',
+      );
+
+      await jobs.startDownload(first.id, { qualityHeight: 1080, subtitleTrackId: null });
+      await firstDownloadStarted.promise;
+
+      await jobs.startDownload(second.id, { qualityHeight: 720, subtitleTrackId: null });
+      expect((await jobs.getJob(second.id))?.status).toBe('queued_download');
+
+      const cancelResult = await jobs.cancelJob(second.id);
+      expect(cancelResult).toMatchObject({
+        kind: 'cancelled',
+        job: {
+          status: 'inspected',
+          qualityHeight: 720,
+          subtitleTrack: null,
+        },
+      });
+
+      releaseFirstDownload.resolve();
+      await waitForCondition(async () => (await jobs.getJob(first.id))?.status === 'completed');
+      await jobs.flush();
+
+      expect(downloadedCalls).toHaveLength(1);
+      expect((await jobs.getJob(second.id))?.status).toBe('inspected');
+    } finally {
+      releaseFirstDownload.resolve();
+    }
+  });
+
+  it('returns a retried download to inspected when cancelled', async () => {
+    const retryStarted = createDeferred<void>();
+    let attempt = 0;
+
+    const { jobs } = await setup({
+      ytDlpHandlers: {
+        download: async (_call, ctx) => {
+          attempt += 1;
+          if (attempt <= 2) {
+            return { exitCode: 1, stderr: 'network timeout' };
+          }
+          retryStarted.resolve();
+          await ctx.waitForAbort();
+          return { exitCode: 1, stderr: 'aborted' };
+        },
+      },
+    });
+
+    const created = await jobs.createJob({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
+    await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'inspected');
+
+    await jobs.startDownload(created.id, { qualityHeight: 1080, subtitleTrackId: null });
+    await waitForCondition(async () => (await jobs.getJob(created.id))?.status === 'download_failed');
+
+    await jobs.retryDownloadJob(created.id);
+    await retryStarted.promise;
+
+    const cancelled = await jobs.cancelJob(created.id);
+    expect(cancelled).toMatchObject({
+      kind: 'cancelled',
+      job: {
+        status: 'inspected',
+        qualityHeight: 1080,
+        subtitleTrack: null,
+        errorMessage: null,
+      },
+    });
   });
 });

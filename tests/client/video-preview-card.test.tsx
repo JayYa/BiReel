@@ -12,6 +12,7 @@ import {
   makeSourceVideo,
   makeUnconfiguredTranslationSettings,
 } from '../helpers/fakeAppStoreApi.js';
+import { required } from '../helpers/narrow.js';
 import { chooseOption } from '../helpers/uiSelect.js';
 
 const noApiKeySettings = makeUnconfiguredTranslationSettings();
@@ -152,5 +153,79 @@ describe('Configuring an inspected Job', () => {
     expect(api.startDownload.last().args[1]).toEqual({ qualityHeight: 720, subtitleTrackId: null });
     api.startDownload.last().resolve(makeJob('job-vpc-1', 'queued_download', 2));
     await waitFor(() => expect(screen.queryByRole('region', { name: '视频解析预览' })).toBeNull());
+  });
+
+  it('restores the previous Video Quality and Subtitle Track when a downloading Job is cancelled back to inspected', async () => {
+    const video = makeSourceVideo();
+    const chineseTrack = required(video.subtitleTracks[1], 'chinese track');
+    const downloadingJob = {
+      ...makeJob('job-vpc-cancel', 'downloading', 2),
+      sourceVideo: video,
+      qualityHeight: 720,
+      qualityLabel: '720p',
+      subtitleTrack: chineseTrack,
+    };
+    const harness = await loadedStore({
+      settings: makeSettings(),
+      jobs: { jobs: [downloadingJob], revision: 2 },
+    });
+    const user = userEvent.setup();
+    render(
+      <AppStoreProvider store={harness.store}>
+        <WorkbenchPage onNavigateSettings={() => {}} />
+      </AppStoreProvider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: '取消' }));
+    await waitFor(() => expect(harness.api.cancelJob.calls).toHaveLength(1));
+    harness.api.cancelJob.last().resolve({
+      ...downloadingJob,
+      status: 'inspected',
+      revision: 3,
+    });
+
+    await screen.findByRole('region', { name: '视频解析预览' });
+    expect(qualitySelect()).toHaveTextContent('720p · 30fps');
+    expect(subtitleSelect()).toHaveTextContent('[自动生成] 中文（简体） · 中文字幕');
+  });
+
+  it('preserves an explicit video-only choice when returning to inspected and falls back if a previous option is gone', async () => {
+    const video = makeSourceVideo();
+    const noSubJob = {
+      ...makeJob('job-vpc-nosub', 'inspected', 3, '2026-01-02T00:00:00.000Z'),
+      sourceVideo: video,
+      qualityHeight: 720,
+      qualityLabel: '720p',
+      subtitleTrack: null,
+    };
+    const staleChoiceJob = {
+      ...makeJob('job-vpc-stale', 'inspected', 4, '2026-01-01T00:00:00.000Z'),
+      sourceVideo: video,
+      qualityHeight: 2160,
+      qualityLabel: '2160p',
+      subtitleTrack: {
+        id: 'manual:ja',
+        languageCode: 'ja',
+        languageName: 'Japanese',
+        origin: 'manual' as const,
+        isChinese: false,
+      },
+    };
+    const harness = await loadedStore({
+      settings: makeSettings(),
+      jobs: { jobs: [noSubJob, staleChoiceJob], revision: 4 },
+    });
+    render(
+      <AppStoreProvider store={harness.store}>
+        <WorkbenchPage onNavigateSettings={() => {}} />
+      </AppStoreProvider>,
+    );
+
+    const qualities = await screen.findAllByRole('combobox', { name: '视频清晰度' });
+    const subtitles = screen.getAllByRole('combobox', { name: '字幕轨道' });
+    expect(qualities[0]).toHaveTextContent('720p · 30fps');
+    expect(subtitles[0]).toHaveTextContent('不下载字幕（仅下载视频）');
+    expect(qualities[1]).toHaveTextContent('1080p · 30fps');
+    expect(subtitles[1]).toHaveTextContent('[人工] English');
   });
 });

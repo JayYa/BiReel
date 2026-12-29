@@ -11,7 +11,7 @@ A single YouTube video identified by its video ID and URL, from which selectable
 _Avoid_: Clip, media, playlist item
 
 **Inspection Snapshot**:
-The complete information YouTube returned when a **Source Video** was last inspected, together with the **Cookie Source** it was inspected under; for a short while it lets a **Job**'s first download skip inspecting the video again.
+The complete information YouTube returned when a **Source Video** was last inspected, together with the **Cookie Source** it was inspected under; for a short while it lets a **Job** starting a download from inspection skip inspecting the video again.
 _Avoid_: Info JSON, inspection cache, metadata dump
 
 **Video Quality**:

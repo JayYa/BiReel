@@ -142,12 +142,70 @@ describe('Job lifecycle', () => {
     },
   );
 
-  it('cancelling a downloading Job yields a cancelled Job with the error cleared', () => {
-    expect(cancelTransition(makeJob('downloading'))).toEqual({
-      ok: true,
-      job: { ...makeJob('downloading'), status: 'cancelled', errorMessage: null },
-    });
-  });
+  it.each(['queued_download', 'downloading'] as const)(
+    'cancelling a %s Job with a Source Video returns to inspected while keeping the previous selection',
+    (status) => {
+      const sourceVideo = makeSourceVideo();
+      const subtitleTrack = makeEnglishTrack();
+      const job: Job = {
+        ...makeJob(status),
+        sourceVideo,
+        qualityHeight: 720,
+        qualityLabel: '720p',
+        orientation: 'portrait',
+        subtitleTrack,
+        translationProgress: { phase: 'translating', completedCues: 2, totalCues: 10 },
+        exportProgress: { percent: 15, speedText: '2x', etaText: '00:10' },
+      };
+
+      expect(cancelTransition(job)).toEqual({
+        ok: true,
+        job: {
+          ...job,
+          status: 'inspected',
+          downloadProgress: {
+            percent: null,
+            speedText: null,
+            totalSizeText: null,
+            downloadedText: null,
+            etaText: null,
+          },
+          translationProgress: null,
+          exportProgress: null,
+          output: {
+            videoFolder: '',
+            baseFileName: '',
+            videoFilePath: null,
+            chineseSubtitlePath: null,
+            sourceSubtitlePath: null,
+            bilingualSubtitlePath: null,
+            exportVideoPath: null,
+          },
+          errorMessage: null,
+        },
+      });
+    },
+  );
+
+  it.each(['queued_download', 'downloading'] as const)(
+    'cancelling a legacy %s Job without a Source Video falls back to cancelled',
+    (status) => {
+      expect(cancelTransition(makeJob(status))).toEqual({
+        ok: true,
+        job: { ...makeJob(status), status: 'cancelled', errorMessage: null },
+      });
+    },
+  );
+
+  it.each(['queued_translation', 'translating'] as const)(
+    'cancelling a %s Job yields a cancelled Job with the error cleared',
+    (status) => {
+      expect(cancelTransition(makeJob(status))).toEqual({
+        ok: true,
+        job: { ...makeJob(status), status: 'cancelled', errorMessage: null },
+      });
+    },
+  );
 
   it('cancelling a completed Job is refused as already finished', () => {
     expect(cancelTransition(makeJob('completed'))).toEqual({

@@ -77,6 +77,8 @@ export type JobItemView =
       readonly deleteCommand: DeleteCommandView | null;
       readonly layoutKey: string;
       readonly video: NonNullable<Job['sourceVideo']>;
+      readonly initialQualityHeight: number | null;
+      readonly initialSubtitleTrackId: string | null;
       readonly notice: ErrorNotice | null;
     }
   | CompletedJobItemView
@@ -302,11 +304,25 @@ export function projectJobItem(
       }
     : null;
   if (preview) {
+    const hasPreviousSelection = job.qualityHeight > 0;
+    const initialQualityHeight =
+      hasPreviousSelection && preview.qualities.some((quality) => quality.height === job.qualityHeight)
+        ? job.qualityHeight
+        : preview.defaultQualityHeight;
+    const initialSubtitleTrackId = hasPreviousSelection
+      ? job.subtitleTrack === null
+        ? null
+        : preview.subtitleTracks.some((track) => track.id === job.subtitleTrack?.id)
+          ? job.subtitleTrack.id
+          : preview.defaultSubtitleTrackId
+      : preview.defaultSubtitleTrackId;
     return {
       layout: 'preview',
       deleteCommand: deleteCmd?.disabled ? null : deleteCmd,
       layoutKey: 'preview' + suffix,
       video: preview,
+      initialQualityHeight,
+      initialSubtitleTrackId,
       notice: commandError ?? null,
     };
   }

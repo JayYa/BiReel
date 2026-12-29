@@ -55,6 +55,8 @@ function subtitleItems(manualTracks: SubtitleTrack[], autoTracks: SubtitleTrack[
 export interface VideoPreviewCardProps {
   jobId: string;
   video: SourceVideo;
+  initialQualityHeight: number | null;
+  initialSubtitleTrackId: string | null;
   deleteButton: ReactNode;
   commandError: ErrorNotice | null;
   onNavigateSettings: () => void;
@@ -63,6 +65,8 @@ export interface VideoPreviewCardProps {
 export function VideoPreviewCard({
   jobId,
   video,
+  initialQualityHeight,
+  initialSubtitleTrackId,
   deleteButton,
   commandError,
   onNavigateSettings,
@@ -70,8 +74,8 @@ export function VideoPreviewCard({
   const store = useAppStore();
   const { translationConfigured } = useAppStoreSnapshot();
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
-  const [selectedQualityHeight, setQuality] = useState(String(video.defaultQualityHeight ?? ''));
-  const [selectedSubtitleId, setSubtitle] = useState(video.defaultSubtitleTrackId ?? NO_SUBTITLE_VALUE);
+  const [selectedQualityHeight, setQuality] = useState(String(initialQualityHeight ?? ''));
+  const [selectedSubtitleId, setSubtitle] = useState(initialSubtitleTrackId ?? NO_SUBTITLE_VALUE);
   const selectedTrack = video.subtitleTracks.find((track) => track.id === selectedSubtitleId) ?? null;
   const missingApiKey = previewStartDownload({ sourceVideo: video }, selectedTrack?.id ?? null, translationConfigured);
   function submit() {

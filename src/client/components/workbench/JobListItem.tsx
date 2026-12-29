@@ -42,6 +42,8 @@ export function JobListItem({ jobId, view, onDelete, onNavigateSettings }: JobLi
       <VideoPreviewCard
         jobId={jobId}
         video={view.video}
+        initialQualityHeight={view.initialQualityHeight}
+        initialSubtitleTrackId={view.initialSubtitleTrackId}
         deleteButton={view.deleteCommand && <JobCommandButton command={view.deleteCommand} onRun={onRun} />}
         commandError={view.notice}
         onNavigateSettings={onNavigateSettings}

@@ -176,7 +176,9 @@ describe('Configuring an inspected Job', () => {
       </AppStoreProvider>,
     );
 
-    await user.click(await screen.findByRole('button', { name: '取消' }));
+    const cancelButton = await screen.findByRole('button', { name: '取消' });
+    expect(cancelButton).toBeEnabled();
+    await user.click(cancelButton);
     await waitFor(() => expect(harness.api.cancelJob.calls).toHaveLength(1));
     harness.api.cancelJob.last().resolve({
       ...downloadingJob,
@@ -191,8 +193,8 @@ describe('Configuring an inspected Job', () => {
 
   it('preserves an explicit video-only choice when returning to inspected and falls back if a previous option is gone', async () => {
     const video = makeSourceVideo();
-    const noSubJob = {
-      ...makeJob('job-vpc-nosub', 'inspected', 3, '2026-01-02T00:00:00.000Z'),
+    const videoOnlyJob = {
+      ...makeJob('job-vpc-video-only', 'inspected', 3, '2026-01-02T00:00:00.000Z'),
       sourceVideo: video,
       qualityHeight: 720,
       qualityLabel: '720p',
@@ -213,7 +215,7 @@ describe('Configuring an inspected Job', () => {
     };
     const harness = await loadedStore({
       settings: makeSettings(),
-      jobs: { jobs: [noSubJob, staleChoiceJob], revision: 4 },
+      jobs: { jobs: [videoOnlyJob, staleChoiceJob], revision: 4 },
     });
     render(
       <AppStoreProvider store={harness.store}>

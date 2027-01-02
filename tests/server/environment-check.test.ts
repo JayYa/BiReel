@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { isTranslationConfigured } from '../../src/server/settings/index.js';
-import { cached, environmentCheckWith, stubConfig } from '../helpers/environmentCheck.js';
+import { cached, managedToolsWith, stubConfig } from '../helpers/managedTools.js';
 import { binaryNotFound, ffmpegReporting } from '../helpers/fakeManagedBinaries.js';
 
 describe('Environment Check', () => {
   it('is ready when both tools are usable and current and DeepSeek is configured', async () => {
-    const { tools } = environmentCheckWith();
+    const { tools } = managedToolsWith();
 
     const result = await tools.checkEnvironment(cached);
 
@@ -32,7 +32,7 @@ describe('Environment Check', () => {
   it.each([async () => ' ... subtitles V->V Render subtitles using libass', binaryNotFound])(
     'keeps tools ready without the ass filter',
     async (filters) => {
-      const { tools } = environmentCheckWith({ binaries: { filters } });
+      const { tools } = managedToolsWith({ binaries: { filters } });
       expect(await tools.checkEnvironment(cached)).toMatchObject({
         status: 'ready',
         ffmpeg: { available: true, assFilter: false },
@@ -42,7 +42,7 @@ describe('Environment Check', () => {
 
   describe('status priority', () => {
     it('is translation_unconfigured when the tools are usable but no DeepSeek API Key is saved', async () => {
-      const { tools } = environmentCheckWith({
+      const { tools } = managedToolsWith({
         config: stubConfig({ apiKey: '' }),
       });
 
@@ -56,7 +56,7 @@ describe('Environment Check', () => {
     });
 
     it('ranks tools_outdated above translation_unconfigured', async () => {
-      const { tools } = environmentCheckWith({
+      const { tools } = managedToolsWith({
         config: stubConfig({ apiKey: '' }),
         binaries: { ffmpeg: ffmpegReporting('4.4.2') },
       });
@@ -68,7 +68,7 @@ describe('Environment Check', () => {
     });
 
     it('stays tools_missing when ffmpeg is outdated but yt-dlp is missing', async () => {
-      const { tools } = environmentCheckWith({
+      const { tools } = managedToolsWith({
         binaries: { ffmpeg: ffmpegReporting('4.4.2'), ytDlp: binaryNotFound },
       });
 
@@ -79,7 +79,7 @@ describe('Environment Check', () => {
     });
 
     it('is tools_missing when a tool is unavailable even with DeepSeek configured', async () => {
-      const { tools } = environmentCheckWith({
+      const { tools } = managedToolsWith({
         binaries: { ffmpeg: binaryNotFound },
       });
 
@@ -94,7 +94,7 @@ describe('Environment Check', () => {
   describe('translation configured', () => {
     it('is not configured while the saved DeepSeek API Key is blank', async () => {
       const config = stubConfig({ apiKey: '   ' });
-      const { tools } = environmentCheckWith({ config });
+      const { tools } = managedToolsWith({ config });
 
       const result = await tools.checkEnvironment(cached);
 
@@ -105,7 +105,7 @@ describe('Environment Check', () => {
 
     it('is configured once an API Key is saved, even with a blank base URL and model', async () => {
       const config = stubConfig({ baseUrl: '', model: ' ' });
-      const { tools } = environmentCheckWith({ config });
+      const { tools } = managedToolsWith({ config });
 
       const result = await tools.checkEnvironment(cached);
 
@@ -137,7 +137,7 @@ describe('Environment Check', () => {
     ] as const)(
       'gives $platform install guidance when both tools are missing',
       async ({ platform, ytDlpCommand, ffmpegCommand, ffmpegHint }) => {
-        const { tools } = environmentCheckWith({
+        const { tools } = managedToolsWith({
           platform,
           binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
         });
@@ -302,7 +302,7 @@ describe('Environment Check', () => {
     ] as const)(
       'detects $kind for $tool on $platform from $binaryPath',
       async ({ platform, tool, binaryPath, kind, canAutoUpdate, upgradeCommand }) => {
-        const { tools } = environmentCheckWith({
+        const { tools } = managedToolsWith({
           platform,
           config: stubConfig(tool === 'ytDlp' ? { ytDlpPath: binaryPath } : { ffmpegPath: binaryPath }),
         });
@@ -317,7 +317,7 @@ describe('Environment Check', () => {
     );
 
     it('sets installSource to null and canAutoUpdate to false when a tool is missing', async () => {
-      const { tools } = environmentCheckWith({
+      const { tools } = managedToolsWith({
         binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
       });
 

@@ -31,13 +31,13 @@ export function stubConfig(overrides: ConfigOverrides = {}): AppConfig {
   };
 }
 
-interface EnvironmentCheckCommonOptions {
+interface ManagedToolsOptions {
   hasActiveToolStage?: () => Promise<boolean>;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
   config?: AppConfig;
 }
 
-export function environmentCheckWithHost(hostPlatform: HostPlatform, options: EnvironmentCheckCommonOptions = {}) {
+function managedToolsWithHost(hostPlatform: HostPlatform, options: ManagedToolsOptions = {}) {
   const calls = { latestYtDlpReleaseFetches: 0 };
   const fetchLatest = options.fetchLatestYtDlpRelease ?? latestRelease('2026.08.19');
   const config = options.config ?? stubConfig();
@@ -53,8 +53,8 @@ export function environmentCheckWithHost(hostPlatform: HostPlatform, options: En
   return { tools, calls };
 }
 
-export function environmentCheckWith(
-  options: EnvironmentCheckCommonOptions & {
+export function managedToolsWith(
+  options: ManagedToolsOptions & {
     binaries?: FakeManagedBinaries;
     platform?: HostPlatformName;
     clock?: FakeClock;
@@ -64,7 +64,7 @@ export function environmentCheckWith(
     clock: options.clock ?? createFakeClock(),
   });
   const { hostPlatform, probes } = withFakeManagedBinaries(base, options.binaries);
-  const { tools, calls } = environmentCheckWithHost(hostPlatform, options);
+  const { tools, calls } = managedToolsWithHost(hostPlatform, options);
   return {
     tools,
     calls: {

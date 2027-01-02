@@ -1,5 +1,5 @@
 import { createManagedTools } from '../../src/server/tools/index.js';
-import { stubConfig } from './environmentCheck.js';
+import { stubConfig } from './managedTools.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

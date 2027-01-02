@@ -33,7 +33,7 @@ async function startStubServer(status: number, body: unknown): Promise<string> {
   return `http://127.0.0.1:${port}`;
 }
 
-describe('API client response validation', () => {
+describe('BiReel API client', () => {
   it('rejects a Job list whose Jobs are missing fields instead of handing them to the UI', async () => {
     const baseUrl = await startStubServer(200, { jobs: [{ id: 'job-1' }], revision: 1 });
 
@@ -66,54 +66,54 @@ describe('API client response validation', () => {
     expect(error).toBeInstanceOf(ApiRequestError);
     expect(error).toMatchObject({ message: '新版服务端的错误', code: undefined });
   });
-});
 
-it.each([
-  [200, MALFORMED_RESPONSE_MESSAGE],
-  [502, '请求失败（HTTP 502）'],
-] as const)('reports a readable error for a non-JSON HTTP %i response', async (status, message) => {
-  const result = createApiClient(await startStubServer(status, '<html>')).fetchJobs();
-  await expect(result).rejects.toBeInstanceOf(ApiRequestError);
-  await expect(result).rejects.toThrow(message);
-});
-
-it('trims errors and preserves the settings action when a message is blank', () => {
-  expect(errorMessage(new Error('  失败  '), '备用')).toBe('失败');
-  expect(errorMessage(new Error('  '), '备用')).toBe('备用');
-  expect(errorNotice(new Error('  '), '备用').message).toBe('备用');
-  expect(errorNotice(new ApiRequestError('  ', { code: 'MISSING_DEEPSEEK_API_KEY' }), '备用')).toEqual({
-    message: '备用',
-    needsSettingsFix: true,
+  it.each([
+    [200, MALFORMED_RESPONSE_MESSAGE],
+    [502, '请求失败（HTTP 502）'],
+  ] as const)('reports a readable error for a non-JSON HTTP %i response', async (status, message) => {
+    const result = createApiClient(await startStubServer(status, '<html>')).fetchJobs();
+    await expect(result).rejects.toBeInstanceOf(ApiRequestError);
+    await expect(result).rejects.toThrow(message);
   });
-});
 
-it('delivers validated Job and Tool Update events until the subscription closes', async () => {
-  const events: AppSseEvent[] = [
-    { type: 'snapshot', jobs: [], revision: 1 },
-    { type: 'job_updated', job: makeJob('j', 'downloading', 2) },
-    { type: 'job_deleted', jobId: 'j' },
-    { type: 'tool_update', update: null },
-  ];
-  const closed = Promise.withResolvers<void>();
-  const server = http.createServer((req, res) => {
-    if (req.url !== '/api/events') {
-      res.writeHead(404).end();
-      return;
+  it('trims errors and preserves the settings action when a message is blank', () => {
+    expect(errorMessage(new Error('  失败  '), '备用')).toBe('失败');
+    expect(errorMessage(new Error('  '), '备用')).toBe('备用');
+    expect(errorNotice(new Error('  '), '备用').message).toBe('备用');
+    expect(errorNotice(new ApiRequestError('  ', { code: 'MISSING_DEEPSEEK_API_KEY' }), '备用')).toEqual({
+      message: '备用',
+      needsSettingsFix: true,
+    });
+  });
+
+  it('delivers validated Job and Tool Update events until the subscription closes', async () => {
+    const events: AppSseEvent[] = [
+      { type: 'snapshot', jobs: [], revision: 1 },
+      { type: 'job_updated', job: makeJob('j', 'downloading', 2) },
+      { type: 'job_deleted', jobId: 'j' },
+      { type: 'tool_update', update: null },
+    ];
+    const closed = Promise.withResolvers<void>();
+    const server = http.createServer((req, res) => {
+      if (req.url !== '/api/events') {
+        res.writeHead(404).end();
+        return;
+      }
+      res.on('close', () => closed.resolve());
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('event: snapshot\ndata: {\n\nevent: job_updated\ndata: {"type":"job_updated"}\n\n');
+      for (const event of events) res.write('event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n');
+    });
+    servers.push(server);
+    const port = await listenOnFetchSafePort(server);
+    const received: AppSseEvent[] = [];
+    const api = createApiClient('http://127.0.0.1:' + port + '/', { EventSource });
+    const unsubscribe = api.subscribeToEvents((event) => received.push(event));
+    try {
+      await expect.poll(() => received).toEqual(events);
+    } finally {
+      unsubscribe();
     }
-    res.on('close', () => closed.resolve());
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.write('event: snapshot\ndata: {\n\nevent: job_updated\ndata: {"type":"job_updated"}\n\n');
-    for (const event of events) res.write('event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n');
+    await closed.promise;
   });
-  servers.push(server);
-  const port = await listenOnFetchSafePort(server);
-  const received: AppSseEvent[] = [];
-  const api = createApiClient('http://127.0.0.1:' + port + '/', { EventSource });
-  const unsubscribe = api.subscribeToEvents((event) => received.push(event));
-  try {
-    await expect.poll(() => received).toEqual(events);
-  } finally {
-    unsubscribe();
-  }
-  await closed.promise;
 });

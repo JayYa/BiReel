@@ -8,20 +8,131 @@ import type {
 } from '../../shared/types.js';
 import { type BiReelApiClient, errorMessage } from '../api.js';
 import { createRequestGuard } from './requestGuard.js';
-import {
-  EMPTY_FIELDS,
-  EMPTY_TRANSIENT,
-  FIELD_NAMES,
-  INITIAL_SETTINGS_DRAFT_SNAPSHOT,
-  fieldGroup,
-  fieldsFrom,
-  mergeUntouchedFields,
-  selectedCookieSource,
-  settingsPatch,
-  type FieldName,
-  type SettingsDraftFields,
-  type SettingsDraftSnapshot,
-} from './settingsDraftFields.js';
+
+interface SettingsDraftFields {
+  readonly defaultDownloadDir: string;
+  readonly apiKeyInput: string;
+  readonly clearSavedApiKey: boolean;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly ytDlpPath: string;
+  readonly ffmpegPath: string;
+  readonly cookieMode: CookieSource['mode'];
+  readonly cookieBrowser: SupportedBrowser;
+}
+
+type FieldName = keyof SettingsDraftFields;
+
+interface SettingsDraftSnapshot extends SettingsDraftFields {
+  readonly saveError: string | null;
+  readonly pickError: string | null;
+  readonly extensionFolderError: string | null;
+  readonly deepSeekTestResult: DeepSeekTestResponse | null;
+  readonly cookieTestResult: CookiesTestResponse | null;
+  readonly showCookieMigrationNotice: boolean;
+}
+
+const EMPTY_FIELDS: SettingsDraftFields = {
+  defaultDownloadDir: '',
+  apiKeyInput: '',
+  clearSavedApiKey: false,
+  baseUrl: '',
+  model: '',
+  ytDlpPath: '',
+  ffmpegPath: '',
+  cookieMode: 'none',
+  cookieBrowser: 'firefox',
+};
+
+const EMPTY_TRANSIENT = {
+  saveError: null,
+  pickError: null,
+  extensionFolderError: null,
+  deepSeekTestResult: null,
+  cookieTestResult: null,
+  showCookieMigrationNotice: false,
+} as const;
+
+function fieldsFrom(settings: PublicSettings, current: SettingsDraftFields): SettingsDraftFields {
+  const { cookieSource } = settings;
+  return {
+    defaultDownloadDir: settings.defaultDownloadDir,
+    apiKeyInput: '',
+    clearSavedApiKey: false,
+    baseUrl: settings.deepseek.baseUrl,
+    model: settings.deepseek.model,
+    ytDlpPath: settings.binaries.ytDlpPath,
+    ffmpegPath: settings.binaries.ffmpegPath,
+    cookieMode: cookieSource.mode,
+    cookieBrowser: cookieSource.mode === 'browser' ? cookieSource.browser : current.cookieBrowser,
+  };
+}
+
+function selectedCookieSource({ cookieMode, cookieBrowser }: SettingsDraftFields): CookieSource {
+  if (cookieMode === 'browser') return { mode: 'browser', browser: cookieBrowser };
+  if (cookieMode === 'extension') return { mode: 'extension' };
+  return { mode: 'none' };
+}
+
+interface FieldRule {
+  readonly fields: readonly FieldName[];
+  readonly test: 'deepSeek' | 'cookie' | null;
+  readonly write: (patch: SettingsUpdateInput, draft: SettingsDraftFields) => void;
+}
+
+const FIELD_RULES: readonly FieldRule[] = [
+  {
+    fields: ['defaultDownloadDir'],
+    test: null,
+    write(patch, draft) {
+      patch.defaultDownloadDir = draft.defaultDownloadDir.trim();
+    },
+  },
+  {
+    fields: ['cookieMode', 'cookieBrowser'],
+    test: 'cookie',
+    write(patch, draft) {
+      patch.cookieSource = selectedCookieSource(draft);
+    },
+  },
+  {
+    fields: ['ytDlpPath'],
+    test: 'cookie',
+    write(patch, draft) {
+      (patch.binaries ??= {}).ytDlpPath = draft.ytDlpPath.trim();
+    },
+  },
+  {
+    fields: ['ffmpegPath'],
+    test: null,
+    write(patch, draft) {
+      (patch.binaries ??= {}).ffmpegPath = draft.ffmpegPath.trim();
+    },
+  },
+  {
+    fields: ['apiKeyInput', 'clearSavedApiKey'],
+    test: 'deepSeek',
+    write(patch, draft) {
+      const deepseek = (patch.deepseek ??= {});
+      deepseek.apiKey = draft.apiKeyInput;
+      deepseek.clearApiKey = draft.clearSavedApiKey;
+    },
+  },
+  {
+    fields: ['model'],
+    test: 'deepSeek',
+    write(patch, draft) {
+      (patch.deepseek ??= {}).model = draft.model;
+    },
+  },
+  {
+    fields: ['baseUrl'],
+    test: 'deepSeek',
+    write(patch, draft) {
+      (patch.deepseek ??= {}).baseUrl = draft.baseUrl;
+    },
+  },
+];
 
 export type SettingsDraftSaveOutcome =
   | { readonly saved: true }
@@ -58,7 +169,7 @@ export interface SettingsApi {
 
 export const INITIAL_SETTINGS_STATE: SettingsState = {
   settings: null,
-  settingsDraft: INITIAL_SETTINGS_DRAFT_SNAPSHOT,
+  settingsDraft: { ...EMPTY_FIELDS, ...EMPTY_TRANSIENT },
   translationConfigured: true,
 };
 
@@ -71,7 +182,7 @@ export function createSettingsSlice(
 ) {
   let settingsRevision = 0;
   let pendingSave: Promise<PublicSettings> | undefined;
-  const dirty = new Map<FieldName, number>();
+  const dirty = new Map<FieldRule, number>();
   let open = false;
   let session = Symbol();
   let editRevision = 0;
@@ -133,40 +244,42 @@ export function createSettingsSlice(
     if (!isDisposed()) publish({ settingsDraft: prepareDraftUpdate(next) });
   };
 
+  function invalidateTest(test: FieldRule['test']): Partial<SettingsDraftSnapshot> {
+    if (test === 'deepSeek') {
+      deepSeekRequests.invalidate();
+      return { deepSeekTestResult: null };
+    }
+    if (test === 'cookie') {
+      cookieRequests.invalidate();
+      return { cookieTestResult: null };
+    }
+    return {};
+  }
+
   const edit = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
     if (isDisposed() || !open) return;
     editRevision += 1;
-    for (const field of FIELD_NAMES) if (field in changes) dirty.set(fieldGroup(field), editRevision);
-    commitDraft({ ...extra, ...changes, saveError: null });
-  };
-
-  const editDeepSeek = (changes: Partial<SettingsDraftFields>) => {
-    if (isDisposed() || !open) return;
-    deepSeekRequests.invalidate();
-    edit(changes, { deepSeekTestResult: null });
-  };
-
-  const editCookieSource = (changes: Partial<SettingsDraftFields>, extra: Partial<SettingsDraftSnapshot> = {}) => {
-    if (isDisposed() || !open) return;
-    cookieRequests.invalidate();
-    edit(changes, { ...extra, cookieTestResult: null });
+    const next = { ...extra, ...changes, saveError: null };
+    for (const rule of FIELD_RULES) {
+      if (!rule.fields.some((key) => key in changes)) continue;
+      dirty.set(rule, editRevision);
+      Object.assign(next, invalidateTest(rule.test));
+    }
+    commitDraft(next);
   };
 
   const hydrateUntouched = (settings: PublicSettings): SettingsDraftSnapshot => {
-    const { fields, deepSeekChanged, cookieChanged } = mergeUntouchedFields(
-      settings,
-      getSnapshot().settingsDraft,
-      dirty,
-    );
-    if (deepSeekChanged) deepSeekRequests.invalidate();
-    if (cookieChanged) cookieRequests.invalidate();
-    const showNotice = triggerMigrationNotice(settings);
-    return prepareDraftUpdate({
-      ...fields,
-      ...(deepSeekChanged ? { deepSeekTestResult: null } : {}),
-      ...(cookieChanged ? { cookieTestResult: null } : {}),
-      ...(showNotice ? { showCookieMigrationNotice: true } : {}),
-    });
+    const current = getSnapshot().settingsDraft;
+    const next = { ...current, ...fieldsFrom(settings, current) };
+    const preserve = <K extends FieldName>(key: K) => {
+      next[key] = current[key];
+    };
+    for (const rule of FIELD_RULES) {
+      if (dirty.has(rule)) rule.fields.forEach(preserve);
+      else if (rule.fields.some((key) => next[key] !== current[key])) Object.assign(next, invalidateTest(rule.test));
+    }
+    if (triggerMigrationNotice(settings)) next.showCookieMigrationNotice = true;
+    return prepareDraftUpdate(next);
   };
 
   const resetSession = () => {
@@ -213,14 +326,14 @@ export function createSettingsSlice(
       edit({ defaultDownloadDir: value }, { pickError: null });
     },
     setApiKeyInput: (value) =>
-      editDeepSeek(value.trim() ? { apiKeyInput: value, clearSavedApiKey: false } : { apiKeyInput: value }),
-    markSavedApiKeyForRemoval: () => editDeepSeek({ apiKeyInput: '', clearSavedApiKey: true }),
-    setBaseUrl: (value) => editDeepSeek({ baseUrl: value }),
-    setModel: (value) => editDeepSeek({ model: value }),
-    setYtDlpPath: (value) => editCookieSource({ ytDlpPath: value }),
+      edit(value.trim() ? { apiKeyInput: value, clearSavedApiKey: false } : { apiKeyInput: value }),
+    markSavedApiKeyForRemoval: () => edit({ apiKeyInput: '', clearSavedApiKey: true }),
+    setBaseUrl: (value) => edit({ baseUrl: value }),
+    setModel: (value) => edit({ model: value }),
+    setYtDlpPath: (value) => edit({ ytDlpPath: value }),
     setFfmpegPath: (value) => edit({ ffmpegPath: value }),
-    setCookieMode: (mode) => editCookieSource({ cookieMode: mode }, { showCookieMigrationNotice: false }),
-    setCookieBrowser: (browser) => editCookieSource({ cookieBrowser: browser }),
+    setCookieMode: (mode) => edit({ cookieMode: mode }, { showCookieMigrationNotice: false }),
+    setCookieBrowser: (browser) => edit({ cookieBrowser: browser }),
 
     async save() {
       if (isDisposed() || !open) return { saved: false };
@@ -228,7 +341,8 @@ export function createSettingsSlice(
       const sessionAtStart = session;
       const editRevisionAtStart = editRevision;
       const currentDraft = getSnapshot().settingsDraft;
-      const patch = settingsPatch(currentDraft, dirty);
+      const patch: SettingsUpdateInput = {};
+      for (const rule of dirty.keys()) rule.write(patch, currentDraft);
       if (currentDraft.saveError !== null) commitDraft({ saveError: null });
       const isCurrent = () => !isSessionStale(sessionAtStart) && isLatest() && editRevision === editRevisionAtStart;
       try {
@@ -238,8 +352,8 @@ export function createSettingsSlice(
           publish(savedState(settings, open ? hydrateUntouched(settings) : getSnapshot().settingsDraft));
           return { saved: false };
         }
-        for (const [field, editedAt] of dirty) {
-          if (editedAt <= editRevisionAtStart) dirty.delete(field);
+        for (const [rule, editedAt] of dirty) {
+          if (editedAt <= editRevisionAtStart) dirty.delete(rule);
         }
         publish(savedState(settings, hydrateUntouched(settings)));
         return { saved: isCurrent() };

@@ -81,6 +81,50 @@ describe('AppStore Settings Draft', () => {
     expect(await secondSave).toEqual({ saved: false });
   });
 
+  it.each([
+    ['DeepSeek', 'completed'],
+    ['Cookie Source', 'completed'],
+    ['DeepSeek', 'pending'],
+    ['Cookie Source', 'pending'],
+  ])('invalidates only the affected check when Saved Settings refresh %s (%s)', async (group, status) => {
+    const settings = makeSettings();
+    const { api, store } = await loadedStore({ settings });
+    store.settingsDraft.open();
+    const deepSeek = {
+      ok: true,
+      message: 'connected',
+      model: settings.deepseek.model,
+      baseUrl: settings.deepseek.baseUrl,
+      latencyMs: 1,
+    } as const;
+    const cookies = { ok: true, mode: 'none', message: 'accessible', latencyMs: 2 } as const;
+    const checks = Promise.all([store.settingsDraft.testDeepSeek(), store.settingsDraft.testCookies()]);
+    const finishChecks = async () => {
+      api.testDeepSeek.last().resolve(deepSeek);
+      api.testCookies.last().resolve(cookies);
+      await checks;
+    };
+    if (status === 'completed') {
+      await finishChecks();
+      expect(store.getSnapshot().settingsDraft).toMatchObject({
+        deepSeekTestResult: deepSeek,
+        cookieTestResult: cookies,
+      });
+    }
+    const loading = store.loadInitialData();
+    const change =
+      group === 'DeepSeek'
+        ? { deepseek: { ...settings.deepseek, model: 'new-model' } }
+        : { binaries: { ...settings.binaries, ytDlpPath: '/new/yt-dlp' } };
+    resolveInitialLoad(api, { settings: makeSettings(change) });
+    await loading;
+    if (status === 'pending') await finishChecks();
+    expect(store.getSnapshot().settingsDraft).toMatchObject({
+      deepSeekTestResult: group === 'DeepSeek' ? null : deepSeek,
+      cookieTestResult: group === 'Cookie Source' ? null : cookies,
+    });
+    store.dispose();
+  });
   it('drops stale DeepSeek and Cookie Source test results after edits or session close', async () => {
     const { api, store } = await loadedStore();
     store.settingsDraft.open();

@@ -113,12 +113,7 @@ describe('Jobs module', () => {
       tools,
       dataDir,
       hostPlatform,
-      readSettings: async () => ({
-        cookieSource: config.cookieSource,
-        syncedCookiesFile: null,
-        ytDlpPath: '',
-        ffmpegPath: '',
-      }),
+      readCookieSource: async () => ({ mode: 'none' }),
     });
 
     const jobs: Jobs = createJobs({

@@ -9,17 +9,25 @@ import {
   isPublicSettings,
 } from '../../src/shared/payloadGuards.js';
 import { DEFAULT_DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_MODEL } from '../../src/shared/types.js';
-import { createSettings } from '../../src/server/settings/index.js';
+import {
+  resolveCompanionExtensionDir,
+  createSettings,
+  type CookieTestTarget,
+} from '../../src/server/settings/index.js';
 import { createFakeHostPlatform } from '../helpers/fakeHostPlatform.js';
 import { createFakeYtDlp } from '../helpers/fakeYtDlp.js';
 import { failFsCallFor } from '../helpers/fsFailure.js';
 import { parseJson, readJson } from '../helpers/narrow.js';
 import { createTestApp, type TestAppHarness } from '../helpers/testEnv.js';
 
-function createIsolatedSettings(dir: string) {
+function createIsolatedSettings(dir: string, targets: CookieTestTarget[] = []) {
   return createSettings({
     dataDir: dir,
     hostPlatform: createFakeHostPlatform('linux'),
+    testCookies: async (target) => {
+      targets.push(target);
+      return { ok: true, mode: target.cookies.mode, message: 'ok', latencyMs: 0 };
+    },
     testDeepSeek: async () => {
       throw new Error('unexpected testDeepSeek call');
     },
@@ -39,24 +47,40 @@ describe('GET/PUT /api/settings and restart persistence', () => {
   it('resolves a Cookie Source and yt-dlp path from a Settings Draft without changing Saved Settings', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bireel-settings-cookie-'));
     onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
-    const settings = createIsolatedSettings(dir);
+    const targets: CookieTestTarget[] = [];
+    const settings = createIsolatedSettings(dir, targets);
     await settings.update({ cookieSource: { mode: 'none' }, binaries: { ytDlpPath: 'saved', ffmpegPath: 'encoder' } });
-    expect(
-      await settings.resolveCookieTestTarget({
-        cookieSource: { mode: 'browser', browser: 'firefox' },
-        ytDlpPath: ' draft ',
-      }),
-    ).toEqual({ cookieSource: { mode: 'browser', browser: 'firefox' }, ytDlpPath: 'draft', syncedCookiesFile: null });
-    expect(await settings.resolveCookieTestTarget({ ytDlpPath: '  ' })).toEqual({
-      cookieSource: { mode: 'none' },
-      ytDlpPath: 'saved',
-      syncedCookiesFile: null,
+    await settings.testCookies({ cookieSource: { mode: 'browser', browser: 'firefox' }, ytDlpPath: ' draft ' });
+    await settings.testCookies({ ytDlpPath: '  ' });
+    await settings.testCookies({ cookieSource: { mode: 'extension' }, cookiesFile: '/untrusted' });
+    expect(targets).toEqual([
+      { cookies: { mode: 'browser', browser: 'firefox' }, ytDlpPath: 'draft' },
+      { cookies: { mode: 'none' } },
+      { cookies: { mode: 'extension', cookiesFile: null } },
+    ]);
+    expect(await settings.readCookieSource()).toEqual({ mode: 'none' });
+    expect((await settings.getConfig()).binaries).toEqual({ ytDlpPath: 'saved', ffmpegPath: 'encoder' });
+  });
+
+  it('locates the bundled Companion Extension and distinguishes an empty sync from a missing sync', async () => {
+    expect(resolveCompanionExtensionDir()).toBe(path.resolve(import.meta.dirname, '../../extension'));
+    const app = await createTestApp({ freshInstall: true, fakeYtDlp: createFakeYtDlp() });
+    harnesses.push(app);
+    const settings = app.app.settings;
+    expect(await settings.readCookieSource()).toEqual({ mode: 'extension', cookiesFile: null });
+    const push = (origin: string) =>
+      fetch(app.baseUrl + '/api/extension/cookies', {
+        method: 'POST',
+        headers: { origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookies: [] }),
+      });
+    expect((await push('chrome-extension://untrusted')).status).toBe(403);
+    expect((await push('chrome-extension://ighlflclkcpokiapafflhbhplbljbghk')).status).toBe(200);
+    expect(await settings.readCookieSource()).toEqual({
+      mode: 'extension',
+      cookiesFile: path.join(app.dataDir, 'synced-cookies.txt'),
     });
-    expect(await settings.readYtDlpSettings()).toMatchObject({
-      cookieSource: { mode: 'none' },
-      ytDlpPath: 'saved',
-      ffmpegPath: 'encoder',
-    });
+    expect(await settings.testCookies({})).toMatchObject({ ok: true, mode: 'extension' });
   });
 
   it('checks the draft Cookie Source and yt-dlp path through POST /api/settings/cookies/test', async () => {

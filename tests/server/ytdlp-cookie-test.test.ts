@@ -40,11 +40,10 @@ describe('yt-dlp module testCookies', () => {
 
   it('uses the passed Cookie Source and yt-dlp path without reading saved settings', async () => {
     const h = await harness();
-    const syncedCookiesFile = await h.syncCookies();
+    const cookiesFile = await h.syncCookies();
 
     const result = await h.ytDlp.testCookies({
-      cookieSource: { mode: 'extension' },
-      syncedCookiesFile,
+      cookies: { mode: 'extension', cookiesFile: cookiesFile },
       ytDlpPath: '/opt/draft/yt-dlp',
     });
 
@@ -54,7 +53,7 @@ describe('yt-dlp module testCookies', () => {
     expect(h.fake.calls[0]).toMatchObject({
       action: 'cookieTest',
       command: '/opt/draft/yt-dlp',
-      cookies: { kind: 'file', path: syncedCookiesFile },
+      cookies: { kind: 'file', path: cookiesFile },
       jsRuntime: 'node:/usr/local/bin/node',
       url: COOKIE_TEST_URL,
     });

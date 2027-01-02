@@ -1,14 +1,13 @@
 import crypto from 'node:crypto';
-import type { ChildProcess } from 'node:child_process';
 import {
   MANAGED_BINARY_NAMES,
   type ManagedBinaryName,
   type ToolUpdateSnapshot,
   type ToolCheck,
 } from '../../shared/types.js';
-import { isoNow, type ClockTimer } from '../clock.js';
+import { isoNow } from '../clock.js';
 import { CodedError } from '../codedError.js';
-import { terminateTree, type HostPlatform } from '../hostPlatform.js';
+import { runStreamed, type HostPlatform } from '../hostPlatform.js';
 import type { ToolExecutionGate } from '../toolExecutionGate.js';
 import type { ToolInstallPlan } from './installSource.js';
 
@@ -51,22 +50,13 @@ function isManagedBinaryName(value: unknown): value is ManagedBinaryName {
   return typeof value === 'string' && MANAGED_BINARY_NAMES.some((name) => name === value);
 }
 
-function appendBounded(current: string, chunk: string): string {
-  const combined = current + chunk;
-  return combined.length > MAX_OUTPUT_CHARS ? combined.slice(combined.length - MAX_OUTPUT_CHARS) : combined;
-}
-
 export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
   const { hostPlatform, toolGate, probe } = deps;
   const { clock } = hostPlatform;
   const listeners = new Set<(update: ToolUpdateSnapshot | null) => void>();
   let current: ToolUpdateSnapshot | null = null;
   let stopped = false;
-  let activeChild: ChildProcess | null = null;
-  let activeDone: Promise<ToolUpdateSnapshot> | null = null;
-  let activeTimer: ClockTimer | null = null;
-  let cancelRequested = false;
-  let timedOut = false;
+  let active: { controller: AbortController; done: Promise<ToolUpdateSnapshot> } | null = null;
 
   const cloneCurrent = (): ToolUpdateSnapshot | null => (current ? structuredClone(current) : null);
 
@@ -115,89 +105,63 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
           finishedAt: null,
         };
 
-        cancelRequested = false;
-        timedOut = false;
-        const child = hostPlatform.commands.spawn(plan.exec.command, [...plan.exec.args], {
-          windowsHide: true,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
+        const controller = new AbortController();
         current = snapshot;
-        activeChild = child;
-
-        activeTimer = clock.setTimeout(() => {
-          timedOut = true;
-          terminateTree(hostPlatform, child);
-        }, UPDATE_TIMEOUT_MS);
-
-        const done = Promise.withResolvers<ToolUpdateSnapshot>();
-        activeDone = done.promise;
-
-        let processError: string | null = null;
-        const settle = (status: ToolUpdateSnapshot['status'], errorMessage: string | null) => {
+        const done = runStreamed(hostPlatform, plan.exec.command, plan.exec.args, {
+          signal: controller.signal,
+          timeoutMs: UPDATE_TIMEOUT_MS,
+          maxOutputChars: MAX_OUTPUT_CHARS,
+          onChunk(_text, _stream, output) {
+            snapshot.output = output;
+            emit();
+          },
+        }).then((result) => {
+          active = null;
           permit.release();
-          activeTimer?.cancel();
-          activeTimer = null;
-          activeChild = null;
-          activeDone = null;
-          snapshot.status = status;
-          snapshot.errorMessage = errorMessage;
           snapshot.finishedAt = isoNow(clock);
-          emit();
-          done.resolve(structuredClone(snapshot));
-        };
-
-        const onChunk = (chunk: Buffer | string) => {
-          const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-          if (!text) return;
-          snapshot.output = appendBounded(snapshot.output, text);
-          emit();
-        };
-        child.stdout?.on('data', onChunk);
-        child.stderr?.on('data', onChunk);
-
-        child.once('error', (err) => {
-          const message = Error.isError(err) ? err.message : String(err);
-          snapshot.output = appendBounded(snapshot.output, `${snapshot.output ? '\n' : ''}${message}`);
-          processError = `无法启动更新命令：${message}`;
-        });
-
-        child.once('close', (code) => {
-          if (processError !== null) {
-            settle('failed', processError);
-          } else if (cancelRequested) {
-            settle('cancelled', '已取消工具更新。');
-          } else if (timedOut) {
-            settle('failed', '工具更新超时，请尝试在终端手动运行更新命令。');
-          } else if (code === 0) {
-            settle('succeeded', null);
-          } else {
-            settle('failed', `更新命令执行失败（退出码 ${code ?? '未知'}），请查看输出或在终端手动运行。`);
+          snapshot.status = 'failed';
+          switch (result.kind) {
+            case 'spawn_error': {
+              const message = result.error.message;
+              snapshot.output = [result.output, message].filter(Boolean).join('\n').slice(-MAX_OUTPUT_CHARS);
+              snapshot.errorMessage = '无法启动更新命令：' + message;
+              break;
+            }
+            case 'cancelled':
+              snapshot.status = 'cancelled';
+              snapshot.errorMessage = '已取消工具更新。';
+              break;
+            case 'timed_out':
+              snapshot.errorMessage = '工具更新超时，请尝试在终端手动运行更新命令。';
+              break;
+            case 'exited':
+              if (result.exitCode === 0) snapshot.status = 'succeeded';
+              else
+                snapshot.errorMessage = `更新命令执行失败（退出码 ${result.exitCode ?? '未知'}），请查看输出或在终端手动运行。`;
           }
+          emit();
+          return structuredClone(snapshot);
         });
-
+        active = { controller, done };
         emit();
         return structuredClone(snapshot);
       } catch (error) {
-        if (!activeChild) permit.release();
+        if (!active) permit.release();
         throw error;
       }
     },
 
     async cancel() {
-      if (!activeChild || !activeDone || current?.status !== 'running') {
-        throw new ToolUpdateNotRunningError();
-      }
-      cancelRequested = true;
-      terminateTree(hostPlatform, activeChild);
-      return activeDone;
+      if (!active) throw new ToolUpdateNotRunningError();
+      active.controller.abort();
+      return active.done;
     },
 
     async shutdown() {
       stopped = true;
-      if (activeChild && activeDone) {
-        cancelRequested = true;
-        terminateTree(hostPlatform, activeChild);
-        await activeDone;
+      if (active) {
+        active.controller.abort();
+        await active.done;
       }
       listeners.clear();
     },

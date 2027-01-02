@@ -1,9 +1,8 @@
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import type { JobExportProgress } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
 import { resolveManagedBinary } from '../environmentCheck/index.js';
-import { terminateTree, type HostPlatform } from '../hostPlatform.js';
+import { runStreamed, type HostPlatform } from '../hostPlatform.js';
 
 async function probe(host: HostPlatform, binary: string, input: string, signal: AbortSignal) {
   let info: string;
@@ -112,43 +111,32 @@ export async function exportVideo({
     outputPath,
   ];
   signal.throwIfAborted();
-  await new Promise<void>((resolve, reject) => {
-    const child = host.commands.spawn(binary, args, {
-      cwd: videoFolder,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const stop = () => terminateTree(host, child);
-    signal.addEventListener('abort', stop, { once: true });
-    let errors = '';
-    child.stderr?.on('data', (chunk: Buffer) => {
-      errors = (errors + chunk.toString()).slice(-2048);
-    });
-    let elapsed = 0,
-      speed = 0,
-      last = -Infinity;
-    if (child.stdout)
-      createInterface({ input: child.stdout }).on('line', (line) => {
-        const [key, value] = line.split('=');
-        if ((key === 'out_time_us' || key === 'out_time_ms') && value && Number.isFinite(Number(value)))
-          elapsed = Math.max(0, Number(value) / 1e6);
-        if (key === 'speed') speed = Number.parseFloat(value ?? '');
-        if (key !== 'progress' || host.clock.now() - last < 250) return;
-        last = host.clock.now();
-        report({
-          percent: duration ? Math.min(100, (elapsed * 100) / duration) : null,
-          speedText: speed > 0 ? String(speed) + 'x' : null,
-          etaText: duration && speed > 0 ? eta(Math.max(0, duration - elapsed) / speed) : null,
-        });
+  let elapsed = 0,
+    speed = 0,
+    last = -Infinity;
+  const result = await runStreamed(host, binary, args, {
+    cwd: videoFolder,
+    signal,
+    maxOutputChars: 2048,
+    onLine(line, stream) {
+      if (stream !== 'stdout') return;
+      const [key, value] = line.split('=');
+      if ((key === 'out_time_us' || key === 'out_time_ms') && value && Number.isFinite(Number(value)))
+        elapsed = Math.max(0, Number(value) / 1e6);
+      if (key === 'speed') speed = Number.parseFloat(value ?? '');
+      if (key !== 'progress' || host.clock.now() - last < 250) return;
+      last = host.clock.now();
+      report({
+        percent: duration ? Math.min(100, (elapsed * 100) / duration) : null,
+        speedText: speed > 0 ? String(speed) + 'x' : null,
+        etaText: duration && speed > 0 ? eta(Math.max(0, duration - elapsed) / speed) : null,
       });
-    child.once('error', (err) => {
-      signal.removeEventListener('abort', stop);
-      reject(err);
-    });
-    child.once('close', (code) => {
-      signal.removeEventListener('abort', stop);
-      if (code === 0) resolve();
-      else reject(Error(errors.trim() || 'ffmpeg 退出码 ' + String(code)));
-    });
+    },
   });
+  if (result.kind === 'spawn_error') throw result.error;
+  signal.throwIfAborted();
+  if (result.kind !== 'exited' || result.exitCode !== 0)
+    throw Error(
+      result.stderr.trim() || 'ffmpeg 退出码 ' + String(result.kind === 'exited' ? result.exitCode : result.kind),
+    );
 }

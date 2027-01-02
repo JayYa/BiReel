@@ -240,22 +240,22 @@ class FileSettings implements Settings {
     return this.syncedCookies.receivePush(origin, body);
   }
 
-  private async resolveCookies(source: CookieSource): Promise<ResolvedCookieSource> {
+  private async resolveCookieSource(source: CookieSource): Promise<ResolvedCookieSource> {
     if (source.mode === 'extension') return { mode: 'extension', cookiesFile: await this.syncedCookies.fileIfSynced() };
     if (source.mode === 'browser') return { mode: 'browser', browser: source.browser };
     return { mode: 'none' };
   }
 
   async readCookieSource(): Promise<ResolvedCookieSource> {
-    return this.resolveCookies((await this.ensureLoaded()).cookieSource);
+    return this.resolveCookieSource((await this.ensureLoaded()).cookieSource);
   }
 
   async testCookies(input: unknown): Promise<CookiesTestResponse> {
     const raw = recordOf(input);
     const draftSource = raw.cookieSource !== undefined ? validateCookieSourceInput(raw.cookieSource) : undefined;
     const draftPath = typeof raw.ytDlpPath === 'string' ? raw.ytDlpPath.trim() : '';
-    const cookies = draftSource ? await this.resolveCookies(draftSource) : await this.readCookieSource();
-    return this.checkCookies({ cookies, ...(draftPath ? { ytDlpPath: draftPath } : {}) });
+    const cookieSource = draftSource ? await this.resolveCookieSource(draftSource) : await this.readCookieSource();
+    return this.checkCookies({ cookies: cookieSource, ...(draftPath ? { ytDlpPath: draftPath } : {}) });
   }
 
   async testDeepSeek(input: unknown): Promise<DeepSeekTestResponse> {

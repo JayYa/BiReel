@@ -14,10 +14,10 @@ export interface YtDlpModuleHarness {
   fake: FakeYtDlp;
   dataDir: string;
   hostPlatform: HostPlatform;
-  settingsReadCount: number;
+  cookieSourceReadCount: number;
   useCookieSource(cookieSource: ResolvedCookieSource): void;
   useBinaries(binaries: { ytDlpPath?: string; ffmpegPath?: string }): void;
-  syncCookies(): Promise<string>;
+  writeSyncedCookiesFile(): Promise<string>;
   cleanup(): Promise<void>;
 }
 
@@ -31,7 +31,7 @@ export async function createYtDlpModuleHarness(
   const hostPlatform: HostPlatform = { ...base, commands: fake.wrap(base.commands) };
   let cookies: ResolvedCookieSource = { mode: 'none' };
   const settings = { ytDlpPath: '', ffmpegPath: '' };
-  let settingsReadCount = 0;
+  let cookieSourceReadCount = 0;
 
   return {
     ytDlp: createYtDlp({
@@ -39,15 +39,15 @@ export async function createYtDlpModuleHarness(
       dataDir,
       hostPlatform,
       readCookieSource: async () => {
-        settingsReadCount += 1;
+        cookieSourceReadCount += 1;
         return structuredClone(cookies);
       },
     }),
     fake,
     dataDir,
     hostPlatform,
-    get settingsReadCount() {
-      return settingsReadCount;
+    get cookieSourceReadCount() {
+      return cookieSourceReadCount;
     },
     useCookieSource(cookieSource) {
       cookies = structuredClone(cookieSource);
@@ -56,7 +56,7 @@ export async function createYtDlpModuleHarness(
       if (binaries.ytDlpPath !== undefined) settings.ytDlpPath = binaries.ytDlpPath;
       if (binaries.ffmpegPath !== undefined) settings.ffmpegPath = binaries.ffmpegPath;
     },
-    async syncCookies() {
+    async writeSyncedCookiesFile() {
       const filePath = path.join(dataDir, 'synced-cookies.txt');
       await fs.writeFile(
         filePath,

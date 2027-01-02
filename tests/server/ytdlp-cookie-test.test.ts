@@ -26,7 +26,7 @@ describe('yt-dlp module testCookies', () => {
 
     expect(result).toMatchObject({ ok: true, mode: 'browser' });
     expect(result.ok && result.message).toContain('Firefox');
-    expect(h.settingsReadCount).toBe(1);
+    expect(h.cookieSourceReadCount).toBe(1);
     expect(h.fake.calls).toEqual([
       expect.objectContaining({
         action: 'cookieTest',
@@ -38,9 +38,9 @@ describe('yt-dlp module testCookies', () => {
     ]);
   });
 
-  it('uses the passed Cookie Source and yt-dlp path without reading saved settings', async () => {
+  it('uses the passed Cookie Source and yt-dlp path without reading the saved Cookie Source', async () => {
     const h = await harness();
-    const cookiesFile = await h.syncCookies();
+    const cookiesFile = await h.writeSyncedCookiesFile();
 
     const result = await h.ytDlp.testCookies({
       cookies: { mode: 'extension', cookiesFile: cookiesFile },
@@ -48,7 +48,7 @@ describe('yt-dlp module testCookies', () => {
     });
 
     expect(result).toMatchObject({ ok: true, mode: 'extension' });
-    expect(h.settingsReadCount).toBe(0);
+    expect(h.cookieSourceReadCount).toBe(0);
     expect(h.fake.calls).toHaveLength(1);
     expect(h.fake.calls[0]).toMatchObject({
       action: 'cookieTest',

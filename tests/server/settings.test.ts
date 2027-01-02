@@ -62,12 +62,23 @@ describe('GET/PUT /api/settings and restart persistence', () => {
     expect((await settings.getConfig()).binaries).toEqual({ ytDlpPath: 'saved', ffmpegPath: 'encoder' });
   });
 
-  it('locates the bundled Companion Extension and distinguishes an empty sync from a missing sync', async () => {
+  it('locates the bundled Companion Extension', () => {
     expect(resolveCompanionExtensionDir()).toBe(path.resolve(import.meta.dirname, '../../extension'));
-    const app = await createTestApp({ freshInstall: true, fakeYtDlp: createFakeYtDlp() });
+  });
+  it('distinguishes an empty Companion Extension sync from a missing sync over HTTP', async () => {
+    const fakeYtDlp = createFakeYtDlp();
+    const app = await createTestApp({ freshInstall: true, fakeYtDlp });
     harnesses.push(app);
-    const settings = app.app.settings;
-    expect(await settings.readCookieSource()).toEqual({ mode: 'extension', cookiesFile: null });
+    const check = async () =>
+      readJson(
+        await fetch(app.baseUrl + '/api/settings/cookies/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        }),
+        isCookiesTestResponse,
+      );
+    expect(await check()).toMatchObject({ ok: false, mode: 'extension', failure: { kind: 'synced_cookies_missing' } });
     const push = (origin: string) =>
       fetch(app.baseUrl + '/api/extension/cookies', {
         method: 'POST',
@@ -76,11 +87,11 @@ describe('GET/PUT /api/settings and restart persistence', () => {
       });
     expect((await push('chrome-extension://untrusted')).status).toBe(403);
     expect((await push('chrome-extension://ighlflclkcpokiapafflhbhplbljbghk')).status).toBe(200);
-    expect(await settings.readCookieSource()).toEqual({
-      mode: 'extension',
-      cookiesFile: path.join(app.dataDir, 'synced-cookies.txt'),
+    expect(await check()).toMatchObject({ ok: true, mode: 'extension' });
+    expect(fakeYtDlp.calls.find((call) => call.action === 'cookieTest')?.cookies).toMatchObject({
+      kind: 'file',
+      path: path.join(app.dataDir, 'synced-cookies.txt'),
     });
-    expect(await settings.testCookies({})).toMatchObject({ ok: true, mode: 'extension' });
   });
 
   it('checks the draft Cookie Source and yt-dlp path through POST /api/settings/cookies/test', async () => {

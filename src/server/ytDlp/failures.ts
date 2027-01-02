@@ -1,13 +1,21 @@
 import { getBrowserLabel, type CookieSource, type YtDlpFailure, type YtDlpFailureKind } from '../../shared/types.js';
 
-function loginHint(source: CookieSource): string {
+function cookieFailureContext(source: CookieSource): Pick<FailureContext, 'loginHint' | 'browserLabel'> {
   switch (source.mode) {
-    case 'browser':
-      return `请确认 ${getBrowserLabel(source.browser)} 已登录 YouTube，或在「设置」页改用「扩展同步」。`;
+    case 'browser': {
+      const browserLabel = getBrowserLabel(source.browser);
+      return { browserLabel, loginHint: `请确认 ${browserLabel} 已登录 YouTube，或在「设置」页改用「扩展同步」。` };
+    }
     case 'extension':
-      return '请在浏览器中重新登录 YouTube，再在配套扩展弹窗中点击「立即同步」后重试。';
+      return {
+        browserLabel: undefined,
+        loginHint: '请在浏览器中重新登录 YouTube，再在配套扩展弹窗中点击「立即同步」后重试。',
+      };
     case 'none':
-      return '请前往「设置」页将「YouTube 登录来源（Cookie）」设为「扩展同步」并完成同步后重试。';
+      return {
+        browserLabel: undefined,
+        loginHint: '请前往「设置」页将「YouTube 登录来源（Cookie）」设为「扩展同步」并完成同步后重试。',
+      };
   }
 }
 
@@ -25,7 +33,7 @@ export type YtDlpScenario = keyof typeof SCENARIOS;
 
 interface FailureContext {
   scenario: YtDlpScenario;
-  cookieSource: CookieSource;
+  loginHint: string;
   browserLabel: string | undefined;
   errorCode: unknown;
   output: string;
@@ -156,7 +164,7 @@ const RULES: readonly FailureRule[] = [
       (ctx.scenario === 'cookieTest' && anyMatch(COOKIE_TEST_AUTH_PATTERNS, ctx.output)),
     describe: (ctx) => ({
       message: `YouTube 触发了登录或人机验证，${SCENARIOS[ctx.scenario].consequence}。`,
-      hint: loginHint(ctx.cookieSource),
+      hint: ctx.loginHint,
     }),
   },
   {
@@ -233,8 +241,7 @@ export function classifyFailure(
     'error' in failed ? processOutput(failed.error) : { errorCode: undefined, output: failed.exitOutput };
   const ctx: FailureContext = {
     scenario,
-    cookieSource,
-    browserLabel: cookieSource.mode === 'browser' ? getBrowserLabel(cookieSource.browser) : undefined,
+    ...cookieFailureContext(cookieSource),
     errorCode,
     output,
   };

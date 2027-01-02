@@ -6,7 +6,7 @@ import type {
   SubtitleTrack,
   YtDlpFailure,
 } from '../../shared/types.js';
-import { resolveFfmpegLocation, resolveManagedBinary } from '../environmentCheck/index.js';
+import type { ManagedTools } from '../tools/index.js';
 import { runStreamed, type HostPlatform } from '../hostPlatform.js';
 import type { CookieTestTarget, YtDlpSettings } from '../settings/index.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
@@ -35,6 +35,7 @@ export class YtDlpError extends Error {
 export interface YtDlpDeps {
   dataDir: string;
   hostPlatform: HostPlatform;
+  tools: Pick<ManagedTools, 'resolveYtDlp' | 'resolveFfmpegLocation'>;
   readSettings: () => Promise<YtDlpSettings>;
 }
 
@@ -180,7 +181,7 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 }
 
 export function createYtDlp(deps: YtDlpDeps): YtDlp {
-  const { dataDir, hostPlatform: host, readSettings } = deps;
+  const { dataDir, hostPlatform: host, tools, readSettings } = deps;
   const snapshots = createInspectionSnapshots({ dataDir, clock: host.clock });
 
   async function cookieArgsOrFail(
@@ -215,8 +216,8 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       const { signal } = options;
       throwIfAborted(signal);
       const url = normalizeYouTubeUrl(rawUrl);
-      const { cookieSource, syncedCookiesFile, ytDlpPath } = await readSettings();
-      const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
+      const { cookieSource, syncedCookiesFile } = await readSettings();
+      const binary = await tools.resolveYtDlp();
       const argv = inspectArgv({
         url: url.canonicalUrl,
         nodeExecutable: host.nodeExecutable,
@@ -244,14 +245,14 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
 
     async download(request, { signal, onProgress }) {
       throwIfAborted(signal);
-      const { cookieSource, syncedCookiesFile, ytDlpPath, ffmpegPath } = await readSettings();
-      const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
+      const { cookieSource, syncedCookiesFile } = await readSettings();
+      const binary = await tools.resolveYtDlp();
       const baseArgs = {
         qualityHeight: request.qualityHeight,
         subtitleTrack: request.subtitleTrack,
         outputTemplate: path.join(request.outputDir, `${request.baseFileName}.%(ext)s`),
         nodeExecutable: host.nodeExecutable,
-        ffmpegLocation: await resolveFfmpegLocation(host, ffmpegPath),
+        ffmpegLocation: await tools.resolveFfmpegLocation(),
         cookieArgs: await cookieArgsOrFail('download', cookieSource, syncedCookiesFile, binary, signal),
       };
       const onLine = (line: string) => {
@@ -305,7 +306,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
     async testCookies(target) {
       const { cookieSource, syncedCookiesFile, ytDlpPath } = target ?? (await readSettings());
       const { mode } = cookieSource;
-      const binary = await resolveManagedBinary(host, 'yt-dlp', ytDlpPath);
+      const binary = await tools.resolveYtDlp(ytDlpPath);
 
       let args: string[];
       try {

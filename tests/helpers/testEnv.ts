@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp, type BiReelApp } from '../../src/server/app.js';
-import type { FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
+import type { FetchLatestYtDlpRelease } from '../../src/server/tools/index.js';
 import type { DesktopShell } from '../../src/server/desktopShell/index.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import { isToolUpdateSseEvent } from '../../src/shared/payloadGuards.js';

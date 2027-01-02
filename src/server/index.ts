@@ -61,7 +61,7 @@ async function startBiReelServer() {
 
   const app = createApp({ hostPlatform, staticDir: resolveDefaultStaticDir() });
   const bound = await startWithPortFallback(app, parsePort(env.PORT), '127.0.0.1', !env.PORT);
-  const environmentCheck = await app.environmentCheck.run({ refreshLatestRelease: false });
+  const environmentCheck = await app.tools.checkEnvironment({ refreshLatestRelease: false });
 
   if (!noOpen) {
     try {

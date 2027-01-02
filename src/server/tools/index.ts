@@ -10,22 +10,34 @@ import type {
 } from '../../shared/types.js';
 import type { HostPlatform } from '../hostPlatform.js';
 import { isTranslationConfigured } from '../settings/index.js';
-import { hasAssFilter, probeFfmpeg, probeYtDlp, type BinaryVersionResult } from './binaryLookup.js';
+import {
+  resolveManagedBinary,
+  resolveFfmpegLocation,
+  hasAssFilter,
+  probeFfmpeg,
+  probeYtDlp,
+  type BinaryVersionResult,
+} from './binaryLookup.js';
 import { detectToolInstallPlan, type ToolInstallPlan } from './installSource.js';
 
-export { hasAssFilter, probeFfmpeg, resolveManagedBinary, resolveFfmpegLocation } from './binaryLookup.js';
-import type { ToolExecutionGate } from '../toolExecutionGate.js';
+import { ToolAccess } from './access.js';
+export { ToolUpdateInProgressError } from './access.js';
 import { createToolUpdater, type ToolUpdater } from './toolUpdater.js';
 
 export type FetchLatestYtDlpRelease = () => Promise<string | null>;
 
-export interface EnvironmentCheck {
+export interface ManagedTools {
   updates: ToolUpdater;
-  run(options: { refreshLatestRelease: boolean }): Promise<EnvironmentCheckResult>;
+  resolveYtDlp(customPathOverride?: string): Promise<string>;
+  resolveFfmpeg(): Promise<string>;
+  resolveFfmpegLocation(): Promise<string | undefined>;
+  checkExportFfmpeg(needsAssFilter: boolean): Promise<{ ffmpegAvailable: boolean; assFilter: boolean }>;
+  withToolStageAccess: ToolAccess['withToolStageAccess'];
+  checkEnvironment(options: { refreshLatestRelease: boolean }): Promise<EnvironmentCheckResult>;
 }
 
-export interface EnvironmentCheckDeps {
-  toolGate: ToolExecutionGate;
+export interface ManagedToolsDeps {
+  hasActiveToolStage?: () => Promise<boolean>;
   readConfig: () => Promise<AppConfig>;
   hostPlatform: HostPlatform;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
@@ -123,7 +135,7 @@ export async function fetchLatestYtDlpRelease(
   }
 }
 
-export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentCheck {
+export function createManagedTools(deps: ManagedToolsDeps): ManagedTools {
   const { readConfig, hostPlatform } = deps;
   const fetchLatest = deps.fetchLatestYtDlpRelease ?? (() => fetchLatestYtDlpRelease());
   let cached: { version: string | null; fetchedAt: number } | null = null;
@@ -175,13 +187,36 @@ export function createEnvironmentCheck(deps: EnvironmentCheckDeps): EnvironmentC
     const latestDate = ytDlpReleaseDateOf(latest);
     return latestDate !== null && localDate < latestDate;
   }
+  const access = new ToolAccess(deps.hasActiveToolStage);
   return {
+    withToolStageAccess: (work) => access.withToolStageAccess(work),
+
+    async resolveYtDlp(customPathOverride) {
+      return resolveManagedBinary(
+        hostPlatform,
+        'yt-dlp',
+        customPathOverride?.trim() || (await readConfig()).binaries.ytDlpPath,
+      );
+    },
+    async resolveFfmpeg() {
+      return resolveManagedBinary(hostPlatform, 'ffmpeg', (await readConfig()).binaries.ffmpegPath);
+    },
+    async resolveFfmpegLocation() {
+      return resolveFfmpegLocation(hostPlatform, (await readConfig()).binaries.ffmpegPath);
+    },
+    async checkExportFfmpeg(needsAssFilter) {
+      const ffmpeg = await probeFfmpeg(hostPlatform, (await readConfig()).binaries.ffmpegPath);
+      return {
+        ffmpegAvailable: ffmpeg.available,
+        assFilter: ffmpeg.available && needsAssFilter && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath)),
+      };
+    },
     updates: createToolUpdater({
       hostPlatform,
-      toolGate: deps.toolGate,
+      access,
       probe: async (tool) => probeTool(await readConfig(), tool, false),
     }),
-    async run({ refreshLatestRelease }) {
+    async checkEnvironment({ refreshLatestRelease }) {
       const config = await readConfig();
       const [{ check: ytDlp }, { check: ffmpeg }] = await Promise.all([
         probeTool(config, 'yt-dlp', refreshLatestRelease),

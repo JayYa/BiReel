@@ -8,7 +8,7 @@ import {
 import { isoNow } from '../clock.js';
 import { CodedError } from '../codedError.js';
 import { runStreamed, type HostPlatform } from '../hostPlatform.js';
-import type { ToolExecutionGate } from '../toolExecutionGate.js';
+import type { ToolAccess } from './access.js';
 import type { ToolInstallPlan } from './installSource.js';
 
 const UPDATE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -34,7 +34,7 @@ export class ToolUpdateNotRunningError extends CodedError<'TOOL_UPDATE_NOT_RUNNI
 
 export interface ToolUpdaterDeps {
   hostPlatform: HostPlatform;
-  toolGate: ToolExecutionGate;
+  access: ToolAccess;
   probe: (tool: ManagedBinaryName) => Promise<{ check: ToolCheck; plan: ToolInstallPlan | null }>;
 }
 
@@ -51,7 +51,7 @@ function isManagedBinaryName(value: unknown): value is ManagedBinaryName {
 }
 
 export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
-  const { hostPlatform, toolGate, probe } = deps;
+  const { hostPlatform, access, probe } = deps;
   const { clock } = hostPlatform;
   const listeners = new Set<(update: ToolUpdateSnapshot | null) => void>();
   let current: ToolUpdateSnapshot | null = null;
@@ -73,7 +73,7 @@ export function createToolUpdater(deps: ToolUpdaterDeps): ToolUpdater {
       if (!isManagedBinaryName(rawTool)) {
         throw new ToolUpdateNotSupportedError('请选择要更新的工具（yt-dlp 或 ffmpeg）。');
       }
-      const permit = await toolGate.tryUpdate();
+      const permit = await access.tryUpdate();
       if (permit.kind === 'update') throw new ToolUpdateBusyError('已有工具更新正在运行，请等待完成后再试。');
       if (permit.kind === 'stage')
         throw new ToolUpdateBusyError('当前有解析、下载或导出任务正在运行，请等待完成后再更新工具。');

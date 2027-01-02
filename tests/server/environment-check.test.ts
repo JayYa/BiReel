@@ -5,9 +5,9 @@ import { binaryNotFound, ffmpegReporting } from '../helpers/fakeManagedBinaries.
 
 describe('Environment Check', () => {
   it('is ready when both tools are usable and current and DeepSeek is configured', async () => {
-    const { environmentCheck } = environmentCheckWith();
+    const { tools } = environmentCheckWith();
 
-    const result = await environmentCheck.run(cached);
+    const result = await tools.checkEnvironment(cached);
 
     expect(result).toMatchObject({
       status: 'ready',
@@ -32,8 +32,8 @@ describe('Environment Check', () => {
   it.each([async () => ' ... subtitles V->V Render subtitles using libass', binaryNotFound])(
     'keeps tools ready without the ass filter',
     async (filters) => {
-      const { environmentCheck } = environmentCheckWith({ binaries: { filters } });
-      expect(await environmentCheck.run(cached)).toMatchObject({
+      const { tools } = environmentCheckWith({ binaries: { filters } });
+      expect(await tools.checkEnvironment(cached)).toMatchObject({
         status: 'ready',
         ffmpeg: { available: true, assFilter: false },
       });
@@ -42,11 +42,11 @@ describe('Environment Check', () => {
 
   describe('status priority', () => {
     it('is translation_unconfigured when the tools are usable but no DeepSeek API Key is saved', async () => {
-      const { environmentCheck } = environmentCheckWith({
+      const { tools } = environmentCheckWith({
         config: stubConfig({ apiKey: '' }),
       });
 
-      const result = await environmentCheck.run(cached);
+      const result = await tools.checkEnvironment(cached);
 
       expect(result.status).toBe('translation_unconfigured');
       expect(result.deepseek).toEqual({
@@ -56,34 +56,34 @@ describe('Environment Check', () => {
     });
 
     it('ranks tools_outdated above translation_unconfigured', async () => {
-      const { environmentCheck } = environmentCheckWith({
+      const { tools } = environmentCheckWith({
         config: stubConfig({ apiKey: '' }),
         binaries: { ffmpeg: ffmpegReporting('4.4.2') },
       });
 
-      const result = await environmentCheck.run(cached);
+      const result = await tools.checkEnvironment(cached);
 
       expect(result.status).toBe('tools_outdated');
       expect(result.deepseek.configured).toBe(false);
     });
 
     it('stays tools_missing when ffmpeg is outdated but yt-dlp is missing', async () => {
-      const { environmentCheck } = environmentCheckWith({
+      const { tools } = environmentCheckWith({
         binaries: { ffmpeg: ffmpegReporting('4.4.2'), ytDlp: binaryNotFound },
       });
 
-      const result = await environmentCheck.run(cached);
+      const result = await tools.checkEnvironment(cached);
 
       expect(result.status).toBe('tools_missing');
       expect(result.ffmpeg.outdated).toBe(true);
     });
 
     it('is tools_missing when a tool is unavailable even with DeepSeek configured', async () => {
-      const { environmentCheck } = environmentCheckWith({
+      const { tools } = environmentCheckWith({
         binaries: { ffmpeg: binaryNotFound },
       });
 
-      const result = await environmentCheck.run(cached);
+      const result = await tools.checkEnvironment(cached);
 
       expect(result.status).toBe('tools_missing');
       expect(result.deepseek.configured).toBe(true);
@@ -94,9 +94,9 @@ describe('Environment Check', () => {
   describe('translation configured', () => {
     it('is not configured while the saved DeepSeek API Key is blank', async () => {
       const config = stubConfig({ apiKey: '   ' });
-      const { environmentCheck } = environmentCheckWith({ config });
+      const { tools } = environmentCheckWith({ config });
 
-      const result = await environmentCheck.run(cached);
+      const result = await tools.checkEnvironment(cached);
 
       expect(isTranslationConfigured(config)).toBe(false);
       expect(result.status).toBe('translation_unconfigured');
@@ -105,9 +105,9 @@ describe('Environment Check', () => {
 
     it('is configured once an API Key is saved, even with a blank base URL and model', async () => {
       const config = stubConfig({ baseUrl: '', model: ' ' });
-      const { environmentCheck } = environmentCheckWith({ config });
+      const { tools } = environmentCheckWith({ config });
 
-      const result = await environmentCheck.run(cached);
+      const result = await tools.checkEnvironment(cached);
 
       expect(isTranslationConfigured(config)).toBe(true);
       expect(result.deepseek.configured).toBe(true);
@@ -137,12 +137,12 @@ describe('Environment Check', () => {
     ] as const)(
       'gives $platform install guidance when both tools are missing',
       async ({ platform, ytDlpCommand, ffmpegCommand, ffmpegHint }) => {
-        const { environmentCheck } = environmentCheckWith({
+        const { tools } = environmentCheckWith({
           platform,
           binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
         });
 
-        const result = await environmentCheck.run(cached);
+        const result = await tools.checkEnvironment(cached);
 
         expect(result.platform).toBe(platform);
         expect(result.ytDlp.installCommand).toBe(ytDlpCommand);
@@ -302,12 +302,12 @@ describe('Environment Check', () => {
     ] as const)(
       'detects $kind for $tool on $platform from $binaryPath',
       async ({ platform, tool, binaryPath, kind, canAutoUpdate, upgradeCommand }) => {
-        const { environmentCheck } = environmentCheckWith({
+        const { tools } = environmentCheckWith({
           platform,
           config: stubConfig(tool === 'ytDlp' ? { ytDlpPath: binaryPath } : { ffmpegPath: binaryPath }),
         });
 
-        const result = await environmentCheck.run(cached);
+        const result = await tools.checkEnvironment(cached);
         const check = result[tool];
 
         expect(check.installSource?.kind).toBe(kind);
@@ -317,11 +317,11 @@ describe('Environment Check', () => {
     );
 
     it('sets installSource to null and canAutoUpdate to false when a tool is missing', async () => {
-      const { environmentCheck } = environmentCheckWith({
+      const { tools } = environmentCheckWith({
         binaries: { ytDlp: binaryNotFound, ffmpeg: binaryNotFound },
       });
 
-      const result = await environmentCheck.run(cached);
+      const result = await tools.checkEnvironment(cached);
 
       expect(result.ytDlp.installSource).toBeNull();
       expect(result.ytDlp.canAutoUpdate).toBe(false);

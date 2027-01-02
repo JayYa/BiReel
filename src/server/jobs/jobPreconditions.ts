@@ -22,8 +22,7 @@ import {
 } from '../../shared/jobLifecycle.js';
 import type { DownloadSelection, Job } from '../../shared/types.js';
 
-import { hasAssFilter, probeFfmpeg } from '../environmentCheck/index.js';
-import type { HostPlatform } from '../hostPlatform.js';
+import type { ManagedTools } from '../tools/index.js';
 import { isTranslationConfigured, type Settings } from '../settings/index.js';
 import type { VideoFolders } from '../videoFolder/index.js';
 
@@ -34,7 +33,7 @@ export type GatheredTransition = (current: Job) => JobTransition;
 export type GatheredStageTransition = (current: Job) => StageTransition | JobChangedRejection;
 
 export interface JobPreconditionsOptions {
-  hostPlatform: HostPlatform;
+  tools: Pick<ManagedTools, 'checkExportFfmpeg'>;
   settingsStore: ConfigReader;
   videoFolders: VideoFolders;
   jobs: { isVideoFolderInUse(job: Job): Promise<boolean> };
@@ -57,7 +56,7 @@ export interface JobPreconditions {
 }
 
 export function createJobPreconditions(options: JobPreconditionsOptions): JobPreconditions {
-  const { settingsStore, videoFolders, jobs, hostPlatform } = options;
+  const { settingsStore, videoFolders, jobs, tools } = options;
 
   const gatherDownloadFacts = async (): Promise<DownloadFacts> => {
     const config = await settingsStore.getConfig();
@@ -87,13 +86,7 @@ export function createJobPreconditions(options: JobPreconditionsOptions): JobPre
       .checkExportInputs(job.output.videoFilePath, exportSubtitle(job));
     if (!inputs.sourceOnDisk || (job.subtitleTrack && !inputs.subtitleOnDisk))
       return { ...unavailableInputs, ...inputs };
-    const config = await settingsStore.getConfig();
-    const ffmpeg = await probeFfmpeg(hostPlatform, config.binaries.ffmpegPath);
-    return {
-      ...inputs,
-      ffmpegAvailable: ffmpeg.available,
-      assFilter: ffmpeg.available && !!job.subtitleTrack && (await hasAssFilter(hostPlatform, ffmpeg.resolvedPath)),
-    };
+    return { ...inputs, ...(await tools.checkExportFfmpeg(!!job.subtitleTrack)) };
   }
   return {
     beginExport: async (job) => {

@@ -1,7 +1,6 @@
 import path from 'node:path';
 import type { JobExportProgress } from '../../shared/types.js';
 import { isRecord } from '../../shared/guards.js';
-import { resolveManagedBinary } from '../environmentCheck/index.js';
 import { runStreamed, type HostPlatform } from '../hostPlatform.js';
 
 async function probe(host: HostPlatform, binary: string, input: string, signal: AbortSignal) {
@@ -39,7 +38,7 @@ function assFilter(filename: string) {
 
 interface ExportOptions {
   host: HostPlatform;
-  customPath: string;
+  binary: string;
   videoFolder: string;
   sourceVideoPath: string;
   durationSeconds: number | null;
@@ -50,7 +49,7 @@ interface ExportOptions {
 }
 export async function exportVideo({
   host,
-  customPath,
+  binary,
   videoFolder,
   sourceVideoPath,
   durationSeconds,
@@ -61,7 +60,6 @@ export async function exportVideo({
 }: ExportOptions) {
   if (subtitle !== null && (!subtitle || path.resolve(subtitle) !== subtitle || path.dirname(subtitle) !== videoFolder))
     throw Error('字幕路径无效。');
-  const binary = await resolveManagedBinary(host, 'ffmpeg', customPath);
   const streamInfo = await probe(host, binary, sourceVideoPath, signal);
   const duration = streamInfo.duration || durationSeconds;
   const args = [

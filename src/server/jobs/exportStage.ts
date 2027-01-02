@@ -11,10 +11,10 @@ import { exportVideo } from './ffmpegExport.js';
 import type { CreateJobsOptions } from './index.js';
 import type { StageDefinition } from './stage.js';
 export function exportStageDefinition(
-  options: Pick<CreateJobsOptions, 'hostPlatform' | 'settingsStore' | 'videoFolders' | 'loadSubtitleFonts'>,
+  options: Pick<CreateJobsOptions, 'hostPlatform' | 'tools' | 'videoFolders' | 'loadSubtitleFonts'>,
   preconditions: JobPreconditions,
 ): StageDefinition<void, NonNullable<Job['exportProgress']>, ExportOutcome> {
-  const { settingsStore, videoFolders, loadSubtitleFonts } = options;
+  const { tools, videoFolders, loadSubtitleFonts } = options;
   return {
     name: '导出',
     concurrency: 1,
@@ -43,13 +43,13 @@ export function exportStageDefinition(
             }
           : { kind: 'bilingual' as const, path: subtitlePath };
       const { signal } = handle;
-      const customPath = (await settingsStore.getConfig()).binaries.ffmpegPath;
+      const binary = await tools.resolveFfmpeg();
       const exportVideoPath = await folder.publishExport(
         { sourceVideoPath, signal, subtitle },
         async ({ tempVideoPath, assPath }) => {
           await exportVideo({
             host: options.hostPlatform,
-            customPath,
+            binary,
             videoFolder,
             sourceVideoPath,
             assPath,

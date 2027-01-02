@@ -1,5 +1,23 @@
-import type { CookieSource, YtDlpFailure, YtDlpFailureKind } from '../../shared/types.js';
-import { cookieSourceProfile, type CookieSourceProfile } from './cookieSource.js';
+import { getBrowserLabel, type CookieSource, type YtDlpFailure, type YtDlpFailureKind } from '../../shared/types.js';
+
+function cookieFailureContext(source: CookieSource): Pick<FailureContext, 'loginHint' | 'browserLabel'> {
+  switch (source.mode) {
+    case 'browser': {
+      const browserLabel = getBrowserLabel(source.browser);
+      return { browserLabel, loginHint: `请确认 ${browserLabel} 已登录 YouTube，或在「设置」页改用「扩展同步」。` };
+    }
+    case 'extension':
+      return {
+        browserLabel: undefined,
+        loginHint: '请在浏览器中重新登录 YouTube，再在配套扩展弹窗中点击「立即同步」后重试。',
+      };
+    case 'none':
+      return {
+        browserLabel: undefined,
+        loginHint: '请前往「设置」页将「YouTube 登录来源（Cookie）」设为「扩展同步」并完成同步后重试。',
+      };
+  }
+}
 
 const SCENARIOS = {
   inspect: { failedPrefix: '解析视频失败', consequence: '无法解析视频', jsChallengeEnding: '。' },
@@ -15,7 +33,8 @@ export type YtDlpScenario = keyof typeof SCENARIOS;
 
 interface FailureContext {
   scenario: YtDlpScenario;
-  cookieSource: CookieSourceProfile;
+  loginHint: string;
+  browserLabel: string | undefined;
   errorCode: unknown;
   output: string;
 }
@@ -145,24 +164,23 @@ const RULES: readonly FailureRule[] = [
       (ctx.scenario === 'cookieTest' && anyMatch(COOKIE_TEST_AUTH_PATTERNS, ctx.output)),
     describe: (ctx) => ({
       message: `YouTube 触发了登录或人机验证，${SCENARIOS[ctx.scenario].consequence}。`,
-      hint: ctx.cookieSource.loginHint,
+      hint: ctx.loginHint,
     }),
   },
   {
     kind: 'browser_locked_or_encrypted',
-    matches: (ctx) =>
-      ctx.cookieSource.browserLabel !== undefined && anyMatch(BROWSER_LOCK_OR_ENCRYPTION_PATTERNS, ctx.output),
+    matches: (ctx) => ctx.browserLabel !== undefined && anyMatch(BROWSER_LOCK_OR_ENCRYPTION_PATTERNS, ctx.output),
     describe: (ctx) => ({
-      message: `无法读取 ${ctx.cookieSource.browserLabel ?? '浏览器'} 的 Cookies（浏览器文件占用或加密限制）。`,
+      message: `无法读取 ${ctx.browserLabel ?? '浏览器'} 的 Cookies（浏览器文件占用或加密限制）。`,
       hint: '浏览器运行时可能锁定 Cookie 数据库，导致 yt-dlp 无法直接读取。建议完全关闭该浏览器后重试，或切换到「扩展同步」模式。',
     }),
   },
   {
     kind: 'browser_not_found',
     scenarios: ['cookieTest'],
-    matches: (ctx) => ctx.cookieSource.browserLabel !== undefined && anyMatch(BROWSER_NOT_FOUND_PATTERNS, ctx.output),
+    matches: (ctx) => ctx.browserLabel !== undefined && anyMatch(BROWSER_NOT_FOUND_PATTERNS, ctx.output),
     describe: (ctx) => ({
-      message: `未找到 ${ctx.cookieSource.browserLabel ?? '浏览器'} 的本地 Cookies 数据。`,
+      message: `未找到 ${ctx.browserLabel ?? '浏览器'} 的本地 Cookies 数据。`,
       hint: '请确认本机已安装该浏览器并登录过 YouTube，或切换到「扩展同步」模式。',
     }),
   },
@@ -221,7 +239,12 @@ export function classifyFailure(
 ): YtDlpFailure {
   const { errorCode, output } =
     'error' in failed ? processOutput(failed.error) : { errorCode: undefined, output: failed.exitOutput };
-  const ctx: FailureContext = { scenario, cookieSource: cookieSourceProfile(cookieSource), errorCode, output };
+  const ctx: FailureContext = {
+    scenario,
+    ...cookieFailureContext(cookieSource),
+    errorCode,
+    output,
+  };
   const rule =
     RULES.find(
       (candidate) => (!candidate.scenarios || candidate.scenarios.includes(ctx.scenario)) && candidate.matches(ctx),

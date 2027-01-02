@@ -5,7 +5,6 @@ import http from 'node:http';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { isRecord } from '../shared/guards.js';
-import { resolveCompanionExtensionDir } from './companionExtension.js';
 import { createDeepSeekAdapter, testDeepSeekConnection } from './deepseek.js';
 import { createSystemDesktopShell, type DesktopShell } from './desktopShell/index.js';
 import { createManagedTools, type ManagedTools, type FetchLatestYtDlpRelease } from './tools/index.js';
@@ -13,7 +12,12 @@ import { ApiRouteNotFoundError, errorResponseOf } from './errorResponse.js';
 import { currentHostPlatform, type HostPlatform } from './hostPlatform.js';
 import { createJobs, type Jobs } from './jobs/index.js';
 import { loopbackGuard } from './loopbackGuard.js';
-import { createSettings, type Settings } from './settings/index.js';
+import {
+  COMPANION_EXTENSION_IDENTITY,
+  resolveCompanionExtensionDir,
+  createSettings,
+  type Settings,
+} from './settings/index.js';
 import { createSubtitleFontLoader } from './subtitleFontFiles.js';
 import { createVideoFolders } from './videoFolder/index.js';
 import { createYtDlp } from './ytDlp/index.js';
@@ -48,6 +52,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     dataDir: options.dataDir,
     defaultDownloadDir: options.defaultDownloadDir,
     hostPlatform,
+    testCookies: (target) => ytDlp.testCookies(target),
     testDeepSeek: (config) => testDeepSeekConnection(config, { clock: hostPlatform.clock }),
   });
   const tools = createManagedTools({
@@ -60,7 +65,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     dataDir: settings.dataDir,
     hostPlatform,
     tools,
-    readSettings: () => settings.readYtDlpSettings(),
+    readCookieSource: () => settings.readCookieSource(),
   });
   const jobs = createJobs({
     dataDir: settings.dataDir,
@@ -121,7 +126,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json(await settings.markCookieMigrationNoticeSeen());
   });
   expressApp.post('/api/settings/cookies/test', async (req, res) => {
-    res.json(await ytDlp.testCookies(await settings.resolveCookieTestTarget(req.body)));
+    res.json(await settings.testCookies(req.body));
   });
   expressApp.post('/api/settings/deepseek/test', async (req, res) => {
     res.json(await settings.testDeepSeek(req.body));
@@ -134,7 +139,7 @@ export function createApp(options: CreateAppOptions = {}): BiReelApp {
     res.json({ ok: true, folderPath });
   });
   expressApp.get('/api/extension/identity', (_req, res) => {
-    res.json({ app: 'BiReel', protocol: 1 });
+    res.json(COMPANION_EXTENSION_IDENTITY);
   });
   expressApp.post('/api/extension/cookies', async (req, res) => {
     res.json(await settings.receiveSyncedCookiesPush(req.get('origin'), req.body));

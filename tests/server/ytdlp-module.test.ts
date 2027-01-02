@@ -175,7 +175,7 @@ describe('yt-dlp module inspect and download', () => {
 
   it('fails with synced_cookies_missing when extension Cookie Source has no Synced Cookies', async () => {
     const h = await harness();
-    h.useCookieSource({ mode: 'extension' });
+    h.useCookieSource({ mode: 'extension', cookiesFile: null });
 
     const err = instanceOf(await rejection(h.ytDlp.inspect(VIDEO_URL)), YtDlpError);
     expect(err.failure.kind).toBe('synced_cookies_missing');

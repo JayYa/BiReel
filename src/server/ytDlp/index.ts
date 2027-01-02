@@ -1,16 +1,15 @@
 import path from 'node:path';
-import type {
-  CookieSource,
-  CookiesTestResponse,
-  SourceVideo,
-  SubtitleTrack,
-  YtDlpFailure,
+import {
+  getBrowserLabel,
+  type CookiesTestResponse,
+  type SourceVideo,
+  type SubtitleTrack,
+  type YtDlpFailure,
 } from '../../shared/types.js';
 import type { ManagedTools } from '../tools/index.js';
 import { runStreamed, type HostPlatform } from '../hostPlatform.js';
-import type { CookieTestTarget, YtDlpSettings } from '../settings/index.js';
+import type { CookieTestTarget, ResolvedCookieSource } from '../settings/index.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
-import { cookieSourceProfile } from './cookieSource.js';
 import { createInspectionSnapshots } from './inspectionSnapshots.js';
 import {
   classifyFailure,
@@ -19,8 +18,6 @@ import {
   type YtDlpScenario,
 } from './failures.js';
 import { parseSourceVideo } from './metadata.js';
-
-export type { CookieTestTarget, YtDlpSettings } from '../settings/index.js';
 
 export class YtDlpError extends Error {
   readonly failure: YtDlpFailure;
@@ -36,7 +33,7 @@ export interface YtDlpDeps {
   dataDir: string;
   hostPlatform: HostPlatform;
   tools: Pick<ManagedTools, 'resolveYtDlp' | 'resolveFfmpegLocation'>;
-  readSettings: () => Promise<YtDlpSettings>;
+  readCookieSource: () => Promise<ResolvedCookieSource>;
 }
 
 export interface YtDlpDownloadRequest {
@@ -180,23 +177,30 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
 }
 
+function cookieTestSuccessMessage(source: ResolvedCookieSource): string {
+  switch (source.mode) {
+    case 'browser':
+      return `已成功从 ${getBrowserLabel(source.browser)} 读取 Cookies 并通过 YouTube 访问验证。`;
+    case 'extension':
+      return '已使用配套扩展同步的 Cookies 通过 YouTube 访问验证。';
+    case 'none':
+      return '当前未使用 Cookies，已验证可直接访问 YouTube。';
+  }
+}
+
 export function createYtDlp(deps: YtDlpDeps): YtDlp {
-  const { dataDir, hostPlatform: host, tools, readSettings } = deps;
+  const { dataDir, hostPlatform: host, tools, readCookieSource } = deps;
   const snapshots = createInspectionSnapshots({ dataDir, clock: host.clock });
 
   async function cookieArgsOrFail(
     scenario: YtDlpScenario,
-    cookieSource: CookieSource,
-    syncedCookiesFile: string | null,
+    cookieSource: ResolvedCookieSource,
     binary: string,
     signal: AbortSignal | undefined,
   ): Promise<string[]> {
-    if (cookieSource.mode !== 'extension') {
-      return cookieSourceProfile(cookieSource).args('');
-    }
-    if (syncedCookiesFile !== null) {
-      return cookieSourceProfile(cookieSource).args(syncedCookiesFile);
-    }
+    if (cookieSource.mode === 'none') return [];
+    if (cookieSource.mode === 'browser') return ['--cookies-from-browser', cookieSource.browser];
+    if (cookieSource.cookiesFile !== null) return ['--cookies', cookieSource.cookiesFile];
     try {
       await host.commands.execFile(binary, ['--version'], { signal, timeout: 10_000, windowsHide: true });
     } catch (error) {
@@ -216,12 +220,12 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
       const { signal } = options;
       throwIfAborted(signal);
       const url = normalizeYouTubeUrl(rawUrl);
-      const { cookieSource, syncedCookiesFile } = await readSettings();
+      const cookieSource = await readCookieSource();
       const binary = await tools.resolveYtDlp();
       const argv = inspectArgv({
         url: url.canonicalUrl,
         nodeExecutable: host.nodeExecutable,
-        cookieArgs: await cookieArgsOrFail('inspect', cookieSource, syncedCookiesFile, binary, signal),
+        cookieArgs: await cookieArgsOrFail('inspect', cookieSource, binary, signal),
       });
       let stdout: string;
       try {
@@ -245,7 +249,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
 
     async download(request, { signal, onProgress }) {
       throwIfAborted(signal);
-      const { cookieSource, syncedCookiesFile } = await readSettings();
+      const cookieSource = await readCookieSource();
       const binary = await tools.resolveYtDlp();
       const baseArgs = {
         qualityHeight: request.qualityHeight,
@@ -253,7 +257,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         outputTemplate: path.join(request.outputDir, `${request.baseFileName}.%(ext)s`),
         nodeExecutable: host.nodeExecutable,
         ffmpegLocation: await tools.resolveFfmpegLocation(),
-        cookieArgs: await cookieArgsOrFail('download', cookieSource, syncedCookiesFile, binary, signal),
+        cookieArgs: await cookieArgsOrFail('download', cookieSource, binary, signal),
       };
       const onLine = (line: string) => {
         const progress = parseProgressLine(line);
@@ -304,15 +308,15 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
     },
 
     async testCookies(target) {
-      const { cookieSource, syncedCookiesFile, ytDlpPath } = target ?? (await readSettings());
+      const cookieSource = target?.cookies ?? (await readCookieSource());
       const { mode } = cookieSource;
-      const binary = await tools.resolveYtDlp(ytDlpPath);
+      const binary = await tools.resolveYtDlp(target?.ytDlpPath);
 
       let args: string[];
       try {
         args = cookieTestArgv({
           nodeExecutable: host.nodeExecutable,
-          cookieArgs: await cookieArgsOrFail('cookieTest', cookieSource, syncedCookiesFile, binary, undefined),
+          cookieArgs: await cookieArgsOrFail('cookieTest', cookieSource, binary, undefined),
         });
       } catch (err) {
         if (err instanceof YtDlpError) return { ok: false, mode, failure: err.failure, latencyMs: 0 };
@@ -325,7 +329,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         return {
           ok: true,
           mode,
-          message: cookieSourceProfile(cookieSource).cookieTestSuccessMessage,
+          message: cookieTestSuccessMessage(cookieSource),
           latencyMs: host.clock.now() - startedAt,
         };
       } catch (error) {

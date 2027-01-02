@@ -2,12 +2,20 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isRecord } from '../../shared/guards.js';
 import type { SyncedCookiesStatus } from '../../shared/types.js';
-import { COMPANION_EXTENSION_ORIGIN } from '../companionExtension.js';
 import type { Clock } from '../clock.js';
 import { CodedError } from '../codedError.js';
 import { isoNow } from '../clock.js';
 import { ensurePrivateDir, type PrivateFileModes } from './filePermissions.js';
 import { atomicWriteText } from '../atomicWrite.js';
+
+const COMPANION_EXTENSION_ID = 'ighlflclkcpokiapafflhbhplbljbghk';
+export const COMPANION_EXTENSION_ORIGIN = `chrome-extension://${COMPANION_EXTENSION_ID}`;
+
+export function resolveCompanionExtensionDir(): string {
+  return path.resolve(import.meta.dirname, '../../../extension');
+}
+
+export const COMPANION_EXTENSION_IDENTITY = { app: 'BiReel', protocol: 1 } as const;
 
 export interface PushedCookie {
   domain: string;

@@ -6,6 +6,8 @@ import {
   DEFAULT_DEEPSEEK_MODEL,
   type AppConfig,
   type CookieSource,
+  type CookiesTestResponse,
+  type SupportedBrowser,
   type DeepSeekTestResponse,
   type DeepSeekConfig,
   type PublicSettings,
@@ -32,14 +34,20 @@ import {
 import { resolveDefaultDataDir, resolveDefaultDownloadDir } from './platformDirs.js';
 import { SyncedCookiesStore } from './syncedCookies.js';
 
-export interface CookieTestTarget {
-  cookieSource: CookieSource;
-  syncedCookiesFile: string | null;
-  ytDlpPath: string;
-}
+export {
+  COMPANION_EXTENSION_ORIGIN,
+  COMPANION_EXTENSION_IDENTITY,
+  resolveCompanionExtensionDir,
+} from './syncedCookies.js';
 
-export interface YtDlpSettings extends CookieTestTarget {
-  ffmpegPath: string;
+export type ResolvedCookieSource =
+  | { mode: 'none' }
+  | { mode: 'browser'; browser: SupportedBrowser }
+  | { mode: 'extension'; cookiesFile: string | null };
+
+export interface CookieTestTarget {
+  cookies: ResolvedCookieSource;
+  ytDlpPath?: string;
 }
 
 export { isTranslationConfigured } from './deepSeekDraft.js';
@@ -48,6 +56,7 @@ export interface CreateSettingsOptions {
   dataDir?: string;
   defaultDownloadDir?: string;
   hostPlatform: HostPlatform;
+  testCookies: (target: CookieTestTarget) => Promise<CookiesTestResponse>;
   testDeepSeek: (config: DeepSeekConfig) => Promise<DeepSeekTestResponse>;
 }
 
@@ -59,8 +68,8 @@ export interface Settings {
   getPublicSettings(): Promise<PublicSettings>;
   update(input: unknown): Promise<PublicSettings>;
   markCookieMigrationNoticeSeen(): Promise<PublicSettings>;
-  readYtDlpSettings(): Promise<YtDlpSettings>;
-  resolveCookieTestTarget(input: unknown): Promise<CookieTestTarget>;
+  readCookieSource(): Promise<ResolvedCookieSource>;
+  testCookies(input: unknown): Promise<CookiesTestResponse>;
   testDeepSeek(input: unknown): Promise<DeepSeekTestResponse>;
   receiveSyncedCookiesPush(origin: string | undefined, body: unknown): Promise<SyncedCookiesStatus>;
 }
@@ -108,6 +117,7 @@ export function createSettings(options: CreateSettingsOptions): Settings {
 }
 
 class FileSettings implements Settings {
+  private readonly checkCookies: CreateSettingsOptions['testCookies'];
   private readonly testDeepSeekConnection: CreateSettingsOptions['testDeepSeek'];
   readonly dataDir: string;
   private readonly settingsFilePath: string;
@@ -120,6 +130,7 @@ class FileSettings implements Settings {
   private mutationChain: Promise<void> = Promise.resolve();
 
   constructor(options: CreateSettingsOptions) {
+    this.checkCookies = options.testCookies;
     this.testDeepSeekConnection = options.testDeepSeek;
     const host = options.hostPlatform;
     this.dataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDefaultDataDir(host);
@@ -229,26 +240,22 @@ class FileSettings implements Settings {
     return this.syncedCookies.receivePush(origin, body);
   }
 
-  async readYtDlpSettings(): Promise<YtDlpSettings> {
-    const [saved, syncedCookiesFile] = await Promise.all([this.ensureLoaded(), this.syncedCookies.fileIfSynced()]);
-    return {
-      cookieSource: structuredClone(saved.cookieSource),
-      syncedCookiesFile,
-      ytDlpPath: saved.binaries.ytDlpPath,
-      ffmpegPath: saved.binaries.ffmpegPath,
-    };
+  private async resolveCookieSource(source: CookieSource): Promise<ResolvedCookieSource> {
+    if (source.mode === 'extension') return { mode: 'extension', cookiesFile: await this.syncedCookies.fileIfSynced() };
+    if (source.mode === 'browser') return { mode: 'browser', browser: source.browser };
+    return { mode: 'none' };
   }
 
-  async resolveCookieTestTarget(input: unknown): Promise<CookieTestTarget> {
+  async readCookieSource(): Promise<ResolvedCookieSource> {
+    return this.resolveCookieSource((await this.ensureLoaded()).cookieSource);
+  }
+
+  async testCookies(input: unknown): Promise<CookiesTestResponse> {
     const raw = recordOf(input);
     const draftSource = raw.cookieSource !== undefined ? validateCookieSourceInput(raw.cookieSource) : undefined;
     const draftPath = typeof raw.ytDlpPath === 'string' ? raw.ytDlpPath.trim() : '';
-    const saved = await this.readYtDlpSettings();
-    return {
-      cookieSource: draftSource ?? saved.cookieSource,
-      syncedCookiesFile: saved.syncedCookiesFile,
-      ytDlpPath: draftPath || saved.ytDlpPath,
-    };
+    const cookieSource = draftSource ? await this.resolveCookieSource(draftSource) : await this.readCookieSource();
+    return this.checkCookies({ cookies: cookieSource, ...(draftPath ? { ytDlpPath: draftPath } : {}) });
   }
 
   async testDeepSeek(input: unknown): Promise<DeepSeekTestResponse> {

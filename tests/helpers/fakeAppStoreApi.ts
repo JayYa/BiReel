@@ -40,15 +40,14 @@ function gated<Args extends unknown[], T>(): GatedMethod<Args, T> {
 }
 
 type GatedApi = {
-  [K in Exclude<keyof BiReelApiClient, 'getEventsUrl'>]: GatedMethod<
+  [K in Exclude<keyof BiReelApiClient, 'subscribeToEvents'>]: GatedMethod<
     Parameters<BiReelApiClient[K]>,
     Awaited<ReturnType<BiReelApiClient[K]>>
   >;
 };
 
-export const FAKE_EVENTS_URL = 'http://bireel.test/api/events';
-
-export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
+export function createGatedApi() {
+  const listeners = new Set<(event: AppSseEvent) => void>();
   const gates: GatedApi = {
     fetchEnvironmentCheck: gated(),
     fetchToolUpdate: gated(),
@@ -96,35 +95,21 @@ export function createGatedApi(): GatedApi & { client: BiReelApiClient } {
     deleteJob: gates.deleteJob.fn,
     openVideoFolder: gates.openVideoFolder.fn,
     openCompanionExtensionFolder: gates.openCompanionExtensionFolder.fn,
-    getEventsUrl: () => FAKE_EVENTS_URL,
-  };
-  return { ...gates, client };
-}
-
-export interface FakeJobEvents {
-  subscribe: (eventsUrl: string, onEvent: (event: AppSseEvent) => void) => () => void;
-  emit: (event: AppSseEvent) => void;
-  subscribedUrls: string[];
-  isOpen: () => boolean;
-}
-
-export function createFakeJobEvents(): FakeJobEvents {
-  const subscribedUrls: string[] = [];
-  let listener: ((event: AppSseEvent) => void) | null = null;
-  return {
-    subscribedUrls,
-    subscribe: (eventsUrl, onEvent) => {
-      subscribedUrls.push(eventsUrl);
-      listener = onEvent;
+    subscribeToEvents(listener) {
+      listeners.add(listener);
       return () => {
-        listener = null;
+        listeners.delete(listener);
       };
     },
-    emit: (event) => listener?.(event),
-    isOpen: () => listener !== null,
   };
+  const events = {
+    emit(event: AppSseEvent) {
+      for (const listener of listeners) listener(event);
+    },
+    isOpen: () => listeners.size > 0,
+  };
+  return { ...gates, client, events };
 }
-
 export function makeSettings(overrides: Partial<PublicSettings> = {}): PublicSettings {
   return {
     defaultDownloadDir: '/downloads',

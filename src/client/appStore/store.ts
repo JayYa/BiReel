@@ -1,18 +1,13 @@
 import type { AppSseEvent } from '../../shared/types.js';
-import type { BiReelApiClient } from '../api.js';
+import { type BiReelApiClient, errorMessage } from '../api.js';
 import { createEnvironmentSlice, type EnvironmentApi, type EnvironmentState } from './environmentSlice.js';
-import { subscribeToJobEvents as subscribeViaEventSource } from './jobEventsSubscription.js';
 export type { ExecutableJobCommand } from './jobsSlice.js';
 import { createJobsSlice, type JobsApi, type JobsState } from './jobsSlice.js';
-import { messageOf } from './messageOf.js';
 import { createRequestGuard } from './requestGuard.js';
 import { INITIAL_SETTINGS_STATE, createSettingsSlice, type SettingsApi, type SettingsState } from './settingsSlice.js';
 
-export type SubscribeToJobEvents = (eventsUrl: string, onEvent: (event: AppSseEvent) => void) => () => void;
-
 export interface AppStoreOptions {
   api: BiReelApiClient;
-  subscribeToJobEvents?: SubscribeToJobEvents;
 }
 
 export interface AppStoreSnapshot extends JobsState, EnvironmentState, SettingsState {
@@ -27,11 +22,11 @@ export interface AppStore extends JobsApi, EnvironmentApi, SettingsApi {
   loadInitialData: () => Promise<void>;
 }
 
-export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSource }: AppStoreOptions): AppStore {
+export function createAppStore({ api }: AppStoreOptions): AppStore {
   const listeners = new Set<() => void>();
   let started = false;
   let disposed = false;
-  let unsubscribeJobEvents: (() => void) | null = null;
+  let unsubscribeEvents: (() => void) | null = null;
   const initialLoads = createRequestGuard();
 
   let snapshot: AppStoreSnapshot = {
@@ -84,7 +79,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       });
     } catch (err) {
       if (!isCurrent()) return;
-      publish({ loadError: messageOf(err, '加载配置失败') });
+      publish({ loadError: errorMessage(err, '加载配置失败') });
     }
   };
 
@@ -101,7 +96,7 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
     start() {
       if (started || disposed) return;
       started = true;
-      unsubscribeJobEvents = subscribeToJobEvents(api.getEventsUrl(), applySseEvent);
+      unsubscribeEvents = api.subscribeToEvents(applySseEvent);
       loadInitialData().catch(() => undefined);
     },
 
@@ -109,8 +104,8 @@ export function createAppStore({ api, subscribeToJobEvents = subscribeViaEventSo
       if (disposed) return;
       disposed = true;
       settingsSlice.dispose();
-      unsubscribeJobEvents?.();
-      unsubscribeJobEvents = null;
+      unsubscribeEvents?.();
+      unsubscribeEvents = null;
       listeners.clear();
     },
 

@@ -7,6 +7,7 @@ import {
 } from '../shared/apiErrors.js';
 import { isRecord, type Guard } from '../shared/guards.js';
 import {
+  isAppSseEvent,
   isCookiesTestResponse,
   isDeepSeekTestResponse,
   isDeleteJobResponse,
@@ -22,6 +23,7 @@ import {
   isYtDlpFailure,
 } from '../shared/payloadGuards.js';
 import type {
+  AppSseEvent,
   CookiesTestRequest,
   CookiesTestResponse,
   CreateJobRequest,
@@ -55,11 +57,17 @@ export class ApiRequestError extends Error {
   }
 }
 
+export function errorMessage(err: unknown, fallback: string): string {
+  return Error.isError(err) ? err.message.trim() || fallback : fallback;
+}
+
 export function errorNotice(err: unknown, fallbackMessage: string): ErrorNotice {
-  if (err instanceof ApiRequestError) {
-    return err.failure ? errorNoticeForYtDlpFailure(err.failure) : errorNoticeForCode(err.code, err.message);
+  const requestError = err instanceof ApiRequestError ? err : undefined;
+  if (requestError?.failure) {
+    const notice = errorNoticeForYtDlpFailure(requestError.failure);
+    return { ...notice, message: notice.message.trim() || fallbackMessage };
   }
-  return errorNoticeForCode(undefined, Error.isError(err) ? err.message : fallbackMessage);
+  return errorNoticeForCode(requestError?.code, errorMessage(err, fallbackMessage));
 }
 
 export interface BiReelApiClient {
@@ -85,14 +93,21 @@ export interface BiReelApiClient {
   deleteJob(jobId: string, options?: { deleteFiles?: boolean }): Promise<DeleteJobResponse>;
   openVideoFolder(jobId: string): Promise<OpenVideoFolderResponse>;
   openCompanionExtensionFolder(): Promise<OpenCompanionExtensionFolderResponse>;
-  getEventsUrl(): string;
+  subscribeToEvents(onEvent: (event: AppSseEvent) => void): () => void;
 }
 
 export const MALFORMED_RESPONSE_MESSAGE = '服务器返回的数据格式异常，请刷新页面后重试';
 
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 async function parseJsonResponse<T>(response: Response, isExpected: Guard<T>): Promise<T> {
-  const text = await response.text();
-  const data: unknown = text ? JSON.parse(text) : {};
+  const data = parseJson(await response.text());
   if (!response.ok) {
     const body = isRecord(data) ? data : {};
     throw new ApiRequestError(typeof body.error === 'string' ? body.error : `请求失败（HTTP ${response.status}）`, {
@@ -104,7 +119,7 @@ async function parseJsonResponse<T>(response: Response, isExpected: Guard<T>): P
   return data;
 }
 
-export function createApiClient(baseUrl = ''): BiReelApiClient {
+export function createApiClient(baseUrl = '', options?: { EventSource?: typeof EventSource }): BiReelApiClient {
   const prefix = baseUrl.replace(/\/+$/, '');
   const json = <T>(path: string, guard: Guard<T>, method?: string, body?: unknown) =>
     fetch(`${prefix}${path}`, {
@@ -145,6 +160,20 @@ export function createApiClient(baseUrl = ''): BiReelApiClient {
     openVideoFolder: (jobId) => json(jobPath(jobId, '/open-folder'), isOpenVideoFolderResponse, 'POST'),
     openCompanionExtensionFolder: () =>
       json('/api/extension/open-folder', isOpenCompanionExtensionFolderResponse, 'POST'),
-    getEventsUrl: () => `${prefix}/api/events`,
+    subscribeToEvents(onEvent) {
+      const Source = options?.EventSource ?? globalThis.EventSource;
+      const source = new Source(prefix + '/api/events');
+      const types = ['snapshot', 'job_updated', 'job_deleted', 'tool_update'] as const;
+      function receive(event: Event) {
+        if (!('data' in event) || typeof event.data !== 'string') return;
+        const data = parseJson(event.data);
+        if (isAppSseEvent(data)) onEvent(data);
+      }
+      for (const type of types) source.addEventListener(type, receive);
+      return () => {
+        for (const type of types) source.removeEventListener(type, receive);
+        source.close();
+      };
+    },
   };
 }

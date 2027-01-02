@@ -1,3 +1,4 @@
+import { errorMessage } from '../../api.js';
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -25,7 +26,7 @@ export function ClearCompletedDialog({ open, count, onClose, onConfirm }: ClearC
     try {
       await onConfirm();
     } catch (err) {
-      setError(Error.isError(err) ? err.message : '清除已完成任务失败');
+      setError(errorMessage(err, '清除已完成任务失败'));
       throw err;
     }
   };

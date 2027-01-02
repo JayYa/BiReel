@@ -6,8 +6,7 @@ import type {
   SettingsUpdateInput,
   SupportedBrowser,
 } from '../../shared/types.js';
-import type { BiReelApiClient } from '../api.js';
-import { messageOf } from './messageOf.js';
+import { type BiReelApiClient, errorMessage } from '../api.js';
 import { createRequestGuard } from './requestGuard.js';
 import {
   EMPTY_FIELDS,
@@ -252,7 +251,7 @@ export function createSettingsSlice(
         if (!detached && !isLatest()) {
           return { saved: false };
         }
-        const message = messageOf(err, '保存设置失败');
+        const message = errorMessage(err, '保存设置失败');
         if (detached) {
           return { saved: false, detachedError: message };
         }
@@ -270,7 +269,7 @@ export function createSettingsSlice(
         await api.openCompanionExtensionFolder();
       } catch (err) {
         if (isSessionStale(sessionAtStart) || !isLatest()) return;
-        commitDraft({ extensionFolderError: messageOf(err, '打开扩展文件夹失败') });
+        commitDraft({ extensionFolderError: errorMessage(err, '打开扩展文件夹失败') });
       }
     },
 
@@ -285,7 +284,7 @@ export function createSettingsSlice(
         if (!result.cancelled && result.path) edit({ defaultDownloadDir: result.path });
       } catch (err) {
         if (isSessionStale(sessionAtStart) || !isLatest()) return;
-        commitDraft({ pickError: messageOf(err, '打开原生文件夹选择器失败') });
+        commitDraft({ pickError: errorMessage(err, '打开原生文件夹选择器失败') });
       }
     },
 
@@ -299,7 +298,7 @@ export function createSettingsSlice(
       try {
         result = await api.testDeepSeek({ apiKey: apiKeyInput, baseUrl, model, clearApiKey: clearSavedApiKey });
       } catch (err) {
-        result = { ok: false, message: messageOf(err, '连通性测试失败'), model, baseUrl, latencyMs: 0 };
+        result = { ok: false, message: errorMessage(err, '连通性测试失败'), model, baseUrl, latencyMs: 0 };
       }
       if (isSessionStale(sessionAtStart) || !isLatest()) return;
       commitDraft({ deepSeekTestResult: result });
@@ -322,7 +321,7 @@ export function createSettingsSlice(
         result = {
           ok: false,
           mode: fields.cookieMode,
-          failure: { kind: 'unknown', message: messageOf(err, 'Cookies 有效性检测失败') },
+          failure: { kind: 'unknown', message: errorMessage(err, 'Cookies 有效性检测失败') },
           latencyMs: 0,
         };
       }

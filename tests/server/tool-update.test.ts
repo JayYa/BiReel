@@ -158,16 +158,21 @@ describe('Tool Update', () => {
     expect((await readJson(res, isApiErrorResponse)).code).toBe('TOOL_UPDATE_NOT_SUPPORTED');
   });
 
-  it('keeps another update blocked after a process error until the update closes', async () => {
+  it('allows a Tool Update retry on startup failure and ignores the old close event', async () => {
     const { harness, spawner } = await setupOutdatedToolApp();
     const url = harness.baseUrl + '/api/environment-check/update';
     expect((await post(url, { tool: 'yt-dlp' })).status).toBe(202);
     const child = required(spawner.spawned[0]?.child);
     child.emit('error', new Error('process error'));
-    const blocked = await post(url, { tool: 'ffmpeg' });
+    expect((await readJson(await fetch(url), isToolUpdateStateResponse)).update).toMatchObject({
+      status: 'failed',
+      errorMessage: '无法启动更新命令：process error',
+      output: 'process error',
+    });
+    expect((await post(url, { tool: 'yt-dlp' })).status).toBe(202);
     child.finish(1);
-    expect(blocked.status).toBe(409);
-    expect((await post(url, { tool: 'ffmpeg' })).status).toBe(400);
+    expect((await post(url, { tool: 'yt-dlp' })).status).toBe(409);
+    required(spawner.spawned[1]?.child).finish(0);
   });
 
   it('cancels a running update and reports cancelled status', async () => {

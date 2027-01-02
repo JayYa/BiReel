@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
 import type {
   CookieSource,
   CookiesTestResponse,
@@ -8,7 +7,7 @@ import type {
   YtDlpFailure,
 } from '../../shared/types.js';
 import { resolveFfmpegLocation, resolveManagedBinary } from '../environmentCheck/index.js';
-import { terminateTree, type HostPlatform } from '../hostPlatform.js';
+import { runStreamed, type HostPlatform } from '../hostPlatform.js';
 import type { CookieTestTarget, YtDlpSettings } from '../settings/index.js';
 import { normalizeYouTubeUrl } from '../sourceVideo.js';
 import { cookieSourceProfile } from './cookieSource.js';
@@ -68,11 +67,6 @@ export interface YtDlp {
 }
 
 type DownloadSource = { kind: 'url'; url: string } | { kind: 'snapshot'; snapshotPath: string };
-
-interface StreamedRun {
-  exitCode: number;
-  output: string;
-}
 
 const YOUTUBE_COOKIE_TEST_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 const MAX_CAPTURED_LOG_CHARS = 256 * 1024;
@@ -181,63 +175,6 @@ function parseProgressLine(rawLine: string): YtDlpProgress | null {
   };
 }
 
-function appendBounded(current: string, addition: string): string {
-  const combined = current + addition;
-  return combined.length <= MAX_CAPTURED_LOG_CHARS
-    ? combined
-    : combined.slice(combined.length - MAX_CAPTURED_LOG_CHARS);
-}
-
-function runStreamed(
-  host: HostPlatform,
-  command: string,
-  argv: readonly string[],
-  options: { cwd: string; signal: AbortSignal; onLine: (line: string) => void },
-): Promise<StreamedRun> {
-  const { signal, onLine } = options;
-  return new Promise<StreamedRun>((resolve, reject) => {
-    const child = host.commands.spawn(command, argv, { cwd: options.cwd, windowsHide: true });
-    let output = '';
-    const streams = {
-      stdout: { decoder: new StringDecoder('utf8'), remainder: '' },
-      stderr: { decoder: new StringDecoder('utf8'), remainder: '' },
-    };
-
-    const emit = (line: string) => {
-      if (line.trim()) onLine(line);
-    };
-    const handleText = (stream: keyof typeof streams, text: string) => {
-      output = appendBounded(output, text);
-      const state = streams[stream];
-      const lines = (state.remainder + text).split(/\r\n|\n|\r/);
-      state.remainder = lines.pop() ?? '';
-      lines.forEach(emit);
-    };
-
-    const onAbort = () => terminateTree(host, child);
-    if (signal.aborted) onAbort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-
-    child.stdout?.on('data', (chunk: Buffer) => handleText('stdout', streams.stdout.decoder.write(chunk)));
-    child.stderr?.on('data', (chunk: Buffer) => handleText('stderr', streams.stderr.decoder.write(chunk)));
-
-    child.on('error', (err) => {
-      signal.removeEventListener('abort', onAbort);
-      reject(err);
-    });
-
-    child.on('close', (code: number | null) => {
-      signal.removeEventListener('abort', onAbort);
-      for (const state of Object.values(streams)) {
-        const flushed = state.decoder.end();
-        if (flushed) output = appendBounded(output, flushed);
-        emit(state.remainder + flushed);
-      }
-      resolve({ exitCode: code ?? 1, output });
-    });
-  });
-}
-
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
 }
@@ -321,12 +258,17 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         const progress = parseProgressLine(line);
         if (progress) onProgress(progress);
       };
-      const attempt = (source: DownloadSource, mergeOutputFormat: string) =>
-        runStreamed(host, binary, downloadArgv({ ...baseArgs, source, mergeOutputFormat }), {
+      const attempt = async (source: DownloadSource, mergeOutputFormat: string) => {
+        const result = await runStreamed(host, binary, downloadArgv({ ...baseArgs, source, mergeOutputFormat }), {
+          maxOutputChars: MAX_CAPTURED_LOG_CHARS,
           cwd: request.outputDir,
           signal,
           onLine,
         });
+        if (result.kind === 'spawn_error') throw result.error;
+        throwIfAborted(signal);
+        return { exitCode: result.kind === 'exited' ? result.exitCode : null, output: result.output };
+      };
       const downloadFrom = async (source: DownloadSource) => {
         let run = await attempt(source, 'mp4/mkv');
         if (run.exitCode !== 0 && !signal.aborted && MP4_INCOMPATIBLE_PATTERNS.some((re) => re.test(run.output))) {
@@ -347,7 +289,7 @@ export function createYtDlp(deps: YtDlpDeps): YtDlp {
         }
       }
 
-      let run: StreamedRun;
+      let run: Awaited<ReturnType<typeof downloadFrom>>;
       try {
         run = await downloadFrom({ kind: 'url', url: request.url });
       } catch (error) {

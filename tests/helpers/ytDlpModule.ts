@@ -1,3 +1,5 @@
+import { createManagedTools } from '../../src/server/tools/index.js';
+import { stubConfig } from './managedTools.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,6 +39,7 @@ export async function createYtDlpModuleHarness(
 
   return {
     ytDlp: createYtDlp({
+      tools: createManagedTools({ hostPlatform, readConfig: async () => stubConfig(settings) }),
       dataDir,
       hostPlatform,
       readSettings: async () => {

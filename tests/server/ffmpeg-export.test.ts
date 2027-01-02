@@ -14,7 +14,7 @@ async function setup(onTestFinished: (fn: () => Promise<void>) => void, ffmpeg =
     calls,
     options: {
       host: hostPlatform,
-      customPath: 'ffmpeg',
+      binary: 'ffmpeg',
       signal: new AbortController().signal,
       report: () => {},
       videoFolder,

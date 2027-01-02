@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { ToolExecutionGate } from '../toolExecutionGate.js';
+import type { ManagedTools } from '../tools/index.js';
 import type { JobSseEvent } from '../../shared/types.js';
 import type {
   DeepSeekConfig,
@@ -10,7 +10,6 @@ import type {
   JobsListResponse,
   SourceVideo,
 } from '../../shared/types.js';
-import { CodedError } from '../codedError.js';
 import { isRecord } from '../../shared/guards.js';
 import {
   inspectionForVideo,
@@ -49,13 +48,7 @@ export interface CreateJobsOptions {
   openFolder: DesktopShell['openFolder'];
   createDeepSeekPort: (config: DeepSeekConfig) => DeepSeekPort;
   loadSubtitleFonts: () => Promise<SubtitleFontFiles>;
-  toolGate: ToolExecutionGate;
-}
-
-class ToolUpdateInProgressError extends CodedError<'TOOL_UPDATE_IN_PROGRESS'> {
-  constructor() {
-    super('TOOL_UPDATE_IN_PROGRESS', '工具正在更新中，请等待更新完成后再启动任务。');
-  }
+  tools: Pick<ManagedTools, 'withToolStageAccess' | 'resolveFfmpeg' | 'checkExportFfmpeg'>;
 }
 
 const ACTIVE_TOOL_STAGE_STATUSES = new Set<JobStatus>([
@@ -70,6 +63,7 @@ const ACTIVE_TOOL_STAGE_STATUSES = new Set<JobStatus>([
 export type CancelJobResult = { kind: 'cancelled'; job: Job } | { kind: 'removed' };
 
 export interface Jobs {
+  hasActiveToolStage(): Promise<boolean>;
   ensureLoaded(): Promise<void>;
   listJobs(): Promise<JobsListResponse>;
   getJob(id: string): Promise<Job | null>;
@@ -96,25 +90,14 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     openFolder,
     createDeepSeekPort,
     loadSubtitleFonts,
-    toolGate,
+    tools,
     hostPlatform: { clock },
   } = options;
 
-  async function withTools(work: () => Promise<Job>) {
-    const release = toolGate.trySubmit();
-    if (!release) throw new ToolUpdateInProgressError();
-    try {
-      return await work();
-    } finally {
-      release();
-    }
-  }
   const jobLedger = new JobLedger(options.dataDir, clock, videoFolders);
-  toolGate.registerStages(async () =>
-    (await jobLedger.list()).some((job) => ACTIVE_TOOL_STAGE_STATUSES.has(job.status)),
-  );
+
   const preconditions = createJobPreconditions({
-    hostPlatform: options.hostPlatform,
+    tools,
     settingsStore,
     videoFolders,
     jobs: jobLedger,
@@ -191,7 +174,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       enqueue(job.id);
       return job;
     };
-    return options.requiresTools ? withTools(commit) : commit();
+    return options.requiresTools ? tools.withToolStageAccess(commit) : commit();
   }
 
   async function decide(jobId: string, transition: GatheredTransition): Promise<Job> {
@@ -201,6 +184,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
   }
 
   return {
+    hasActiveToolStage: async () => (await jobLedger.list()).some((job) => ACTIVE_TOOL_STAGE_STATUSES.has(job.status)),
     ensureLoaded: async () => {
       await jobLedger.ensureLoaded();
     },
@@ -211,7 +195,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
     flush: () => jobLedger.flush(),
 
     async createJob(rawInput) {
-      return withTools(async () => {
+      return tools.withToolStageAccess(async () => {
         const url = normalizeYouTubeUrl(isRecord(rawInput) && typeof rawInput.url === 'string' ? rawInput.url : '');
         const result = await jobLedger.create((jobs) =>
           submitInspection(
@@ -275,7 +259,7 @@ export function createJobs(options: CreateJobsOptions): Jobs {
       );
     },
     async retryInspectionJob(jobId) {
-      return withTools(async () => {
+      return tools.withToolStageAccess(async () => {
         const job = appliedJob(await jobLedger.transition(jobId, retryInspectionTransition));
         inspectionStage.enqueue(job.id);
         return job;

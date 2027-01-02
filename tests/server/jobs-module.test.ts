@@ -1,4 +1,4 @@
-import { ToolExecutionGate } from '../../src/server/toolExecutionGate.js';
+import { createManagedTools } from '../../src/server/tools/index.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -104,7 +104,13 @@ describe('Jobs module', () => {
     const seenDeepSeekConfigs: DeepSeekConfig[] = [];
     const deepSeek = options.deepSeek ?? createFakeDeepSeek();
 
+    const tools = createManagedTools({
+      hostPlatform,
+      readConfig: async () => config,
+      hasActiveToolStage: () => jobs.hasActiveToolStage(),
+    });
     const ytDlp = createYtDlp({
+      tools,
       dataDir,
       hostPlatform,
       readSettings: async () => ({
@@ -122,7 +128,7 @@ describe('Jobs module', () => {
       ytDlp,
       videoFolders: createVideoFolders({ host: hostPlatform, dataDir }),
       openFolder: async () => {},
-      toolGate: new ToolExecutionGate(),
+      tools,
       createDeepSeekPort: (dsConfig) => {
         seenDeepSeekConfigs.push(dsConfig);
         return deepSeek;

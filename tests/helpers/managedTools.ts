@@ -1,5 +1,4 @@
-import { ToolExecutionGate } from '../../src/server/toolExecutionGate.js';
-import { createEnvironmentCheck, type FetchLatestYtDlpRelease } from '../../src/server/environmentCheck/index.js';
+import { createManagedTools, type FetchLatestYtDlpRelease } from '../../src/server/tools/index.js';
 import type { HostPlatform } from '../../src/server/hostPlatform.js';
 import type { AppConfig, HostPlatformName } from '../../src/shared/types.js';
 import { createFakeClock, type FakeClock } from './fakeClock.js';
@@ -32,19 +31,18 @@ export function stubConfig(overrides: ConfigOverrides = {}): AppConfig {
   };
 }
 
-interface EnvironmentCheckCommonOptions {
+interface ManagedToolsOptions {
+  hasActiveToolStage?: () => Promise<boolean>;
   fetchLatestYtDlpRelease?: FetchLatestYtDlpRelease;
   config?: AppConfig;
 }
 
-export function environmentCheckWithHost(hostPlatform: HostPlatform, options: EnvironmentCheckCommonOptions = {}) {
+function managedToolsWithHost(hostPlatform: HostPlatform, options: ManagedToolsOptions = {}) {
   const calls = { latestYtDlpReleaseFetches: 0 };
   const fetchLatest = options.fetchLatestYtDlpRelease ?? latestRelease('2026.08.19');
   const config = options.config ?? stubConfig();
-  const toolGate = new ToolExecutionGate();
-  toolGate.registerStages(async () => false);
-  const environmentCheck = createEnvironmentCheck({
-    toolGate,
+  const tools = createManagedTools({
+    hasActiveToolStage: options.hasActiveToolStage,
     readConfig: async () => config,
     hostPlatform,
     fetchLatestYtDlpRelease: () => {
@@ -52,11 +50,11 @@ export function environmentCheckWithHost(hostPlatform: HostPlatform, options: En
       return fetchLatest();
     },
   });
-  return { environmentCheck, calls };
+  return { tools, calls };
 }
 
-export function environmentCheckWith(
-  options: EnvironmentCheckCommonOptions & {
+export function managedToolsWith(
+  options: ManagedToolsOptions & {
     binaries?: FakeManagedBinaries;
     platform?: HostPlatformName;
     clock?: FakeClock;
@@ -66,9 +64,9 @@ export function environmentCheckWith(
     clock: options.clock ?? createFakeClock(),
   });
   const { hostPlatform, probes } = withFakeManagedBinaries(base, options.binaries);
-  const { environmentCheck, calls } = environmentCheckWithHost(hostPlatform, options);
+  const { tools, calls } = managedToolsWithHost(hostPlatform, options);
   return {
-    environmentCheck,
+    tools,
     calls: {
       probes,
       get latestYtDlpReleaseFetches() {

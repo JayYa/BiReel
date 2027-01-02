@@ -1,6 +1,5 @@
-import { messageOf } from './messageOf.js';
 import type { EnvironmentCheckResult, ToolUpdateSnapshot, ManagedBinaryName } from '../../shared/types.js';
-import type { BiReelApiClient } from '../api.js';
+import { type BiReelApiClient, errorMessage } from '../api.js';
 import { createRequestGuard } from './requestGuard.js';
 type RecheckOutcome = 'applied' | 'failed' | 'superseded';
 export interface EnvironmentState {
@@ -35,7 +34,7 @@ export function createEnvironmentSlice(
     } catch (err) {
       if (isDisposed() || !isCurrent()) return 'superseded';
       retryCheckUncached = refresh;
-      publish({ environmentCheckError: messageOf(err, '环境体检请求失败') });
+      publish({ environmentCheckError: errorMessage(err, '环境体检请求失败') });
       return 'failed';
     }
     if (isDisposed() || !isCurrent()) return 'superseded';
@@ -88,7 +87,7 @@ export function createEnvironmentSlice(
         const update = await api.startToolUpdate(tool);
         applyToolUpdate(update);
       } catch (err) {
-        publish({ toolUpdateError: messageOf(err, '启动工具更新失败') });
+        publish({ toolUpdateError: errorMessage(err, '启动工具更新失败') });
       }
     },
 
@@ -97,7 +96,7 @@ export function createEnvironmentSlice(
         const update = await api.cancelToolUpdate();
         applyToolUpdate(update);
       } catch (err) {
-        publish({ toolUpdateError: messageOf(err, '取消工具更新失败') });
+        publish({ toolUpdateError: errorMessage(err, '取消工具更新失败') });
       }
     },
   };

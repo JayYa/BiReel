@@ -1,3 +1,4 @@
+import { errorMessage } from '../../api.js';
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -57,7 +58,7 @@ function DeleteJobDialogBody({ job, pending, onConfirm }: { job: Job; pending: b
     try {
       await onConfirm({ deleteFiles });
     } catch (err) {
-      setDeleteError(Error.isError(err) ? err.message : '删除任务记录失败');
+      setDeleteError(errorMessage(err, '删除任务记录失败'));
       throw err;
     }
   };

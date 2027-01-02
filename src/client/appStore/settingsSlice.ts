@@ -76,42 +76,51 @@ function selectedCookieSource({ cookieMode, cookieBrowser }: SettingsDraftFields
 
 interface FieldRule {
   readonly fields: readonly FieldName[];
-  readonly test: 'deepSeek' | 'cookie' | null;
+  readonly invalidates: 'deepSeek' | 'cookie' | null;
   readonly write: (patch: SettingsUpdateInput, draft: SettingsDraftFields) => void;
 }
 
-const FIELD_RULES: readonly FieldRule[] = [
+function defineFieldRules<const T extends readonly FieldRule[]>(
+  rules: T &
+    (FieldName extends T[number]['fields'][number]
+      ? unknown
+      : { missing: Exclude<FieldName, T[number]['fields'][number]> }),
+): readonly FieldRule[] {
+  return rules;
+}
+
+const FIELD_RULES = defineFieldRules([
   {
     fields: ['defaultDownloadDir'],
-    test: null,
+    invalidates: null,
     write(patch, draft) {
       patch.defaultDownloadDir = draft.defaultDownloadDir.trim();
     },
   },
   {
     fields: ['cookieMode', 'cookieBrowser'],
-    test: 'cookie',
+    invalidates: 'cookie',
     write(patch, draft) {
       patch.cookieSource = selectedCookieSource(draft);
     },
   },
   {
     fields: ['ytDlpPath'],
-    test: 'cookie',
+    invalidates: 'cookie',
     write(patch, draft) {
       (patch.binaries ??= {}).ytDlpPath = draft.ytDlpPath.trim();
     },
   },
   {
     fields: ['ffmpegPath'],
-    test: null,
+    invalidates: null,
     write(patch, draft) {
       (patch.binaries ??= {}).ffmpegPath = draft.ffmpegPath.trim();
     },
   },
   {
     fields: ['apiKeyInput', 'clearSavedApiKey'],
-    test: 'deepSeek',
+    invalidates: 'deepSeek',
     write(patch, draft) {
       const deepseek = (patch.deepseek ??= {});
       deepseek.apiKey = draft.apiKeyInput;
@@ -120,19 +129,19 @@ const FIELD_RULES: readonly FieldRule[] = [
   },
   {
     fields: ['model'],
-    test: 'deepSeek',
+    invalidates: 'deepSeek',
     write(patch, draft) {
       (patch.deepseek ??= {}).model = draft.model;
     },
   },
   {
     fields: ['baseUrl'],
-    test: 'deepSeek',
+    invalidates: 'deepSeek',
     write(patch, draft) {
       (patch.deepseek ??= {}).baseUrl = draft.baseUrl;
     },
   },
-];
+]);
 
 export type SettingsDraftSaveOutcome =
   | { readonly saved: true }
@@ -244,7 +253,7 @@ export function createSettingsSlice(
     if (!isDisposed()) publish({ settingsDraft: prepareDraftUpdate(next) });
   };
 
-  function invalidateTest(test: FieldRule['test']): Partial<SettingsDraftSnapshot> {
+  function invalidateTest(test: FieldRule['invalidates']): Partial<SettingsDraftSnapshot> {
     if (test === 'deepSeek') {
       deepSeekRequests.invalidate();
       return { deepSeekTestResult: null };
@@ -263,7 +272,7 @@ export function createSettingsSlice(
     for (const rule of FIELD_RULES) {
       if (!rule.fields.some((key) => key in changes)) continue;
       dirty.set(rule, editRevision);
-      Object.assign(next, invalidateTest(rule.test));
+      Object.assign(next, invalidateTest(rule.invalidates));
     }
     commitDraft(next);
   };
@@ -276,7 +285,8 @@ export function createSettingsSlice(
     };
     for (const rule of FIELD_RULES) {
       if (dirty.has(rule)) rule.fields.forEach(preserve);
-      else if (rule.fields.some((key) => next[key] !== current[key])) Object.assign(next, invalidateTest(rule.test));
+      else if (rule.fields.some((key) => next[key] !== current[key]))
+        Object.assign(next, invalidateTest(rule.invalidates));
     }
     if (triggerMigrationNotice(settings)) next.showCookieMigrationNotice = true;
     return prepareDraftUpdate(next);
